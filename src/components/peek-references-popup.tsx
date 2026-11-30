@@ -95,7 +95,6 @@ export function PeekReferencesPopup({
         // hitsOverride is read once per open by design (the host passes it
         // at open time; changing it mid-open would fight the user's reading
         // position) — hence the deliberate partial dependency list.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [symbol, hitsOverride]);
 
     // Esc closes; a click anywhere OUTSIDE the popup closes it too. Both

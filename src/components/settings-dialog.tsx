@@ -10,6 +10,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+import {Checkbox} from "@/components/ui/checkbox";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Switch} from "@/components/ui/switch";
@@ -110,6 +111,10 @@ import {
     WrapText,
     Wrench,
     Zap,
+    Undo2,
+    History,
+    ClipboardList,
+    MousePointerClick,
 } from "lucide-react";
 import {playRunChime, requestRunNotifyPermission} from "@/lib/run-notify";
 import {applyUiTheme, UI_THEMES} from "@/lib/ui-themes";
@@ -119,6 +124,8 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {Badge} from "@/components/ui/badge";
 import {cn} from "@/lib/utils";
 import {
+    EXPORT_SECTION_IDS,
+    EXPORT_SECTION_LABELS,
     type AiChatProvider,
     DEFAULT_SETTINGS,
     loadSettings,
@@ -127,6 +134,8 @@ import {
     saveSettings,
     type Settings,
 } from "@/lib/settings";
+// the clipboard history store (the Clear button in the Clipboard section).
+import {ClearClipboardHistory} from "@/lib/ClipboardHistory";
 // per-language one-line intros — shared with the run picker + context menus.
 import {LANGUAGE_INTROS} from "@/lib/context-menu-spec";
 import {loadCollabIdentity, loadCollabSettings, saveCollabSettings} from "@/lib/collab-store";
@@ -358,6 +367,61 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "cache"
     },
     {key: "historyMaxEntries", label: "History max entries", tab: "cache"},
+    // ─── History tab (— undo + clipboard configuration) ─────
+    {
+        key: "editorUndoHistory",
+        label: "Praxis-managed undo",
+        hint: "The sequenced EditorUndoHistory engine owns Ctrl+Z (on) vs the browser's default textarea undo (off).",
+        tab: "history"
+    },
+    {
+        key: "undoGroupingMs",
+        label: "Grouping timeout (ms)",
+        hint: "Consecutive keystrokes within this window merge into ONE undo group — type xxx then yyy inside the window and a single Ctrl+Z reverts both.",
+        tab: "history"
+    },
+    {
+        key: "undoHistoryMax",
+        label: "Max history size (states)",
+        hint: "How many undo states are kept per open buffer — the oldest groups are evicted beyond the limit.",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryEnabled",
+        label: "Clipboard history",
+        hint: "Record every text you copy and paste any past entry from the floating Clipboard History panel (Ctrl+Shift+V).",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryMax",
+        label: "Clipboard history size (entries)",
+        hint: "How many copied entries are kept — the oldest fall off beyond the limit.",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryMinChars",
+        label: "Minimum entry size (characters)",
+        hint: "Copies shorter than this are not recorded — keeps single-character copies out of the history.",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryDedupe",
+        label: "Duplicate copies",
+        hint: "Move to top (Win+V style) vs keep position when re-copying a stored text.",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryPreview",
+        label: "Row preview length (characters)",
+        hint: "The one-line preview each Clipboard History row shows before the ellipsis.",
+        tab: "history"
+    },
+    {
+        key: "clipboardRecordAppCopies",
+        label: "Record tool-button copies",
+        hint: "Record programmatic copies (copy path, copy output…) too, or only your own Ctrl+C selections.",
+        tab: "history"
+    },
     {
         key: "actionNotifications",
         label: "Show action notifications",
@@ -369,6 +433,13 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         label: "Toast duration (ms)",
         hint: "0 = manual dismiss. Default 4000 (4 seconds).",
         tab: "cache"
+    },
+    // ─── Export tab ("export EVERYTHING") ──────────────────
+    {
+        key: "exportSections",
+        label: "Export sections (choose what every export bundles)",
+        hint: "Every report export — HTML, PDF, Markdown, TXT, JSON, LaTeX, RST and the session report — bundles every ticked section.",
+        tab: "export"
     },
     // ─── Python tab ──────────────────────────────────────────────────
     {
@@ -788,7 +859,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {key: "finalNewlineOnSave", label: "Final newline on save", tab: "editor"},
     {key: "runNotifySound", label: "Play a chime when a run finishes", tab: "python"},
     {key: "runNotifyVolume", label: "Chime volume", tab: "python"},
-    {key: "sessionRestore", label: "Restore the session on reload", tab: "nav"},
+    {key: "sessionRestore", label: "Offer “Reopen last session” on the welcome screen", tab: "nav"},
     {key: "showWordCountInFooter", label: "Word count in the footer", tab: "nav"},
     // ─── Accessibility tab (see the new tab below) ─────────────────
     {
@@ -2641,6 +2712,12 @@ the settings scroll underneath. */}
                 order — the content blocks below keep their own order. */}
                                         <TabsTrigger value="editor"
                                                      className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Editor</TabsTrigger>
+                                        {/* History tab — the undo + clipboard history
+              configuration in ONE discoverable place (moved out of the
+              long Editor tab; the user asked for the configs to be
+              visible: grouping timeout, stack size, capture rules…). */}
+                                        <TabsTrigger value="history"
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">History</TabsTrigger>
                                         {/* Every formatter setting moved here
 from the Editor tab, plus the new language families. */}
                                         <TabsTrigger value="formatting" data-settings-tab="formatting"
@@ -2665,6 +2742,10 @@ description, version, green/gray dot) + every option. */}
                                         {/* media gallery / slideshow defaults. */}
                                         <TabsTrigger value="media"
                                                      className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Media</TabsTrigger>
+                                        {/* "export EVERYTHING": which sections every
+              report export bundles (default: ALL of them). */}
+                                        <TabsTrigger value="export" data-settings-tab="export"
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Export</TabsTrigger>
                                         <TabsTrigger value="backup"
                                                      className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Backup</TabsTrigger>
                                         <TabsTrigger value="cache"
@@ -4263,6 +4344,139 @@ Labels all use the word "Screenshot". */}
                                     </section>
                                 </TabsContent>
 
+                                {/* ── EXPORT ("export EVERYTHING") — which sections
+              every report export bundles. The user's ask: "make this
+              configurable also in the settings and by default all are
+              exported; it is like selecting which to be exported
+              (default checked)". A missing key in exportSections means
+              INCLUDED, so the map starts EMPTY and every box renders
+              ticked; unticking stores false, and the one-click reset
+              clears the map back to the all-on default. */}
+                                <TabsContent value="export"
+                                             className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Download className="size-3"/>
+                                            Export sections
+                                        </h3>
+                                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                            Every report export — <strong>HTML, PDF, Markdown, TXT, JSON,
+                                            LaTeX, RST</strong> and the <strong>session report</strong> — bundles ALL of the
+                                            sections ticked below at once. A surface with nothing recorded this
+                                            session (no notes yet, no attached kernel, no tutor trace…) is simply
+                                            skipped, so an export never fails because a tab was empty.
+                                        </p>
+                                        <SettingRow
+                                            icon={<Download className="size-3.5"/>}
+                                            label="Export sections (choose what every export bundles)"
+                                            hint="Untick anything you never want riding along; the toast after each export lists exactly what shipped."
+                                        >
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 text-xs"
+                                                title="Clear the map back to the default — every section included"
+                                                onClick={() => update("exportSections", {})}
+                                            >
+                                                Turn everything on (default)
+                                            </Button>
+                                        </SettingRow>
+                                    </section>
+                                    {[
+                                        {
+                                            title: "Document",
+                                            icon: <FileCode2 className="size-3"/>,
+                                            ids: ["source", "output", "figures"] as const,
+                                        },
+                                        {
+                                            title: "Panel tabs",
+                                            icon: <ListOrdered className="size-3"/>,
+                                            ids: ["notes", "todos", "tasks", "variables", "async"] as const,
+                                        },
+                                        {
+                                            title: "Run surfaces",
+                                            icon: <Play className="size-3"/>,
+                                            ids: ["replay", "tutor", "profile"] as const,
+                                        },
+                                    ].map((group) => (
+                                        <section key={group.title} className="space-y-1.5">
+                                            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                                {group.icon}
+                                                {group.title}
+                                            </h3>
+                                            {group.ids.map((id) => {
+                                                // Missing key = INCLUDED (default-checked).
+                                                const included = draft.exportSections?.[id] !== false;
+                                                return (
+                                                    <label
+                                                        key={id}
+                                                        htmlFor={`export-section-${id}`}
+                                                        className="flex items-start gap-2.5 rounded py-1.5 px-1 -mx-1 cursor-pointer hover:bg-accent/40 transition-colors"
+                                                    >
+                                                        <Checkbox
+                                                            id={`export-section-${id}`}
+                                                            checked={included}
+                                                            onCheckedChange={(v) =>
+                                                                update("exportSections", {
+                                                                    ...(draft.exportSections ?? {}),
+                                                                    [id]: v === true,
+                                                                })
+                                                            }
+                                                            className="mt-0.5"
+                                                        />
+                                                        <span className="text-xs leading-relaxed min-w-0">
+                                                            {EXPORT_SECTION_LABELS[id]}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </section>
+                                    ))}
+                                    {/* A completeness guard rendered from the registry itself —
+                  if a new section id ever lands in EXPORT_SECTION_IDS
+                  without a group above, it shows here instead of
+                  silently never being configurable. */}
+                                    {(() => {
+                                        const grouped = new Set([
+                                            "source", "output", "figures",
+                                            "notes", "todos", "tasks", "variables", "async",
+                                            "replay", "tutor", "profile",
+                                        ]);
+                                        const orphans = EXPORT_SECTION_IDS.filter((id) => !grouped.has(id));
+                                        if (orphans.length === 0) return null;
+                                        return (
+                                            <section className="space-y-1.5">
+                                                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                                    <Tags className="size-3"/>
+                                                    Other
+                                                </h3>
+                                                {orphans.map((id) => (
+                                                    <label
+                                                        key={id}
+                                                        htmlFor={`export-section-${id}`}
+                                                        className="flex items-start gap-2.5 rounded py-1.5 px-1 -mx-1 cursor-pointer hover:bg-accent/40 transition-colors"
+                                                    >
+                                                        <Checkbox
+                                                            id={`export-section-${id}`}
+                                                            checked={draft.exportSections?.[id] !== false}
+                                                            onCheckedChange={(v) =>
+                                                                update("exportSections", {
+                                                                    ...(draft.exportSections ?? {}),
+                                                                    [id]: v === true,
+                                                                })
+                                                            }
+                                                            className="mt-0.5"
+                                                        />
+                                                        <span className="text-xs leading-relaxed min-w-0">
+                                                            {EXPORT_SECTION_LABELS[id] ?? id}
+                                                        </span>
+                                                    </label>
+                                                ))}
+                                            </section>
+                                        );
+                                    })()}
+                                </TabsContent>
+
                                 {/* Editor section was here in the original, but a SECOND
 <TabsContent value="editor"> block lower down caused both
 to render simultaneously (duplicate controls). The first
@@ -4311,8 +4525,8 @@ block below. */}
                 bar itself — the toolbar already shows folder ▸ file.) */}
                                         <SettingRow
                                             icon={<Search className="size-3.5"/>}
-                                            label="Restore the session on reload"
-                                            hint="Reopen the tabs you had open (and the caret position) after a page reload or browser restart."
+                                            label="Offer 'Reopen last session' on the welcome screen"
+                                            hint="The launch always starts clean (no project, no files); when this is on, the welcome card offers a one-click restore of your last session's tabs."
                                         >
                                             <Switch
                                                 checked={draft.sessionRestore}
@@ -5393,7 +5607,11 @@ defaults to shown. */}
                                                 </SelectContent>
                                             </Select>
                                         </SettingRow>
-                                        <SettingRow icon={<Code2 className="size-3.5"/>} label="Collapsed by default">
+                                        <SettingRow
+                                            icon={<Code2 className="size-3.5"/>}
+                                            label="Collapse long files by default"
+                                            hint="Off = files open with the full code shown (default). On = long files open in the 8-row preview with the “Show full code” button."
+                                        >
                                             <Switch
                                                 checked={draft.codeCollapsedByDefault}
                                                 onCheckedChange={(v) => update("codeCollapsedByDefault", v)}
@@ -5767,7 +5985,9 @@ section with no divider but a code comment. */}
                                         {/* JetBrains Mono programming ligatures —
                 != → ≠, <= → ≤, >= → ≥, -> → →. The ligature glyphs
                 occupy exactly the component sequence's width, so code
-                alignment and column math are unaffected. */}
+                alignment and column math are unaffected. OFF by default
+                (editing round — plain ASCII operators; returning
+                installs are migrated once via settingsSchemaVersion 3). */}
                                         <SettingRow
                                             icon={<Code2 className="size-3.5"/>}
                                             label="Font ligatures (≠ ≤ ≥ →)"
@@ -6029,16 +6249,6 @@ comment. */}
                                             <Switch
                                                 checked={draft.hoverSymbolTooltips}
                                                 onCheckedChange={(v) => update("hoverSymbolTooltips", v)}
-                                            />
-                                        </SettingRow>
-                                        <SettingRow
-                                            icon={<Eye className="size-3.5"/>}
-                                            label="Symbol-path breadcrumbs"
-                                            hint="The slim module > class > function bar above the editor — tracks the caret through the file's symbol index; every crumb jumps to its definition."
-                                        >
-                                            <Switch
-                                                checked={draft.showBreadcrumbs}
-                                                onCheckedChange={(v) => update("showBreadcrumbs", v)}
                                             />
                                         </SettingRow>
                                         <SettingRow
@@ -6311,6 +6521,224 @@ configurable but the hairline's thickness was hardcoded
                                                 checked={draft.testWatchOnSave}
                                                 onCheckedChange={(v) => update("testWatchOnSave", v)}
                                             />
+                                        </SettingRow>
+                                    </section>
+                                </TabsContent>
+                                {/* ──────────────────────────────────────────────────────────────
+HISTORY TAB (— "the configs I don't see" round) — the undo
+engine's behavior AND the clipboard capture rules in ONE visible
+place. Both sections moved here from the long Editor tab (their
+rows are unchanged; the search index gained entries so they are
+findable) and the clipboard section grew the full Windows-style
+capture set: minimum entry size, duplicate policy, row preview
+length and the app-copy switch.
+────────────────────────────────────────────────────────────── */}
+                                <TabsContent value="history"
+                                             className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
+                                    {/* ── undo history (the Ctrl+Z engine's configuration) ── */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Undo2 className="size-3"/>
+                                            Undo history
+                                        </h3>
+                                        <SettingRow
+                                            icon={<Undo2 className="size-3.5"/>}
+                                            label="Praxis-managed undo"
+                                            hint="ON (default): the IDE's own sequenced history owns Ctrl+Z — every edit group walks back in exact order. OFF: the browser's default textarea undo runs (structured edits may clear it). Also in Edit ▸."
+                                        >
+                                            <Switch
+                                                checked={(draft.editorUndoHistory ?? "managed") === "managed"}
+                                                onCheckedChange={(v) => update("editorUndoHistory", v ? "managed" : "native")}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Clock className="size-3.5"/>}
+                                            label="Grouping timeout (ms)"
+                                            hint="Consecutive keystrokes within this window merge into ONE undo group — type &quot;xxx&quot; then &quot;yyy&quot; inside the window and a single Ctrl+Z reverts both; past it they become separate groups. 100–5000, default 1500."
+                                        >
+                                            <Input
+                                                type="number"
+                                                min={100}
+                                                max={5000}
+                                                step={100}
+                                                value={draft.undoGroupingMs}
+                                                onChange={(e) => {
+                                                    const n = parseInt(e.target.value || "1500", 10);
+                                                    update("undoGroupingMs", Number.isFinite(n) ? Math.max(100, Math.min(5000, n)) : 1500);
+                                                }}
+                                                className="font-mono text-xs h-8 w-32"
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
+                                            label="Max history size (states)"
+                                            hint="How many undo states are kept in memory per open buffer — the oldest groups are evicted beyond the limit. 10–5000, default 300."
+                                        >
+                                            <Input
+                                                type="number"
+                                                min={10}
+                                                max={5000}
+                                                step={10}
+                                                value={draft.undoHistoryMax}
+                                                onChange={(e) => {
+                                                    const n = parseInt(e.target.value || "300", 10);
+                                                    update("undoHistoryMax", Number.isFinite(n) ? Math.max(10, Math.min(5000, n)) : 300);
+                                                }}
+                                                className="font-mono text-xs h-8 w-32"
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
+                                            label="Undo History timeline"
+                                            hint="Edit ▸ Undo History… opens the visual timeline of every recorded state — jump straight to any of them, backward or forward, instead of walking Ctrl+Z one group at a time."
+                                        >
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 gap-1.5 text-xs"
+                                                onClick={() => {
+                                                    // Open the modal through the shared event the page listens to.
+                                                    window.dispatchEvent(new Event("praxis:open-undo-history"));
+                                                }}
+                                                title="Open the Undo History modal"
+                                            >
+                                                <History className="size-3.5"/>
+                                                Open timeline…
+                                            </Button>
+                                        </SettingRow>
+                                    </section>
+
+                                    {/* ── clipboard history (the Win+V-style copy history) ── */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <ClipboardList className="size-3"/>
+                                            Clipboard
+                                        </h3>
+                                        <SettingRow
+                                            icon={<ClipboardList className="size-3.5"/>}
+                                            label="Clipboard history"
+                                            hint="Record every text you copy (Ctrl+C, copy buttons, copy-as-Markdown…) and paste any past entry from the floating Clipboard History panel (Edit ▸ or Ctrl+Shift+V — the editor stays usable while it is open). Stored in LOCAL STORAGE, text only."
+                                        >
+                                            <Switch
+                                                checked={draft.clipboardHistoryEnabled}
+                                                onCheckedChange={(v) => update("clipboardHistoryEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
+                                            label="Clipboard history size (entries)"
+                                            hint="How many copied entries are kept — the oldest fall off beyond the limit. 1–500, default 50."
+                                        >
+                                            <Input
+                                                type="number"
+                                                min={1}
+                                                max={500}
+                                                step={5}
+                                                value={draft.clipboardHistoryMax}
+                                                onChange={(e) => {
+                                                    const n = parseInt(e.target.value || "50", 10);
+                                                    update("clipboardHistoryMax", Number.isFinite(n) ? Math.max(1, Math.min(500, n)) : 50);
+                                                }}
+                                                className="font-mono text-xs h-8 w-32"
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Ruler className="size-3.5"/>}
+                                            label="Minimum entry size (characters)"
+                                            hint="Copies shorter than this are not recorded — raise it to keep single-character copies (a stray Ctrl+C on one letter) out of the history. 1–100, default 1 (record everything)."
+                                        >
+                                            <Input
+                                                type="number"
+                                                min={1}
+                                                max={100}
+                                                step={1}
+                                                value={draft.clipboardHistoryMinChars}
+                                                onChange={(e) => {
+                                                    const n = parseInt(e.target.value || "1", 10);
+                                                    update("clipboardHistoryMinChars", Number.isFinite(n) ? Math.max(1, Math.min(100, n)) : 1);
+                                                }}
+                                                className="font-mono text-xs h-8 w-32"
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<ArrowUpDown className="size-3.5"/>}
+                                            label="Duplicate copies"
+                                            hint="Move to top (the Windows Win+V behavior): re-copying a stored text moves its entry back to the top. Keep position: the entry stays where it is (only its timestamp refreshes), so the order stays stable while you re-paste snippets."
+                                        >
+                                            <Select
+                                                value={draft.clipboardHistoryDedupe ?? "top"}
+                                                onValueChange={(v) => update("clipboardHistoryDedupe", v as "top" | "keep")}
+                                            >
+                                                <SelectTrigger className="h-8 w-52 text-xs">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="top" className="text-xs">Move to top (Win+V style)</SelectItem>
+                                                    <SelectItem value="keep" className="text-xs">Keep position (stable order)</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<AlignLeft className="size-3.5"/>}
+                                            label="Row preview length (characters)"
+                                            hint="The one-line preview each Clipboard History row shows before the &quot;…&quot; ellipsis. 40–400, default 160."
+                                        >
+                                            <Input
+                                                type="number"
+                                                min={40}
+                                                max={400}
+                                                step={20}
+                                                value={draft.clipboardHistoryPreview}
+                                                onChange={(e) => {
+                                                    const n = parseInt(e.target.value || "160", 10);
+                                                    update("clipboardHistoryPreview", Number.isFinite(n) ? Math.max(40, Math.min(400, n)) : 160);
+                                                }}
+                                                className="font-mono text-xs h-8 w-32"
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<MousePointerClick className="size-3.5"/>}
+                                            label="Record tool-button copies"
+                                            hint="While ON (default) every copy is recorded — user selections (Ctrl+C) AND the programmatic copy buttons (copy path, copy output, copy-as-Markdown…). OFF records only YOUR selections, so tool buttons never clutter the list."
+                                        >
+                                            <Switch
+                                                checked={draft.clipboardRecordAppCopies}
+                                                onCheckedChange={(v) => update("clipboardRecordAppCopies", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Trash2 className="size-3.5"/>}
+                                            label="Clear clipboard history"
+                                            hint="Remove every stored entry now (the file itself, and everything on your SYSTEM clipboard, is untouched)."
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs hover:text-red-500"
+                                                    onClick={() => {
+                                                        // Wipe the store through the shared module.
+                                                        ClearClipboardHistory();
+                                                    }}
+                                                    title="Remove every stored clipboard entry"
+                                                >
+                                                    <Trash2 className="size-3.5"/>
+                                                    Clear now
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs"
+                                                    onClick={() => {
+                                                        // Open the floating panel through the shared event.
+                                                        window.dispatchEvent(new CustomEvent("praxis:open-clipboard-history"));
+                                                    }}
+                                                    title="Open the floating Clipboard History panel"
+                                                >
+                                                    <ClipboardList className="size-3.5"/>
+                                                    Open panel…
+                                                </Button>
+                                            </div>
                                         </SettingRow>
                                     </section>
                                 </TabsContent>
@@ -6823,7 +7251,7 @@ survives even if the dialog is dismissed with Escape. */}
                                         <SettingRow
                                             icon={<Code2 className="size-3.5"/>}
                                             label="Syntax highlighting"
-                                            hint="When on, syntax highlighting runs in a REAL tokenization Worker (src/lib/highlight-worker.ts) — the whole file is tokenized off the main thread and the painted output is pixel-identical to the classic path; long files never freeze the tab. When off (or if the worker is unavailable), Prism runs on the main thread as the fallback."
+                                            hint="When on, syntax highlighting runs in a REAL tokenization Worker (src/lib/highlight-worker.ts) — the whole file is tokenized off the main thread, every code view (the Python editor AND the multi-language viewer's CSS/HTML/JS/… source views, edit mode AND view mode) paints worker tokens, and the painted output is pixel-identical to the classic path; long files never freeze the tab and view↔edit switches stay instant. When off (or if the worker is unavailable), Prism runs on the main thread as the fallback."
                                         >
                                             <Switch
                                                 checked={draft.webWorkerHighlighting}

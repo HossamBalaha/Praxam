@@ -217,7 +217,7 @@ export const CITATION_HREF_PREFIX = "#praxis-cite/";
  * insensitive ("UTILS.PY:42" matches).
  */
 const CITATION_RE =
-    /((?:[A-Za-z0-9_.\-]+(?: [A-Za-z0-9_.\-]+)?\/)*[A-Za-z0-9_\-]+\.[A-Za-z][A-Za-z0-9]{0,7}):(\d{1,6})(?!\d)/g;
+    /((?:[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)?\/)*[A-Za-z0-9_-]+\.[A-Za-z][A-Za-z0-9]{0,7}):(\d{1,6})(?!\d)/g;
 
 /**
  * Ranges of the markdown source that are CODE (fenced blocks and inline

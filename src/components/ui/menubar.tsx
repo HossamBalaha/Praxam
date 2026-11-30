@@ -5,6 +5,63 @@ import * as MenubarPrimitive from "@radix-ui/react-menubar"
 import {CheckIcon, ChevronRightIcon, CircleIcon} from "lucide-react"
 
 import {cn} from "@/lib/utils"
+import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip"
+
+/** Styled tooltip bridge for menu items — the item's `title` string
+ * renders as a fast (250 ms) app-styled tooltip instead of the
+ * browser's slow native one, and it appears for DISABLED items too:
+ * Radix disables pointer events on data-disabled items (their own
+ * className ships `data-[disabled]:pointer-events-none`), so neither a
+ * native title tooltip nor a bare hover handler ever fires there —
+ * the tooltip explaining WHY an item is gated was invisible exactly
+ * where it matters. The wrapper span re-enables pointer events for
+ * ITSELF only (hover bubbles from the child and focus-in reaches it
+ * from the focused item, so keyboard navigation shows the tooltip
+ * too), while the item inside stays non-interactive: clicks still do
+ * nothing and Radix still blocks selection. Enabled items show the
+ * same styled tooltip — one consistent, always-visible system. */
+function MenuTip({
+    tip,
+    side = "right",
+    children,
+}: {
+    tip: string
+    side?: "top" | "right" | "bottom" | "left"
+    children: React.ReactElement
+}) {
+    return (
+        <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>
+                <span data-slot="menu-tip" className="pointer-events-auto block">
+                    {children}
+                </span>
+            </TooltipTrigger>
+            <TooltipContent
+                side={side}
+                sideOffset={6}
+                className="max-w-[300px] text-xs leading-relaxed"
+            >
+                {tip}
+            </TooltipContent>
+        </Tooltip>
+    )
+}
+
+/** Render `node` untouched, or bridged into a styled tooltip when a
+ * `title` was supplied — shared by every menu item shape below so the
+ * bridge is one behavior, not five copies. */
+function withMenuTip(
+    title: string | undefined,
+    node: React.ReactElement,
+    side: "top" | "right" | "bottom" | "left"
+) {
+    if (!title) return node
+    return (
+        <MenuTip tip={title} side={side}>
+            {node}
+        </MenuTip>
+    )
+}
 
 function Menubar({
                      className,
@@ -50,9 +107,16 @@ function MenubarRadioGroup({
 
 function MenubarTrigger({
                             className,
+                            title,
                             ...props
-                        }: React.ComponentProps<typeof MenubarPrimitive.Trigger>) {
-    return (
+                        }: React.ComponentProps<typeof MenubarPrimitive.Trigger> & {
+    title?: string
+}) {
+    // `title` is intercepted (never reaches the DOM) and bridged into the
+    // styled tooltip — the native tooltip would double-render next to
+    // the styled one on these always-enabled bar triggers.
+    return withMenuTip(
+        title,
         <MenubarPrimitive.Trigger
             data-slot="menubar-trigger"
             className={cn(
@@ -60,7 +124,8 @@ function MenubarTrigger({
                 className
             )}
             {...props}
-        />
+        />,
+        "bottom"
     )
 }
 
@@ -92,12 +157,18 @@ function MenubarItem({
                          className,
                          inset,
                          variant = "default",
+                         title,
                          ...props
                      }: React.ComponentProps<typeof MenubarPrimitive.Item> & {
     inset?: boolean
     variant?: "default" | "destructive"
+    title?: string
 }) {
-    return (
+    // `title` is intercepted and bridged into the styled tooltip — the
+    // native attribute never fires on disabled items anyway (pointer
+    // events are off), and on enabled ones it would double-render.
+    return withMenuTip(
+        title,
         <MenubarPrimitive.Item
             data-slot="menubar-item"
             data-inset={inset}
@@ -107,7 +178,8 @@ function MenubarItem({
                 className
             )}
             {...props}
-        />
+        />,
+        "right"
     )
 }
 
@@ -115,9 +187,14 @@ function MenubarCheckboxItem({
                                  className,
                                  children,
                                  checked,
+                                 title,
                                  ...props
-                             }: React.ComponentProps<typeof MenubarPrimitive.CheckboxItem>) {
-    return (
+                             }: React.ComponentProps<typeof MenubarPrimitive.CheckboxItem> & {
+    title?: string
+}) {
+    // `title` bridged into the styled tooltip (see MenubarItem).
+    return withMenuTip(
+        title,
         <MenubarPrimitive.CheckboxItem
             data-slot="menubar-checkbox-item"
             className={cn(
@@ -133,7 +210,8 @@ function MenubarCheckboxItem({
         </MenubarPrimitive.ItemIndicator>
       </span>
             {children}
-        </MenubarPrimitive.CheckboxItem>
+        </MenubarPrimitive.CheckboxItem>,
+        "right"
     )
 }
 
@@ -220,11 +298,15 @@ function MenubarSubTrigger({
                                className,
                                inset,
                                children,
+                               title,
                                ...props
                            }: React.ComponentProps<typeof MenubarPrimitive.SubTrigger> & {
     inset?: boolean
+    title?: string
 }) {
-    return (
+    // `title` bridged into the styled tooltip (see MenubarItem).
+    return withMenuTip(
+        title,
         <MenubarPrimitive.SubTrigger
             data-slot="menubar-sub-trigger"
             data-inset={inset}
@@ -236,7 +318,8 @@ function MenubarSubTrigger({
         >
             {children}
             <ChevronRightIcon className="ml-auto h-4 w-4"/>
-        </MenubarPrimitive.SubTrigger>
+        </MenubarPrimitive.SubTrigger>,
+        "right"
     )
 }
 

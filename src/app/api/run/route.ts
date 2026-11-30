@@ -634,8 +634,6 @@ export async function POST(request: NextRequest) {
         argv.push(...body.args);
     }
     const started = Date.now();
-    let stdoutBuf = "";
-    let stderrBuf = "";
     let truncated = false;
     let killed = false;
 
@@ -866,12 +864,10 @@ export async function POST(request: NextRequest) {
                     flushTimer = null;
                     if (pendingStdout) {
                         send({type: "stdout", text: pendingStdout});
-                        stdoutBuf += pendingStdout;
                         pendingStdout = "";
                     }
                     if (pendingStderr) {
                         send({type: "stderr", text: pendingStderr});
-                        stderrBuf += pendingStderr;
                         pendingStderr = "";
                     }
                 }, STOP_CHECK_MS);
@@ -955,12 +951,10 @@ export async function POST(request: NextRequest) {
                 // Final flush.
                 if (pendingStdout) {
                     send({type: "stdout", text: pendingStdout});
-                    stdoutBuf += pendingStdout;
                     pendingStdout = "";
                 }
                 if (pendingStderr) {
                     send({type: "stderr", text: pendingStderr});
-                    stderrBuf += pendingStderr;
                     pendingStderr = "";
                 }
 

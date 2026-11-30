@@ -1,0 +1,16 @@
+# Citation File Format (CFF 1.2.0) — the YAML-based citation metadata the IDE
+# opens, edits, highlights and formats exactly like .yaml files.
+cff-version: 1.2.0
+message: "If you use Praxis in your work, please cite it."
+title: "Praxis — the polyglot browser IDE"
+type: software
+authors:
+  - given-names: "Praxis"
+    family-names: "Examples"
+version: 0.2.0
+date-released: "2026-11-29"
+repository-code: "https://example.com/praxis"
+keywords:
+  - ide
+  - python
+  - browser

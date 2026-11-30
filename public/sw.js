@@ -48,6 +48,22 @@
 const CACHE = "praxis-shell";
 const APP_SHELL = ["/", "/manifest.json", "/logo.svg"];
 
+/* ── worker freshness ────────────────────────────────────────────────
+ * The highlight worker is the ONE same-origin static asset whose NAME
+ * never changes while its CONTENT is regenerated on every build. The
+ * generic cache-first static strategy below is built for content-hashed
+ * /_next/static URLs — applied to /highlight-worker.js it froze the
+ * FIRST copy the browser ever fetched and replayed it forever, so a
+ * profile that once ran an older build kept tokenizing with the OLD
+ * grammar registry while the app shell ran the NEW code: the CSS
+ * inside HTML <style> blocks stayed uncolored in view AND edit mode,
+ * flashed in while typing (the sync main-thread tokenizer ships with
+ * the fresh app chunk) and vanished again at the worker's pause
+ * refresh. The worker therefore gets its OWN network-first strategy
+ * (fresh when online, last good copy replayed only offline) and every
+ * stale copy is purged from all caches on activation. */
+const WORKER_URL_PATH = "/highlight-worker.js";
+
 /* ── D16: runtime cache for recently-opened file content ─────────── */
 const FILES_CACHE = "praxis-files-v1";
 const FILES_CACHE_MAX_ENTRIES = 120;
@@ -80,7 +96,13 @@ self.addEventListener("activate", (event) => {
         // included — is stale and gets deleted.
         keys.filter((k) => k !== CACHE && k !== FILES_CACHE).map((k) => caches.delete(k))
       )
-    ).then(() => self.clients.claim())
+    )
+    // Purge every cached copy of the highlight worker — it is the one
+    // stable-named asset whose content changes per build, and a copy
+    // cached by an older strategy would keep serving the OLD grammar
+    // registry (see the worker-freshness note above).
+    .then(() => purgeWorkerEntries())
+    .then(() => self.clients.claim())
   );
 });
 
@@ -115,6 +137,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // ── worker freshness: the highlight worker is rebuilt every release
+  // under the same URL, so it must NEVER be answered cache-first — a
+  // stale copy tokenizes with an outdated grammar set while the app
+  // chunk runs the new code. Network-first, cache fallback offline,
+  // and the fresh response re-stores into the shell cache.
+  if (url.pathname === WORKER_URL_PATH) {
+    event.respondWith(workerResponse(request));
+    return;
+  }
+
   // Document navigations: network-first, offline falls back to the
   // cached app shell (a legitimate offline fallback for a PWA).
   if (request.mode === "navigate") {
@@ -136,6 +168,9 @@ self.addEventListener("fetch", (event) => {
   // cache-first, network fallback. A failed static fetch returns a
   // clean 503 instead of the HTML shell (the old fallback handed HTML
   // to a <script>/<img> consumer with a bogus 200).
+  // NOTE: the highlight worker is EXCLUDED from this strategy (see
+  // the worker-freshness branch above) — its name is stable while its
+  // content changes every build.
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
@@ -185,6 +220,57 @@ function forbidsCaching(response) {
     .toLowerCase()
     .includes("no-store");
 }
+
+/* ── worker freshness helpers ─────────────────────────────────────── */
+
+/** Delete every cached response for the highlight worker from EVERY
+ *  cache — the shell cache entry an older strategy stored included.
+ *  Runs at activation, so the first worker fetch of the new app load
+ *  always goes to the network. */
+async function purgeWorkerEntries() {
+  try {
+    const names = await caches.keys();
+    for (const name of names) {
+      const cache = await caches.open(name);
+      const requests = await cache.keys();
+      for (const request of requests) {
+        try {
+          if (new URL(request.url).pathname === WORKER_URL_PATH) {
+            await cache.delete(request);
+          }
+        } catch {
+          // A malformed stored URL is simply skipped.
+        }
+      }
+    }
+  } catch {
+    // Cache Storage unavailable (private mode, old engine) — the
+    // network-first fetch strategy still guarantees freshness online.
+  }
+}
+
+/** Network-first for the highlight worker: the live server response
+ *  always wins (and re-stores over the stale entry); only a network
+ *  FAILURE replays the last good copy — offline the worker still runs,
+ *  just from the moment it was last online. */
+async function workerResponse(request) {
+  try {
+    const response = await fetch(request);
+    if (response && response.status === 200 && response.type === "basic") {
+      const copy = response.clone();
+      caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+    }
+    return response;
+  } catch {
+    const cached = await caches.open(CACHE).then((cache) => cache.match(request));
+    if (cached) return cached;
+    // Nothing cached and no network — a clean 503 rather than a
+    // hanging worker constructor (the app falls back to the
+    // main-thread tokenizer).
+    return new Response("Offline", {status: 503, statusText: "Offline"});
+  }
+}
+
 
 /** Network-first with offline fallback for /api/code + /api/file. */
 async function fileContentResponse(request) {

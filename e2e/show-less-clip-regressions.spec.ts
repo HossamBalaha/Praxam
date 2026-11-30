@@ -108,7 +108,7 @@ async function loadApp(page: Page): Promise<void> {
       /* Storage blocked — the overlay treats that as done anyway. */
     }
   });
-  await page.goto("/", { timeout: 60_000 });
+  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -348,7 +348,9 @@ test.describe.serial("Round 3 — regression verification", () => {
     // menubar triggers can swallow the first click while the deferred
     // header is still settling, so verify the item is actually open
     // before clicking it, retrying the trigger a couple of times.
-    const toolsTrigger = page.locator("[role=\"menuitem\"][title^=\"Tools menu\"]");
+    // (Located by the accessible NAME — the trigger's `title` is now
+    // bridged into the styled tooltip and never reaches the DOM.)
+    const toolsTrigger = page.getByRole("menuitem", { name: /^Tools$/ }).first();
     const apiItem = page.getByRole("menuitem", { name: /API Client \(\.http\)/ });
     for (let attempt = 0; attempt < 3; attempt++) {
       await toolsTrigger.hover();

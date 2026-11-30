@@ -23,7 +23,13 @@ import {
 // bundles every registered language — several hundred KB off the
 // first load. Imported as SyntaxHighlighter so all call sites are
 // unchanged.
-import {SyntaxHighlighter} from "@/lib/highlighter";
+// (The main-thread SyntaxHighlighter is no longer imported directly —
+// view mode renders through WorkerOrPlainHighlightBlock and the edit
+// backdrop is the keep-color EditHighlightBackdrop, which carries its
+// own main-thread fallback.)
+import {EditorUndoHistory, type EditorUndoSnapshot} from "@/lib/editor-undo";
+import {RegisterUndoHistoryApi} from "@/lib/UndoHistoryRegistry";
+import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 // REAL worker tokenization — renders serialized Prism tokens through
 // the identical span pipeline (see the highlight-worker header).
 import {WorkerOrPlainHighlightBlock} from "@/components/worker-highlight";
@@ -133,6 +139,7 @@ import {
 } from "@/layout/code-overlay-engine";
 import {
     centeredTextareaScrollTop,
+    commentContinuationPrefix,
     convertIdentifierCase,
     deleteLinesBlock,
     duplicateLinesBlock,
@@ -200,11 +207,10 @@ const AI_COMPLETION_SUFFIX_CAP = 2000;
  *  freezing the tab by rendering tens of thousands of DOM nodes. */
 const MAX_RENDER_LINES = 5000;
 
-/** how long after the last keystroke the edit-mode
- *  backdrop stays in "hot" (plain-text) mode before Prism re-renders.
- *  150ms keeps up with normal typing rhythm — colors return on the
- *  natural micro-pauses between words. */
-const EDIT_HIGHLIGHT_HOT_MS = 150;
+/** (flicker fix) the typing hot-window constant is GONE — the
+ *  EditHighlightBackdrop refreshes its worker tokens on the same
+ *  natural typing pause, but keeps every unchanged line COLORED while
+ *  typing instead of flashing the whole file monochrome. */
 
 /** above this many characters the edit-mode backdrop
  *  NEVER uses Prism — even a single paused re-highlight of a file this
@@ -360,6 +366,25 @@ function buildRainbowOverlay(src: string): React.ReactNode[] | null {
  * paint until they scroll near, so a fully mounted long file scrolls
  * without paying for rows far outside the viewport. */
 
+/* ─── built-in Tab-expansion snippets ────────────────────
+ * Triggers typed immediately before pressing Tab. Merged UNDER the
+ * user's /api/snippets library (user snippets win on collision).
+ * Module-scope constant: a stable reference so the snippetMap memo
+ * inside the component stays valid across renders. */
+const BUILTIN_TAB_SNIPPETS: Record<string, string> = {
+    def: "def functionName(args):\n    \"\"\"TODO: describe.\"\"\"\n    pass\n",
+    class: "class ClassName:\n    \"\"\"TODO: describe.\"\"\"\n\n    def __init__(self):\n        pass\n",
+    main: "if __name__ == \"__main__\":\n    main()\n",
+    ifmain: "if __name__ == \"__main__\":\n    main()\n",
+    try: "try:\n    ...\nexcept Exception as e:\n    print(f\"error: {e}\")\n",
+    with: "with open(\"file.txt\", encoding=\"utf-8\") as f:\n    text = f.read()\n",
+    dataclass: "from dataclasses import dataclass\n\n@dataclass\nclass Config:\n    name: str\n    value: float = 0.0\n",
+    test: "def test_something():\n    assert True\n",
+    plot: "import matplotlib.pyplot as plt\n\nfig, ax = plt.subplots()\nax.plot(x, y)\nplt.show()\n",
+    todo: "# TODO: \n",
+    fixme: "# FIXME: \n"
+};
+
 /* PERF: React.memo — the parent page re-renders on every app-level
  * state change (settings dialog, sidebar toggle, run ticks…); the
  * editor is a 390KB component and must not re-render unless its own
@@ -484,18 +509,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     );
     const [saving, setSaving] = React.useState(false);
     // ─── edit-mode typing performance ──────────────────
-    // Root cause of "writing is too slow in the edit mode like it is
-    // lagging": the syntax-highlighted backdrop (react-syntax-highlighter
-    // / Prism) re-tokenized and re-rendered the ENTIRE file on EVERY
-    // keystroke — measured at 8–15 s per keystroke on a 146 KB file
-    // (hundreds of thousands of React elements). Fix: while the user is
-    // actively typing (within `EDIT_HIGHLIGHT_HOT_MS` of the last
-    // keystroke) the backdrop is a plain <pre> (a single text node —
-    // cheap), and Prism re-renders only after the pause. Files above
-    // `EDIT_PLAIN_MAX_CHARS` never use Prism in edit mode at all (the
-    // pause-render itself would freeze the UI for seconds).
-    const [highlightHot, setHighlightHot] = React.useState(false);
-    const highlightHotTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    // flicker fix: the backdrop used to swap to a monochrome
+    // <pre> for the WHOLE file while typing (the "flickers to black
+    // then the color comes back" report). It is now the incremental
+    // keep-color EditHighlightBackdrop: the worker tokenizes off the
+    // main thread, unchanged lines keep their colored spans and only
+    // the edited lines render plain until fresh tokens arrive (see
+    // code-viewer-edit-backdrop.tsx). Files above
+    // `EDIT_PLAIN_MAX_CHARS` never use Prism in edit mode at all.
     const [localCodeTheme, setLocalCodeTheme] = React.useState<string>("follow");
     const [mounted, setMounted] = React.useState(false);
     const [showThemePicker, setShowThemePicker] = React.useState(false);
@@ -606,30 +627,74 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // but every STRUCTURED edit (Enter auto-indent, Tab, auto-pair,
     // Format Document, paste-via-menu, replace-all…) rewrote
     // textarea.value programmatically — and a programmatic value write
-    // CLEARS the native undo transaction queue. After the first Enter,
-    // Ctrl+Z did nothing
-    // editor"). We now keep our own snapshot stack: every content change
-    // pushes the PREVIOUS {content, selection} (typing bursts coalesce
-    // into one entry), and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y walk it.
-    interface UndoSnapshot {
-        content: string;
-        selStart: number;
-        selEnd: number;
-    }
+    // CLEARS the native undo transaction queue. "multiple
+    // CTRL+Z hallucinates" round: the raw snapshot arrays moved into
+    // the SHARED EditorUndoHistory engine (lib/editor-undo.ts) used by
+    // BOTH editors — one unit-tested, provably SEQUENCED policy: every
+    // entry is numbered, typing bursts coalesce into one group,
+    // structural edits start AND close a group, programmatic rewrites
+    // (format / AI edit / completion / spell replace) are their own
+    // group that clears the redo stack (a redo from an abandoned
+    // timeline was the "returns things from old history" report), and
+    // the keystroke AFTER such a rewrite starts a fresh group (the
+    // hand-rolled stacks left the coalescing window open and silently
+    // merged that boundary away — "places returned things in wrong
+    // places").
+    // (the snapshot shape itself is EditorUndoSnapshot in lib/editor-undo.ts)
 
-    const undoStackRef = React.useRef<UndoSnapshot[]>([]);
-    const redoStackRef = React.useRef<UndoSnapshot[]>([]);
-    /** Suppresses snapshot pushes while an undo/redo itself rewrites the
-     *  buffer (otherwise undoing would push the undone state again). */
+    const undoHistoryRef = React.useRef<EditorUndoHistory>(new EditorUndoHistory());
+    /** Suppresses engine recording while an undo/redo itself rewrites the
+     *  buffer (otherwise undoing would record the undone state again). */
     const undoSuspendRef = React.useRef(false);
-    /** Timestamp of the last pushed snapshot — typing bursts within
-     *  UNDO_COALESCE_MS merge into a single undo step. */
-    const lastEditAtRef = React.useRef(0);
-    /** The last NON-coalescible edit size — used to keep structural
-     *  edits (newline, format, paste) as separate undo steps even when
-     *  they happen right after typing. */
-    const UNDO_COALESCE_MS = 600;
-    const UNDO_STACK_MAX = 300;
+    /** UNDO-HISTORY MODE (Edit ▸ "Praxis-Managed Undo History"):
+     *  true (default) = the engine owns Ctrl+Z — the native textarea
+     *  queue dies on the first programmatic value write (Enter
+     *  auto-indent, Tab, auto-pair, Format…), so it can never be
+     *  trusted in an IDE editor. false = the user explicitly asked for
+     *  the browser's DEFAULT undo behavior: the keydown interception
+     *  and the beforeinput native-undo seal stand down entirely. */
+    const undoManagedRef = React.useRef(true);
+    React.useEffect(() => {
+        const readUndoMode = () => {
+            try {
+                undoManagedRef.current = (loadSettings().editorUndoHistory ?? "managed") === "managed";
+            } catch {
+                undoManagedRef.current = true;
+            }
+        };
+        readUndoMode();
+        window.addEventListener("praxis:settings-saved", readUndoMode);
+        return () => window.removeEventListener("praxis:settings-saved", readUndoMode);
+    }, []);
+    /* undo CONFIGURATION (Settings → History → Undo): the engine's
+     * GROUPING TIMEOUT (how long consecutive keystrokes merge into one
+     * Ctrl+Z group) and its MAX HISTORY SIZE are user-configurable and
+     * apply LIVE — praxis:settings-saved re-reads both, a shrinking stack
+     * limit evicts the oldest groups on the spot. */
+    React.useEffect(() => {
+        const applyUndoConfig = () => {
+            try {
+                const undoConfig = loadSettings();
+                undoHistoryRef.current.configure({
+                    maxDepth: undoConfig.undoHistoryMax,
+                    coalesceMs: undoConfig.undoGroupingMs,
+                });
+            } catch {
+                /* unreadable settings — the engine defaults stay active. */
+            }
+        };
+        applyUndoConfig();
+        window.addEventListener("praxis:settings-saved", applyUndoConfig);
+        return () => window.removeEventListener("praxis:settings-saved", applyUndoConfig);
+    }, []);
+    /** The caret/selection as it was BEFORE the pending input landed —
+     *  captured on every textarea `beforeinput` (fires while the value
+     *  is still the OLD one). Undo snapshots use THIS, so Ctrl+Z puts
+     *  the caret back exactly where it was when the undone edit group
+     *  STARTED (the old code recorded the post-edit position — one
+     *  character off for every burst, which read as "undo jumps my
+     *  caret around"). */
+    const preEditSelRef = React.useRef<{ start: number; end: number } | null>(null);
     /** the selection as of the last right-click — the Radix
      * context menu moves focus to itself, which can visually clear the
      * textarea's blue selection highlight (and on WebKit clears
@@ -648,9 +713,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      *  where focus + the real selection are restored. */
     const [menuSelection, setMenuSelection] = React.useState<{ start: number; end: number } | null>(null);
     const clearUndoHistory = React.useCallback(() => {
-        undoStackRef.current = [];
-        redoStackRef.current = [];
-        lastEditAtRef.current = 0;
+        undoHistoryRef.current.reset();
     }, []);
     const aiDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const aiRequestSeqRef = React.useRef(0);
@@ -884,19 +947,22 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (editModeRef.current) {
                 const prev = editContentRef.current;
                 const ta = textareaRef.current;
-                undoStackRef.current.push({
-                    content: prev,
-                    selStart: ta ? ta.selectionStart : 0,
-                    selEnd: ta ? ta.selectionEnd : 0
-                });
-                if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-                redoStackRef.current = [];
+                undoHistoryRef.current.pushGroup(
+                    prev,
+                    ta ? ta.selectionStart : 0,
+                    ta ? ta.selectionEnd : 0
+                );
                 undoSuspendRef.current = true;
                 try {
                     handleEditChangeRef.current(next);
                 } finally {
+                    // Re-arm SYNCHRONOUSLY: the old rAF re-arm left a
+                    // ~16 ms window in which a keystroke's snapshot was
+                    // silently dropped (its handleEditChange ran while
+                    // suspended). The caret placement stays on the next
+                    // frame — the buffer is already committed.
+                    undoSuspendRef.current = false;
                     requestAnimationFrame(() => {
-                        undoSuspendRef.current = false;
                         const t = textareaRef.current;
                         if (t) {
                             const at = Math.min(selStart, t.value.length);
@@ -912,15 +978,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             setEditContent(source);
             setEditMode(true);
             clearUndoHistory();
-            undoStackRef.current.push({content: source, selStart: 0, selEnd: 0});
-            if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-            redoStackRef.current = [];
+            undoHistoryRef.current.pushGroup(source, 0, 0);
             undoSuspendRef.current = true;
             try {
                 handleEditChangeRef.current(next);
             } finally {
+                undoSuspendRef.current = false;
                 requestAnimationFrame(() => {
-                    undoSuspendRef.current = false;
                     const t = textareaRef.current;
                     if (t) {
                         const at = Math.min(selStart, t.value.length);
@@ -1101,23 +1165,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             cancelled = true;
         };
     }, []);
-    /* ─── built-in Tab-expansion snippets ────────────────────
-* Triggers typed immediately before pressing Tab. Merged UNDER the
-* user's /api/snippets library (user snippets win on collision). */
-    const BUILTIN_TAB_SNIPPETS: Record<string, string> = {
-        def: "def functionName(args):\n    \"\"\"TODO: describe.\"\"\"\n    pass\n",
-        class: "class ClassName:\n    \"\"\"TODO: describe.\"\"\"\n\n    def __init__(self):\n        pass\n",
-        main: "if __name__ == \"__main__\":\n    main()\n",
-        ifmain: "if __name__ == \"__main__\":\n    main()\n",
-        try: "try:\n    ...\nexcept Exception as e:\n    print(f\"error: {e}\")\n",
-        with: "with open(\"file.txt\", encoding=\"utf-8\") as f:\n    text = f.read()\n",
-        dataclass: "from dataclasses import dataclass\n\n@dataclass\nclass Config:\n    name: str\n    value: float = 0.0\n",
-        test: "def test_something():\n    assert True\n",
-        plot: "import matplotlib.pyplot as plt\n\nfig, ax = plt.subplots()\nax.plot(x, y)\nplt.show()\n",
-        todo: "# TODO: \n",
-        fixme: "# FIXME: \n"
-    };
-
+    // (BUILTIN_TAB_SNIPPETS is a module-level constant — a stable
+    // reference that never needs to be a reactive dependency here.)
     const snippetMap = React.useMemo(
         () => ({...BUILTIN_TAB_SNIPPETS, ...userSnippets}),
         [userSnippets]
@@ -1573,16 +1622,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (patched) next = patched;
         }
         const prev = buf;
-        undoStackRef.current.push({content: prev, selStart: caret, selEnd: caret});
-        if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-        redoStackRef.current = [];
+        undoHistoryRef.current.pushGroup(prev, caret, caret);
         undoSuspendRef.current = true;
         const insertOffset = item.importModule && next !== buf ? next.indexOf(insert, caret) : caret;
         try {
             handleEditChangeRef.current(next);
         } finally {
+            undoSuspendRef.current = false;
             requestAnimationFrame(() => {
-                undoSuspendRef.current = false;
                 const t = textareaRef.current;
                 if (t) {
                     const at = (insertOffset === caret ? caret : insertOffset) + insert.length;
@@ -1613,6 +1660,9 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const [vimCommand, setVimCommand] = React.useState<string | null>(null);
     const vimCommandInputRef = React.useRef<HTMLInputElement | null>(null);
     // Focus the bar the moment it opens (and keep the caret at the end).
+    // (vimBarClosed hoists the old `[vimCommand === null]` dep entry so
+    // the array stays statically checkable.)
+    const vimBarClosed = vimCommand === null;
     React.useEffect(() => {
         if (vimCommand !== null) {
             const el = vimCommandInputRef.current;
@@ -1621,7 +1671,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 el.setSelectionRange(el.value.length, el.value.length);
             }
         }
-    }, [vimCommand === null]);
+    }, [vimBarClosed, vimCommand]);
     const buildVimDoc = React.useCallback((): import("@/lib/vim-mode").VimDoc => ({
         getText: () => editContentRef.current,
         setText: (next: string) => {
@@ -1659,7 +1709,6 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         };
         // A new controller per (file, mode-entry): state resets between
         // files, matching the engine's per-buffer semantics.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [vimMode, editMode, fileName, code, indentWidth, buildVimDoc]);
     // Push the mode/status line to the host (the page footer renders
     // it) whenever the controller state MEANINGFULLY changes — the last
@@ -1742,7 +1791,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         }
         const left = Math.max(8, col * cw + 8);
         setInlineAi({open: true, anchor: {top, left}, sel: start === end ? null : {start, end, text}});
-    }, [fontSize, lines.length]);
+    }, [fontSize, lines.length, EDIT_LINE_HEIGHT]);
     // ── REMOTE OPEN (Explorer ▸ AI ▸ "Edit with AI…") ──────────────
     // A file-level right-click queues a durable request (the page's
     // pending-console-run store) AFTER selecting the file: this
@@ -1780,19 +1829,17 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         const next = current.slice(0, st.start) + replacement + current.slice(st.end);
         const prev = current;
         const ta = textareaRef.current;
-        undoStackRef.current.push({
-            content: prev,
-            selStart: ta ? ta.selectionStart : 0,
-            selEnd: ta ? ta.selectionEnd : 0
-        });
-        if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-        redoStackRef.current = [];
+        undoHistoryRef.current.pushGroup(
+            prev,
+            ta ? ta.selectionStart : 0,
+            ta ? ta.selectionEnd : 0
+        );
         undoSuspendRef.current = true;
         try {
             handleEditChangeRef.current(next);
         } finally {
+            undoSuspendRef.current = false;
             requestAnimationFrame(() => {
-                undoSuspendRef.current = false;
                 const t = textareaRef.current;
                 if (t) {
                     t.focus();
@@ -1837,11 +1884,18 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         return "";
     };
 
+    /** Word under the caret when nothing is selected (shared helper). */
+    const wordAroundCaret = React.useCallback(() => {
+        const ta = textareaRef.current;
+        const src = editContentRef.current;
+        if (!ta || !src) return null;
+        return wordRangeAround(src, ta.selectionStart, ta.selectionEnd);
+    }, []);
     /** Resolve the POSITION (1-based line/col) the LSP gestures act on:
      *  the edit-mode caret word's start; in view mode the last-clicked
      *  cell. Null → the caller runs its text-search fallback (the same
      *  contract resolveCaretSymbol gives the pre-LSP paths). */
-    const resolveCaretPosition = (): { line: number; col: number } | null => {
+    const resolveCaretPosition = React.useCallback((): { line: number; col: number } | null => {
         if (editMode) {
             const target = wordAroundCaret();
             if (!target) return null;
@@ -1851,7 +1905,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         const cell = lastViewClickRef.current;
         if (cell && cell.line >= 1 && cell.line <= lines.length) return {line: cell.line, col: cell.col};
         return null;
-    };
+    }, [editMode, wordAroundCaret, lines.length]);
 
     /** A popup row was clicked — same-file hits jump in place, others
      *  hand off to the page via praxis:open-reference (see
@@ -2004,7 +2058,10 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
 
     /** Quantized auto-indent string for a caret's line (same rules as the
      *  single-caret Enter: copy the line's leading whitespace, one extra
-     *  unit after a colon-terminated header). */
+     *  unit after a colon-terminated header). COMMENT CONTINUATION
+     *  : a line-comment line carries its token onto the new line
+     *  at the same indent (an empty comment exits the run) — the same
+     *  commentContinuationPrefix helper the single-caret path uses. */
     const enterIndentFor = React.useCallback(
         (buf: string, caret: number): string => {
             const lineStart = buf.lastIndexOf("\n", caret - 1) + 1;
@@ -2026,11 +2083,17 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 }
                 units += Math.floor(run / Math.max(1, indentWidth));
             }
+            // A line comment continues at the same indent with its token
+            // (no colon extra level — the ":" sits inside the comment).
+            if (isPythonFile) {
+                const commentPrefix = commentContinuationPrefix(lineText, "#");
+                if (commentPrefix !== null) return indentUnit.repeat(units) + commentPrefix;
+            }
             // One extra level after a block header.
             if (/:\s*(#.*)?$/.test(lineText)) units += 1;
             return indentUnit.repeat(units);
         },
-        [indentUnit, indentWidth]
+        [indentUnit, indentWidth, isPythonFile]
     );
 
     /** Ctrl+D — stack the next occurrence onto the caret set. First
@@ -2125,11 +2188,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         [coverageLines]
     );
     // should the edit-mode backdrop render as plain text?
-    //  - permanently (huge buffer, or highlighting disabled in settings), or
-    // - transiently (highlightHot — the user typed within the last 150ms).
+    //  - permanently (huge buffer, or highlighting disabled in settings).
+    //    Transiently plain NO LONGER EXISTS — the keep-color backdrop
+    //    keeps every unchanged line colored while typing (
+    //    flicker fix).
     const editPlainPermanent =
         !webWorkerHighlighting || editContent.length > EDIT_PLAIN_MAX_CHARS;
-    const editPlainBackdrop = editPlainPermanent || highlightHot;
 
     // ─── Bookmark state ─────────────────────────────────────────────
     // Bookmarks are per-file (identified by folderSlug + fileSlug)
@@ -2551,11 +2615,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
    * mount START (rows past chunk 1) and mount END (all rows) — overlay
    * marks for unmounted rows wait below `mountedRowLimit`. */
     const [mountedRowLimit, setMountedRowLimit] = React.useState<number>(Number.POSITIVE_INFINITY);
+    // (hasFullChunks hoists the old `[!!fullChunks]` dep entry so the
+    // array stays statically checkable.)
+    const hasFullChunks = !!fullChunks;
     React.useEffect(() => {
         // Reset whenever the chunked mode turns off (file switch, collapse,
         // edit mode) — no frontier gating outside progressive mounts.
         if (!fullChunks) setMountedRowLimit(Number.POSITIVE_INFINITY);
-    }, [!!fullChunks]);
+    }, [hasFullChunks, fullChunks]);
 
     // Edit-mode soft-wrap column the measuring effect — the
     // STATE it writes is declared up with the edit metrics (the
@@ -3209,61 +3276,121 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // handleEditChange can call it without a forward-reference.
     const scheduleAiCompletionRef = React.useRef<(ta: HTMLTextAreaElement | null) => void>(() => {
     });
-    // ─── undo/redo over the snapshot stacks ───────────────────
+    // ─── undo/redo over the sequenced engine ───────────────
+    /* The SHARED snapshot restore (Undo History round): the exact
+     * mechanics undoFn / redoFn always used — a DIRECT state write (never
+     * through handleEditChange, so nothing is recorded for the restore),
+     * the SYNCHRONOUS textarea DOM write (React's controlled-value commit
+     * can land a frame later; until it does the DOM holds the pre-restore
+     * text and a keystroke would merge the OLD buffer back — the "XXX
+     * appears again after Ctrl+Z" window), and the stale-guarded caret
+     * placement on the next frame. Extracted so the Undo History modal's
+     * timeline JUMPS restore through the very same path. */
+    const restoreUndoSnapshot = React.useCallback((snap: EditorUndoSnapshot) => {
+        // The pending pre-edit selection must not leak into the restored
+        // group (the engine already closed the coalescing window).
+        preEditSelRef.current = null;
+        // The buffer ref updates synchronously so every programmatic
+        // reader sees the restored text on this very task.
+        editContentRef.current = snap.content;
+        setEditContent(snap.content);
+        // The DOM write happens in the SAME task (see the block comment).
+        const ta = textareaRef.current;
+        if (ta) {
+            if (ta.value !== snap.content) {
+                ta.value = snap.content;
+            }
+            try {
+                ta.setSelectionRange(snap.selStart, snap.selEnd);
+            } catch {
+                /* detached between the pop and the placement */
+            }
+        }
+        // Stale-guarded caret placement — a keystroke that lands before
+        // this frame keeps the user's caret authoritative.
+        requestAnimationFrame(() => {
+            const t = textareaRef.current;
+            if (t && editContentRef.current === snap.content) {
+                t.focus();
+                t.setSelectionRange(snap.selStart, snap.selEnd);
+            }
+        });
+    }, []);
     const undoFn = React.useCallback(() => {
         if (!editModeRef.current) return;
-        const stack = undoStackRef.current;
-        if (stack.length === 0) return;
         const ta = textareaRef.current;
-        const current: UndoSnapshot = {
-            content: editContentRef.current,
-            selStart: ta ? ta.selectionStart : 0,
-            selEnd: ta ? ta.selectionEnd : 0
-        };
-        const snap = stack.pop()!;
-        redoStackRef.current.push(current);
-        undoSuspendRef.current = true;
-        setEditContent(snap.content);
-        // Direct state write — NOT handleEditChange — so the restore itself
-        // never pushes an undo entry. Re-arm the normal path afterwards.
-        requestAnimationFrame(() => {
-            undoSuspendRef.current = false;
-            const t = textareaRef.current;
-            if (t) {
-                t.focus();
-                t.setSelectionRange(
-                    Math.min(snap.selStart, snap.content.length),
-                    Math.min(snap.selEnd, snap.content.length)
-                );
-            }
-        });
-    }, []);
+        const snap = undoHistoryRef.current.popUndo(
+            editContentRef.current,
+            ta ? ta.selectionStart : 0,
+            ta ? ta.selectionEnd : 0
+        );
+        if (!snap) {
+            // Browser-native history mode AND our engine is empty — the
+            // user asked for the default behavior, so hand the action to
+            // it (in managed mode an empty stack is a plain NO-OP).
+            if (!undoManagedRef.current) document.execCommand("undo");
+            return;
+        }
+        // The restore is a DIRECT state write (never through
+        // handleEditChange), so nothing can be recorded for it; the
+        // engine already closed the coalescing window (typing after an
+        // undo is a fresh group).
+        restoreUndoSnapshot(snap);
+    }, [restoreUndoSnapshot]);
     const redoFn = React.useCallback(() => {
         if (!editModeRef.current) return;
-        const stack = redoStackRef.current;
-        if (stack.length === 0) return;
         const ta = textareaRef.current;
-        const current: UndoSnapshot = {
-            content: editContentRef.current,
-            selStart: ta ? ta.selectionStart : 0,
-            selEnd: ta ? ta.selectionEnd : 0
-        };
-        const snap = stack.pop()!;
-        undoStackRef.current.push(current);
-        undoSuspendRef.current = true;
-        setEditContent(snap.content);
-        requestAnimationFrame(() => {
-            undoSuspendRef.current = false;
-            const t = textareaRef.current;
-            if (t) {
-                t.focus();
-                t.setSelectionRange(
-                    Math.min(snap.selStart, snap.content.length),
-                    Math.min(snap.selEnd, snap.content.length)
-                );
-            }
+        const snap = undoHistoryRef.current.popRedo(
+            editContentRef.current,
+            ta ? ta.selectionStart : 0,
+            ta ? ta.selectionEnd : 0
+        );
+        if (!snap) {
+            if (!undoManagedRef.current) document.execCommand("redo");
+            return;
+        }
+        // Same DIRECT-state-write restore as undoFn (never recorded).
+        restoreUndoSnapshot(snap);
+    }, [restoreUndoSnapshot]);
+    /* Undo History modal: this editor registers its live undo API
+     * with the shared registry while it is the ACTIVE editor (the
+     * page-level modal reads it; the FileViewer registers its own when a
+     * non-Python file is active). The API functions read live refs, so
+     * one registration per file stays fresh across every edit. */
+    React.useEffect(() => {
+        const unregister = RegisterUndoHistoryApi({
+            getHistory: () => {
+                // No history outside edit mode (view mode has no buffer).
+                if (!editModeRef.current) return null;
+                return undoHistoryRef.current.getHistoryView(editContentRef.current);
+            },
+            jumpTo: (seq, stack) => {
+                // A jump only works on the live edit buffer.
+                if (!editModeRef.current) return false;
+                const ta = textareaRef.current;
+                const snap =
+                    stack === "undo"
+                        ? undoHistoryRef.current.jumpUndoTo(
+                            seq,
+                            editContentRef.current,
+                            ta ? ta.selectionStart : 0,
+                            ta ? ta.selectionEnd : 0
+                        )
+                        : undoHistoryRef.current.jumpRedoTo(
+                            seq,
+                            editContentRef.current,
+                            ta ? ta.selectionStart : 0,
+                            ta ? ta.selectionEnd : 0
+                        );
+                if (!snap) return false;
+                // The SAME restore mechanics as Ctrl+Z / Ctrl+Shift+Z.
+                restoreUndoSnapshot(snap);
+                return true;
+            },
+            fileName: () => fileName,
         });
-    }, []);
+        return unregister;
+    }, [fileName, restoreUndoSnapshot]);
     // ref mirror so handleEditChange (stable identity)
     // can end the tabstop session on any real edit without depending
     // on the state value.
@@ -3278,53 +3405,60 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // moves; any CONTENT change (typing, paste, undo…) ends it — the
         // ranges are offsets into the old buffer and would drift.
         if (activeTabstopsRef.current) setActiveTabstops(null);
-        // ─── push the PREVIOUS buffer onto the undo stack ────
-        // Typing bursts (small deltas within UNDO_COALESCE_MS) coalesce
-        // into one entry; structural edits (newline, format, paste,
-        // replace) always start a fresh entry so one Ctrl+Z reverts them
-        // as a unit.
+        // ─── record the PREVIOUS buffer on the engine ──────
+        // The EditorUndoHistory engine owns the whole policy: typing
+        // bursts coalesce into one group, structural edits start AND
+        // close a group, any fresh group clears the redo stack. The
+        // beforeinput-captured PRE-edit selection is passed in so undo
+        // restores the caret to where the group STARTED; a programmatic
+        // edit without its own beforeinput falls back to the live
+        // selection.
         if (!undoSuspendRef.current) {
             const prev = editContentRef.current;
             const ta = textareaRef.current;
-            const now = Date.now();
-            const delta = Math.abs(newContent.length - prev.length);
-            // Line-count change (Enter, paste-with-newlines, format…) always
-            // starts a fresh undo entry — never coalesced into a typing burst.
-            const lineCountChanged =
-                newContent.split("\n").length !== prev.split("\n").length;
-            const coalesce =
-                now - lastEditAtRef.current < UNDO_COALESCE_MS &&
-                delta <= 2 &&
-                !lineCountChanged &&
-                undoStackRef.current.length > 0;
-            if (!coalesce) {
-                undoStackRef.current.push({
-                    content: prev,
-                    selStart: ta ? ta.selectionStart : 0,
-                    selEnd: ta ? ta.selectionEnd : 0
-                });
-                if (undoStackRef.current.length > UNDO_STACK_MAX) {
-                    undoStackRef.current.shift();
-                }
-            }
-            redoStackRef.current = [];
-            lastEditAtRef.current = now;
+            const pre = preEditSelRef.current;
+            undoHistoryRef.current.noteChange(
+                prev,
+                newContent,
+                pre ? pre.start : ta ? ta.selectionStart : 0,
+                pre ? pre.end : ta ? ta.selectionEnd : 0
+            );
+            // The captured selection is consumed by THIS change — a later
+            // edit without its own beforeinput (programmatic paths) must
+            // fall back to the live selection, not reuse a stale capture.
+            preEditSelRef.current = null;
         }
+        // Sync the buffer ref SYNCHRONOUSLY: the effect mirror below can
+        // lag a commit behind fast typing (passive effects flush at the
+        // next discrete event), and every programmatic edit path reads
+        // this ref / the live ta.value to compute inserts — a stale
+        // value here is how "press Enter at the end of the code and part
+        // of the code goes on the next line" happened.
+        editContentRef.current = newContent;
         setEditContent(newContent);
-        // typing hot-window — swap the Prism backdrop for a
-        // plain <pre> while the user is actively typing. setHighlightHot(true)
-        // is a no-op re-render when already hot (React bails on same value).
-        if (highlightHotTimerRef.current) clearTimeout(highlightHotTimerRef.current);
-        if (newContent.length <= EDIT_PLAIN_MAX_CHARS) {
-            setHighlightHot(true);
-            highlightHotTimerRef.current = setTimeout(() => {
-                highlightHotTimerRef.current = null;
-                setHighlightHot(false);
-            }, EDIT_HIGHLIGHT_HOT_MS);
-        } else {
-            // Huge buffer — plain backdrop permanently; no timer churn.
-            setHighlightHot(false);
+        // remaining-issues round — the STALE-DOM SEAL. A
+        // CONTROLLED textarea only re-syncs its DOM value when React
+        // COMMITS, and this page's commits are heavy; every keystroke
+        // that lands inside that window inserts into the PRE-rewrite
+        // DOM text, and the browser's own onChange then reports the
+        // OLD buffer + the new character — silently resurrecting
+        // programmatic rewrites (undo restores, spell replaces,
+        // completion accepts, AI edits) the user just made or just
+        // reverted ("i added XXX, hit Ctrl+Z, typed elsewhere, hit
+        // Ctrl+Z again — XXX was back"). Gluing the DOM value to the
+        // buffer IN THE SAME TASK closes the window everywhere at
+        // once: onChange-driven calls are already equal (a no-op),
+        // programmatic ones become visible immediately, and React's
+        // later commit re-writes the same value (no flicker).
+        const liveTa = textareaRef.current;
+        if (liveTa && liveTa.value !== newContent) {
+            liveTa.value = newContent;
         }
+        // flicker fix: the typing hot-window machinery is GONE —
+        // the EditHighlightBackdrop debounces its own worker refresh on
+        // the typing pause, so a keystroke no longer swaps the whole
+        // backdrop to a monochrome <pre> (the "flickers to black"
+        // report). Nothing else to do here.
         if (autoSaveDelayMs > 0 && onSaveEdit) {
             if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
             autoSaveTimerRef.current = setTimeout(() => {
@@ -3352,7 +3486,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // The offline Python completion popup tracks the caret too.
             schedulePyCompletion();
         });
-    }, [autoSaveDelayMs, onSaveEdit, code, folderSlug, fileSlug]);
+    }, [autoSaveDelayMs, onSaveEdit, code, folderSlug, fileSlug, schedulePyCompletion]);
 
     /** deterministic Extract function / variable.
      *  Works on the current selection (or the menu's stashed one) in
@@ -3406,19 +3540,9 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         [aiToast, handleEditChange]
     );
 
-    // clear the hot timer on unmount / mode switch so it
-    // can't flip the backdrop after the editor closed.
-    React.useEffect(() => {
-        return () => {
-            if (highlightHotTimerRef.current) clearTimeout(highlightHotTimerRef.current);
-        };
-    }, []);
-    React.useEffect(() => {
-        if (!editMode && highlightHotTimerRef.current) {
-            clearTimeout(highlightHotTimerRef.current);
-            highlightHotTimerRef.current = null;
-        }
-    }, [editMode]);
+    // (The old hot-timer cleanup effects are gone with the hot-window
+    // itself — the EditHighlightBackdrop owns its debounce internally
+    // and unmounts with the editor.)
 
     // Keep the scheduleAiCompletion ref in sync (assigned after the
     // callback is defined below).
@@ -3744,6 +3868,48 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // Stash the current editContent + editMode + folder/file slugs so
     // the imperative methods read fresh values without entering the deps.
     const editContentRef = React.useRef(editContent);
+
+    // ─── caret-race fix ───────────────────────────────────
+    // The Enter / Tab / comment-continuation / undo paths compute a new
+    // caret offset and apply it on the NEXT frame (requestAnimationFrame)
+    // — React has to commit the new value first, so the placement cannot
+    // be synchronous. But if the user types BEFORE that frame lands, the
+    // scheduled offset is one keystroke STALE: applying it yanked the
+    // caret BACKWARD (one before the just-typed character), and every
+    // following character then inserted BEFORE the previous one —
+    // "abcd" typed as "bcda" on fast typing after Enter, and the same
+    // yank after a fast Ctrl+Z (part of the "Ctrl+Z with editing is
+    // not the best" report). The guard: only apply the placement while
+    // the buffer is STILL the exact content it was computed for; the
+    // user's own caret position is authoritative once they typed.
+    const restoreCaretAfterEdit = React.useCallback((pos: number, forContent: string) => {
+        requestAnimationFrame(() => {
+            const ta = textareaRef.current;
+            if (!ta || editContentRef.current !== forContent) return;
+            const clamped = Math.min(Math.max(0, pos), ta.value.length);
+            ta.focus();
+            ta.setSelectionRange(clamped, clamped);
+        });
+    }, []);
+    /* clipboard history: the ClipboardHistoryDialog pastes a past
+     * entry through this event (detail.text) — the insert mirrors the
+     * imperative paste(): splice at the caret through handleEditChange
+     * (recorded as ONE undo group) and restore the caret after it. */
+    React.useEffect(() => {
+        const onClipboardInsert = (e: Event) => {
+            const detail = (e as CustomEvent<{ text?: string }>).detail;
+            const text = detail?.text;
+            if (!text || !editModeRef.current) return;
+            const ta = textareaRef.current;
+            const start = ta ? ta.selectionStart : editContentRef.current.length;
+            const end = ta ? ta.selectionEnd : start;
+            const newContent = editContentRef.current.slice(0, start) + text + editContentRef.current.slice(end);
+            handleEditChangeRef.current(newContent);
+            restoreCaretAfterEdit(start + text.length, newContent);
+        };
+        window.addEventListener("praxis:clipboard-insert", onClipboardInsert);
+        return () => window.removeEventListener("praxis:clipboard-insert", onClipboardInsert);
+    }, [restoreCaretAfterEdit]);
     React.useEffect(() => {
         editContentRef.current = editContent;
     }, [editContent]);
@@ -3821,13 +3987,6 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             ta.focus();
             ta.setSelectionRange(edit.selStart, edit.selEnd);
         });
-    }, []);
-    /** Word under the caret when nothing is selected (shared helper). */
-    const wordAroundCaret = React.useCallback(() => {
-        const ta = textareaRef.current;
-        const src = editContentRef.current;
-        if (!ta || !src) return null;
-        return wordRangeAround(src, ta.selectionStart, ta.selectionEnd);
     }, []);
     /** the LIVE selection while the right-click menu is open.
      * Radix's focus steal collapses the textarea range (the
@@ -3937,7 +4096,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 ta.setSelectionRange(edit.selStart, edit.selEnd);
             });
         },
-        []
+        [effectiveEditRange]
     );
 
     /** the LIVE selection text (empty when the caret is
@@ -3953,7 +4112,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // Fallback: the caret's whole line (matches the Run Selection rule).
         const caret = effective?.start ?? ta.selectionStart;
         return lineTextAt(src, caret);
-    }, []);
+    }, [effectiveEditRange]);
 
     /** Sort the selected lines alphabetically (case-insensitive).
      *  Multi-line selection required — the menu item is disabled
@@ -4100,7 +4259,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             });
         } catch { /* non-fatal */
         }
-    }, []);
+    }, [effectiveEditRange]);
     const changeAllFn = React.useCallback(() => {
         if (!editModeRef.current) return;
         const ta = textareaRef.current;
@@ -4261,16 +4420,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 setEditContent(source);
                 setEditMode(true);
                 clearUndoHistory();
-                undoStackRef.current.push({content: source, selStart: 0, selEnd: 0});
-                if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-                redoStackRef.current = [];
+                undoHistoryRef.current.pushGroup(source, 0, 0);
                 undoSuspendRef.current = true;
                 try {
                     handleEditChangeRef.current(formatted);
                 } finally {
-                    requestAnimationFrame(() => {
-                        undoSuspendRef.current = false;
-                    });
+                    undoSuspendRef.current = false;
                 }
                 // Plan 1d — same immediate re-check for the view→edit format
                 // path (the editor now holds the formatted buffer).
@@ -4306,7 +4461,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 }
             }));
         }
-    }, []);
+    }, [clearUndoHistory]);
     /** Organize Imports — ruff's import-block pass (`ruff check
      *  --select I --fix`) over the LIVE buffer via POST /api/format with
      *  mode:"organize". Same shape as Format Document: edit mode swaps
@@ -4363,16 +4518,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             setEditContent(source);
             setEditMode(true);
             clearUndoHistory();
-            undoStackRef.current.push({content: source, selStart: 0, selEnd: 0});
-            if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-            redoStackRef.current = [];
+            undoHistoryRef.current.pushGroup(source, 0, 0);
             undoSuspendRef.current = true;
             try {
                 handleEditChangeRef.current(organized);
             } finally {
-                requestAnimationFrame(() => {
-                    undoSuspendRef.current = false;
-                });
+                undoSuspendRef.current = false;
             }
             spellRecheckNowRef.current?.();
             aiToast({
@@ -4386,7 +4537,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 variant: "destructive"
             });
         }
-    }, [aiToast]);
+    }, [aiToast, clearUndoHistory]);
     /** Auto-indent — the offline twin of Format Document. In EDIT mode
      *  it re-indents the live buffer; in VIEW mode it uses the same
      *  switch-then-apply flow as formatDocumentFn (enter the editor
@@ -4423,16 +4574,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         setEditContent(source);
         setEditMode(true);
         clearUndoHistory();
-        undoStackRef.current.push({content: source, selStart: 0, selEnd: 0});
-        if (undoStackRef.current.length > UNDO_STACK_MAX) undoStackRef.current.shift();
-        redoStackRef.current = [];
+        undoHistoryRef.current.pushGroup(source, 0, 0);
         undoSuspendRef.current = true;
         try {
             handleEditChangeRef.current(converted);
         } finally {
-            requestAnimationFrame(() => {
-                undoSuspendRef.current = false;
-            });
+            undoSuspendRef.current = false;
         }
         window.dispatchEvent(new CustomEvent("praxis:announce", {
             detail: {
@@ -4440,7 +4587,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 description: "Switched to edit mode with the re-indented text — Save (⌘S / Ctrl+S) writes it to disk."
             }
         }));
-    }, []);
+    }, [clearUndoHistory]);
     /** the text the AI submenu should work on — the selection
      *  when there is one, else the whole buffer (capped at ~4,000 chars
      *  so a chat prompt stays reasonable; the tail is the most relevant
@@ -4508,9 +4655,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                     const end = ta.selectionEnd;
                     const newContent = editContentRef.current.slice(0, start) + text + editContentRef.current.slice(end);
                     handleEditChangeRef.current(newContent);
-                    requestAnimationFrame(() => {
-                        ta.selectionStart = ta.selectionEnd = start + text.length;
-                    });
+                    restoreCaretAfterEdit(start + text.length, newContent);
                     return;
                 }
             } catch { /* clipboard read blocked — fall through */
@@ -4518,6 +4663,29 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             document.execCommand("paste");
         },
         isEditMode: () => editModeRef.current,
+        discardEdits: () => {
+            // The page-level "Unsaved changes → Discard & switch" action:
+            // drop the buffer NOW, before the selection moves, so (a) the
+            // viewer's own fileName-change guard never fires a SECOND
+            // confirm for the same choice and (b) the dirty reporting
+            // lands false before any other file mounts.
+            if (autoSaveTimerRef.current) {
+                clearTimeout(autoSaveTimerRef.current);
+                autoSaveTimerRef.current = null;
+            }
+            prevFileNameRef.current = fileName;
+            setEditMode(false);
+            setEditContent("");
+            clearUndoHistory();
+            savedSelectionRef.current = null;
+            extraCaretsRef.current = [];
+            setExtraCarets([]);
+            // Kill the dirty mirror + fire the parent report in the same
+            // breath (the effect-based reporter would also flip, but the
+            // dialog's switch may beat it).
+            prevDirtyRef.current = false;
+            onDirtyChangeRef.current?.(false);
+        },
         jumpToLine: (line) => handleSymbolClickRef.current(line),
         getSymbols: () => symbolsRef.current,
         toggleBookmark: () => {
@@ -4738,14 +4906,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             setEditContent(source);
             setEditMode(true);
             clearUndoHistory();
-            undoStackRef.current.push({content: source, selStart: 0, selEnd: 0});
-            redoStackRef.current = [];
+            undoHistoryRef.current.pushGroup(source, 0, 0);
             undoSuspendRef.current = true;
             try {
                 handleEditChangeRef.current(state.content);
             } finally {
+                undoSuspendRef.current = false;
                 requestAnimationFrame(() => {
-                    undoSuspendRef.current = false;
                     const ta = textareaRef.current;
                     if (ta) {
                         ta.focus();
@@ -4758,7 +4925,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 });
             }
         }
-    }), [openFindBar, bumpBookmarks, commentToggleFn, duplicateLineFn, convertCaseFn, trimTrailingFn, formatSelectionFn, changeAllFn, foldAllFn, unfoldAllFn, foldCurrentFn, runSelectionFn, formatDocumentFn, undoFn, redoFn, deleteLinesFn, joinLinesFn, sortLinesFn, uniqueLinesFn, reverseLinesFn, shuffleLinesFn]);
+    }), [openFindBar, bumpBookmarks, commentToggleFn, duplicateLineFn, convertCaseFn, trimTrailingFn, formatSelectionFn, changeAllFn, foldAllFn, unfoldAllFn, foldCurrentFn, runSelectionFn, formatDocumentFn, undoFn, redoFn, deleteLinesFn, joinLinesFn, sortLinesFn, uniqueLinesFn, reverseLinesFn, shuffleLinesFn, restoreCaretAfterEdit, clearUndoHistory, fileName, getSelectionTextFn, organizeImportsFn, resolveCaretPosition, selectNextOccurrenceMulti, splitLinesFn, surroundSelectionFn, toggleBreakpointAt]);
 
     // ─── Ref-stash wiring for textarea onKeyDown methods ───────────
     // (the Markdown-copy stash lives right after handleCopyAsMarkdown's
@@ -5087,7 +5254,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 }
                 aiAbortRef.current = null;
             }
-            aiRequestSeqRef.current++; // invalidate any in-flight response
+            aiRequestSeqRef.current += 1; // invalidate any in-flight response
         };
     }, []);
 
@@ -5227,14 +5394,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 const end = ta.selectionEnd;
                 const newContent = ta.value.slice(0, start) + text + ta.value.slice(end);
                 handleEditChange(newContent);
-                requestAnimationFrame(() => {
-                    ta.selectionStart = ta.selectionEnd = start + text.length;
-                });
+                restoreCaretAfterEdit(start + text.length, newContent);
             }
         } catch {
             /* clipboard permission denied — fall back to the native menu */
         }
-    }, [handleEditChange]);
+    }, [handleEditChange, restoreCaretAfterEdit]);
 
     const handleCopy = async () => {
         try {
@@ -5462,13 +5627,6 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // wrong by ~10-15% for most monospace fonts and caused squiggles
     // to drift to the wrong column on long lines.
     const charWidth = measuredCharWidth;
-    // Left offset where code text actually starts (after the line-number
-    // gutter). Matches the SyntaxHighlighter's lineNumberStyle.minWidth
-    // (2.5em) + paddingRight (1em) = 3.5em total. Since 1em inside the
-    // SyntaxHighlighter = its own font-size (set explicitly), 3.5em =
-    // 3.5 * fontSize pixels — NOT 3.5 * charWidth (1em is font-size, not
-    // char-width; for monospace fonts char-width ≈ 0.6 * font-size).
-    const codeLeftOffset = showLineNumbers ? "3.5em" : "1rem";
     // Use the MEASURED code-text left offset (from the layout effect
     // above) instead of the formula fontSize*3.5. The formula can be
     // off by 10-15% because the actual rendered line-number gutter
@@ -6961,64 +7119,45 @@ syntax highlighting stays off for performance). */}
                 have identical font/padding/line-height for alignment. */}
                                 <div className="relative flex-1 min-w-0">
                                     {/* ─── Syntax-highlighted backdrop (edit mode) ──────────
-Uses the SAME SyntaxHighlighter + rsStyle as read
-mode so the colors match EXACTLY. The textarea
-(transparent text) sits on top so only the caret
-is visible — the syntax colors show through.
+Uses the SAME rsStyle + metrics as read mode so the colors match
+EXACTLY. The textarea (transparent text) sits on top so only the
+caret is visible — the syntax colors show through.
 
-while the user is TYPING (within
-EDIT_HIGHLIGHT_HOT_MS of the last keystroke), for
-buffers above EDIT_PLAIN_MAX_CHARS, or when syntax
-highlighting is off (Settings → Advanced), the
-backdrop is a PLAIN <pre> — re-tokenizing the whole
-file through Prism on every keystroke measured
-8–15s on a 146 KB file. The plain <pre> carries the
-exact same font/padding/line-height metrics so the
-caret and squiggles stay pixel-aligned; the colors
-return ~150 ms after the typing pause. */}
+FLICKER FIX: this used to swap to a monochrome <pre> for
+the WHOLE FILE while typing ("flickers to black, then the color
+comes back"). The EditHighlightBackdrop now tokenizes in the WEB
+WORKER and keeps every UNCHANGED line colored while typing — only
+the actively edited line(s) render plain until fresh tokens land
+(~150 ms after the typing pause, the same latency the old recolor
+had, minus the flash, and off the main thread so big files no
+longer freeze the pause render either). Buffers above
+EDIT_PLAIN_MAX_CHARS (or with the worker disabled in Settings →
+Advanced) stay permanently plain, exactly as before. */}
                                     <div
                                         ref={editHighlightRef}
                                         aria-hidden="true"
                                         className="absolute inset-0 overflow-hidden pointer-events-none"
                                     >
-                                        {editPlainBackdrop ? (
-                                            <pre
-                                                style={{
-                                                    margin: 0,
-                                                    background: codeBg,
-                                                    color: isDark ? "#abb2bf" : "#383a42",
-                                                    fontSize: `${fontSize / 16}rem`,
-                                                    lineHeight: String(lineHeight),
-                                                    letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
-                                                    padding: "1rem 1rem 1rem 0",
-                                                    fontFamily: "var(--font-jb-mono), monospace",
-                                                    minHeight: "100%",
-                                                    height: "auto",
-                                                    whiteSpace: wordWrap ? "pre-wrap" : "pre",
-                                                    overflowWrap: wordWrap ? "break-word" : "normal",
-                                                    tabSize: indentWidth
-                                                } as React.CSSProperties}
-                                            >{editContent}</pre>
-                                        ) : (
-                                            <SyntaxHighlighter
-                                                language="python"
-                                                style={rsStyle}
-                                                showLineNumbers={false}
-                                                wrapLongLines={wordWrap}
-                                                customStyle={{
-                                                    margin: 0,
-                                                    background: codeBg,
-                                                    fontSize: `${fontSize / 16}rem`,
-                                                    lineHeight: String(lineHeight),
-                                                    letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
-                                                    padding: "1rem 1rem 1rem 0",
-                                                    fontFamily: "var(--font-jb-mono), monospace",
-                                                    minHeight: "100%",
-                                                    height: "auto"
-                                                }}
-                                                codeTagProps={{style: {fontFamily: "var(--font-jb-mono), monospace"}}}
-                                            >{editContent}</SyntaxHighlighter>
-                                        )}
+                                        <EditHighlightBackdrop
+                                            code={editContent}
+                                            language="python"
+                                            rsStyle={rsStyle}
+                                            isDark={isDark}
+                                            plain={editPlainPermanent}
+                                            wordWrap={wordWrap}
+                                            tabSize={indentWidth}
+                                            preStyle={{
+                                                margin: 0,
+                                                background: codeBg,
+                                                fontSize: `${fontSize / 16}rem`,
+                                                lineHeight: String(lineHeight),
+                                                letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
+                                                padding: "1rem 1rem 1rem 0",
+                                                fontFamily: "var(--font-jb-mono), monospace",
+                                                minHeight: "100%",
+                                                height: "auto",
+                                            }}
+                                        />
                                         {/* column ruler (Settings → Editor → "Column
                     ruler"). A hairline at column `rulerColumn` of the
                     text — it lives inside the backdrop wrapper so it
@@ -7156,6 +7295,33 @@ return ~150 ms after the typing pause. */}
                                     <textarea
                                         ref={textareaRef}
                                         value={editContent}
+                                        // BEFOREINPUT captures the PRE-edit selection (the value
+                                        // is still the OLD one at this moment) — the undo snapshot
+                                        // uses it so Ctrl+Z puts the caret back exactly where the
+                                        // undone edit group STARTED. The undo-quality fix
+                                        // documented this capture but never wired the handler;
+                                        // without it every typing burst's snapshot recorded the
+                                        // POST-edit caret (one keystroke ahead — "undo jumps my
+                                        // caret around").
+                                        onBeforeInput={(e) => {
+                                            // NATIVE-UNDO SEAL — the same guard the file viewer
+                                            // carries: OS-level undo services reach the textarea
+                                            // as beforeinput inputType historyUndo / historyRedo,
+                                            // bypassing the keydown handler. Route them to the
+                                            // SEQUENCED ENGINE (the native queue holds pre-reset
+                                            // states — letting it through "restores" very old
+                                            // content). DISABLED in browser-native history mode
+                                            // (Edit ▸ "Praxis-Managed Undo History" off).
+                                            const it = (e.nativeEvent as InputEvent).inputType;
+                                            if (undoManagedRef.current && (it === "historyUndo" || it === "historyRedo")) {
+                                                e.preventDefault();
+                                                if (it === "historyUndo") undoFn();
+                                                else redoFn();
+                                                return;
+                                            }
+                                            const ta = e.currentTarget;
+                                            preEditSelRef.current = {start: ta.selectionStart, end: ta.selectionEnd};
+                                        }}
                                         onChange={(e) => handleEditChange(e.target.value)}
                                         className="relative w-full font-mono text-[0.8125rem] leading-[1.6] border-0 outline-none resize-none"
                                         style={{
@@ -7566,6 +7732,12 @@ return ~150 ms after the typing pause. */}
                                                 }
                                             }
                                             if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
+                                                // Browser-native history mode (Edit ▸ "Praxis-Managed
+                                                // Undo History" off): stand down ENTIRELY — no
+                                                // preventDefault, no engine pop; the textarea's
+                                                // default Ctrl+Z runs exactly as the browser
+                                                // ships it.
+                                                if (!undoManagedRef.current) return;
                                                 if (e.shiftKey || e.key === "y" || e.key === "Y") {
                                                     e.preventDefault();
                                                     redoFn();
@@ -7573,7 +7745,19 @@ return ~150 ms after the typing pause. */}
                                                     // Dictionary-add undo FIRST — if the last action was
                                                     // "Add to project dictionary" and no text was edited
                                                     // since, Ctrl+Z removes the word + returns the zigzag.
-                                                    if (undoDictionaryAdd()) return;
+                                                    // native-undo leak fix: the keystroke is
+                                                    // consumed BEFORE returning — the old fall-through
+                                                    // let the browser's own Ctrl+Z ALSO run on the
+                                                    // textarea, and the native queue can hold states
+                                                    // from before the engine's last reset (file switch,
+                                                    // edit-mode entry), so its input event could
+                                                    // "restore" ancient content and push ghost snapshots
+                                                    // onto the sequenced stack (the same hole the
+                                                    // FileViewer's handler already plugs).
+                                                    if (undoDictionaryAdd()) {
+                                                        e.preventDefault();
+                                                        return;
+                                                    }
                                                     e.preventDefault();
                                                     undoFn();
                                                 }
@@ -7677,9 +7861,10 @@ return ~150 ms after the typing pause. */}
                                             //     intercepts when the buffer actually contains # %%
                                             //     markers; otherwise Shift+Enter keeps its default
                                             //     line-break behavior.
-                                            if (matchesShortcut(e.nativeEvent, "run.runCell") && /^\s*#\s*%%/m.test(editContent)) {
+                                            const taLive = e.currentTarget as HTMLTextAreaElement;
+                                            if (matchesShortcut(e.nativeEvent, "run.runCell") && /^\s*#\s*%%/m.test(taLive.value)) {
                                                 const ta1 = e.currentTarget;
-                                                const caretLine = editContent.slice(0, ta1.selectionStart).split("\n").length;
+                                                const caretLine = ta1.value.slice(0, ta1.selectionStart).split("\n").length;
                                                 const cell = editCells.find((c) => c.type === "code" && caretLine >= c.startLine && caretLine <= c.endLine);
                                                 if (cell && cell.source.trim()) {
                                                     e.preventDefault();
@@ -7735,10 +7920,14 @@ return ~150 ms after the typing pause. */}
                                                 // If there's a selection, wrap it in the pair.
                                                 if (start !== end) {
                                                     e.preventDefault();
-                                                    const selected = editContent.slice(start, end);
+                                                    // LIVE DOM buffer (ta.value) — the `editContent`
+                                                    // closure can lag a keystroke behind fast typing,
+                                                    // which misplaced the inserted pair.
+                                                    const buf = ta.value;
+                                                    const selected = buf.slice(start, end);
                                                     const open = e.key;
                                                     const close = PAIRS[open];
-                                                    const newContent = editContent.slice(0, start) + open + selected + close + editContent.slice(end);
+                                                    const newContent = buf.slice(0, start) + open + selected + close + buf.slice(end);
                                                     handleEditChange(newContent);
                                                     requestAnimationFrame(() => {
                                                         ta.selectionStart = start + 1;
@@ -7750,18 +7939,16 @@ return ~150 ms after the typing pause. */}
                                                 // word character (we're in the middle of a word, so the
                                                 // quote is probably an apostrophe, not a string opener).
                                                 if ((e.key === '"' || e.key === "'") && start > 0) {
-                                                    const prevChar = editContent[start - 1];
+                                                    const prevChar = ta.value[start - 1];
                                                     if (/[a-zA-Z0-9_]/.test(prevChar)) {
                                                         // Don't auto-pair — let the character be typed normally.
                                                     } else {
                                                         e.preventDefault();
                                                         const open = e.key;
                                                         const close = PAIRS[open];
-                                                        const newContent = editContent.slice(0, start) + open + close + editContent.slice(end);
+                                                        const newContent = ta.value.slice(0, start) + open + close + ta.value.slice(end);
                                                         handleEditChange(newContent);
-                                                        requestAnimationFrame(() => {
-                                                            ta.selectionStart = ta.selectionEnd = start + 1;
-                                                        });
+                                                        restoreCaretAfterEdit(start + 1, newContent);
                                                         return;
                                                     }
                                                 } else {
@@ -7769,11 +7956,9 @@ return ~150 ms after the typing pause. */}
                                                     e.preventDefault();
                                                     const open = e.key;
                                                     const close = PAIRS[open];
-                                                    const newContent = editContent.slice(0, start) + open + close + editContent.slice(end);
+                                                    const newContent = ta.value.slice(0, start) + open + close + ta.value.slice(end);
                                                     handleEditChange(newContent);
-                                                    requestAnimationFrame(() => {
-                                                        ta.selectionStart = ta.selectionEnd = start + 1;
-                                                    });
+                                                    restoreCaretAfterEdit(start + 1, newContent);
                                                     return;
                                                 }
                                             }
@@ -7783,9 +7968,13 @@ return ~150 ms after the typing pause. */}
                                                 const ta = e.currentTarget;
                                                 const start = ta.selectionStart;
                                                 const end = ta.selectionEnd;
-                                                if (start === end && start < editContent.length && editContent[start] === e.key) {
+                                                if (start === end && start < ta.value.length && ta.value[start] === e.key) {
                                                     e.preventDefault();
+                                                    const bufNow = ta.value;
                                                     requestAnimationFrame(() => {
+                                                        // Stale guard — if the user typed before this
+                                                        // frame, their caret is authoritative.
+                                                        if (!ta || ta.value !== bufNow) return;
                                                         ta.selectionStart = ta.selectionEnd = start + 1;
                                                     });
                                                     return;
@@ -7811,10 +8000,21 @@ return ~150 ms after the typing pause. */}
                                                 const ta = e.currentTarget;
                                                 const start = ta.selectionStart;
                                                 const end = ta.selectionEnd;
+                                                /* LIVE DOM BUFFER (final) — the root cause of
+                                                 * "clicked at the end of the code and pressed enter,
+                                                 * part of the code goes on the next line": the insert
+                                                 * used to be computed from the `editContent` RENDER
+                                                 * closure, which can lag one keystroke commit behind
+                                                 * the DOM on fast typing (React 19 concurrent
+                                                 * rendering + the deferred highlight pass). A stale
+                                                 * buffer + a CURRENT caret offset spliced the line at
+                                                 * the wrong place. ta.value is always the full truth;
+                                                 * the same fix applies to auto-pair / Tab below. */
+                                                const buf = ta.value;
                                                 // Find the start of the current line.
-                                                const before = editContent.slice(0, start);
+                                                const before = buf.slice(0, start);
                                                 const lineStart = before.lastIndexOf("\n") + 1;
-                                                const currentLine = editContent.slice(lineStart, start);
+                                                const currentLine = buf.slice(lineStart, start);
                                                 // Extract leading whitespace and count whole configured
                                                 // units in it (tab = 1 unit; spaces = run / indentWidth).
                                                 const indentMatch = currentLine.match(/^[ \t]*/);
@@ -7834,6 +8034,28 @@ return ~150 ms after the typing pause. */}
                                                     }
                                                     units += Math.floor(run / Math.max(1, indentUnit.length));
                                                 }
+                                                /* COMMENT CONTINUATION : pressing Enter
+                                                 * INSIDE a line comment starts the next line with
+                                                 * the SAME comment token, following the
+                                                 * indentation — "# Define the function to
+                                                 * compute ⏎" becomes "# Define the function to
+                                                 * compute\n# descriptive summary statistics."
+                                                 * An EMPTY comment line (bare "# ") exits the
+                                                 * run; a comment line never takes the colon
+                                                 * extra level (the ":" is inside the comment).
+                                                 * Pure logic: commentContinuationPrefix in
+                                                 * lib/editor-block-ops.ts (unit-tested). */
+                                                const commentPrefix = isPythonFile
+                                                    ? commentContinuationPrefix(currentLine, "#")
+                                                    : null;
+                                                if (commentPrefix !== null) {
+                                                    const indent = indentUnit.repeat(units);
+                                                    const insert = "\n" + indent + commentPrefix;
+                                                    const newContent = buf.slice(0, start) + insert + buf.slice(end);
+                                                    handleEditChange(newContent);
+                                                    restoreCaretAfterEdit(start + insert.length, newContent);
+                                                    return;
+                                                }
                                                 // Check if the line ends with `:` (Python block start) —
                                                 // add one extra indent level (in the configured unit).
                                                 const trimmedBefore = currentLine.trimEnd();
@@ -7842,11 +8064,9 @@ return ~150 ms after the typing pause. */}
                                                 }
                                                 const indent = indentUnit.repeat(units);
                                                 const insert = "\n" + indent;
-                                                const newContent = editContent.slice(0, start) + insert + editContent.slice(end);
+                                                const newContent = buf.slice(0, start) + insert + buf.slice(end);
                                                 handleEditChange(newContent);
-                                                requestAnimationFrame(() => {
-                                                    ta.selectionStart = ta.selectionEnd = start + insert.length;
-                                                });
+                                                restoreCaretAfterEdit(start + insert.length, newContent);
                                                 return;
                                             }
                                             // Tab key:
@@ -7889,14 +8109,12 @@ return ~150 ms after the typing pause. */}
                                                         ta.selectionStart = ta.selectionEnd = start;
                                                     }
                                                     const insert = aiSuggestion;
-                                                    const newContent = editContent.slice(0, start) + insert + editContent.slice(end);
+                                                    const newContent = ta.value.slice(0, start) + insert + ta.value.slice(end);
                                                     handleEditChange(newContent);
                                                     setAiSuggestion(null);
                                                     setAiGhostCaret(null);
                                                     setActiveTabstops(null);
-                                                    requestAnimationFrame(() => {
-                                                        ta.selectionStart = ta.selectionEnd = start + insert.length;
-                                                    });
+                                                    restoreCaretAfterEdit(start + insert.length, newContent);
                                                     return;
                                                 }
                                                 // ─── Tab expands a snippet ─────────────────
@@ -7908,7 +8126,7 @@ return ~150 ms after the typing pause. */}
                                                 //     selection (a selection keeps Smart Tab) and no
                                                 //     Shift (Shift+Tab stays dedent).
                                                 if (tabSnippetExpansion && !e.shiftKey && start === end) {
-                                                    const beforeText = editContent.slice(0, start);
+                                                    const beforeText = ta.value.slice(0, start);
                                                     const lineStartOff = beforeText.lastIndexOf("\n") + 1;
                                                     const prefix = beforeText.slice(lineStartOff);
                                                     const m = prefix.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
@@ -7933,7 +8151,7 @@ return ~150 ms after the typing pause. */}
                                                                 return text;
                                                             }
                                                         );
-                                                        const newContent = editContent.slice(0, insertAt) + rendered + editContent.slice(end);
+                                                        const newContent = ta.value.slice(0, insertAt) + rendered + ta.value.slice(end);
                                                         handleEditChange(newContent);
                                                         if (tabstops.length > 0) {
                                                             // Ranges are computed in OCCURRENCE order (the
@@ -7958,9 +8176,7 @@ return ~150 ms after the typing pause. */}
                                                                 ta.setSelectionRange(ranges[0].start, ranges[0].end);
                                                             });
                                                         } else {
-                                                            requestAnimationFrame(() => {
-                                                                ta.selectionStart = ta.selectionEnd = insertAt + rendered.length;
-                                                            });
+                                                            restoreCaretAfterEdit(insertAt + rendered.length, newContent);
                                                         }
                                                         return;
                                                     }
@@ -7969,16 +8185,19 @@ return ~150 ms after the typing pause. */}
                                                 // lines (or a selection on a line), indent/dedent each
                                                 // line in the selection.
                                                 if (start !== end) {
-                                                    const selectedText = editContent.slice(start, end);
+                                                    // LIVE DOM buffer (see the Enter fix) — the
+                                                    // selection math must match what the user sees.
+                                                    const sBuf = ta.value;
+                                                    const selectedText = sBuf.slice(start, end);
                                                     // Check if the selection spans multiple lines.
                                                     const hasNewline = selectedText.includes("\n") ||
-                                                        editContent.slice(0, start).lastIndexOf("\n") !== editContent.slice(0, end).lastIndexOf("\n");
+                                                        sBuf.slice(0, start).lastIndexOf("\n") !== sBuf.slice(0, end).lastIndexOf("\n");
                                                     if (hasNewline || e.shiftKey) {
                                                         // Find the start of the first selected line.
-                                                        const before = editContent.slice(0, start);
+                                                        const before = sBuf.slice(0, start);
                                                         const firstLineStart = before.lastIndexOf("\n") + 1;
                                                         // Get all the lines in the selection range.
-                                                        const blockContent = editContent.slice(firstLineStart, end);
+                                                        const blockContent = sBuf.slice(firstLineStart, end);
                                                         const lines = blockContent.split("\n");
                                                         if (e.shiftKey) {
                                                             // Dedent: remove up to one configured unit (a tab
@@ -7996,7 +8215,7 @@ return ~150 ms after the typing pause. */}
                                                                 return ln.slice(removed);
                                                             });
                                                             const newBlock = dedented.join("\n");
-                                                            const newContent = editContent.slice(0, firstLineStart) + newBlock + editContent.slice(end);
+                                                            const newContent = sBuf.slice(0, firstLineStart) + newBlock + sBuf.slice(end);
                                                             handleEditChange(newContent);
                                                             const lengthDiff = newBlock.length - blockContent.length;
                                                             requestAnimationFrame(() => {
@@ -8008,7 +8227,7 @@ return ~150 ms after the typing pause. */}
                                                             const unit = indentUnit;
                                                             const indented = lines.map((ln) => unit + ln);
                                                             const newBlock = indented.join("\n");
-                                                            const newContent = editContent.slice(0, firstLineStart) + newBlock + editContent.slice(end);
+                                                            const newContent = sBuf.slice(0, firstLineStart) + newBlock + sBuf.slice(end);
                                                             handleEditChange(newContent);
                                                             const lengthDiff = newBlock.length - blockContent.length;
                                                             requestAnimationFrame(() => {
@@ -8022,11 +8241,9 @@ return ~150 ms after the typing pause. */}
                                                 // No selection (or single-line selection): insert one
                                                 // configured indent unit (tab or spaces — ).
                                                 const unit = indentUnit;
-                                                const newContent = editContent.slice(0, start) + unit + editContent.slice(end);
+                                                const newContent = ta.value.slice(0, start) + unit + ta.value.slice(end);
                                                 handleEditChange(newContent);
-                                                requestAnimationFrame(() => {
-                                                    ta.selectionStart = ta.selectionEnd = start + unit.length;
-                                                });
+                                                restoreCaretAfterEdit(start + unit.length, newContent);
                                             }
                                         }}
                                         onKeyUp={(e) => {

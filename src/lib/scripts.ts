@@ -449,6 +449,34 @@ export const RUN_TMP_ROOT = path.resolve(
     path.join(os.tmpdir(), "statcomp-runs")
 );
 
+/**
+ * Test override for the run-tmp root (null = the env-captured default).
+ * `bun test` runs every test file in ONE shared process, so this module
+ * can already be loaded (its RUN_TMP_ROOT captured from the DEFAULT env)
+ * before path-traversal.test.ts pins process.env.RUN_TMP_ROOT — the
+ * override lets that suite pin the root regardless of file order. Only
+ * SetRunTmpRootForTests writes this; production never arms it.
+ */
+let runTmpRootOverride: string | null = null;
+
+/**
+ * The effective run-tmp root — the test override when armed, else the
+ * env-captured RUN_TMP_ROOT default. The figure/metadata resolution and
+ * sweeper paths in this module read through this accessor.
+ */
+function EffectiveRunTmpRoot(): string {
+    return runTmpRootOverride ?? RUN_TMP_ROOT;
+}
+
+/**
+ * Pin (or clear) the run-tmp root for tests. Mirrors the pyright-lsp
+ * reset-for-tests pattern: the caller arms the override in beforeAll /
+ * module scope and clears it in afterAll.
+ */
+export function SetRunTmpRootForTests(root: string | null): void {
+    runTmpRootOverride = root;
+}
+
 /** Public URL prefix under which captured figures are exposed. */
 export const FIGURE_URL_PREFIX = "/api/figure";
 
@@ -590,7 +618,82 @@ export type FileKind =
     | "sqlite" //.db,.sqlite,.sqlite3,.db3 — SQL workbench
     | "other";      // anything else — "Unsupported file type"
 
-/** Map a file extension to a FileKind. Returns "other" for unknown. */
+/** Well-known EXTENSIONLESS text file names — LICENSE, AUTHORS,
+ *  NOTICE, Makefile, Dockerfile… (all lowercased; compared against the
+ *  whole lowercased name because path.extname of these is ""). The
+ *  explorer walk classifies them as editable text instead of "other"
+ *  (which fed them to the hex editor). Unknown extensionless names get
+ *  a CONTENT SNIFF in the walk (see sniffIsTextFile below) — this set
+ *  is only the zero-read shortcut for the conventional names. */
+const KNOWN_EXTENSIONLESS_TEXT_NAMES: ReadonlySet<string> = new Set([
+    // attribution / project meta files (the LICENSE family).
+    "license", "licence", "authors", "contributors", "maintainers",
+    "notice", "credits", "copyright", "copying", "contributing",
+    "changelog", "changes", "history", "news", "readme", "security",
+    "code_of_conduct", "codeowners", "patent", "todo", "version",
+    // build / automation files without a conventional extension.
+    "makefile", "gnumakefile", "bsdmakefile", "dockerfile", "containerfile",
+    "jenkinsfile", "justfile", "vagrantfile", "gemfile", "rakefile",
+    "brewfile", "procfile", "guardfile", "capfile", "thorfile",
+    "berksfile", "cheffile", "caddyfile", "babelfile",
+]);
+
+/** True when a file NAME (any case) is a well-known EXTENSIONLESS text
+ *  file (LICENSE, AUTHORS, NOTICE, Makefile, Dockerfile…) — the zero-read
+ *  shortcut the walk, the MIME fallback in /api/file and other name-based
+ *  callers share. */
+export function isKnownExtensionlessTextName(name: string): boolean {
+    return KNOWN_EXTENSIONLESS_TEXT_NAMES.has(name.toLowerCase());
+}
+
+/** Derive the pseudo-"extension" a file NAME classifies through: the
+ *  real lowercased extension when it has one, otherwise the WHOLE
+ *  lowercased name — dotfiles (".gitignore") AND extensionless names
+ *  ("LICENSE", "Makefile") both classify by whole name. ONE shared
+ *  helper for every name-based caller (the explorer walk, the todos
+ *  scan, the local-history scheduler) so the three former copies of
+ *  the dotfile-only trick stay in sync and extensionless names join
+ *  the same path. */
+export function pseudoExtForFileName(name: string): string {
+    const raw = path.extname(name).toLowerCase();
+    if (raw) return raw;
+    return name.toLowerCase();
+}
+
+/** Sniff whether an EXTENSIONLESS file carries openable TEXT (the
+ *  user's "check the content when there is no extension" rule): read
+ *  the first 8 KB and reject on a NUL byte or a suspicious share of
+ *  control characters (anything below 0x20 that is not \t \n \r \f \v
+ *  \u001b — 15%+ of the sample reads as binary, matching the
+ *  git/heuristics convention). Known names (LICENSE…) skip the read
+ *  entirely via the whitelist above; only UNKNOWN extensionless
+ *  names pay one small open+read. */
+async function sniffIsTextFile(absPath: string): Promise<boolean> {
+    const SNIFF_BYTES = 8192;
+    let fd: import("node:fs/promises").FileHandle | null = null;
+    try {
+        fd = await fs.open(absPath, "r");
+        const buf = Buffer.alloc(SNIFF_BYTES);
+        const {bytesRead} = await fd.read(buf, 0, SNIFF_BYTES, 0);
+        const sample = buf.subarray(0, bytesRead);
+        if (sample.length === 0) return true; // an empty file is (trivially) text.
+        let control = 0;
+        for (const byte of sample) {
+            // A single NUL byte is the universal binary marker.
+            if (byte === 0) return false;
+            if (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d && byte !== 0x0c && byte !== 0x0b && byte !== 0x1b) control++;
+        }
+        return control / sample.length < 0.15;
+    } catch {
+        return false; // unreadable — leave it as "other" (hex viewer).
+    } finally {
+        await fd?.close().catch(() => undefined);
+    }
+}
+
+/** Map a file extension to a FileKind. Returns "other" for unknown.
+ *  Dotfiles AND known extensionless names classify by their WHOLE
+ *  lowercased name (pseudo-extensions — see pseudoExtForFileName). */
 export function fileKindFromExt(ext: string): FileKind {
     const e = ext.toLowerCase();
     if (e === ".py" || e === ".pyw") return "python";
@@ -601,10 +704,21 @@ export function fileKindFromExt(ext: string): FileKind {
     // Standard ignore/config dotfiles — the whole name acts as the
     // "extension" (path.extname(".gitignore") is ""). Editable as text.
     if (e === ".gitignore" || e === ".gitattributes" || e === ".dockerignore") return "text";
-    if (e === ".json" || e === ".jsonl") return "json";
+    // Known extensionless text names (LICENSE, Makefile, Dockerfile…) —
+    // the pseudo-extension is the whole lowercased name, so this single
+    // lookup covers them without any content read.
+    if (KNOWN_EXTENSIONLESS_TEXT_NAMES.has(e)) return "text";
+    // .ndjson (the canonical NDJSON extension) joins .jsonl in the json
+    // kind — the inspector's record-stream parser handles both layouts
+    // (one record per line AND pretty-printed multi-line records).
+    if (e === ".json" || e === ".jsonl" || e === ".ndjson") return "json";
     // The REST API workbench — .http / .rest files open in the API
     // client (request builder + environments + response inspector).
     if (e === ".http" || e === ".rest") return "http";
+    // Citation File Format (CITATION.cff) is YAML-based — it opens,
+    // edits, spell-checks, formats (YAML re-indent) and highlights
+    // exactly like .yaml files, with the same right-click menus.
+    if (e === ".cff") return "yaml";
     if (e === ".yaml" || e === ".yml") return "yaml";
     if (e === ".toml") return "toml";
     if (e === ".sql") return "sql";
@@ -897,7 +1011,7 @@ export async function listFolders(includeHidden = false): Promise<FolderInfo[]> 
 
 /** Extensions considered "data files" (shown in the folder data browser). */
 const DATA_FILE_EXTS = new Set([
-    ".csv", ".tsv", ".json", ".jsonl", ".parquet", ".feather",
+    ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".parquet", ".feather",
     ".xlsx", ".xls", ".db", ".sqlite", ".h5", ".hdf5",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
     ".txt", ".md", ".yaml", ".yml", ".toml", ".pkl", ".npz", ".npy",
@@ -975,18 +1089,23 @@ async function listFilesAndDataFiles(
     await Promise.all([
         ...fileEntries.map(async (entry) => {
             if (entry.name.startsWith(".") && !visibleDotfiles.has(entry.name.toLowerCase()) && !includeHidden) return;
-            // Dotfiles have no path.extname (".gitignore" → "") — use the
-            // whole lowercased name as the "extension" so fileKindFromExt
-            // classifies it as text.
-            const ext =
-                entry.name.startsWith(".") && !path.extname(entry.name)
-                    ? entry.name.toLowerCase()
-                    : path.extname(entry.name).toLowerCase();
+            // Dotfiles AND extensionless names (LICENSE, Makefile) classify
+            // by their whole lowercased name — ONE shared derivation now
+            // (pseudoExtForFileName), so every caller agrees on the trick.
+            const ext = pseudoExtForFileName(entry.name);
             const absPath = path.join(dir, entry.name);
             const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
             try {
                 const stat = await fs.stat(/* turbopackIgnore: true */ absPath);
-                const kind = fileKindFromExt(ext);
+                let kind = fileKindFromExt(ext);
+                // Unknown EXTENSIONLESS files (no dotfile, not a known text
+                // name): sniff the CONTENT — openable text (LICENSE-style
+                // files with unusual names) opens as editable text; binaries
+                // stay "other" (hex viewer). Known names (LICENSE, Makefile…)
+                // resolved above without any read.
+                if (kind === "other" && !path.extname(entry.name) && !entry.name.startsWith(".")) {
+                    kind = (await sniffIsTextFile(absPath)) ? "text" : "other";
+                }
 
                 // For .py files, parse the docstring + tags from the first
                 // 2 KB only (was: read the entire file). The docstring + a
@@ -1158,7 +1277,7 @@ export async function resolveScriptPath(
  * at process start.
  */
 export async function createRunTmpDir(runId: string): Promise<string> {
-    const dir = path.join(RUN_TMP_ROOT, runId);
+    const dir = path.join(/*turbopackIgnore: true*/ EffectiveRunTmpRoot(), runId);
     await fs.mkdir(dir, {recursive: true});
     maybeSweepRunTmpDirs();
     return dir;
@@ -1179,7 +1298,7 @@ export async function sweepRunTmpDirs(): Promise<void> {
     sweepInFlight = (async () => {
         try {
             const entries = await fs.readdir(
-                /* turbopackIgnore: true */ RUN_TMP_ROOT,
+                /* turbopackIgnore: true */ EffectiveRunTmpRoot(),
                 {withFileTypes: true}
             );
             const now = Date.now();
@@ -1188,9 +1307,9 @@ export async function sweepRunTmpDirs(): Promise<void> {
                     if (!entry.isDirectory()) return;
                     // runIds are uuids (alnum + dash) — never touch other names.
                     if (!/^[A-Za-z0-9_-]+$/.test(entry.name)) return;
-                    const dir = path.join(RUN_TMP_ROOT, entry.name);
+                    const dir = path.join(/*turbopackIgnore: true*/ EffectiveRunTmpRoot(), entry.name);
                     try {
-                        const stat = await fs.stat(dir);
+                        const stat = await fs.stat(/*turbopackIgnore: true*/ dir);
                         if (now - stat.mtimeMs > RUN_DIR_TTL_MS) {
                             await fs.rm(dir, {recursive: true, force: true});
                         }
@@ -1257,12 +1376,12 @@ export async function resolveFigurePath(
     if (figureName.includes("/") || figureName.includes("\\") ||
         figureName.includes("..")) return null;
 
-    const abs = path.join(RUN_TMP_ROOT, runId, figureName);
-    const rel = path.relative(RUN_TMP_ROOT, abs);
+    const abs = path.join(/*turbopackIgnore: true*/ EffectiveRunTmpRoot(), runId, figureName);
+    const rel = path.relative(EffectiveRunTmpRoot(), abs);
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
 
     try {
-        const stat = await fs.stat(abs);
+        const stat = await fs.stat(/*turbopackIgnore: true*/ abs);
         if (!stat.isFile()) return null;
     } catch {
         return null;
@@ -1291,12 +1410,12 @@ export async function readRunMetadata<T = unknown>(
     if (fileName.includes("/") || fileName.includes("\\") ||
         fileName.includes("..")) return null;
 
-    const abs = path.join(RUN_TMP_ROOT, runId, fileName);
-    const rel = path.relative(RUN_TMP_ROOT, abs);
+    const abs = path.join(/*turbopackIgnore: true*/ EffectiveRunTmpRoot(), runId, fileName);
+    const rel = path.relative(EffectiveRunTmpRoot(), abs);
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
 
     try {
-        const text = await fs.readFile(abs, "utf-8");
+        const text = await fs.readFile(/*turbopackIgnore: true*/ abs, "utf-8");
         return JSON.parse(text) as T;
     } catch {
         return null;
@@ -1313,12 +1432,12 @@ export async function readRunHtml(
     if (fileName.includes("/") || fileName.includes("\\") ||
         fileName.includes("..")) return null;
 
-    const abs = path.join(RUN_TMP_ROOT, runId, fileName);
-    const rel = path.relative(RUN_TMP_ROOT, abs);
+    const abs = path.join(/*turbopackIgnore: true*/ EffectiveRunTmpRoot(), runId, fileName);
+    const rel = path.relative(EffectiveRunTmpRoot(), abs);
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
 
     try {
-        return await fs.readFile(abs, "utf-8");
+        return await fs.readFile(/*turbopackIgnore: true*/ abs, "utf-8");
     } catch {
         return null;
     }

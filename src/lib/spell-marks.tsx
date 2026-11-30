@@ -534,7 +534,20 @@ export function SpellWordSpan({
  * Wrap every occurrence of a misspelled word inside a text node with a
  * clickable .spell-miss span (wavy red underline; click = options
  * popover — add to dictionary / copy / replace / dismiss). Strings are
- * split on word boundaries; React elements pass through untouched.
+ * split on LETTER-RUN boundaries; React elements pass through untouched.
+ *
+ * view↔edit zigzag PARITY fix (the ".diff zigzags disappear in
+ * edit mode" report): the spell API tokenizes words as MAXIMAL runs of
+ * Latin/Cyrillic letters (see /api/spell's WORD_RE) — "1px" yields the
+ * token "px" (a digit ends the run) and "#e5e7eb" yields "eb", so VIEW
+ * mode (which paints the server's line/col positions) shows zigzags
+ * under exactly those runs. This walker previously matched with
+ * `\b(word)\b`, and \b counts DIGITS and underscores as word
+ * characters — "px" inside "1px" and "eb" inside "#e5e7eb" never
+ * matched, so those marks existed ONLY in view mode. The lookarounds
+ * below demand a non-letter (or the string edge) on both sides of the
+ * word — the same boundary the server's tokenizer draws — so both
+ * modes now mark the identical occurrences.
  */
 export function markSpellWords(
     children: React.ReactNode,
@@ -547,13 +560,33 @@ export function markSpellWords(
     const walk = (node: React.ReactNode): React.ReactNode => {
         if (typeof node === "string") {
             if (!node.trim()) return node;
-            const re = new RegExp(`\\b(${[...words].map(escapeRegExp).join("|")})\\b`, "g");
+            // LETTER-RUN boundaries (see the function doc): the pattern
+            // demands a NON-letter (or the string edge) on both sides of
+            // the word — the same boundary the server's tokenizer draws —
+            // so a word adjacent to digits ("1px") or underscores
+            // ("some_var") matches exactly where the spell API flagged it.
+            // The LEFT boundary is a CONSUMED separator (not a lookbehind)
+            // so the pattern stays ES2017-compatible, and lastIndex is
+            // rewound after each hit so two adjacent words sharing a
+            // one-character separator ("px px") both match.
+            const nonLetter = "[^\\p{Script=Latin}\\p{Script=Cyrillic}']";
+            const notLetterAhead = "(?![\\p{Script=Latin}\\p{Script=Cyrillic}'])";
+            const forms = [...words].filter((w) => w.length > 0);
+            if (forms.length === 0) return node;
+            const alternation = forms.map(escapeRegExp).join("|");
+            const re = new RegExp(
+                `(?:^|${nonLetter})(${alternation})${notLetterAhead}`,
+                "gu"
+            );
             const out: React.ReactNode[] = [];
             let last = 0;
             let m: RegExpExecArray | null;
             while ((m = re.exec(node)) !== null) {
-                if (m.index > last) out.push(node.slice(last, m.index));
+                // The separator prefix is consumed by the match — the word
+                // starts after it (0 when the prefix was the ^ edge).
                 const hit = m[1];
+                const start = m.index + m[0].length - hit.length;
+                if (start > last) out.push(node.slice(last, start));
                 out.push(
                     <SpellWordSpan
                         key={`sw-${out.length}`}
@@ -563,7 +596,10 @@ export function markSpellWords(
                         onReplaceOnce={onReplaceOnce}
                     />
                 );
-                last = m.index + hit.length;
+                last = start + hit.length;
+                // Resume scanning right AFTER the word (not after the
+                // separator) so the next hit's prefix can reuse it.
+                re.lastIndex = last;
             }
             if (last < node.length) out.push(node.slice(last));
             return out.length > 0 ? out : node;

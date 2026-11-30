@@ -71,7 +71,10 @@ export function RunQueueDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-lg">
+            {/* 50% bigger (max-w-[48rem] ≈ 768px; was max-w-lg)
+          and paths WRAP instead of clipping — same treatment as the
+          Scheduled Runs dialog. */}
+            <DialogContent className="sm:max-w-[48rem]">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Layers className="size-4"/>
@@ -88,7 +91,7 @@ export function RunQueueDialog({
                         Nothing is running right now.
                     </p>
                 ) : (
-                    <ul className="space-y-1.5 max-h-80 overflow-auto">
+                    <ul className="space-y-1.5 max-h-[30rem] overflow-auto">
                         {runs.map((r) => (
                             <li
                                 key={r.runId}
@@ -101,8 +104,10 @@ export function RunQueueDialog({
                     title={r.alive ? "Executing" : "Finishing / cleaning up"}
                 />
                                 <div className="flex-1 min-w-0">
-                                    <p className="text-xs font-medium truncate">{r.label}</p>
-                                    <p className="text-[10px] text-muted-foreground truncate">
+                                    {/* break-all — long paths stay fully
+                          readable, no ellipsis, no horizontal scrollbar. */}
+                                    <p className="text-xs font-medium break-all">{r.label}</p>
+                                    <p className="text-[10px] text-muted-foreground break-all">
                                         {fmtDuration(r.durationMs)}
                                         {r.interpreter ? ` · ${r.interpreter}` : ""}
                                         {r.interactive ? " · interactive stdin" : ""}

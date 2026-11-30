@@ -14,7 +14,8 @@
  * Pure localStorage logic — plain node vitest environment with a
  * stubbed window.localStorage.
  */
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     clearFoldState,
     FOLD_STATE_MAX_FILES,
@@ -42,11 +43,11 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
+    stubGlobal("window", {localStorage: storage});
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 describe("loadFoldState", () => {
@@ -181,7 +182,7 @@ describe("clearFoldState", () => {
 
 describe("SSR guard", () => {
     it("never throws when window is undefined", () => {
-        vi.unstubAllGlobals();
+        unstubAllGlobals();
         expect(loadFoldState()).toEqual({});
         expect(restoreFoldKeys("f/a.py")).toEqual([]);
         expect(() => saveFoldState("f/a.py", ["def:x"])).not.toThrow();

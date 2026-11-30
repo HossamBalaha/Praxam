@@ -31,8 +31,10 @@ export interface SqlSchema {
     skipped: string[];
 }
 
-/** Remove `-- line` and `/* block *​/` comments (string literals are
- *  preserved — comments inside quotes stay untouched). */
+/** Remove `-- line` comments and `/* block … star-slash` comments
+ *  (string literals are preserved — comments inside quotes stay
+ *  untouched). The block terminator is spelled out here because a literal
+ *  star-slash would close this very doc comment. */
 export function stripSqlComments(src: string): string {
     let out = "";
     let i = 0;
@@ -128,7 +130,7 @@ export function splitTopLevel(body: string): string[] {
     return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-const FK_INLINE = /REFERENCES\s+([A-Za-z0-9_"'\[\]`$.]+)(?:\s*\(([^)]*)\))?/i;
+const FK_INLINE = /REFERENCES\s+([A-Za-z0-9_"'\]`$.]+)(?:\s*\(([^)]*)\))?/i;
 
 /** Parse one `CREATE TABLE` statement body into a SqlTableInfo. */
 function parseCreateTable(name: string, body: string): SqlTableInfo {

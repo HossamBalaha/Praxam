@@ -7,6 +7,7 @@
 import {describe, expect, it} from "vitest";
 import {
     centeredTextareaScrollTop,
+    commentContinuationPrefix,
     convertIdentifierCase,
     deleteLinesBlock,
     duplicateLinesBlock,
@@ -111,6 +112,66 @@ describe("togglePythonComments", () => {
         expect(edit.content).toBe("keep\n# a = 1\nkeep2\n");
         expect(edit.selStart).toBe(start);
         expect(edit.selEnd).toBe(start + "# a = 1".length);
+    });
+});
+
+describe("commentContinuationPrefix", () => {
+    it("continues a mid-comment Enter with the token and one space", () => {
+        // The exact scenario from the issue: caret after "compute".
+        expect(commentContinuationPrefix("# Define the function to compute ", "#")).toBe("# ");
+        expect(commentContinuationPrefix("# Define the function to compute", "#")).toBe("# ");
+    });
+
+    it("preserves the indentation-agnostic input (indent handled by the caller)", () => {
+        // The line text handed in starts at column 0 of the line, leading
+        // whitespace included — the helper only decides the PREFIX.
+        expect(commentContinuationPrefix("    # nested comment text", "#")).toBe("# ");
+    });
+
+    it("keeps the author's no-space style", () => {
+        expect(commentContinuationPrefix("#comment without a space", "#")).toBe("#");
+    });
+
+    it("exits the run on an EMPTY comment line (bare token or whitespace only)", () => {
+        expect(commentContinuationPrefix("#", "#")).toBe("");
+        expect(commentContinuationPrefix("# ", "#")).toBe("");
+        expect(commentContinuationPrefix("    #   ", "#")).toBe("");
+    });
+
+    it("returns null for CELL MARKERS (they open code, not comments)", () => {
+        // Jupyter cell markers — the # family.
+        expect(commentContinuationPrefix("# %% [markdown]", "#")).toBeNull();
+        expect(commentContinuationPrefix("#%%", "#")).toBeNull();
+        expect(commentContinuationPrefix("# %%", "#")).toBeNull();
+        // MATLAB section markers — the % family (token + second %).
+        expect(commentContinuationPrefix("%% section", "%")).toBeNull();
+        // A plain MATLAB comment still continues.
+        expect(commentContinuationPrefix("% a matlab comment", "%")).toBe("% ");
+    });
+
+    it("returns null for non-comment lines, code lines and carets in the indent", () => {
+        expect(commentContinuationPrefix("x = 1  # trailing comment", "#")).toBeNull();
+        expect(commentContinuationPrefix("", "#")).toBeNull();
+        expect(commentContinuationPrefix("    ", "#")).toBeNull();
+        expect(commentContinuationPrefix("def f():", "#")).toBeNull();
+    });
+
+    it("supports the other language tokens", () => {
+        expect(commentContinuationPrefix("// Define the function", "//")).toBe("// ");
+        expect(commentContinuationPrefix("-- a SQL note", "--")).toBe("-- ");
+        expect(commentContinuationPrefix("% a MATLAB note", "%")).toBe("% ");
+        expect(commentContinuationPrefix("; a Clojure note", ";")).toBe("; ");
+    });
+
+    it("word-like tokens (batch REM) require a delimiter and keep their space", () => {
+        expect(commentContinuationPrefix("REM a batch note", "REM ")).toBe("REM ");
+        // REMOTE is not a comment — no continuation.
+        expect(commentContinuationPrefix("REMOTE server", "REM ")).toBeNull();
+    });
+
+    it("guards empty tokens", () => {
+        expect(commentContinuationPrefix("# anything", "")).toBeNull();
+        expect(commentContinuationPrefix("# anything", "   ")).toBeNull();
     });
 });
 

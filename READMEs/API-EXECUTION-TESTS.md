@@ -93,6 +93,10 @@ under both ids; `runMeta` kind `run-all`). Python children always run with
 durationMs, stdout, stderr, truncated, killed, timedOut, figures, figureUrls,
 stdoutBytes, stderrBytes, interpreter?, language?}`) → `{"type":"end","totalMs",
 "passCount","failCount","stopped","results"}`. Stop via `/api/stop` with the batchId.
+Since the client CONSUMES `start`/`file-start` (previously ignored) to drive the
+batch dialog's progress bar, "Running file N of M" counter and wrapped per-file log;
+the dialog can be dismissed mid-batch (the stream keeps flowing) and re-opened by
+triggering Run All again.
 
 ## `POST /api/run-input` · `POST /api/stop`
 

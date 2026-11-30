@@ -107,7 +107,6 @@ export function ArchiveTools({
     const [totalEntries, setTotalEntries] = React.useState(0);
     const [truncated, setTruncated] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
-    const [unsupported, setUnsupported] = React.useState(false);
     /* Single-file .gz/.xz/.bz2 streams never run the listing path —
      * list() early-returns for them, so an initial busy="list" would
      * never clear and the decompress card's button (disabled={busy !==
@@ -212,9 +211,7 @@ export function ArchiveTools({
             .then(async (res) => {
                 // Parse the listing payload defensively.
                 const data = await res.json().catch(() => null);
-                // Surface the server's unsupported marker when present.
                 if (!res.ok || !data?.ok) {
-                    setUnsupported(!!data?.unsupported);
                     throw new Error(data?.error ?? `HTTP ${res.status}`);
                 }
                 // Commit the entry listing.

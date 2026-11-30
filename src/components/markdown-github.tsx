@@ -145,6 +145,73 @@ function detectAlert(children: React.ReactNode): {
     return {type, children: [newFirst, ...rest]};
 }
 
+/* ── badge images (shields.io & friends) ───────────────────────── */
+/* final — badges render FAST and NEVER go blank:
+ *   • EAGER loading (badges sit at the TOP of READMEs, above the fold —
+ *     loading="lazy" delayed them behind unrelated layout);
+ *   • a skeleton pill holds the badge's shape while the image streams in
+ *     (no layout jump when it lands);
+ *   • on error OR a 6 s timeout the badge falls back to a CSS pill built
+ *     from the alt text ("Amazon Kindle"), still wrapped by the markdown
+ *     link — a slow/unreachable shields.io can no longer leave an empty
+ *     gap where the badge should be;
+ *   • a module-scope Set remembers which URLs already loaded, so
+ *     re-renders and re-visits skip the skeleton entirely. */
+
+/** Badge URLs that finished loading at least once (session-lifetime). */
+const badgeLoadedUrls = new Set<string>();
+/** How long to wait for a badge image before switching to the fallback. */
+const BADGE_TIMEOUT_MS = 6000;
+
+/** A shields-style badge image with eager loading, a skeleton placeholder
+ *  and a never-blank fallback pill. Renders inside the markdown link <a>. */
+function BadgeImage({src, alt, title}: { src: string; alt?: string; title?: string }) {
+    const known = badgeLoadedUrls.has(src);
+    const [phase, setPhase] = React.useState<"loading" | "loaded" | "failed">(
+        () => (known ? "loaded" : "loading")
+    );
+    // Re-mount on a DIFFERENT src (React reuses the component instance for
+    // the same tree position) — re-run the loading phase for a new URL.
+    React.useEffect(() => {
+        setPhase(badgeLoadedUrls.has(src) ? "loaded" : "loading");
+    }, [src]);
+    // The timeout: shields.io slow or unreachable → the fallback pill
+    // replaces the waiting image so the badge row never shows a gap.
+    React.useEffect(() => {
+        if (phase !== "loading") return;
+        const timer = window.setTimeout(() => {
+            setPhase((p) => (p === "loaded" ? p : "failed"));
+        }, BADGE_TIMEOUT_MS);
+        return () => window.clearTimeout(timer);
+    }, [phase, src]);
+    if (phase === "failed") {
+        // A CSS-rendered twin of the badge, built from the alt text — the
+        // link around it keeps working exactly like the image did.
+        return (
+            <span className="md-badge-fallback" title={title ?? alt ?? undefined}>
+                {alt || "badge"}
+            </span>
+        );
+    }
+    return (
+        <img
+            src={src}
+            alt={alt ?? ""}
+            {...(title ? {title} : {})}
+            loading="eager"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className={phase === "loaded" ? "md-badge" : "md-badge md-badge-pending"}
+            onLoad={() => {
+                badgeLoadedUrls.add(src);
+                setPhase("loaded");
+            }}
+            onError={() => setPhase("failed")}
+        />
+    );
+}
+
 /* ── the component ─────────────────────────────────────────────── */
 
 export interface MarkdownGithubProps {
@@ -233,6 +300,40 @@ export const MarkdownGithub = React.memo(function MarkdownGithub({
                     >
                         {kids}
                     </a>
+                );
+            },
+            /* ── images — badge-aware rendering. Markdown badge rows like
+             *   "[![Amazon Kindle](https://img.shields.io/badge/…)](https://…)"
+             *   are LINKED badge IMAGES: the <a> above already wraps whatever
+             *   this renders, so the badge stays clickable. Shields-style
+             *   badge sources get INLINE-BLOCK styling (no fat margins, no
+             *   row-height gaps — the .md-github img margin used to stack
+             *   badge rows with half-em gaps and rounded corners); regular
+             *   images keep the classic figure treatment. Everything lazy-
+             *   loads and sends no referrer. */
+            img: (props: {
+                src?: string;
+                alt?: string;
+                title?: string;
+                [k: string]: unknown;
+            }) => {
+                const {src, alt, title} = props;
+                if (!src) return null;
+                const isBadge =
+                    /img\.shields\.io|badgen\.net|flat\.badgen\.net|badge\.fury\.io|img\.badge/i.test(src);
+                if (isBadge) {
+                    // Fast-path badges (see BadgeImage above): eager load +
+                    // skeleton + never-blank fallback pill.
+                    return <BadgeImage src={src} alt={alt} title={title}/>;
+                }
+                return (
+                    <img
+                        src={src}
+                        alt={alt ?? ""}
+                        {...(title ? {title} : {})}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                    />
                 );
             },
             /* ── blockquote → GitHub alert when the first paragraph starts

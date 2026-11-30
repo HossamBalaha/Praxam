@@ -30,6 +30,7 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronUp,
+    ClipboardList,
     ClipboardPaste,
     Clock3,
     Code2,
@@ -59,6 +60,7 @@ import {
     FilePlus,
     FileSearch,
     FileText,
+    Fingerprint,
     FlaskConical,
     Focus,
     FolderOpen,
@@ -89,6 +91,7 @@ import {
     ListTree,
     ListVideo,
     Loader2,
+    Linkedin,
     Mail,
     MapPin,
     Maximize2,
@@ -183,6 +186,7 @@ import {useToast} from "@/hooks/use-toast";
 import {askExternalAi} from "@/components/ask-ai-button";
 import {Tooltip, TooltipContent, TooltipTrigger,} from "@/components/ui/tooltip";
 import {AMBIENT_TRACK_COUNT, toggleAmbient, useAmbientState,} from "@/lib/ambient";
+import {formatFocusRemaining, useFocusTimerState,} from "@/lib/focus-state";
 import {loadCustomShortcuts, SHORTCUT_GROUPS,} from "@/lib/shortcuts";
 import {useChromeLanguage} from "@/lib/i18n-react";
 // the Window menu's named layout presets + cycler.
@@ -255,6 +259,20 @@ interface MenuBarProps {
     // ─── Edit menu ─────────────────────────────────────────────────
     onUndo?: () => void;
     onRedo?: () => void;
+    /** Edit ▸ Undo History… — opens the visual undo TIMELINE modal
+     *  (browse every recorded state, jump to any of them;). */
+    onOpenUndoHistory?: () => void;
+    /** Edit ▸ Clipboard History… — opens the Win+V-style copy-history
+     *  palette (paste any past entry at the caret;). */
+    onOpenClipboardHistory?: () => void;
+    /** True while the sequenced EditorUndoHistory engine owns Ctrl+Z in
+     *  both editors (Edit ▸ "Praxis-Managed Undo History", the default);
+     *  false = the user switched to the browser's native undo. */
+    undoHistoryManaged?: boolean;
+    /** Flip the undo-history mode (writes the editorUndoHistory setting
+     *  and broadcasts praxis:settings-saved so both editors re-read it
+     *  on the spot). */
+    onToggleUndoHistory?: () => void;
     onCut?: () => void;
     onCopy?: () => void;
     onPaste?: () => void;
@@ -550,9 +568,14 @@ interface MenuBarProps {
     /** Data ▸ Profile this file — turns the column-stats band on for
      *  the current data file (settings-driven, live). */
     onProfileCurrentFile?: () => void;
-    /** True when the file open NOW is a CSV / TSV / spreadsheet (drives
-     *  the Data menu's enablement). */
-    dataFileOpen?: boolean;
+    /** True when the file open NOW is a text CSV / TSV table — the ONLY
+     *  kinds the chart preview and the transform pipeline operate on
+     *  (context-aware tools: they used to stay enabled for
+     *  xlsx/sqlite files and then warn "needs a CSV or TSV file"). */
+    csvTableOpen?: boolean;
+    /** True when the file open NOW renders as a TABLE (CSV / TSV /
+     *  spreadsheet) — the kinds the Profile stats band applies to. */
+    tableFileOpen?: boolean;
     onOpenChartPreview?: () => void;
     onOpenTransformPipeline?: () => void;
     onOpenSqlWorkbench?: () => void;
@@ -673,6 +696,10 @@ export function MenuBar({
                             onBrowseProjectFolder,
                             onUndo,
                             onRedo,
+                            onOpenUndoHistory,
+                            onOpenClipboardHistory,
+                            undoHistoryManaged = true,
+                            onToggleUndoHistory,
                             onCut,
                             onCopy,
                             onPaste,
@@ -818,7 +845,8 @@ export function MenuBar({
                             onTerminalClear,
                             // ─── ────────────────────────────────────────────────────
                             onProfileCurrentFile,
-                            dataFileOpen,
+                            csvTableOpen,
+                            tableFileOpen,
                             onOpenChartPreview,
                             onOpenTransformPipeline,
                             onOpenSqlWorkbench,
@@ -940,6 +968,21 @@ own "Nothing to export" guard still speaks). */
      (Focus ▸ Ambient mixer…) — the menu keeps only the quick master
      switch. */
     const ambient = useAmbientState();
+
+    /* round 3 — the Focus timer's LIVE state (lib/focus-state),
+     * so the Focus menu's session controls are DYNAMIC ("everything
+     * here is dynamic"): Start shows the armed clock, the smart button
+     * reads Start/Pause/Resume by mode, Stop shows the remaining time
+     * and disables itself while idle, and a pulsing dot marks the
+     * running countdown. */
+    const focusTimer = useFocusTimerState();
+    const focusClock = formatFocusRemaining(focusTimer.remainingMs);
+    const focusRunning = focusTimer.mode === "running";
+    const focusPaused = focusTimer.mode === "paused";
+    const focusArmed = focusTimer.mode === "armed";
+    const focusActive = focusRunning || focusPaused || focusArmed;
+    const focusPhaseLabel =
+        focusTimer.phase === "focus" ? "focus" : focusTimer.phase === "short" ? "break" : "long break";
     const handleAmbientToggle = () => {
         const ok = toggleAmbient();
         if (!ok) {
@@ -1088,9 +1131,8 @@ document outline keeps its <h1> via the sr-only heading. */}
                 )}
                 {/* ─── File menu ─────────────────────────────────────────── */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="File menu — new, save, download, settings">
+                    <MenubarTrigger asChild title="File menu — new, save, download, settings">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuFile")}
                         </Button>
                     </MenubarTrigger>
@@ -1249,9 +1291,8 @@ inside it. */}
 
                 {/* ─── Edit menu ─────────────────────────────────────────── */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Edit menu — undo, redo, cut, copy, paste, find, format">
+                    <MenubarTrigger asChild title="Edit menu — undo, redo, cut, copy, paste, find, format">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuEdit")}
                         </Button>
                     </MenubarTrigger>
@@ -1259,44 +1300,77 @@ inside it. */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             Undo & Clipboard
                         </MenubarLabel>
-                        {/* the editor clipboard/undo ops act on
-the PYTHON editor's buffer — visibly disabled for every
-other kind instead of silently no-op'ing (the “double check the navbar gating” request). */}
-                        <MenubarItem onClick={onUndo} disabled={!onUndo || selectedFileKind !== "python"}
+                        {/* Undo/Redo serve BOTH editors — the page routes
+             by kind (Python imperative handle vs the FileViewer engine). */}
+                        <MenubarItem onClick={onUndo} disabled={!onUndo || !selectedFileKind}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Undo the last edit (⌘Z)" : "Undo targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Undo the last edit group (⌘Z)" : "Undo the last edit group in the file viewer's editor (⌘Z)"}>
                             <Undo2 className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Undo</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘Z</kbd>
                         </MenubarItem>
-                        <MenubarItem onClick={onRedo} disabled={!onRedo || selectedFileKind !== "python"}
+                        <MenubarItem onClick={onRedo} disabled={!onRedo || !selectedFileKind}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Redo the last undone edit (⌘⇧Z)" : "Redo targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Redo the last undone edit (⌘⇧Z)" : "Redo the last undone edit in the file viewer's editor (⌘⇧Z)"}>
                             <Redo2 className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Redo</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘⇧Z</kbd>
                         </MenubarItem>
+                        {/* The IDE's OWN sequenced history as an explicit option
+             : ON = the EditorUndoHistory engine owns Ctrl+Z in
+             both editors; OFF = the browser's default undo runs. */}
+                        <MenubarCheckboxItem
+                            checked={!!undoHistoryManaged}
+                            onCheckedChange={() => onToggleUndoHistory?.()}
+                            disabled={!onToggleUndoHistory}
+                            className="gap-2 cursor-pointer"
+                            title={undoHistoryManaged ? "The IDE's own sequenced history owns Ctrl+Z — every edit group is walked back in exact order. Uncheck to use the browser's default undo." : "The browser's default textarea undo is active — structured edits can clear it. Check to restore the IDE's sequenced history."}
+                        >
+                            <History className="size-3.5 text-muted-foreground"/>
+                            <span className="flex-1">Praxis-Managed Undo History</span>
+                        </MenubarCheckboxItem>
+                        {/* The visual undo TIMELINE : browse every
+              recorded edit group and jump to any state directly —
+              bypassing Ctrl+Z's strictly-sequential walk. */}
+                        <MenubarItem
+                            onClick={onOpenUndoHistory}
+                            disabled={!onOpenUndoHistory || !selectedFileKind}
+                            className="gap-2 cursor-pointer"
+                            title={selectedFileKind === "python" ? "Browse the full undo timeline and jump to any recorded state — the timeline keeps walking with Ctrl+Z after the jump" : "Browse the file editor's undo timeline and jump to any recorded state"}
+                        >
+                            <History className="size-3.5 text-sky-500"/>
+                            <span className="flex-1">Undo History…</span>
+                        </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem onClick={onCut} disabled={!onCut || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Cut the selection (⌘X)" : "Cut targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Cut the selection (⌘X)" : `Enabled only for .py files (the Python editor) — the current file is a ${selectedFileKind ?? "non-Python"} file`}>
                             <Scissors className="size-3.5 text-sky-500"/>
                             <span className="flex-1">Cut</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘X</kbd>
                         </MenubarItem>
                         <MenubarItem onClick={onCopy} disabled={!onCopy || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Copy the selection (⌘C)" : "Copy targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Copy the selection (⌘C)" : `Enabled only for .py files (the Python editor) — every other kind copies through its own viewer's Copy actions`}>
                             <Copy className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Copy</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘C</kbd>
                         </MenubarItem>
                         <MenubarItem onClick={onPaste} disabled={!onPaste || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Paste the clipboard contents (⌘V)" : "Paste targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Paste the clipboard contents (⌘V)" : "Enabled only for .py files (the Python editor) — every other kind pastes directly in its Edit-mode textarea (Ctrl+V)"}>
                             <ClipboardPaste className="size-3.5 text-sky-500"/>
                             <span className="flex-1">Paste</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘V</kbd>
+                        </MenubarItem>
+                        {/* the Win+V-style clipboard HISTORY — every text
+              copied in the app, paste any past entry at the caret. */}
+                        <MenubarItem onClick={onOpenClipboardHistory} disabled={!onOpenClipboardHistory}
+                                     className="gap-2 cursor-pointer"
+                                     title="Browse every text you copied in this workspace and paste any past entry at the caret (Ctrl+Shift+V)">
+                            <ClipboardList className="size-3.5 text-violet-500"/>
+                            <span className="flex-1">Clipboard History…</span>
+                            <kbd className="text-[9px] text-muted-foreground">⌃⇧V</kbd>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -1304,14 +1378,14 @@ other kind instead of silently no-op'ing (the “double check the navbar gating�
                         </MenubarLabel>
                         <MenubarItem onClick={onFind} disabled={!onFind || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Open the in-editor find bar (⌘F)" : "The in-editor find bar targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Open the in-editor find bar (⌘F)" : "Enabled only for .py files (the Python editor's find bar) — every other kind has its own Find in the view mode or right-click menu"}>
                             <Search className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Find…</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘F</kbd>
                         </MenubarItem>
                         <MenubarItem onClick={onReplace} disabled={!onReplace || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
-                                     title={selectedFileKind === "python" ? "Find and replace in the current file (⌘⌥F)" : "Find & replace targets the Python editor"}>
+                                     title={selectedFileKind === "python" ? "Find and replace in the current file (⌘⌥F)" : "Enabled only for .py files (the Python editor's find & replace) — every other kind replaces in Edit mode or through the spell popover"}>
                             <Replace className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Replace…</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘⌥F</kbd>
@@ -1329,7 +1403,7 @@ other kind instead of silently no-op'ing (the “double check the navbar gating�
                         </MenubarLabel>
                         <MenubarItem onClick={onFormat} disabled={!onFormat || !caps.canFormat}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current file with black/ruff (⌘⇧F)" : selectedFileKind === "html" ? "Beautify the HTML file — valid in view and edit mode" : "Format the Markdown file — valid in view and edit mode") : "Formatting targets Python, Markdown and HTML files"}>
+                                     title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current .py file with black/ruff (⌘⇧F)" : selectedFileKind === "html" ? "Beautify the HTML file — valid in view and edit mode" : "Format the current file — valid in view and edit mode") : "Formatting targets the FORMATTABLE text kinds: .py (black/ruff), .md / .html / .json / .toml / .yaml / .css / .sql and the code family (.js, .ts, .m, .java, .c, .cpp, .r, .sh, .rb, .php, .go, .lua, .pl, .rs, .jl, .kt, .swift, .ps1, .bat…)"}>
                             <AlignLeft className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Format Document</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘⇧F</kbd>
@@ -1341,7 +1415,7 @@ other kind instead of silently no-op'ing (the “double check the navbar gating�
                             onClick={onOrganizeImports}
                             disabled={!onOrganizeImports || selectedFileKind !== "python"}
                             className="gap-2 cursor-pointer"
-                            title={selectedFileKind === "python" ? "Sort, merge and dedupe the import block with ruff (--select I --fix)" : "Organize Imports targets Python files (ruff --select I --fix)"}
+                            title={selectedFileKind === "python" ? "Sort, merge and dedupe the import block with ruff (--select I --fix)" : "Enabled only for .py files — ruff's import organization is a Python-only pass (no black fallback)"}
                         >
                             <ListOrdered className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Organize Imports</span>
@@ -1352,7 +1426,7 @@ other kind instead of silently no-op'ing (the “double check the navbar gating�
               touches leading whitespace. */}
                         <MenubarItem onClick={onAutoIndent} disabled={!onAutoIndent || !caps.canFormat}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canFormat ? (selectedFileKind === "python" ? "Re-indent the current file to the configured indentation (Settings → Editor → Indentation)" : "Re-indent the Markdown / HTML file to the configured indentation — valid in view and edit mode") : "Re-indenting targets Python, Markdown and HTML files"}>
+                                     title={caps.canFormat ? (selectedFileKind === "python" ? "Re-indent the current file to the configured indentation (Settings → Editor → Indentation)" : "Re-indent the current file to the configured indentation — valid in view and edit mode") : "Re-indenting targets the FORMATTABLE text kinds: .py, .md, .html, .json, .toml, .yaml, .css, .sql and the code family (.js, .ts, .java, .c, .cpp, …)"}>
                             <IndentIncrease className="size-3.5 text-sky-500"/>
                             <span className="flex-1">Auto-Indent File</span>
                         </MenubarItem>
@@ -1593,9 +1667,8 @@ same undoable buffer writes. ── */}
           toggle in one place), Zoom, and Refresh. Same items, same
           handlers, same shortcuts — only the grouping is new. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="View menu — panels, navigation, editor chrome, zoom, refresh">
+                    <MenubarTrigger asChild title="View menu — panels, navigation, editor chrome, zoom, refresh">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuView")}
                         </Button>
                     </MenubarTrigger>
@@ -1860,9 +1933,8 @@ same undoable buffer writes. ── */}
           Triple / Zen), per-panel visibility checks, split-pane toggle
           and reset — plus the navbar cycler's twin. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Window menu — layout presets, panel visibility, reset">
+                    <MenubarTrigger asChild title="Window menu — layout presets, panel visibility, reset">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuWindow")}
                         </Button>
                     </MenubarTrigger>
@@ -1940,9 +2012,8 @@ same undoable buffer writes. ── */}
           commands reach the panel via the praxis:terminal-command
           event. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Terminal menu — sessions, clear / kill, send selection">
+                    <MenubarTrigger asChild title="Terminal menu — sessions, clear / kill, send selection">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuTerminal")}
                             {terminalSessionCount != null && terminalSessionCount > 0 && (
                                 <span
@@ -2006,9 +2077,8 @@ same undoable buffer writes. ── */}
           editor line bookmarks, plus add/remove on the current line.
           The full management dialog stays in Go ▸ Bookmarks… */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Bookmarks — jump to favorites and editor line bookmarks">
+                    <MenubarTrigger asChild title="Bookmarks — jump to favorites and editor line bookmarks">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuBookmarks")}
                         </Button>
                     </MenubarTrigger>
@@ -2041,7 +2111,7 @@ same undoable buffer writes. ── */}
                             onClick={onAddLineBookmark}
                             disabled={!onAddLineBookmark || !caps.canBookmark}
                             className="gap-2 cursor-pointer"
-                            title={caps.canBookmark ? "Toggle a bookmark on the editor's current line" : `Line bookmarks target Python files — ${kindHint}`}
+                            title={caps.canBookmark ? "Toggle a bookmark on the editor's current line" : `Line bookmarks target Python (.py) files — ${kindHint}`}
                         >
                             <BookmarkPlus className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Bookmark This Line</span>
@@ -2060,9 +2130,8 @@ neighborhood (and View ▸ Navigate repeated both); they are ONE
 menu now: Execution on top, Navigation below — every option
 appears exactly once. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Run & Go menu — execute scripts, stop, debug, and navigate the project">
+                    <MenubarTrigger asChild title="Run & Go menu — execute scripts, stop, debug, and navigate the project">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuRun")}
                         </Button>
                     </MenubarTrigger>
@@ -2072,7 +2141,7 @@ appears exactly once. */}
                         </MenubarLabel>
                         <MenubarItem onClick={onRun} disabled={!canRun || !caps.canRun || !onRun}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRun ? "Run the current file (⌘↵) — Python or any installed language runtime (JS / TS / MATLAB / R / shell / Java / C / C++). Output streams live via Server-Sent Events." : `Runs need a runnable file — ${kindHint}`}>
+                                     title={caps.canRun ? "Runs the current file (⌘↵) — Python (.py) or a registry language's own file (.js / .mjs / .jsx JavaScript, .ts / .tsx TypeScript, .m MATLAB, .r R, .sh shell, .java, .c, .cpp, .rb Ruby, .php, .go, .lua, .pl, .rs, .jl, .kt, .swift, .ps1, .bat…). Output streams live via Server-Sent Events." : `Runs need a runnable file (.py, or an installed runtime's own extension — see the tooltip when enabled) — ${kindHint}`}>
                             <Play className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Run Script</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘↵</kbd>
@@ -2092,7 +2161,7 @@ appears exactly once. */}
                         <MenubarItem onClick={onRunWithCoverage}
                                      disabled={!canRun || !caps.canRun || !onRunWithCoverage}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRun ? "Run the current script with line-coverage tracing enabled" : `Coverage runs need a Python file — ${kindHint}`}>
+                                     title={caps.canRun ? "Run the current script with line-coverage tracing enabled — Python (.py) files only" : `Coverage runs need a Python (.py) file — ${kindHint}`}>
                             <Crosshair className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Run With Coverage</span>
                         </MenubarItem>
@@ -2101,13 +2170,13 @@ appears exactly once. */}
                         <MenubarItem onClick={onRunInConsole}
                                      disabled={!canRun || !caps.canRunInConsole || !onRunInConsole}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRunInConsole ? "Run the current script in the persistent Python console — state (imports, variables, figures) survives every run" : `The console runs Python files — ${kindHint}`}>
+                                     title={caps.canRunInConsole ? "Run the current script in the persistent Python console — state (imports, variables, figures) survives every run. Python (.py) files only" : `The console runs Python (.py) files — ${kindHint}`}>
                             <SquareTerminal className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Run In Console…</span>
                         </MenubarItem>
                         <MenubarItem onClick={onDebug} disabled={!onDebug || !caps.canRun}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRun ? "Switch to the Diagnostics tab and start pdb debugging" : `Debugging needs a Python file — ${kindHint}`}>
+                                     title={caps.canRun ? "Switch to the Diagnostics tab and start pdb debugging — Python (.py) files only" : `Debugging needs a Python (.py) file — ${kindHint}`}>
                             <Bug className="size-3.5 text-purple-500"/>
                             <span className="flex-1">Debug With Pdb…</span>
                         </MenubarItem>
@@ -2118,7 +2187,7 @@ appears exactly once. */}
                             onClick={onRunTutorView}
                             disabled={!onRunTutorView || !caps.canRun}
                             className="gap-2 cursor-pointer"
-                            title="Record the run once, then step through it with the stack, the heap and a plain-language narration (recommended for Getting Started files)"
+                            title="Record the run once, then step through it with the stack, the heap and a plain-language narration (recommended for Getting Started files) — Python (.py) runs only"
                         >
                             <GraduationCap className="size-3.5 text-violet-500"/>
                             <span className="flex-1">Run With Tutor View…</span>
@@ -2130,7 +2199,7 @@ appears exactly once. */}
                             onClick={onRunTimeTravel}
                             disabled={!onRunTimeTravel || !caps.canRun}
                             className="gap-2 cursor-pointer"
-                            title="Record an execution once, then scrub a timeline — step backward, inspect any variable at any point, watch what changed"
+                            title="Record an execution once, then scrub a timeline — step backward, inspect any variable at any point, watch what changed — Python (.py) runs only"
                         >
                             <History className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Record &amp; Replay…</span>
@@ -2141,7 +2210,7 @@ appears exactly once. */}
                             onClick={onRunMultiPython}
                             disabled={!onRunMultiPython || !caps.canRun}
                             className="gap-2 cursor-pointer"
-                            title="Run the current script on several registered interpreters at once and compare outputs, exit codes and compatibility"
+                            title="Run the current script on several registered interpreters at once and compare outputs, exit codes and compatibility — Python (.py) files only"
                         >
                             <Columns2 className="size-3.5 text-cyan-500"/>
                             <span className="flex-1">Run On Multiple Pythons…</span>
@@ -2152,7 +2221,7 @@ appears exactly once. */}
                             onClick={onRunLineProfile}
                             disabled={!onRunLineProfile || !caps.canRun}
                             className="gap-2 cursor-pointer"
-                            title="Run the current script with per-line timing (gutter heat) and optional tracemalloc memory deltas"
+                            title="Run the current script with per-line timing (gutter heat) and optional tracemalloc memory deltas — Python (.py) runs only"
                         >
                             <Gauge className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Line &amp; Memory Profile…</span>
@@ -2167,7 +2236,7 @@ appears exactly once. */}
                         {/* interval scheduler for the current script. */}
                         <MenubarItem onClick={onOpenScheduler} disabled={!onOpenScheduler || !caps.canRun}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRun ? "Re-run scripts on a fixed interval while a Praxis tab is open" : "Schedules run Python files"}>
+                                     title={caps.canRun ? "Re-run the current Python (.py) script on a fixed interval while a Praxis tab is open" : "Schedules run Python (.py) files"}>
                             <CalendarClock className="size-3.5 text-indigo-500"/>
                             <span className="flex-1">Scheduled Runs…</span>
                         </MenubarItem>
@@ -2207,14 +2276,14 @@ appears exactly once. */}
                         </MenubarItem>
                         <MenubarItem onClick={onGoToLine} disabled={!onGoToLine || !caps.canGotoLine}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canGotoLine ? "Jump to a line number in the current file (⌘G)" : "Line jumps work in the Python editor"}>
+                                     title={caps.canGotoLine ? "Jump to a line number in the current file (⌘G) — works in the code editor (.py and the runnable code kinds)" : "Line jumps work in the code editor — Python (.py) and the runnable code kinds"}>
                             <MapPin className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Go To Line…</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘G</kbd>
                         </MenubarItem>
                         <MenubarItem onClick={onOpenSymbolPalette} disabled={!onOpenSymbolPalette || !caps.canGotoLine}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canGotoLine ? "Jump to any function / class definition in the current file (⌘R)" : "Symbols come from Python files"}>
+                                     title={caps.canGotoLine ? "Jump to any function / class definition in the current file (⌘R) — the Python (.py) symbol index" : "Symbols come from Python (.py) files"}>
                             <FunctionSquare className="size-3.5 text-violet-500"/>
                             <span className="flex-1">Go To Symbol…</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘R</kbd>
@@ -2259,9 +2328,8 @@ appears exactly once. */}
 
                 {/* ─── AI menu ──────────────────────────────────────────── */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="AI menu — chat, explain, improve, generate tests">
+                    <MenubarTrigger asChild title="AI menu — chat, explain, improve, generate tests">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuAi")}
                         </Button>
                     </MenubarTrigger>
@@ -2345,9 +2413,8 @@ appears exactly once. */}
           current file (column-stats band), chart preview, transform
           pipeline, the SQLite workbench and the format converters. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Data menu — profile, chart preview, transform pipeline, SQL workbench, converters">
+                    <MenubarTrigger asChild title="Data menu — profile, chart preview, transform pipeline, SQL workbench, converters">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuData")}
                         </Button>
                     </MenubarTrigger>
@@ -2357,9 +2424,9 @@ appears exactly once. */}
                         </MenubarLabel>
                         <MenubarItem
                             onClick={onProfileCurrentFile}
-                            disabled={!onProfileCurrentFile || !dataFileOpen}
+                            disabled={!onProfileCurrentFile || !tableFileOpen}
                             className="gap-2 cursor-pointer"
-                            title="Turn on the column-stats band for the open table — type, min/max/mean, unique and missing counts per column; the missing badge filters the rows"
+                            title={tableFileOpen ? "Turn on the column-stats band for the open table — type, min/max/mean, unique and missing counts per column; the missing badge filters the rows" : "Enabled when a CSV, TSV or spreadsheet table is active — the stats band lives on the table viewer"}
                         >
                             <Sigma className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Profile This File</span>
@@ -2371,18 +2438,18 @@ appears exactly once. */}
                         </MenubarLabel>
                         <MenubarItem
                             onClick={onOpenChartPreview}
-                            disabled={!onOpenChartPreview || !dataFileOpen}
+                            disabled={!onOpenChartPreview || !csvTableOpen}
                             className="gap-2 cursor-pointer"
-                            title="Pick X/Y columns of the current CSV and get an instant chart + a matplotlib snippet"
+                            title={csvTableOpen ? "Pick X/Y columns of the current CSV and get an instant chart + a matplotlib snippet" : "Enabled when a CSV or TSV file is active — charting reads a text table's columns"}
                         >
                             <BarChart3 className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Chart Preview…</span>
                         </MenubarItem>
                         <MenubarItem
                             onClick={onOpenTransformPipeline}
-                            disabled={!onOpenTransformPipeline || !dataFileOpen}
+                            disabled={!onOpenTransformPipeline || !csvTableOpen}
                             className="gap-2 cursor-pointer"
-                            title="Chain filter / sort / select / rename / group-by / pivot / join steps over the current CSV with a live preview"
+                            title={csvTableOpen ? "Chain filter / sort / select / rename / group-by / pivot / join steps over the current CSV with a live preview" : "Enabled when a CSV or TSV file is active — the pipeline transforms a text table"}
                         >
                             <Workflow className="size-3.5 text-sky-500"/>
                             <span className="flex-1">Transform Pipeline…</span>
@@ -2405,9 +2472,8 @@ appears exactly once. */}
 
                 {/* ─── Tools menu (was Header action buttons) ───────────── */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Tools menu — snippets, run history, accessibility, theme">
+                    <MenubarTrigger asChild title="Tools menu — snippets, run history, accessibility, theme">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuTools")}
                         </Button>
                     </MenubarTrigger>
@@ -2422,7 +2488,7 @@ appears exactly once. */}
                             onClick={() => window.dispatchEvent(new CustomEvent("praxis:format-current"))}
                             disabled={!caps.canFormat}
                             className="gap-2 cursor-pointer"
-                            title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current file with black/ruff (⌘⇧F)" : "Format the Markdown / HTML file — valid in view and edit mode") : "Formatting targets Python, Markdown and HTML files"}
+                            title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current .py file with black/ruff (⌘⇧F)" : "Format the current file — valid in view and edit mode") : "Formatting targets the FORMATTABLE text kinds: .py (black/ruff), .md / .html / .json / .toml / .yaml / .css / .sql and the code family (.js, .ts, .m, .java, .c, .cpp, .r, .sh, .rb, .php, .go, .lua, .pl, .rs, .jl, .kt, .swift, .ps1, .bat…)"}
                         >
                             <Wand2 className="size-3.5 text-violet-500"/>
                             <span className="flex-1">Format Current File</span>
@@ -2432,7 +2498,7 @@ appears exactly once. */}
                             onClick={() => window.dispatchEvent(new CustomEvent("praxis:lint-current"))}
                             disabled={!caps.canLint}
                             className="gap-2 cursor-pointer"
-                            title={caps.canLint ? "Lint the current file with ruff and show the issues in the Diagnostics tab" : "Linting targets Python files"}
+                            title={caps.canLint ? "Lint the current file with ruff and show the issues in the Diagnostics tab" : "Linting targets Python (.py) files — ruff runs on Python source only"}
                         >
                             <FileSearch className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Lint Current File</span>
@@ -2640,7 +2706,7 @@ dialog (works offline, no server round-trip). */}
                             onClick={onOpenDuckdbWorkbench}
                             disabled={!onOpenDuckdbWorkbench}
                             className="gap-2 cursor-pointer"
-                            title="SQL workbench over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid"
+                            title="SQL workbench over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid. With one of those files active it targets it; otherwise it opens a picker listing every analytical file of the project"
                         >
                             <Database className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">DuckDB Workbench…</span>
@@ -2904,9 +2970,8 @@ dialog (works offline, no server round-trip). */}
           proper menu (VS Code / JetBrains parity) with the dirty-file
           count as a badge on the trigger itself. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Git menu — commit, history, branches, diffs">
+                    <MenubarTrigger asChild title="Git menu — commit, history, branches, diffs">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuGit")}
                             {gitDirtyCount != null && gitDirtyCount > 0 && (
                                 <span
@@ -3027,10 +3092,9 @@ permission) lives in the CollabSession dialog; Settings →
 Collaboration carries the display name / cursor color / guest
 permission defaults. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
+                    <MenubarTrigger asChild title="Collaborate menu — live share sessions, invite links, guest permissions">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium gap-1.5"
-                                role="menuitem"
-                                title="Collaborate menu — live share sessions, invite links, guest permissions">
+                                role="menuitem">
                             <Users className="size-3.5 text-emerald-500"/>
                             {t("menuCollaborate")}
                             {collabActive && (
@@ -3093,9 +3157,8 @@ drive the SHARED engine (lib/ambient) directly — they play with
 or without a timer. EVERY option carries a
 styled tooltip (the Tip wrapper) plus a native title fallback. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Focus menu — concentration timers, ambient sounds, breaks and study statistics">
+                    <MenubarTrigger asChild title="Focus menu — concentration timers, ambient sounds, breaks and study statistics">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuFocus")}
                         </Button>
                     </MenubarTrigger>
@@ -3171,15 +3234,45 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             </MenubarItem>
                         </Tip>
                         {/* The explicit START — nothing counts down until this (or the
-              widget's Start button) is clicked. */}
-                        <Tip tip="START the armed session's countdown — the timer never starts by itself.">
+              widget's Start button) is clicked. round 3: the
+              item is now DYNAMIC — it shows the armed clock while
+              waiting, becomes a live "Countdown running" row with a
+              pulsing dot while counting (clicking would restart the
+              clock, so it is disabled), and says so when nothing is
+              armed. */}
+                        <Tip tip={focusRunning
+                            ? `The countdown is RUNNING (${focusClock} of ${focusPhaseLabel} left) — pause or stop it from the controls below.`
+                            : focusArmed
+                                ? `START the armed ${focusPhaseLabel} countdown (${focusClock}) — the timer never starts by itself.`
+                                : "Nothing is armed yet — pick a preset above first (the timer never starts by itself)."}>
                             <MenubarItem
                                 onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "begin"}}))}
                                 className="gap-2 cursor-pointer"
-                                title="START the armed session's countdown — the timer never starts by itself"
+                                disabled={focusRunning || !focusArmed}
+                                title={focusRunning
+                                    ? `Countdown running — ${focusClock} of ${focusPhaseLabel} left`
+                                    : focusArmed
+                                        ? `START the armed countdown (${focusClock} of ${focusPhaseLabel})`
+                                        : "Arm a preset above first — the timer never starts by itself"}
                             >
-                                <Play className="size-3.5 text-emerald-500"/>
-                                <span className="flex-1">Start Countdown</span>
+                                {focusRunning ? (
+                                    <span className="relative flex size-3.5 items-center justify-center" aria-hidden>
+                                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"/>
+                                        <span className="relative inline-flex size-2 rounded-full bg-emerald-500"/>
+                                    </span>
+                                ) : (
+                                    <Play className="size-3.5 text-emerald-500"/>
+                                )}
+                                <span className="flex-1">
+                                    {focusRunning
+                                        ? `Countdown running · ${focusClock}`
+                                        : focusArmed
+                                            ? `Start Countdown · ${focusClock} armed`
+                                            : "Start Countdown"}
+                                </span>
+                                {focusRunning && (
+                                    <span className="text-[9px] font-semibold uppercase tracking-wider text-emerald-500">live</span>
+                                )}
                             </MenubarItem>
                         </Tip>
                         <MenubarSeparator/>
@@ -3189,36 +3282,82 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             Session Control
                         </MenubarLabel>
+                        {/* The smart button — round 3: the label
+              follows the mode (Start when armed · Pause while running ·
+              Resume while held; disabled when idle), so its state is
+              visible without clicking. */}
                         <Tip
-                            tip="Starts an armed session, pauses a running one, or resumes a held one — one smart button.">
+                            tip={focusRunning
+                                ? `PAUSE the running countdown (${focusClock} left).`
+                                : focusPaused
+                                    ? `RESUME the held countdown (${focusClock} left).`
+                                    : focusArmed
+                                        ? `START the armed ${focusPhaseLabel} countdown (${focusClock}).`
+                                        : "Nothing to start, pause or resume — arm a preset above first."}>
                             <MenubarItem
                                 onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "pause-resume"}}))}
                                 className="gap-2 cursor-pointer"
-                                title="Starts an armed session, pauses a running one, or resumes a held one"
+                                disabled={!focusActive}
+                                title={focusRunning
+                                    ? `Pause (${focusClock} left)`
+                                    : focusPaused
+                                        ? `Resume (${focusClock} left)`
+                                    : focusArmed
+                                            ? `Start the armed countdown (${focusClock})`
+                                            : "Arm a preset above first"}
                             >
-                                <PauseIcon className="size-3.5 text-amber-500"/>
-                                <span className="flex-1">Start · Pause · Resume</span>
+                                {focusRunning ? (
+                                    <PauseIcon className="size-3.5 text-amber-500"/>
+                                ) : (
+                                    <Play className="size-3.5 text-emerald-500"/>
+                                )}
+                                <span className="flex-1">
+                                    {focusRunning
+                                        ? `Pause · ${focusClock}`
+                                        : focusPaused
+                                            ? `Resume · ${focusClock}`
+                                            : focusArmed
+                                                ? `Start · ${focusClock}`
+                                                : "Start · Pause · Resume"}
+                                </span>
+                                {focusPaused && (
+                                    <span className="text-[9px] font-semibold uppercase tracking-wider text-amber-500">held</span>
+                                )}
                             </MenubarItem>
                         </Tip>
+                        {/* round 3 — Skip is only meaningful
+                            mid-session; it now disables itself while
+                            idle and names the phase it would end. */}
                         <Tip
-                            tip="Skip to the next phase — focus → break or break → focus. A skipped focus block does not count toward the statistics.">
+                            tip={focusActive
+                                ? `Skip the remaining ${focusClock} of this ${focusPhaseLabel} — the next phase starts immediately. A skipped focus block does not count toward the statistics.`
+                                : "Skip to the next phase — arm or start a session first."}>
                             <MenubarItem
                                 onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "skip"}}))}
                                 className="gap-2 cursor-pointer"
-                                title="Skip to the next phase — focus → break or break → focus"
+                                disabled={!focusActive}
+                                title={focusActive ? `Skip this ${focusPhaseLabel} phase` : "Arm or start a session first"}
                             >
                                 <SkipForward className="size-3.5 text-muted-foreground"/>
-                                <span className="flex-1">Skip Phase</span>
+                                <span className="flex-1">{focusActive ? `Skip ${focusPhaseLabel === "focus" ? "Focus" : "Break"}` : "Skip Phase"}</span>
                             </MenubarItem>
                         </Tip>
-                        <Tip tip="Stop and reset the current session (zen mode lifts, the tab title restores).">
+                        {/* round 3 — Stop is DYNAMIC too: it shows
+                            the remaining time while a session is live and
+                            disables itself when there is nothing to stop. */}
+                        <Tip tip={focusActive
+                            ? `Stop and reset the ${focusPhaseLabel} session (${focusClock} left) — zen mode lifts, the tab title restores.`
+                            : "No session is running — arm a preset above to start one."}>
                             <MenubarItem
                                 onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "stop"}}))}
                                 className="gap-2 cursor-pointer"
-                                title="Stop and reset the current session"
+                                disabled={!focusActive}
+                                title={focusActive ? `Stop the session (${focusClock} left)` : "No session running"}
                             >
                                 <Square className="size-3.5 text-red-500"/>
-                                <span className="flex-1">Stop Session</span>
+                                <span className="flex-1">
+                                    {focusActive ? `Stop Session · ${focusClock}` : "Stop Session"}
+                                </span>
                             </MenubarItem>
                         </Tip>
                         <MenubarSeparator/>
@@ -3320,9 +3459,8 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
           Settings → Editor → Naming style; the same library powers the
           Explorer's right-click "New example…" submenu. */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Examples menu — create ready-to-run example files (Python, Markdown, text, …)">
+                    <MenubarTrigger asChild title="Examples menu — create ready-to-run example files (Python, Markdown, text, …)">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuExamples")}
                         </Button>
                     </MenubarTrigger>
@@ -3406,9 +3544,8 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
 
                 {/* ─── Help menu ─────────────────────────────────────────── */}
                 <MenubarMenu>
-                    <MenubarTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem"
-                                title="Help menu — shortcuts, trainer, tutorial, install, about, GitHub">
+                    <MenubarTrigger asChild title="Help menu — shortcuts, trainer, tutorial, install, about, GitHub">
+                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuHelp")}
                         </Button>
                     </MenubarTrigger>
@@ -3502,29 +3639,39 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
           active run-config badge + pinned entry point), Jump, the
           layout preset cycler and the terminal toggle. */}
                 {onNavbarRun && qa("run") && (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={onNavbarRun}
-                        disabled={!caps.canRun}
-                        className={cn(
-                            "h-7 gap-1.5 px-2 text-xs font-medium",
-                            caps.canRun
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-muted-foreground opacity-60 cursor-not-allowed"
-                        )}
-                        aria-label="Run pinned entry point or the current file"
-                        title={caps.canRun ? "Run the current file — or the pinned entry point when one is set (right-click a file ▸ Pin as run entry point)" : `Runs need a runnable file — ${kindHint}`}
+                    <Tip
+                        side="bottom"
+                        tip={caps.canRun ? "Run the current file — or the pinned entry point when one is set (right-click a file ▸ Pin as run entry point)" : `Runs need a runnable file (.py, or an installed runtime's own extension — see the tooltip when enabled) — ${kindHint}`}
                     >
-                        <Play className="size-3.5"/>
-                        <span className="hidden md:inline">Run</span>
-                        {runConfigBadge && (
-                            <span
-                                className="hidden lg:inline rounded bg-muted px-1.5 py-0.5 text-[9px] font-mono text-muted-foreground max-w-24 truncate">
+                        {/* aria-disabled (NOT the native disabled attribute): a native
+              disabled button swallows every pointer event, so no tooltip could
+              ever appear on it — the exact gap this bridge exists to close. The
+              click guard below keeps it inert. */}
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                                if (caps.canRun) onNavbarRun();
+                            }}
+                            aria-disabled={!caps.canRun}
+                            className={cn(
+                                "h-7 gap-1.5 px-2 text-xs font-medium",
+                                caps.canRun
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-muted-foreground opacity-60 cursor-not-allowed"
+                            )}
+                            aria-label="Run pinned entry point or the current file"
+                        >
+                            <Play className="size-3.5"/>
+                            <span className="hidden md:inline">Run</span>
+                            {runConfigBadge && (
+                                <span
+                                    className="hidden lg:inline rounded bg-muted px-1.5 py-0.5 text-[9px] font-mono text-muted-foreground max-w-24 truncate">
               {runConfigBadge}
             </span>
-                        )}
-                    </Button>
+                            )}
+                        </Button>
+                    </Tip>
                 )}
                 {onOpenJumpList && qa("jump") && (
                     <Button
@@ -3891,10 +4038,10 @@ offered them. OFF = fully hidden (no disabled placeholder).
                         variant="ghost"
                         size="icon"
                         onClick={onOpenChartPreview}
-                        disabled={!dataFileOpen}
+                        disabled={!csvTableOpen}
                         className="size-8 sm:size-7"
                         aria-label="Chart preview"
-                        title={dataFileOpen ? "Chart preview — pick X/Y columns of the current CSV and get an instant chart" : "Chart preview opens when a CSV / TSV / spreadsheet file is active"}
+                        title={csvTableOpen ? "Chart preview — pick X/Y columns of the current CSV and get an instant chart" : "Chart preview opens when a CSV or TSV file is active"}
                     >
                         <BarChart3 className="size-3.5 text-emerald-500"/>
                     </Button>
@@ -4289,10 +4436,11 @@ function ExampleMenuItem({
 
 /**
  * The author's profile, opened from Help → "About The Author…".
- * Content distilled from https://hossambalaha.github.io/ (fetched
- * 2026-11): roles, education, research interests, selected highlights
- * and links. Kept as a static, self-contained dialog — no runtime
- * fetch — so it works offline and renders instantly.
+ * Content distilled from https://hossambalaha.github.io/ (re-fetched
+ * 2026-11-28 for the new CV): roles, education, citation metrics,
+ * selected highlights and links. Kept as a static, self-contained
+ * dialog — no runtime fetch — so it works offline and renders
+ * instantly.
  */
 function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: (o: boolean) => void }) {
     const {toast} = useToast();
@@ -4316,13 +4464,13 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                         <div className="min-w-0">
                             <p className="font-semibold text-base leading-tight">Hossam Magdy Balaha</p>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                                Ph.D. Candidate &amp; Graduate Teaching Assistant
+                                AI Researcher &amp; Senior Full-Stack / Cross-Platform Engineer
                             </p>
                             <p className="text-xs text-muted-foreground">
-                                Bioengineering, J.B. Speed School of Engineering, University of Louisville
+                                Ph.D. Candidate &amp; Graduate Teaching Assistant, Bioengineering — University of Louisville
                             </p>
                             <p className="text-xs text-muted-foreground">
-                                Assistant Lecturer, Computer Engineering &amp; Control Systems, Mansoura University
+                                Assistant Lecturer, Computer Engineering &amp; Control Systems — Mansoura University
                             </p>
                         </div>
                     </div>
@@ -4333,10 +4481,16 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             Education
                         </h3>
                         <ul className="text-xs space-y-1 list-disc pl-4">
-                            <li>Ph.D., Translational Bioengineering — University of Louisville (2022–present)</li>
+                            <li>Ph.D., Interdisciplinary Studies — Translational Bioengineering, University of
+                                Louisville (2022–present)
+                            </li>
                             <li>Graduate Certificate, AI in Medicine — University of Louisville (2024)</li>
-                            <li>M.Sc., Computer Engineering &amp; Control Systems — Mansoura University (2020)</li>
-                            <li>B.Sc., Computers &amp; Systems Engineering — Mansoura University (2016)</li>
+                            <li>M.Sc., Computer Engineering &amp; Control Systems — Mansoura University (2020), GPA
+                                4.00/4.00
+                            </li>
+                            <li>B.Sc., Computers &amp; Systems Engineering — Mansoura University (2016), 94.23% with
+                                Honors
+                            </li>
                         </ul>
                     </div>
 
@@ -4346,16 +4500,23 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             Selected highlights
                         </h3>
                         <ul className="text-xs space-y-1 list-disc pl-4">
-                            <li>50+ peer-reviewed publications; 20+ first-authored in high-impact journals</li>
+                            <li>H-index 30 · 2,965+ citations (Google Scholar, Nov 2026)</li>
+                            <li>Top 2% Scientists Globally — Stanford/Elsevier (2025 &amp; 2026)</li>
+                            <li>Top-1000 Scholar (2026 edition) — Top 0.47% in AI in Cancer Detection</li>
+                            <li>UofL Student Champion (2025–2026 academic year)</li>
+                            <li>Best Student Paper Award (Track 6) — ICPR 2024</li>
                             <li>US patent: AI-based cervical vertebral maturation assessment</li>
-                            <li>Top 2% Scientists Globally (Stanford/Elsevier, 2025 &amp; 2026)</li>
-                            <li>H-index 29 · 2,800+ citations · Top 0.47% in AI in Cancer Detection</li>
+                            <li>Author of &ldquo;The AI Starter Kit: From Data to Models with Python, Vol. 1&rdquo;
+                                (KDP, Dec 2025)
+                            </li>
+                            <li>Associate Editor — Mansoura Engineering Journal</li>
                             <li>Teaches BE 544 (AI in Digital Histopathology) and BE 645 (AI &amp; Radiomics)</li>
                         </ul>
                     </div>
 
                     <div className="space-y-1.5">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                            <BookOpen className="size-3.5"/>
                             Research interests
                         </h3>
                         <p className="text-xs leading-relaxed">
@@ -4380,7 +4541,7 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             variant="outline"
                             size="sm"
                             className="h-8 gap-1.5 text-xs"
-                            onClick={() => window.open("https://github.com/hossambalaha", "_blank", "noopener,noreferrer")}
+                            onClick={() => window.open("https://github.com/HossamBalaha", "_blank", "noopener,noreferrer")}
                             title="Open the author's GitHub profile in a new tab"
                         >
                             <Github className="size-3.5"/>
@@ -4390,8 +4551,8 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             variant="outline"
                             size="sm"
                             className="h-8 gap-1.5 text-xs"
-                            onClick={() => window.open("https://scholar.google.com/", "_blank", "noopener,noreferrer")}
-                            title="Open Google Scholar in a new tab"
+                            onClick={() => window.open("https://scholar.google.com/citations?user=S_EDE0QAAAAJ&hl=en", "_blank", "noopener,noreferrer")}
+                            title="Open the author's Google Scholar profile in a new tab"
                         >
                             <GraduationCap className="size-3.5 text-sky-500"/>
                             Scholar
@@ -4400,10 +4561,30 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             variant="outline"
                             size="sm"
                             className="h-8 gap-1.5 text-xs"
-                            title="Copy the author's email to the clipboard"
+                            onClick={() => window.open("https://orcid.org/0000-0002-0686-4411", "_blank", "noopener,noreferrer")}
+                            title="Open the author's ORCiD profile in a new tab"
+                        >
+                            <Fingerprint className="size-3.5 text-emerald-500"/>
+                            ORCiD
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1.5 text-xs"
+                            onClick={() => window.open("https://www.linkedin.com/in/hossam-magdy-balaha", "_blank", "noopener,noreferrer")}
+                            title="Open the author's LinkedIn profile in a new tab"
+                        >
+                            <Linkedin className="size-3.5 text-sky-500"/>
+                            LinkedIn
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1.5 text-xs"
+                            title="Copy the author's primary university email to the clipboard"
                             onClick={() => {
                                 void navigator.clipboard
-                                    .writeText("h3ossam@gmail.com")
+                                    .writeText("hmbala01@louisville.edu")
                                     .then(() => toast({title: "Email copied", variant: "success"}));
                             }}
                         >

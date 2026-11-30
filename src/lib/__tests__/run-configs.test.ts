@@ -24,6 +24,7 @@
  *     direct POST /api/run SSE aggregation, HTTP + transport failures
  */
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     detectRunConfigShape,
     getEffectiveRunConfigs,
@@ -75,11 +76,11 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
+    stubGlobal("window", {localStorage: storage});
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 describe("loadRunConfigs / saveRunConfigs", () => {
@@ -357,7 +358,7 @@ function makeProjectSettingsHarness(): {
         }
         return new Response(JSON.stringify({error: "not found"}), {status: 404});
     });
-    vi.stubGlobal("fetch", fetchMock);
+    stubGlobal("fetch", fetchMock);
     return harness;
 }
 
@@ -523,8 +524,8 @@ describe("runConfigNow", () => {
     it("a host listener that preventDefaults takes the run over", async () => {
         const harness = makeProjectSettingsHarness();
         let seenDetail: Record<string, unknown> | null = null;
-        vi.stubGlobal("CustomEvent", FakeCustomEvent);
-        vi.stubGlobal("window", {
+        stubGlobal("CustomEvent", FakeCustomEvent);
+        stubGlobal("window", {
             localStorage: storage,
             dispatchEvent: (e: FakeCustomEvent) => {
                 e.preventDefault();
@@ -563,7 +564,7 @@ describe("runConfigNow", () => {
                 {type: "end", ok: true, exitCode: 0, durationMs: 123},
             ]);
         });
-        vi.stubGlobal("fetch", fetchMock);
+        stubGlobal("fetch", fetchMock);
         // (window carries only localStorage → the host hook is skipped,
         // which is exactly the no-listener default.)
         const events: string[] = [];
@@ -594,7 +595,7 @@ describe("runConfigNow", () => {
     });
 
     it("reports HTTP-level failures without throwing", async () => {
-        vi.stubGlobal(
+        stubGlobal(
             "fetch",
             vi.fn(async () => new Response(JSON.stringify({error: "boom"}), {status: 500}))
         );
@@ -604,7 +605,7 @@ describe("runConfigNow", () => {
     });
 
     it("reports transport failures without throwing", async () => {
-        vi.stubGlobal(
+        stubGlobal(
             "fetch",
             vi.fn(async () => {
                 throw new Error("offline");

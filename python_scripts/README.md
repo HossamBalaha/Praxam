@@ -12,13 +12,24 @@ click or two — expand a group, open the folder, open the file:
 |--------------------------|--------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Getting Started`        | —                                                                                                                  | Runnable Python scripts, Run/output panel, camelCase vars + PascalCase defs                                                                                                                                                                                                      |
 | `Python Projects`        | `Algorithms` · `Async Lab` · `CLI Toolbox` · `Interactive Lab` · `Marathon Lab` · `Stress Lab` · `Testing Grounds` | Classic scripts, async pipelines, argparse CLIs, interactive games, long-running runs with live progress, doctest tours + failing suites                                                                                                                                         |
-| `Data & Docs`            | `Data Files` · `Documents` · `Long Files`                                                                          | The data-file readers: CSV, TSV, Excel, Parquet, Feather, SQLite, JSON, JSONL, YAML, TOML · Markdown, text, log, INI, CFG, ENV, SQL, R, RMarkdown, shell, HTML, PDF, Jupyter · long codes / logs / catalogs                                                                      |
-| `Languages`              | `Language Lab` · `MATLAB Lab`                                                                                      | The non-Python runtimes + highlighting: Java, C, C++, R, shell · MATLAB (matlab -batch / Octave)                                                                                                                                                                                 |
-| `Media`                  | `Media Gallery` · `Playback` · `Web Studio`                                                                        | The image renderer (PNG, JPEG, GIF, WebP, SVG, BMP, ICO, AVIF) · video and audio renderers (MP4, WebM, WAV, MP3, OGG) · HTML pages in the sandboxed iframe                                                                                                                       |
-| `Structure & Edge Cases` | `Nested Folders` · `Archives` · `Unsupported Types` · `Long Files`                                                 | Names with spaces, mixed types, deep nesting · real compressed fixtures in every format (zip / tar / gz / bz2 / xz / tgz / tbz2 / txz / 7z) · files the viewer must mark **unsupported** (exe, dll, bin, dat, pem, foobar) · a 784-line module for the collapsed/expanded viewer |
+| `Data & Docs`            | `Data Files` · `Documents` · `Long Files`                                                                          | The data-file readers: CSV, TSV, Excel, Parquet, Feather, SQLite, JSON, JSONL, YAML, TOML, CFF · Markdown, text, log, INI, CFG, ENV, SQL, R, RMarkdown, shell, HTML, XML, PDF, Jupyter · long codes / logs / catalogs                                                             |
+| `Languages`              | `Language Lab` · `MATLAB Lab`                                                                                      | The non-Python runtimes + highlighting: Java, C, C++, R, shell, Zig, Dart, Groovy, Scala, Elixir, Haskell, Erlang, Clojure, OCaml, F#, GraphQL, **Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift** and **unified diffs (.diff — the git-style patch view with the diff grammar as its Source side: file headers, hunk headers, +/− lines)** · MATLAB (matlab -batch / Octave) |
+| `Media`                  | `Media Gallery` · `Playback` · `Web Studio`                                                                        | The image renderer (PNG, JPEG, GIF, WebP, SVG, BMP, ICO, AVIF) · video and audio renderers (MP4, WebM, WAV, MP3, OGG) · HTML pages in the sandboxed iframe · **SCSS, TSX, JSX (the css / tsx / jsx grammars)** and **the .http REST workbench file**                                  |
+| `Structure & Edge Cases` | `Nested Folders` · `Archives` · `Unsupported Types` · `Long Files` · `Extensionless Names`                          | Names with spaces, mixed types, deep nesting · real compressed fixtures in every format (zip / tar / gz / bz2 / xz / tgz / tbz2 / txz / 7z) · files the viewer must mark **unsupported** (exe, dll, bin, dat, pem, foobar) · a 784-line module for the collapsed/expanded viewer · **well-known extensionless text names (LICENSE, Makefile, Dockerfile) — opened as editable text, never the hex viewer** |
 
 > Convention used across every script: **PascalCase** file, class and
 > function names; **camelCase** variables — the app's default style.
+>
+> v0.2.0 audit: the workspace now carries a sample for EVERY extension
+> the IDE classifies — the nine registry languages that previously had
+> no fixture (Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift),
+> unified diffs (`.diff` — viewable as a git-style PATCH surface with
+> per-file cards, colored +/− rows and word-level highlights — plus the
+> Source/grammar view, editable, and parsed by
+> `Python Projects/CLI Toolbox/DiffParser.py`), the log viewer's
+> `ServerTrace.log`, XML and CFF documents, the `.http` REST workbench
+> file, the SCSS / TSX / JSX grammar fixtures, and the extensionless
+> LICENSE / Makefile / Dockerfile trio.
 
 The math renders too: $E = mc^2$ and
 

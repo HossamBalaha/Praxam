@@ -48,6 +48,7 @@ import {
     toggleAmbient,
     useAmbientState,
 } from "@/lib/ambient";
+import {setFocusTimerState} from "@/lib/focus-state";
 
 /* ================================================================== */
 /*  Focus & concentration sessions                                     */
@@ -383,6 +384,14 @@ export function FocusSessions() {
         const id = window.setInterval(tick, 250);
         return () => window.clearInterval(id);
     }, [running, endsAt, advancePhase]);
+
+    /* round 3 — PUBLISH the live state for the navbar's Focus
+     * menu ("everything here is dynamic"): the menu's Start / Pause /
+     * Resume / Stop items re-label themselves from this snapshot and
+     * show the live mm:ss with a pulsing dot while counting. */
+    React.useEffect(() => {
+        setFocusTimerState({mode, phase, remainingMs});
+    }, [mode, phase, remainingMs]);
 
     /* ── Zen mode broadcast ───────────────────────────────────────────
        While a FOCUS phase is actively running and zenMode is on, tell
@@ -1248,7 +1257,7 @@ surfaces. */}
                             <Switch
                                 id="ambient-on"
                                 checked={ambient.on}
-                                onCheckedChange={(v) => handleAmbientToggle()}
+                                onCheckedChange={() => handleAmbientToggle()}
                                 title="Plays independently of the focus timer — start and stop it any time"
                             />
                         </div>

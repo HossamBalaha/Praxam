@@ -92,7 +92,7 @@ print(f"sum           : {${v('boiling')} + ${v('body')}}")
         }),
     py("py-ex-stack-class", "Stack & Queue classes", "LIFO and FIFO containers with full dunder support.", "Classes & methods", "stack_queue",
         (s) => {
-            const f = fn(s), v = vr(s), c = cl(s);
+            const v = vr(s), c = cl(s);
             return `# -*- coding: utf-8 -*-
 """Stack (LIFO) and Queue (FIFO) — the container classics."""
 from collections import deque

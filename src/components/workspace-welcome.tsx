@@ -1,12 +1,17 @@
 "use client";
 
 import * as React from "react";
-import {BookOpen, FolderTree, Github, Link2} from "lucide-react";
+import {BookOpen, FolderTree, Github, History, Link2, PackageOpen} from "lucide-react";
 import {Button} from "@/components/ui/button";
+import {STORAGE_PREFIX} from "@/lib/config";
+import {savedTabSessionCount} from "@/lib/tab-session";
 
 interface WorkspaceWelcomeProps {
     /** CTA — reveal the Explorer sidebar (⌘B equivalent). */
     onShowExplorer?: () => void;
+    /** "start unloaded": true while no project is loaded — the
+     *  card leads with the Open-project call to action. */
+    noProjectLoaded?: boolean;
 }
 
 /** Guidance shown in the middle of the editor area when
@@ -22,7 +27,33 @@ const HINTS: { keys: string; label: string }[] = [
     {keys: "⌘`", label: "Toggle the terminal"},
 ];
 
-export function WorkspaceWelcome({onShowExplorer}: WorkspaceWelcomeProps) {
+/** Read the saved session's tab count (0 = nothing to reopen). Runs on
+ *  mount only — the welcome card renders before/without any file open.
+ *  Goes through lib/tab-session.ts (the dedicated key + the one-time
+ *  migration off the legacy shared layout key). */
+/** The session-restore toggle (Settings → Workspace): the launch is
+ *  always clean now, so the setting gates whether the welcome card
+ *  OFFERS the one-click reopen. Default ON (matches the setting). */
+function sessionOfferEnabled(): boolean {
+    if (typeof window === "undefined") return true;
+    try {
+        const raw = window.localStorage.getItem(`${STORAGE_PREFIX}.settings`);
+        if (!raw) return true;
+        const parsed = JSON.parse(raw) as { sessionRestore?: boolean };
+        return parsed.sessionRestore !== false;
+    } catch {
+        return true;
+    }
+}
+
+export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWelcomeProps) {
+    /* The reopen-session affordance: a saved session with ≥1 tab turns
+     * the button on (the click dispatches praxis:restore-session, which
+     * page.tsx answers by restoring the tabs + the active file). */
+    const [savedTabs, setSavedTabs] = React.useState(0);
+    React.useEffect(() => {
+        if (sessionOfferEnabled()) setSavedTabs(savedTabSessionCount());
+    }, []);
     return (
         <div
             data-tutorial="code-viewer"
@@ -36,17 +67,51 @@ export function WorkspaceWelcome({onShowExplorer}: WorkspaceWelcomeProps) {
                 </div>
                 <h2 className="text-base font-semibold tracking-tight">No file open</h2>
                 <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                    All editors are closed. Pick a file from the Explorer to continue —
-                    or use one of these:
+                    {noProjectLoaded
+                        ? "Praxis starts with no project loaded — open one to begin, then pick a file from the Explorer."
+                        : "All editors are closed. Pick a file from the Explorer to continue — or use one of these:"}
                 </p>
-                {onShowExplorer && (
+
+                {/* "start unloaded": the primary call to action while
+                    no project is loaded — opens the SAME FolderPickerDialog
+                    File ▸ Open project uses (the page listens for the event). */}
+                {noProjectLoaded && (
                     <Button
                         size="sm"
                         className="mt-4 gap-1.5"
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-project-picker"))}
+                        title="Browse the filesystem for a project folder (File → Open project → Browse…)"
+                        data-testid="welcome-open-project"
+                    >
+                        <PackageOpen className="size-3.5"/>
+                        Open a project
+                    </Button>
+                )}
+                {onShowExplorer && (
+                    <Button
+                        size="sm"
+                        variant={noProjectLoaded ? "outline" : "default"}
+                        className="mt-2 gap-1.5"
                         onClick={onShowExplorer}
                     >
                         <FolderTree className="size-3.5"/>
                         Show the Explorer
+                    </Button>
+                )}
+
+                {/* One-click return to the previous working set: the launch is
+                    always CLEAN (— "no project should open"), so the last
+                    session is offered here instead of being forced back open. */}
+                {savedTabs > 0 && (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 gap-1.5"
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:restore-session"))}
+                        title={`Reopen the ${savedTabs} tab${savedTabs === 1 ? "" : "s"} from your last session`}
+                    >
+                        <History className="size-3.5"/>
+                        Reopen last session ({savedTabs} tab{savedTabs === 1 ? "" : "s"})
                     </Button>
                 )}
 
@@ -95,8 +160,8 @@ export function WorkspaceWelcome({onShowExplorer}: WorkspaceWelcomeProps) {
                     ))}
                 </div>
                 <p className="mt-6 text-[11px] text-muted-foreground/70">
-                    Tabs and caret positions are restored after a reload — Session
-                    restore keeps your place.
+                    Every launch opens clean — no project or file opens by itself. Your
+                    last session stays one click away right here.
                 </p>
             </div>
         </div>

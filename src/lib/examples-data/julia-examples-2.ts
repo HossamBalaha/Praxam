@@ -267,7 +267,7 @@ println(length(big), " chars / ", ncodeunits(big), " bytes")
     ex("julia2-ex-014", "String macros and regex", "Search, match, capture groups.", "Strings", "regex",
         `log = "2024-06-15 ERROR disk 91%"
 
-m = match(r"(\d+)-(\d+)-(\d+) (\w+)", log)
+m = match(r"(\\d+)-(\\d+)-(\\d+) (\\w+)", log)
 if m !== nothing
     println("year: ", m[1])
     println("word: ", m[4])
@@ -440,7 +440,7 @@ println(A' * A)                       # transpose
 println(det(A), " ", norm([3, 4]))
 
 # Solve the linear system.
-x = A \ b                             # backslash = solve
+x = A \\ b                            # backslash = solve
 println(x, " check: ", A * x ≈ b)
 
 eigs = eigen(A)
@@ -602,7 +602,7 @@ println(struct_ex.head)
 
 # Generated strings via string interpolation are the everyday meta tool.
 for name in ["alpha", "beta"]
-    println("function make_$(name)() return \"$(name)\" end")
+    println("function make_$(name)() return "$(name)" end")
 end
 `),
     ex("julia2-ex-030", "A custom macro", "@mymacro writes code for you.", "Macros", "custom_macro",

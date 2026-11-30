@@ -18,7 +18,16 @@ window `CustomEvent`s with a nonce (so the two FolderTree instances dedupe), and
 events from inside the bar (`praxis:format-current`, `praxis:lint-current`,
 `praxis:git-stash-open`, `praxis:focus-command`, `praxis:ambient-mixer`). Kind gating uses
 `capabilitiesForKind(selectedFileKind)` (canRun / canFormat / canLint / canRunInConsole /
-canGotoLine / canBookmark) with the capability hint shown in tooltips.
+canGotoLine / canBookmark) with the capability hint shown in tooltips — and the tooltips
+RENDER on hover in both states: every titled menubar / dropdown item carries its `title`
+as a fast app-styled Radix tooltip (250 ms), and the disabled state no longer hides it (Radix items are
+`pointer-events: none` when disabled, so the native title never fired —
+the bridge wraps the item in a tooltip trigger that re-enables pointer events for itself,
+ui/menubar.tsx). The disabled hints name the concrete FILE TYPES the action needs ("Runs need a runnable file (.py, or
+an installed runtime's own extension…)",
+"Enabled only for .py files…"), and the enabled tooltips name them too (Coverage /
+Console / Debug / Tutor / Replay / Multi-Python / Line-Profile / Scheduler: "Python (.py)
+files only").
 
 ## Table of contents
 
@@ -51,7 +60,8 @@ The full tables live in the three sub-files above (menus 1–6 in
   Download, Publish Snapshot Link, Settings.
 - **Edit** — Undo/redo/clipboard (Python-only), Find/Replace/Find-in-Files, Format
   Document/Organize Imports/Auto-Indent, the 30-item Lines & Case cascade, and the three
-  screenshot modes.
+  screenshot modes. Folders get their own dynamic Format menu in the Explorer (right-click
+  → Format ▸ Auto-Format/Auto-Indent All — only when the folder holds formattable files).
 - **View** — Sidebar/Bottom/Terminal/AI-chat toggles, tabs-on-top, distraction-free,
   fullscreen, the 10-toggle Editor submenu, font zoom, refresh.
 - **Window** — the 9 layout presets + Next preset, the split pane/AI chat/zen toggles,
@@ -60,7 +70,9 @@ The full tables live in the three sub-files above (menus 1–6 in
   focus.
 - **Bookmarks** — the dynamic jump list (favorites + line bookmarks, project-scoped, top
   12), bookmark-this-line, the management dialog.
-- **Run & Go** — Run/Stop/Run All/Run with Coverage/Run in Console/Debug with
+- **Run & Go** — Run/Stop/Run All (a live-progress dialog: progress bar, current file and
+  a per-file log that fills in one by one; triggering it again while a batch runs re-opens
+  the dismissed dialog)/Run with Coverage/Run in Console/Debug with
   Pdb/Tutor View/Record & Replay/Multi-Python/Line & Memory Profile/Run Queue/Scheduled
   Runs/Notify-on-finish, then the navigation group (go to file/project/line/symbol,
   Back/Forward, Recent files, Local file history).

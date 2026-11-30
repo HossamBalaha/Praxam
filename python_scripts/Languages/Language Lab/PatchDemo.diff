@@ -1,0 +1,35 @@
+diff --git a/Getting Started/Greet.py b/Getting Started/Greet.py
+index 1a2b3c4..5d6e7f8 100644
+--- a/Getting Started/Greet.py
++++ b/Getting Started/Greet.py
+@@ -1,7 +1,10 @@
+-# The old single-line greeting.
++# Greet — the v0.2.0 greeting with a name counter.
++from collections import Counter
+ 
+-def Greet():
+-    print("Hello")
++def Greet(names):
++    counts = Counter(names)
++    for name in sorted(counts):
++        print(f"Hello, {name} x{counts[name]}")
+ 
+ if __name__ == "__main__":
+-    Greet()
++    Greet(["Praxis", "World", "Praxis"])
+diff --git a/Languages/Web Studio/styles.css b/Languages/Web Studio/styles.css
+index 9f8e7d6..4c3b2a1 100644
+--- a/Languages/Web Studio/styles.css
++++ b/Languages/Web Studio/styles.css
+@@ -12,6 +12,10 @@ body {
+   margin: 0 auto;
+ }
+ 
++.card {
++  border: 1px solid #e5e7eb;
++  padding: 0.75rem;
++}
++
+ .title {
+   font-size: 24px;
+ }

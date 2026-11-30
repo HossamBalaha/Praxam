@@ -1,12 +1,12 @@
 # Praxis — Settings Reference (Complete Catalog)
 
-Praxis ships a 15-tab settings dialog (`src/components/settings-dialog.tsx`, 6,413 lines;
+Praxis ships a 17-tab settings dialog (`src/components/settings-dialog.tsx`, 7,740 lines;
 tab data bound to `DEFAULT_SETTINGS` in `src/lib/settings.ts`). This index explains the
 storage model and the shared machinery, and links to the per-tab catalogs. The prose guide
 with the theme/language/dictionary catalogues is
 [README-SETTINGS.md](./README-SETTINGS.md).
 
-**The dialog.** `sm:max-w-7xl`, a flex column: header with a search box → the 15-tab strip (single-row, horizontally
+**The dialog.** `sm:max-w-7xl`, a flex column: header with a search box → the 17-tab strip (single-row, horizontally
 pannable, middle-mouse pan + Shift+wheel) with a per-section jump
 bar (DOM-driven, scroll-spy) → the scrollable content → a pinned footer with **Reset To
 Defaults**, **Cancel**, and **Save**. The heavy body only mounts while the dialog is open (plus a 220 ms exit-animation
@@ -16,25 +16,27 @@ hold). `initialTab` opens a specific tab (e.g. the AI menu's
 the draft into the active project's `.praxis/settings.json` (AI provider keys stay
 browser-local).
 
-**The 15 tabs**, in order:
+**The 17 tabs**, in order:
 
 | #  | Tab                                                    | Catalog                                                                                           |
 |----|--------------------------------------------------------|---------------------------------------------------------------------------------------------------|
-| 1  | Editor (67 rows)                                       | [SETTINGS-EDITOR.md](./SETTINGS-EDITOR.md)                                                        |
-| 2  | Formatting (13 global + 3 Python + 37 language blocks) | [SETTINGS-FORMATTING.md](./SETTINGS-FORMATTING.md)                                                |
-| 3  | Python (20 rows)                                       | [SETTINGS-PYTHON.md](./SETTINGS-PYTHON.md)                                                        |
-| 4  | Collaboration (4 rows)                                 | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-4--collaboration)                             |
-| 5  | Focus (12 rows + ambient mixer)                        | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-5--focus)                                     |
-| 6  | AI                                                     | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-6--ai)                                        |
-| 7  | Nav (6 rows + 32 quick actions)                        | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-7--nav)                                       |
-| 8  | Accessibility (11 rows)                                | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-8--accessibility)                             |
-| 9  | Capture (10 rows)                                      | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-9--capture)   |
-| 10 | Media (8 rows)                                         | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-10--media)    |
-| 11 | Backup (actions + 3 profiles)                          | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-11--backup)   |
-| 12 | Cache (5 rows)                                         | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-12--cache)    |
-| 13 | Advanced (15 rows)                                     | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-13--advanced) |
-| 14 | Project                                                | [SETTINGS-PROJECT-SHORTCUTS.md](./SETTINGS-PROJECT-SHORTCUTS.md#tab-14--project)                  |
-| 15 | Shortcuts (dynamic)                                    | [SETTINGS-PROJECT-SHORTCUTS.md](./SETTINGS-PROJECT-SHORTCUTS.md#tab-15--shortcuts)                |
+| 1  | Editor (58 rows)                                       | [SETTINGS-EDITOR.md](./SETTINGS-EDITOR.md)                                                        |
+| 2  | History (9 rows — undo + clipboard,)                   | [SETTINGS-HISTORY.md](./SETTINGS-HISTORY.md)                                                      |
+| 3  | Formatting (13 global + 3 Python + 37 language blocks) | [SETTINGS-FORMATTING.md](./SETTINGS-FORMATTING.md)                                                |
+| 4  | Python (20 rows)                                       | [SETTINGS-PYTHON.md](./SETTINGS-PYTHON.md)                                                        |
+| 5  | Collaboration (4 rows)                                 | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-4--collaboration)                             |
+| 6  | Focus (12 rows + ambient mixer)                        | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-5--focus)                                     |
+| 7  | AI                                                     | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-6--ai)                                        |
+| 8  | Nav (6 rows + 32 quick actions)                        | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-7--nav)                                       |
+| 9  | Accessibility (11 rows)                                | [SETTINGS-WORKSPACE.md](./SETTINGS-WORKSPACE.md#tab-8--accessibility)                             |
+| 10 | Capture (10 rows)                                      | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-9--capture)   |
+| 11 | Media (8 rows)                                         | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-10--media)    |
+| 12 | **Export** (11 section checkboxes + default reset)     | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-11--export)   |
+| 13 | Backup (actions + 3 profiles)                          | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-12--backup)   |
+| 14 | Cache (5 rows)                                         | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-13--cache)    |
+| 15 | Advanced (15 rows)                                     | [SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md#tab-14--advanced) |
+| 16 | Project                                                | [SETTINGS-PROJECT-SHORTCUTS.md](./SETTINGS-PROJECT-SHORTCUTS.md#tab-15--project)                  |
+| 17 | Shortcuts (dynamic)                                    | [SETTINGS-PROJECT-SHORTCUTS.md](./SETTINGS-PROJECT-SHORTCUTS.md#tab-16--shortcuts)                |
 
 ---
 
@@ -88,7 +90,8 @@ by other UI):
 | `language` / `logFollowTail` / `explorerViewMode` | —        | Also missing from the 158-entry search index (`language` does have a row on the Nav tab but no index entry). |
 
 Every other `DEFAULT_SETTINGS` key has a row in one of the per-tab catalogs. The same
-information, tab by tab: [Editor](./SETTINGS-EDITOR.md) · [Formatting](./SETTINGS-FORMATTING.md) ·
+information, tab by
+tab: [Editor](./SETTINGS-EDITOR.md) · [History](./SETTINGS-HISTORY.md) · [Formatting](./SETTINGS-FORMATTING.md) ·
 [Python](./SETTINGS-PYTHON.md) · [Tabs 4–8](./SETTINGS-WORKSPACE.md) ·
 [Tabs 9–13](./SETTINGS-CAPTURE-MEDIA-MAINTENANCE.md) ·
 [Tabs 14–15](./SETTINGS-PROJECT-SHORTCUTS.md).

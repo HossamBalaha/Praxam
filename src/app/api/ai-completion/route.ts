@@ -34,9 +34,6 @@ export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 15_000;
 
-const SYSTEM_PROMPT =
-    "You are a Python code-completion engine. The user will send you the source code before the cursor; respond with ONLY the next 1-3 lines that should follow at the cursor position. Do not repeat existing code. Do not wrap in markdown fences. Do not explain. Emit nothing if the context is unclear.";
-
 interface CompletionRequestBody {
     code?: string;
     cursorOffset?: number;

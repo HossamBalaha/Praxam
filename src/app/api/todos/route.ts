@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {type FileKind, fileKindFromExt, getScriptsRoot, listFolders} from "@/lib/scripts";
+import {type FileKind, fileKindFromExt, pseudoExtForFileName, getScriptsRoot, listFolders} from "@/lib/scripts";
 
 /**
  * GET /api/todos
@@ -49,14 +49,12 @@ const NON_TEXT_KINDS: ReadonlySet<FileKind> = new Set<FileKind>([
     "other",
 ]);
 
-/** Every TEXT kind the tree shows — the SAME classifier the explorer uses, so
- * exactly the files the user can open are the ones scanned. */
+/** Every TEXT kind the tree shows — the SAME classifier the explorer
+ *  uses, so exactly the files the user can open are the ones scanned.
+ *  Uses the ONE shared pseudo-extension derivation (dotfiles AND
+ *  extensionless names like LICENSE classify by whole name). */
 function isScannable(fileName: string): boolean {
-    const ext =
-        fileName.startsWith(".") && !path.extname(fileName)
-            ? fileName.toLowerCase() // dotfiles classify by whole name
-            : path.extname(fileName).toLowerCase();
-    const kind = fileKindFromExt(ext);
+    const kind = fileKindFromExt(pseudoExtForFileName(fileName));
     return kind !== "other" && !NON_TEXT_KINDS.has(kind);
 }
 
@@ -91,11 +89,11 @@ export async function GET() {
             } catch {
                 continue;
             }
-            const ext =
-                file.name.startsWith(".") && !path.extname(file.name)
-                    ? file.name.toLowerCase()
-                    : path.extname(file.name).toLowerCase();
-            const kind: string = fileKindFromExt(ext);
+            // The walk already classifies every file (extensionless LICENSE
+            // files and sniffed text included) — trust that kind, with the
+            // shared name-based derivation as the fallback for hand-built
+            // listings that carry no kind.
+            const kind: string = file.kind ?? fileKindFromExt(pseudoExtForFileName(file.name));
             const lines = source.split("\n");
             for (let i = 0; i < lines.length; i++) {
                 const m = TODO_RE.exec(lines[i]);

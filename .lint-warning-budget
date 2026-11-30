@@ -39,4 +39,31 @@
 # deps went complete (dropping one stale eslint-disable directive) and
 # the two view-mode mouse/click handlers list `lines` outright instead
 # of the lines.length shorthand their new LSP branches invalidate.
-358
+# 255
+# 2026-11-28 (v0.2.0 final fixes round): lowered to 255 — the v0.2.0
+# component extractions (line-profile-dialog, scheduler tick planner to
+# lib/scheduler.ts, the DuckDB picker, the dependency-manager env row)
+# landed warning-neutral while earlier v0.2.0 extractions had already
+# carried the count from 358 down to 255; `bun run lint:raw` verified
+# the new total (0 errors, 255 warnings).
+# 2026-11-28 (v0.2.0 round 3, "export EVERYTHING"): lowered to 253 —
+# the round removed four stranded warnings the in-flight round-3 work
+# had added (unused shortVal/isDunder/DictVal imports in tutor-view,
+# and the slowest `?? []` memo-deps churn in line-profile-panel);
+# `bun run lint:raw` verified the new total (0 errors, 253 warnings).
+# 2026-11-28 (v0.2.0 lint-debt cleanup, "make `bun run check` clean"):
+# lowered to 0 — the dedicated warning-elimination pass fixed ALL 253:
+# dead code removed (unused vars/imports, dead buffers/flags, the
+# unwired json-inspector leaf-edit cluster), all escape-character and
+# prefer-const sites, the two no-fallthrough comment placements, every
+# exhaustive-deps array completed (incl. the menu accelerator table's
+# full dependency list and ~40 `toast` deps in folder-tree — the module
+# level toast fn is referentially stable, so the additions are
+# behavior-neutral), the React-Compiler memoization arrays aligned,
+# the 12 stale eslint-disable directives pruned, and the config gained
+# the standard ^_ unused-arg ignore patterns the codebase already
+# followed. TanStack useReactTable sites carry documented
+# incompatible-library disables (the compiler skips them by design).
+# `bun run lint:raw` verified 0 errors, 0 warnings; tsc --noEmit clean;
+# vitest 1911/1911 green.
+0

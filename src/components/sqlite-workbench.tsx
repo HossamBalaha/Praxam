@@ -1111,7 +1111,7 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                                                     description: `${q} — press Run (Ctrl+↵).`,
                                                 });
                                             }}
-                                            title={`PRAGMA index_info(\"${idx.name}\") — ${(idx.columns ?? []).join(", ")}`}
+                                            title={`PRAGMA index_info("${idx.name}") — ${(idx.columns ?? []).join(", ")}`}
                                         >
                                             <KeyRound className="size-2.5 text-amber-500 shrink-0"/>
                                             <span className="text-[11px] font-mono truncate flex-1">{idx.name}</span>

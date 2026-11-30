@@ -139,7 +139,7 @@ viewer per chunk measured 1.3–1.8 s long tasks on a 3,600-line file. Files abo
 The rule: overlays may depend on measurement (a stale rect displaces a decoration by a
 pixel until the `MutationObserver` re-measures). **Clipping surfaces may not** — a stale
 measurement there would leak scrollbars or clip the wrong rows, which is precisely the
-class of bug `e2e/round3-fixes.spec.ts` ("Show Less: one shared clip, zero scrollbars,
+class of bug `e2e/show-less-clip-regressions.spec.ts` ("Show Less: one shared clip, zero scrollbars,
 overlays glued to the words") pins.
 
 The collapsed "Show less" preview clips with CSS geometry only (`src/lib/clip-math.ts` constants):
@@ -223,8 +223,9 @@ Syntax highlighting runs in ONE module Web Worker (`src/lib/highlight-worker.ts`
 created lazily by `src/lib/highlight-client.ts`:
 
 ```ts
-// A single module worker instance is created lazily, on first use.
-const worker = new Worker(new URL("./highlight-worker.ts", import.meta.url), { type: "module" });
+// The static, pre-built asset is served as a plain JS module worker
+// (bundled by scripts/build-highlight-worker.mjs — see below).
+const worker = new Worker("/highlight-worker.js", { type: "module" });
 ```
 
 **The JSON protocol (exact fields):** request `postMessage({ id, code, language })`;
@@ -246,25 +247,100 @@ collapses to a leaf). An unknown `language` falls back to the python grammar.
   falls back to the pre-worker main-thread renderer.
 - `tokenizeHighlight(code, language = "python", timeoutMs = 10_000)` resolves `null`
   whenever the worker is unavailable — callers MUST fall back (`WorkerOrPlainHighlightBlock` is the drop-in switch).
+- **`tokenizeSyncMain(code, language = "python")`** (round 4): the MAIN-THREAD
+  synchronous sibling — tokenizes through the refractor/core singleton that
+  PrismLight's `registerLanguage` calls populate (the SAME instance the view mode
+  reads grammars from; one module, zero extra bundle), serializing via the shared
+  `src/lib/highlight-serialize.ts` (the worker's own serializer, extracted). Resolves
+  `null` only when no grammar is registered at all (falls back to python first, like
+  the worker). The edit-mode backdrop (`code-viewer-edit-backdrop.tsx`) uses it to
+  color the freshly EDITED lines on the very keystroke — whole buffers below the
+  40 KB shared plain ceiling (raised from 24 KB in the remaining-issues round so
+  the keystroke frame and the worker's pause refresh read the SAME full-context
+  tokenization — a flip is impossible by construction), the edited region + 8
+  context lines above that — so the edited line never drops to
+  default coloring while typing (and undo/redo jumps color instantly). It also seeds
+  and refreshes the snapshot when the worker is unavailable, keeping the backdrop
+  fully colored with no worker at all.
+
+**Worker CORE ALIGNMENT (remaining-issues round):** the worker imports
+`prismjs/components/prism-core` — the SAME clean Prism base the main thread's
+`refractor/core` singleton is built on — NOT the full `prismjs` entry. The full
+entry ships with the built-in markup / css / clike / javascript grammars already
+registered, so the refractor grammar modules the worker runs silently SKIP them ("do not duplicate registrations") and
+its token trees can disagree with the main
+thread's exactly where those built-ins own the grammar: the documented instance is
+the CSS inside an HTML `<style>` block — a colored `property` token on the main
+thread's synchronous keystroke tokenizer, RAW PLAIN TEXT from the worker's pause
+refresh — the visible color flip while editing HTML. With the clean core, both
+sides run the same grammar modules over the same base and produce identical trees
+for every language.
+
+**Worker REGISTRATION ORDER + the import-graph twin (remaining-issues
+round 2):** dependency order is LOAD-BEARING — the refractor grammar modules
+EXTEND / READ their dependencies at registration time (markdown `extend`s `markup`
+and embeds `yaml`; jsx `extend`s `markup` + javascript; the c family `extend`s
+`clike`; css calls `markup.tag.addInlined('style', 'css')`; graphql embeds
+markdown). The pre-round-2 REGISTRY was ordered by "popularity": markdown ran
+before markup and yaml, `clike` was never registered, and css ran before markup —
+the worker module CRASHED AT IMPORT (`languages.markdown[url].inside` undefined),
+`onmessage` was never wired, and every tokenize call in the app silently fell
+back to the main thread. The REGISTRY is now strictly dependency-ordered (markup → clike → css → the javascript family →
+yaml → markdown → graphql → the
+c family → markup-templating → php → the standalone set). The twin hazard lived
+in the IMPORT GRAPH: `highlighter.ts` used to import the
+`react-syntax-highlighter` ROOT index, whose ESM index re-exports `./prism` —
+which pulls the FULL ~270-grammar `refractor` index onto the shared singleton,
+and its extras MUTATE our grammars (js-extras unshifts a `control-flow` alias
+onto javascript's keyword list; css gains nested selector runs) until the main
+thread's trees diverged from the worker's — the same color-flip class as the
+core misalignment, reintroduced through an import. `highlighter.ts` now imports
+the DEEP `dist/esm/prism-light` entry (refractor/core only) and registers
+exactly the worker's grammar set, with yaml BEFORE markdown (the front-matter
+embed). **Parity is PINNED:** `src/lib/__tests__/highlight-worker-parity.test.ts`
+(49 tests) drives the real worker module through a `self` shim and asserts
+byte-identical serialized trees for all 45 language ids the app can map, the
+`<style>` embed tokens, and the no-`control-flow` pollution — a registry that
+drifts now FAILS `bun run check` instead of shipping a flickering editor.
+
+**The edit backdrop's MOUNT SEED (same round):** the backdrop's first paint (before the first worker round-trip lands)
+used the full `SyntaxHighlighter` —
+a SECOND whole-file main-thread tokenize on every view→edit switch. It now
+renders `tokenizeSyncMain`'s lines through the same `ColoredLine` pipeline (`p-${i}` keys match the settled snapshot
+render, so the seed→worker swap
+patches memoized lines in place) — colored on the mount frame, pixel-identical
+to what the worker lands, and the `SyntaxHighlighter` branch survives only as
+the no-grammar fallback.
 
 The fallback renderer (`src/components/worker-highlight.tsx`) re-renders the serialized
 token tree through the SAME react-syntax-highlighter span pipeline (same `token <type>`
 classes, same inline line-number spans), so worker and main-thread output are
-pixel-identical. While the round trip is in flight it shows a metrically-identical shimmer
-SKELETON (same font/line-height/padding, up to 60 rows).
+pixel-identical. While the round trip is in flight it shows a metrically-identical
+`<pre>` SKELETON — a REAL `<pre>` (not a div) carrying per-line line-number GUTTER
+chips and shimmer rows, so a host that measures the pre's computed font/line-height and
+the first pure-number span's gutter width (the FileViewer's `CodeViewSurface`) gets
+identical metrics on the skeleton frame and the token frame. mode-switch round:
+new `customStyle` + `lineNumberStyle` overrides let the FILE viewer's four source-view
+sites (raw twin / Markdown Source / HTML Source / HTML Split) adopt this worker-backed
+render with their own gutter/padding metrics — the main-thread `react-syntax-highlighter`
+element build cost 300–650 ms per mount on large CSS/HTML files and lagged every
+view↔edit switch; the shared `lib/SourceViewStyle.ts` builder feeds both the worker
+block and its fallback so the two paths stay pixel-identical.
 
 **The registry mirror hazard.** Prism grammars are registered in two hand-maintained
-lists — the main thread (`src/lib/highlighter.ts`, PrismLight, 43 grammars + aliases:
-python, bash, json, markdown, yaml, toml, sql, r, javascript, js, typescript, jsx, tsx,
-matlab, java, c, cpp, css, ini, ruby, markup-templating, php, go, markup, html, xml, lua,
-perl, rust, julia, kotlin, swift, powershell, batch, zig, dart, groovy, scala, elixir,
-haskell, erlang, clojure, ocaml, fsharp, graphql, diff) and the worker (`src/lib/highlight-worker.ts` REGISTRY, the same
-43 via refractor modules). The lists
-match 1:1 today; there is NO code-level guarantee. A third file routes FileKind → grammar (`prismLanguageFor` in
-`file-viewer.tsx`, driven by `fileKindFromExt` in
+lists — the main thread (`src/lib/highlighter.ts`, PrismLight — the same grammar set
+plus the js/html/xml aliases the grammars own themselves, yaml registered BEFORE
+markdown) and the worker (`src/lib/highlight-worker.ts` REGISTRY — the dependency-
+ordered 44 entries: markup, clike, css, javascript, typescript, jsx, tsx, yaml,
+markdown, graphql, c, cpp, java, scala, go, kotlin, dart, groovy, fsharp,
+markup-templating, php, python, bash, json, toml, sql, r, matlab, ini, ruby, lua,
+perl, rust, julia, swift, powershell, batch, zig, elixir, haskell, erlang,
+clojure, ocaml, diff). The lists
+match 1:1 today and the parity suite pins it. A third file routes FileKind → grammar (`prismLanguageFor` in
+`lib/prism-language.ts`, driven by `fileKindFromExt` in
 `src/lib/scripts.ts`). Adding a highlightable language is therefore THREE coordinated
 edits — miss one and the grammar is registered-but-unreachable, routed-but-unregistered (plain gray), or highlighted
-differently on the two threads. The documented instance:
+differently on the two threads (the parity suite catches the last one). The documented instance:
 html/markdown were once missing from the router AND markup unregistered, so view-source
 rendered plain gray.
 

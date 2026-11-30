@@ -15,7 +15,8 @@
  *     65 000 ms → "in 1m 05s", and the ceil edge at 59 999 ms
  *   - MIN_TICK_MS and newScheduleId shape/uniqueness
  */
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     formatIn,
     formatInterval,
@@ -61,11 +62,11 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
+    stubGlobal("window", {localStorage: storage});
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 describe("loadSchedules / saveSchedules", () => {

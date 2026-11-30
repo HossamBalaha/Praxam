@@ -107,7 +107,6 @@ export function sqlalchemyModelsFromSchema(tables: SqlTableInfo[]): string {
 
     // ── collect the imports actually used ───────────────────────────
     const saImports = new Set<string>(["ForeignKey"]);
-    const ormImports = new Set<string>(["relationship"]);
 
     // relationship pairing: parentName -> children (for back_populates)
     interface RelPair {

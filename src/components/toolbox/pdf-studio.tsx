@@ -90,7 +90,6 @@ function Thumb({blob, alt}: { blob: Blob; alt: string }) {
                 background: "repeating-conic-gradient(rgba(128,128,128,0.18) 0% 25%, transparent 0% 50%) 50% / 14px 14px",
             }}
         >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt={alt} className="max-h-[220px] max-w-full object-contain"/>
         </div>
     );

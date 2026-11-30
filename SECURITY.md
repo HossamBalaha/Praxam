@@ -20,6 +20,43 @@ the author's email in [CITATION.cff](CITATION.cff). Do not open public issues fo
 exploitable findings. Include the route/file involved and a minimal reproduction; a fix
 plus a regression test is the expected outcome.
 
+## Downloading and verifying releases
+
+The desktop artifacts (Windows `.exe` / `.AppImage` / `.deb` / `.dmg` / `.zip`) are built
+by GitHub Actions (`.github/workflows/release-desktop.yml`) but are **not code-signed** —
+there is no purchased signing certificate in the pipeline — so expect the operating
+system's standard caution prompt on first launch:
+
+- **Windows SmartScreen**: *"Windows protected your PC — Microsoft Defender SmartScreen
+  prevented an unrecognized app from starting…"* (the "unknown source / unknown publisher"
+  warning). The build is expected to be unrecognized; click **More info → Run anyway**
+  (portable) or confirm the installer.
+- **macOS Gatekeeper**: *"…can't be opened because it is from an unidentified developer."*
+  Right-click the app → **Open** → **Open**, or approve it once under *System Settings →
+  Privacy & Security → Open Anyway*.
+- **Linux**: no OS prompt, but the `AppImage`/`.deb` are unsigned.
+
+To verify a download is bit-identical to what CI produced, every release
+attaches `checksums-<platform>.txt` with SHA-256 hashes, generated inside the workflow:
+
+```powershell
+# Windows (PowerShell)
+Get-FileHash .\Praxis-0.2.0-win-x64-Portable.exe -Algorithm SHA256
+```
+
+```bash
+# macOS
+shasum -a 256 Praxis-0.2.0-mac-arm64-Setup.dmg
+# Linux
+sha256sum Praxis-0.2.0-linux-x64-Portable.AppImage
+```
+
+Compare the output with the matching line in the release's `checksums-<platform>.txt`
+(also uploaded as a workflow artifact). A mismatch means the file was modified in
+transit or repackaged — do not run it, and please report it through the channel above.
+Users who require signed binaries should build from source instead:
+`bun install && bun run desktop:build` (see [READMEs/ELECTROBUN-GUIDE.md](READMEs/ELECTROBUN-GUIDE.md)).
+
 ## Known security considerations
 
 Every item below is a **documented, deliberate** boundary of a localhost-first tool — read

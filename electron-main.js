@@ -45,6 +45,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    show: false, // Prevents a brief unmaximized flash before maximize() runs
     title: "Praxis",
     icon: path.join(__dirname, ".next", "standalone", "public", "android-chrome-512x512.png"),
     autoHideMenuBar: true,
@@ -54,6 +55,8 @@ function createWindow() {
     },
   });
 
+  mainWindow.maximize();
+  mainWindow.show();
   mainWindow.loadURL(`http://127.0.0.1:${PORT}`);
 }
 

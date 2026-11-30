@@ -17,7 +17,30 @@
  * pixel-identical to the main-thread path.
  */
 
-import Prism from "prismjs";
+// MUST be first: sets self.Prism.{manual, disableWorkerMessageHandler}
+// before prismjs evaluates, or Prism's own JSON-based worker listener
+// throws on our structured-clone messages (see worker-globals.ts).
+import "./worker-globals";
+// remaining-issues fix: import the PRISM-CORE ONLY build — the
+// SAME base module refractor/core builds on (prismjs/components/
+// prism-core). The full "prismjs" entry ships with the markup / css /
+// clike / javascript grammars pre-registered: the refractor grammar
+// modules below then silently skipped them ("do not duplicate
+// registrations"), and the resulting token trees DISAGREED with the
+// main thread's refractor/core tokenization for exactly the constructs
+// those built-ins own — the CSS inside a <style>…</style> block was a
+// colored "property" token on the main thread (the synchronous
+// keystroke-frame tokenizer) and RAW PLAIN TEXT from the worker (the
+// 150 ms pause refresh), so editing an HTML file flipped the colors
+// on/off on every typing pause ("coloring is not persistent during
+// writing the code"). With the clean core, both sides run the SAME
+// grammar modules over the SAME Prism base and produce identical
+// trees for every language.
+import Prism from "prismjs/components/prism-core";
+// The token → plain-JSON serializer is SHARED with the main-thread
+// synchronous tokenizer (src/lib/highlight-client.ts) so both sides
+// produce the exact same SerializedToken tree.
+import {serializeTokens} from "./highlight-serialize";
 // The grammar set mirrors src/lib/highlighter.ts (PrismLight).
 import python from "refractor/lang/python.js";
 import bash from "refractor/lang/bash.js";
@@ -35,6 +58,11 @@ import matlab from "refractor/lang/matlab.js";
 import java from "refractor/lang/java.js";
 import c from "refractor/lang/c.js";
 import cpp from "refractor/lang/cpp.js";
+// clike — the base of javascript/java/c/go/kotlin/dart/groovy/fsharp.
+// refractor/core bundles it on the MAIN thread; the worker's clean
+// prism-core build does NOT, so it must be imported and registered
+// explicitly (see the REGISTRY comment).
+import clike from "refractor/lang/clike.js";
 import css from "refractor/lang/css.js";
 import ini from "refractor/lang/ini.js";
 import ruby from "refractor/lang/ruby.js";
@@ -81,103 +109,114 @@ if (typeof (Prism as unknown as { register?: unknown }).register !== "function")
         }
     };
 }
+// The REGISTRY in STRICT DEPENDENCY ORDER (the remaining-issues
+// round). The previous order listed languages roughly by "popularity"
+// (python, bash, json, markdown …, markup way down at #22) — but the
+// refractor grammar modules are Prism functions that EXTEND / READ
+// their dependencies DURING registration:
+//   ▸ markdown extends 'markup' and reads 'yaml' (front-matter) —
+//     registered BEFORE either, `Prism.languages.extend('markup', {})`
+//     cloned undefined, the insertBefore loop then built a PARTIAL
+//     grammar, and the cross-reference pass at the bottom of the
+//     markdown module threw ("undefined is not an object (evaluating
+//     'languages.markdown[url].inside')") — the WORKER DIED AT IMPORT,
+//     every tokenizeHighlight() call failed, and every surface fell
+//     back to main-thread Prism (the CSS/HTML edit-mode flicker +
+//     the view↔edit switch lag reports).
+//   ▸ 'clike' was NEVER registered — javascript/java/c/go/kotlin/
+//     dart/groovy/fsharp all `extend('clike', …)` and would have
+//     crashed the same way once markdown stopped dying first.
+//   ▸ css registers `markup.tag.addInlined('style', 'css')` so the CSS
+//     inside an HTML <style> block tokenizes — css BEFORE markup meant
+//     the embed never happened and the worker's HTML trees DISAGREED
+//     with the main thread's (the "colors flip off/on while writing"
+//     report).
+//   ▸ jsx extends 'markup' + 'javascript', tsx extends 'jsx' +
+//     'typescript', scala extends 'java', cpp extends 'c',
+//     graphql embeds 'markdown', php needs 'markup-templating'.
+// The order below registers every dependency before its dependents —
+// verified by unit test (worker-vs-main token equality for every
+// language the app maps) and by the startup crash being gone.
 const REGISTRY: Array<[string, Register | Register[]]> = [
-    ["python", python],
-    ["bash", bash],
-    ["json", json],
-    ["markdown", markdown],
-    ["yaml", yaml],
-    ["toml", toml],
-    ["sql", sql],
-    ["r", r],
-    // jsx/tsx inherit their bases — register in dependency order.
+    // ── base grammars (no dependencies) ──
+    ["markup", markup],
+    ["clike", clike],
+    // css AFTER markup so markup.tag.addInlined('style', 'css') runs
+    // (the HTML <style> embed).
+    ["css", css],
+    // javascript AFTER clike (it extends clike).
     ["javascript", [javascript, typescript, jsx, tsx]],
     ["typescript", typescript],
     ["jsx", jsx],
     ["tsx", tsx],
-    ["matlab", matlab],
-    ["java", java],
+    // yaml BEFORE markdown (markdown's front-matter block embeds it).
+    ["yaml", yaml],
+    // markdown AFTER markup + yaml.
+    ["markdown", markdown],
+    // graphql AFTER markdown (its block strings embed markdown).
+    ["graphql", graphql],
+    // c AFTER clike; cpp AFTER c; java AFTER clike; scala AFTER java.
     ["c", c],
     ["cpp", cpp],
-    ["css", css],
-    ["ini", ini],
-    // php needs markup-templating FIRST (its grammar embeds it).
-    ["ruby", ruby],
+    ["java", java],
+    ["scala", scala],
+    // the clike-family remainder.
+    ["go", go],
+    ["kotlin", kotlin],
+    ["dart", dart],
+    ["groovy", groovy],
+    ["fsharp", fsharp],
+    // markup-templating AFTER markup; php AFTER markup-templating.
     ["markup-templating", markupTemplating],
     ["php", php],
-    ["go", go],
-    ["markup", markup],
-    ["html", markup],
-    ["xml", markup],
+    // ── standalone grammars (any order) ──
+    ["python", python],
+    ["bash", bash],
+    ["json", json],
+    ["toml", toml],
+    ["sql", sql],
+    ["r", r],
+    ["matlab", matlab],
+    ["ini", ini],
+    ["ruby", ruby],
     ["lua", lua],
     ["perl", perl],
     ["rust", rust],
     ["julia", julia],
-    ["kotlin", kotlin],
     ["swift", swift],
     ["powershell", powershell],
     ["batch", batch],
     ["zig", zig],
-    ["dart", dart],
-    ["groovy", groovy],
-    ["scala", scala],
     ["elixir", elixir],
     ["haskell", haskell],
     ["erlang", erlang],
     ["clojure", clojure],
     ["ocaml", ocaml],
-    ["fsharp", fsharp],
-    ["graphql", graphql],
     ["diff", diff],
 ];
 for (const [name, mod] of REGISTRY) {
     if (Array.isArray(mod)) {
         for (const m of mod) m(Prism);
-        if (!Prism.languages[name] && Prism.languages[mod[0].name as string]) {
-            Prism.languages[name] = Prism.languages[mod[0].name as string];
+        // Group entries (["javascript", [javascript, typescript, jsx,
+        // tsx]]) name a language whose grammar the FIRST module sets —
+        // mirror it under the group name when the module itself did
+        // not (defense in depth; javascript does set it).
+        const primary = Prism.languages[(mod[0] as RegistrableGrammar).displayName as string];
+        if (!Prism.languages[name] && primary) {
+            Prism.languages[name] = primary;
         }
     } else {
         mod(Prism);
     }
 }
-// Aliases PrismLight registers on the main thread.
+// Aliases PrismLight registers on the main thread — keep the worker's
+// language lookup table in lockstep with it.
 if (Prism.languages.javascript) Prism.languages.js = Prism.languages.javascript;
 
-/** Serialized Prism token — plain JSON (structured-clone safe).
- * Leaf: { types, value }. Branch: { types, children }. */
-export interface SerializedToken {
-    types: string[];
-    value?: string;
-    children?: SerializedToken[];
-}
-
-/** Prism token tree → plain JSON tree (aliases folded into types). */
-function serializeTokens(tokens: unknown[]): SerializedToken[] {
-    const out: SerializedToken[] = [];
-    for (const t of tokens) {
-        if (typeof t === "string") {
-            out.push({types: [], value: t});
-            continue;
-        }
-        const tok = t as { type: string; alias?: string | string[]; content: unknown };
-        const types = [tok.type];
-        if (Array.isArray(tok.alias)) types.push(...tok.alias);
-        else if (typeof tok.alias === "string") types.push(tok.alias);
-        const content = tok.content;
-        if (typeof content === "string") {
-            out.push({types, value: content});
-        } else {
-            const kids = serializeTokens(Array.isArray(content) ? content : [content]);
-            if (kids.length === 1 && kids[0].types.length === 0 && kids[0].value !== undefined) {
-                // Single plain-text child → collapse to a leaf (fewer nodes).
-                out.push({types, value: kids[0].value});
-            } else {
-                out.push({types, children: kids});
-            }
-        }
-    }
-    return out;
-}
+// The serialized token shape + serializer live in the shared module
+// (re-exported here so the existing "from ./highlight-worker" type
+// imports keep resolving unchanged).
+export type {SerializedToken} from "./highlight-serialize";
 
 self.onmessage = (ev: MessageEvent) => {
     const {id, code, language} = ev.data as { id: number; code: string; language?: string };

@@ -54,7 +54,40 @@ All are internal captures — no OS picker. Then:
 Applied by the media tools on file open; manual changes during playback win. Clamps live in
 `src/lib/settings.ts` (`clampMediaPlaybackRate` 0.25–4, `clampMediaVolumePercent` 0–100).
 
-## Tab 11 — Backup
+## Tab 11 — Export
+
+The "export EVERYTHING" gates — which sections every report export bundles. The
+checkboxes map to `Settings.exportSections` (registry: `EXPORT_SECTION_IDS` /
+`EXPORT_SECTION_LABELS` in `src/lib/settings.ts`); **a missing key means INCLUDED**, so the
+map ships EMPTY and every box renders ticked — the default is all-on, exactly the
+"selecting which to be exported (default checked)" contract. The collected document comes
+from `src/lib/full-export.ts` (`collectFullExportSections`); the toast after each export
+lists exactly what shipped.
+
+- **Document**: **Source code** (`source`) · **Run output (stdout / stderr)** (`output`) · **Figures** (`figures`).
+  These three also gate the `/api/export/md` and
+  `/api/export/html` routes' base sections — a binary file with Source unticked still
+  exports its tabs.
+- **Panel tabs**: **Notes** (`notes`, the ScriptNotes pocket) · **TODOs / FIXMEs**
+  (`todos`, the whole-project scan) · **Tasks (task runner)** (`tasks`, the active
+  folder's manifest scan) · **Variables (kernel namespace)** (`variables`, the attached
+  console session's inspect) · **Async tasks** (`async`, the asyncio task tree).
+- **Run surfaces**: **Replay (time-travel trace)** (`replay`, the last recorded trace) · **Tutor (step-through
+  walkthrough)** (`tutor`, the last tutor trace WITH the narration) · **Line & Memory Profile runs** (`profile`, every
+  finished run this session, newest
+  first, up to 10).
+- **Turn everything on (default)** — one click clears the map back to the all-on
+  default.
+
+Applies to: **Standalone HTML, PDF (print sheet), Markdown, Plain Text, JSON bundle,
+LaTeX, RST and the Session Report** — every format renders the same collected document
+through its own renderer (dark styled HTML fragment / light print variant / Markdown
+fenced tables / aligned plain text / structured `tabs` array / lstlistings / RST
+code-blocks). Surfaces with nothing recorded this session are skipped; a failing surface
+ships as an error note. Project `.praxis/settings.json` overrides merge **per key**
+(`MAP_SETTINGS_KEYS`), so a seeded empty project map never wipes browser-local unticks.
+
+## Tab 12 — Backup
 
 - **Cache management** (destructive, both behind a confirmation dialog): **Clear Output
   Cache** / **Clear Run History**.
@@ -86,7 +119,7 @@ Applied by the media tools on file open; manual changes during playback win. Cla
 - **Keyboard shortcuts** (static reference): Ctrl+K Search scripts · ⌘⇧H Run history ·
   Ctrl+/ Snippet palette · Ctrl+Enter Run script · Ctrl+, Toggle theme.
 
-## Tab 12 — Cache
+## Tab 13 — Cache
 
 | Section       | Key                    | Label                                       | Default           | Range            | What it does                                          |
 |---------------|------------------------|---------------------------------------------|-------------------|------------------|-------------------------------------------------------|
@@ -96,7 +129,7 @@ Applied by the media tools on file open; manual changes during playback win. Cla
 | Notifications | `actionNotifications`  | Show action notifications                   | `true`            | —                | The action toasts.                                    |
 | Notifications | `toastDuration`        | Toast duration (ms)                         | `4000`            | 0 = sticky       | 0 leaves toasts with a "never auto-dismiss" badge.    |
 
-## Tab 13 — Advanced
+## Tab 14 — Advanced
 
 ### Panel & run behavior (7 rows)
 

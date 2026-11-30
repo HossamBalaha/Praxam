@@ -54,7 +54,7 @@ async function loadApp(page: Page): Promise<void> {
       /* storage blocked */
     }
   });
-  await page.goto("/", { timeout: 60_000 });
+  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 40_000 });
 }
 

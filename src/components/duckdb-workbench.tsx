@@ -6,6 +6,7 @@ import {
     Database,
     Download,
     FileDown,
+    FileSearch,
     History,
     Lightbulb,
     Loader2,
@@ -27,6 +28,7 @@ import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {configuredInterpreter, interpreterQuery} from "@/lib/settings";
+import {PipInstallButton} from "@/components/pip-install-button";
 
 /**
  * the DuckDB SQL workbench — schema chips + SQL editor + read-only
@@ -43,6 +45,10 @@ interface DuckDBWorkbenchProps {
     folderSlug: string;
     fileSlug: string;
     fileName: string;
+    /** — fired when the user picks a file from the no-file
+     * picker card, so the PARENT can retarget its own state (the
+     * workbench also applies the pick internally). */
+    onPickFile?: (folderSlug: string, fileSlug: string, fileName: string) => void;
 }
 
 interface SchemaColumn {
@@ -102,6 +108,73 @@ function guessTableName(fileName: string): string {
     if (!cleaned) return "t";
     if (/[0-9]/.test(cleaned[0])) return `t_${cleaned}`;
     return cleaned;
+}
+
+// ─── analytical-file picker  ──────────────────────────────
+
+/** One pickable analytical file discovered in the project. */
+export interface AnalyticalFileTarget {
+    folderName: string;
+    folderSlug: string;
+    fileName: string;
+    fileSlug: string;
+    size: number;
+}
+
+/** The extensions the DuckDB workbench can query. */
+const ANALYTICAL_EXTS = /\.(parquet|csv|feather)$/i;
+
+/** Collect every analytical file (.parquet / .csv / .feather) of a
+ * project listing (the /api/folders shape — `files` carries every
+ * file with its slug, `dataFiles` the data-extension subset),
+ * biggest-first so the most substantial tables lead the picker.
+ * Pure + exported for the unit tests; malformed rows are skipped,
+ * never thrown. */
+export function collectAnalyticalFiles(
+    folders: ReadonlyArray<{
+        name?: unknown;
+        slug?: unknown;
+        files?: ReadonlyArray<{name?: unknown; slug?: unknown; size?: unknown}>;
+        dataFiles?: ReadonlyArray<{name?: unknown; slug?: unknown; size?: unknown}>;
+    }>
+): AnalyticalFileTarget[] {
+    const out: AnalyticalFileTarget[] = [];
+    const seen = new Set<string>();
+    for (const folder of folders ?? []) {
+        if (!folder || typeof folder !== "object") continue;
+        const folderName = typeof folder.name === "string" ? folder.name : "";
+        const folderSlug = typeof folder.slug === "string" ? folder.slug : "";
+        if (!folderSlug) continue;
+        // Union of both listings — `files` and `dataFiles` overlap for
+        // top-level data files, so the seen-set dedupes by slug.
+        const rows = [...(folder.files ?? []), ...(folder.dataFiles ?? [])];
+        for (const file of rows) {
+            if (!file || typeof file !== "object") continue;
+            const fileName = typeof file.name === "string" ? file.name : "";
+            const fileSlug = typeof file.slug === "string" ? file.slug : "";
+            if (!fileName || !fileSlug || !ANALYTICAL_EXTS.test(fileName)) continue;
+            const key = `${folderSlug}/${fileSlug}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({
+                folderName,
+                folderSlug,
+                fileName,
+                fileSlug,
+                size: typeof file.size === "number" && Number.isFinite(file.size) ? file.size : 0,
+            });
+        }
+    }
+    out.sort((a, b) => b.size - a.size);
+    return out;
+}
+
+/** Human byte size for the picker rows. */
+function formatBytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "—";
+    if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${bytes} B`;
 }
 
 // ─── naive SQL formatter (pure, in-file) ─────────────────────────────
@@ -168,7 +241,7 @@ function downloadTextBlob(fileName: string, text: string, mime: string): void {
     URL.revokeObjectURL(url);
 }
 
-export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileName}: DuckDBWorkbenchProps) {
+export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileName, onPickFile}: DuckDBWorkbenchProps) {
     const {toast} = useToast();
     const [schema, setSchema] = React.useState<SchemaInfo | null>(null);
     const [schemaError, setSchemaError] = React.useState<string | null>(null);
@@ -182,13 +255,80 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
      *  file switch unless the user typed something of their own. */
     const defaultSqlRef = React.useRef("");
 
+    // ── no-file picker state ────────────────────────────────
+    /** The file picked INSIDE the picker card — overrides the prop
+     * target for this open cycle (the workbench is self-sufficient
+     * even when the parent has no analytical file active). */
+    const [picked, setPicked] = React.useState<AnalyticalFileTarget | null>(null);
+    /** The project listing scan behind the picker card. */
+    const [pickerTargets, setPickerTargets] = React.useState<AnalyticalFileTarget[] | null>(null);
+    const [pickerError, setPickerError] = React.useState<string | null>(null);
+
+    /** — bumps to re-run the schema fetch after the missing
+     * duckdb package is installed from the missing-package card (the
+     * install button sits next to the copy command; a successful pip
+     * install clears the card and reloads the schema chips without
+     * reopening the dialog). */
+    const [schemaNonce, setSchemaNonce] = React.useState(0);
+
+    // Effective target — the prop pair while one is active, else the
+    // internally picked one. With NO target the workbench shows the
+    // picker card instead of firing a doomed schema request.
+    const effFolderSlug = picked ? picked.folderSlug : folderSlug;
+    const effFileSlug = picked ? picked.fileSlug : fileSlug;
+    const effFileName = picked ? picked.fileName : fileName;
+    const hasTarget = Boolean(effFolderSlug && effFileSlug);
+
     React.useEffect(() => {
         if (open) setHistory(loadHistory());
     }, [open]);
 
-    // Schema inference whenever the dialog opens for a new file.
+    // Reset the internal pick + the picker scan whenever the dialog
+    // fully closes, so the next open re-evaluates from the props.
     React.useEffect(() => {
-        if (!open) return;
+        if (!open) {
+            setPicked(null);
+            setPickerTargets(null);
+            setPickerError(null);
+        }
+    }, [open]);
+
+    // The picker card's project scan — runs when the dialog opens
+    // WITHOUT a target (and after a picker reset). Skeleton rows hold
+    // the list's shape while it streams in.
+    React.useEffect(() => {
+        if (!open || hasTarget || pickerTargets !== null) return;
+        let cancelled = false;
+        setPickerError(null);
+        void (async () => {
+            try {
+                const res = await fetch("/api/folders");
+                const json = (await res.json()) as {folders?: unknown};
+                if (cancelled) return;
+                if (!res.ok || !Array.isArray(json.folders)) {
+                    setPickerError(`Could not scan the project (HTTP ${res.status}).`);
+                    setPickerTargets([]);
+                    return;
+                }
+                setPickerTargets(collectAnalyticalFiles(json.folders as Parameters<typeof collectAnalyticalFiles>[0]));
+            } catch (err) {
+                if (!cancelled) {
+                    setPickerError((err as Error).message);
+                    setPickerTargets([]);
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open, hasTarget, pickerTargets]);
+
+    // Schema inference whenever the dialog opens for a new file —
+    // ONLY with a target (the no-file path renders the picker
+    // card and never fires the request, so the raw 400 text can no
+    // longer surface).
+    React.useEffect(() => {
+        if (!open || !hasTarget) return;
         let cancelled = false;
         setSchema(null);
         setSchemaError(null);
@@ -200,17 +340,17 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         void (async () => {
             try {
                 const res = await fetch(
-                    `/api/duckdb-query?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}${interpreterQuery()}`
+                    `/api/duckdb-query?folder=${encodeURIComponent(effFolderSlug)}&file=${encodeURIComponent(effFileSlug)}${interpreterQuery()}`
                 );
                 const json = await res.json();
                 if (cancelled) return;
                 if (!res.ok || json.ok !== true) {
                     if (json.missing) setSchemaMissing(true);
                     setSchemaError(json.error ?? json.hint ?? `HTTP ${res.status}`);
-                    setSchema({table: guessTableName(fileName), columns: [], rowCountApprox: null});
+                    setSchema({table: guessTableName(effFileName), columns: [], rowCountApprox: null});
                 } else {
                     const info: SchemaInfo = {
-                        table: typeof json.table === "string" ? json.table : guessTableName(fileName),
+                        table: typeof json.table === "string" ? json.table : guessTableName(effFileName),
                         columns: Array.isArray(json.columns) ? (json.columns as SchemaColumn[]) : [],
                         rowCountApprox: typeof json.rowCountApprox === "number" ? json.rowCountApprox : null,
                     };
@@ -226,11 +366,22 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         return () => {
             cancelled = true;
         };
-    }, [open, folderSlug, fileSlug, fileName]);
+    }, [open, hasTarget, effFolderSlug, effFileSlug, effFileName, schemaNonce]);
+
+    /** — the missing-package cards' Install button finished: the
+     * duckdb package now exists in the selected environment, so drop the
+     * error surfaces and re-fire the schema inference (the nonce re-runs
+     * the effect above with the same target). */
+    const handleDuckdbInstalled = React.useCallback(() => {
+        setSchemaMissing(false);
+        setSchemaError(null);
+        setFailure(null);
+        setSchemaNonce((n) => n + 1);
+    }, []);
 
     const runQuery = async (text?: string) => {
         const statement = (text ?? sql).trim();
-        if (!statement || busy) return;
+        if (!statement || busy || !hasTarget) return;
         setBusy(true);
         setFailure(null);
         setResult(null);
@@ -239,8 +390,8 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({
-                    folder: folderSlug,
-                    file: fileSlug,
+                    folder: effFolderSlug,
+                    file: effFileSlug,
                     sql: statement,
                     interpreter: configuredInterpreter(),
                 }),
@@ -298,7 +449,99 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         return list;
     }, [schema]);
 
-    const csvBaseName = `${fileName.replace(/\.[^.]+$/, "")}-query.csv`;
+    const csvBaseName = `${effFileName.replace(/\.[^.]+$/, "")}-query.csv`;
+
+    // ── the no-file PICKER body — opened without an analytical
+    // file (a .py active, or nothing open), the workbench explains what
+    // it queries and lists every pickable file of the project instead
+    // of firing a doomed schema request.
+    if (!hasTarget) {
+        return (
+            <Dialog open={open} onOpenChange={onOpenChange}>
+                <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col overflow-hidden gap-3">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 flex-wrap">
+                            <Database className="size-4 text-emerald-500"/>
+                            DuckDB Workbench
+                            <Badge className="text-[10px] gap-1" variant="secondary">
+                                <Database className="size-3"/> DuckDB
+                            </Badge>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Full analytical SQL (joins, window functions, CTEs) over
+                            <span className="font-medium"> .parquet</span>,
+                            <span className="font-medium"> .csv</span> and
+                            <span className="font-medium"> .feather</span> files.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div
+                        className="flex-1 min-h-0 overflow-y-auto pr-1"
+                        role="status"
+                        aria-label="Analytical file picker"
+                        data-testid="duckdb-picker"
+                    >
+                        <div className="rounded-lg border border-dashed p-4 space-y-3">
+                            <div className="flex items-center gap-2">
+                                <FileSearch className="size-4 text-emerald-500 shrink-0" aria-hidden/>
+                                <p className="text-sm font-semibold">No analytical file selected</p>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Open a <code className="font-mono">.parquet</code> / <code
+                                className="font-mono">.csv</code> / <code className="font-mono">.feather</code> file in
+                                the explorer to auto-target it — or pick one from this project:
+                            </p>
+
+                            {pickerTargets === null && !pickerError && (
+                                <div className="space-y-2" aria-label="Scanning the project for analytical files">
+                                    <Skeleton className="h-10 w-full"/>
+                                    <Skeleton className="h-10 w-5/6"/>
+                                    <Skeleton className="h-10 w-4/6"/>
+                                </div>
+                            )}
+                            {pickerError && (
+                                <p className="text-xs text-red-600 dark:text-red-400" role="alert">{pickerError}</p>
+                            )}
+                            {pickerTargets !== null && pickerTargets.length === 0 && !pickerError && (
+                                <p className="text-xs text-muted-foreground py-2">
+                                    No analytical files in this project yet. Add a <code
+                                    className="font-mono">.parquet</code>, <code className="font-mono">.csv</code> or
+                                    <code className="font-mono">.feather</code> file (drag &amp; drop it onto the
+                                    explorer, or File ▸ Import Files) and it will appear here.
+                                </p>
+                            )}
+                            {pickerTargets !== null && pickerTargets.length > 0 && (
+                                <ul className="space-y-1.5">
+                                    {pickerTargets.map((t) => (
+                                        <li key={`${t.folderSlug}/${t.fileSlug}`}>
+                                            <button
+                                                type="button"
+                                                className="w-full text-left rounded-md border px-3 py-2 hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-colors flex items-center gap-2"
+                                                onClick={() => {
+                                                    setPicked(t);
+                                                    setPickerTargets(null);
+                                                    onPickFile?.(t.folderSlug, t.fileSlug, t.fileName);
+                                                }}
+                                                title={`Query ${t.folderName}/${t.fileName} with DuckDB`}
+                                            >
+                                                <Database className="size-3.5 text-emerald-500 shrink-0" aria-hidden/>
+                                                <span className="flex-1 min-w-0">
+                                                    <span className="block text-xs font-medium break-all">{t.fileName}</span>
+                                                    <span className="block text-[10px] text-muted-foreground break-all">{t.folderName}</span>
+                                                </span>
+                                                <Badge variant="outline"
+                                                       className="text-[10px] shrink-0">{formatBytes(t.size)}</Badge>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
+        );
+    }
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -306,7 +549,7 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2 flex-wrap">
                         <Database className="size-4 text-emerald-500"/>
-                        DuckDB Workbench — {fileName}
+                        DuckDB Workbench — {effFileName}
                         <Badge className="text-[10px] gap-1" variant="secondary">
                             <Database className="size-3"/> DuckDB
                         </Badge>
@@ -361,7 +604,9 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                         )}
                     </div>
 
-                    {/* ── missing-package card (schema load caught it too) */}
+                    {/* ── missing-package card (schema load caught it too) —
+                        the Install button runs pip into the SELECTED
+                        environment and re-loads the schema on success. */}
                     {schemaMissing && (
                         <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3" role="alert">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -380,6 +625,12 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                                 >
                                     <Copy className="size-3"/> Copy
                                 </Button>
+                                <PipInstallButton
+                                    module="duckdb"
+                                    label="Install duckdb"
+                                    className="h-6 px-2 text-[10px]"
+                                    onInstalled={handleDuckdbInstalled}
+                                />
                             </div>
                         </div>
                     )}
@@ -459,9 +710,9 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                         <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 space-y-2" role="alert">
                             <p className="text-xs text-red-600 dark:text-red-400 break-words font-mono">{failure.error}</p>
                             {failure.missing && (
-                                <div className="rounded-md border bg-background/60 p-2 flex items-center gap-2">
+                                <div className="rounded-md border bg-background/60 p-2 flex items-center gap-2 flex-wrap">
                                     <PackageX className="size-4 text-red-500 shrink-0"/>
-                                    <p className="text-xs text-muted-foreground flex-1">
+                                    <p className="text-xs text-muted-foreground flex-1 min-w-40">
                                         The Python interpreter needs the duckdb package. Run:
                                     </p>
                                     <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded select-all">pip
@@ -475,6 +726,12 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                                     >
                                         <Copy className="size-3"/> Copy
                                     </Button>
+                                    <PipInstallButton
+                                        module="duckdb"
+                                        label="Install duckdb"
+                                        className="h-6 px-2 text-[10px]"
+                                        onInstalled={handleDuckdbInstalled}
+                                    />
                                 </div>
                             )}
                         </div>

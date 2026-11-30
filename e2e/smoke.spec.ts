@@ -96,7 +96,7 @@ async function loadApp(page: Page): Promise<void> {
       /* storage blocked — the overlay treats that as done anyway */
     }
   });
-  await page.goto("/", { timeout: 60_000 });
+  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   // Client-rendered React: wait for the menu bar, then check for the
   // overlay (both mount in the same root commit).
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 30_000 });

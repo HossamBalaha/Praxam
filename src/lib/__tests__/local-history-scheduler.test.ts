@@ -46,6 +46,14 @@ import {slugify} from "@/lib/scripts";
 
 const TMP_BASE = path.join(os.tmpdir(), `praxis-lhsched-${process.pid}`);
 const SCRIPTS_ROOT = path.join(TMP_BASE, "root");
+// Pin the scripts root for THIS file only. vitest isolates every test
+// file in its own worker, but `bun test` runs the whole suite in ONE
+// shared process — an env var left pointing at the (already deleted)
+// temp root poisons every later file that resolves python_scripts
+// (it cost /api/debug's smoke test its 404 under `bun test`). Saved +
+// restored in the afterAll below, the same contract
+// path-traversal.test.ts has always kept.
+const PREV_SCRIPTS_ROOT = process.env.SCRIPTS_ROOT;
 process.env.SCRIPTS_ROOT = SCRIPTS_ROOT;
 
 /* ── fixtures ──────────────────────────────────────────────────── */
@@ -191,6 +199,10 @@ describe("runPeriodicSnapshotPass (real fs, pinned scripts root)", () => {
         });
         await fs.rm(projectHistoryDir(), {recursive: true, force: true}).catch(() => {
         });
+        // And hand the pinned env var back (see the comment up top): under
+        // `bun test` the process keeps running other test files afterwards.
+        if (PREV_SCRIPTS_ROOT === undefined) delete process.env.SCRIPTS_ROOT;
+        else process.env.SCRIPTS_ROOT = PREV_SCRIPTS_ROOT;
     });
 
     it("first pass snapshots every eligible text file with the periodic label", async () => {
@@ -262,9 +274,14 @@ describe("runPeriodicSnapshotPass (real fs, pinned scripts root)", () => {
 
 /* ── the arming guard ──────────────────────────────────────────── */
 
-describe("ensureSnapshotScheduler (vitest guard)", () => {
-    it("is a NO-OP under the vitest environment — the timer never arms", () => {
-        expect(process.env.VITEST).toBeTruthy();
+describe("ensureSnapshotScheduler (test-runner guard)", () => {
+    it("is a NO-OP under every test runner — the timer never arms", () => {
+        // vitest exports VITEST; `bun test` runs with NODE_ENV=test. The
+        // production guard checks exactly this union, so asserting it here
+        // proves the no-op holds under BOTH runners of the gate.
+        expect(
+            Boolean(process.env.VITEST || process.env.NODE_ENV === "test")
+        ).toBe(true);
         ensureSnapshotScheduler();
         const status = schedulerStatus();
         expect(status.armed).toBe(false);

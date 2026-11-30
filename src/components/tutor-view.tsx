@@ -5,21 +5,63 @@ import {AnimatePresence, motion} from "framer-motion";
 import {
     ChevronLeft,
     ChevronRight,
+    Download,
     GraduationCap,
     Lightbulb,
     Loader2,
+    Maximize2,
+    Minimize2,
     Pause,
     Play,
     RotateCcw,
     Terminal,
     TriangleAlert,
+    ZoomIn,
+    ZoomOut,
 } from "lucide-react";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Skeleton} from "@/components/ui/skeleton";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {configuredInterpreter} from "@/lib/settings";
+import {
+    narrate,
+    truncateValue,
+} from "@/lib/tutor-narration";
+import {
+    COL_A_X,
+    KIND_LABEL,
+    STACK_X,
+    buildDiagram,
+    deriveFrames,
+    traceStepDiagramSvg,
+    type TimeTravelEvent,
+    type TimeTravelTrace,
+    type TraceEventKind,
+} from "@/lib/tutor-diagram";
+import {
+    buildTraceCsv,
+    buildTraceJson,
+    buildTraceRows,
+    buildTutorHtml,
+    buildTutorMarkdown,
+    buildTutorPdfSections,
+    buildPdfReport,
+    downloadTextFile,
+    downloadBlobFile,
+    exportBaseName,
+    renderHtmlToPngBlob,
+    svgToPngDataUrl,
+    type TraceStepRow,
+} from "@/lib/trace-export";
 
 /**
  * the step-through TUTOR run mode — records one run through
@@ -28,28 +70,16 @@ import {configuredInterpreter} from "@/lib/settings";
  * arrows between them, all in pure SVG (no diagram libraries), with
  * a rule-based plain-language narrator and a terminal pane that
  * accumulates stdout up to the scrubbed step.
+ *
+ * "export the figure" round: the pure diagram pipeline
+ * (deriveFrames / buildDiagram / diagramToSvg) lives in
+ * src/lib/tutor-diagram.ts so the exports serialize the SAME
+ * visualization the panel renders.
  */
 
-/* ── backend contract ─────────────────────────────────────────── */
+/* ── backend contract (types re-exported from the lib) ─────────── */
 
-export type TraceEventKind = "line" | "call" | "return" | "exception";
-
-export interface TimeTravelEvent {
-    line: number;
-    event: TraceEventKind;
-    locals: Record<string, string>;
-    func?: string;
-}
-
-export interface TimeTravelTrace {
-    ok: boolean;
-    fileName: string;
-    totalEvents: number;
-    capped: boolean;
-    stdout: Array<{ afterEvent: number; text: string }>;
-    events: TimeTravelEvent[];
-    error?: string;
-}
+export type {TimeTravelEvent, TimeTravelTrace, TraceEventKind};
 
 /** Defensive normalizer — a malformed /api/time-travel body must never
  * crash the panel; unknown shapes degrade to empty events, not NaNs. */
@@ -99,17 +129,11 @@ function normalizeTrace(raw: unknown): TimeTravelTrace {
 
 const EMPTY_EVENTS: TimeTravelEvent[] = [];
 
-function isDunder(name: string): boolean {
-    return name.length > 4 && name.startsWith("__") && name.endsWith("__");
-}
-
-function visibleLocals(locals: Record<string, string>): Array<[string, string]> {
-    return Object.entries(locals).filter(([k]) => !isDunder(k));
-}
-
-function truncate(s: string, n: number): string {
-    return s.length > n ? `${s.slice(0, Math.max(0, n - 1))}…` : s;
-}
+/* "export EVERYTHING": the rule-based narrator + its helpers
+ * moved to lib/tutor-narration so the page-level full-export collector
+ * can build the SAME walkthrough text; truncate/shortVal stay aliased
+ * here so every existing call site is untouched. */
+const truncate = truncateValue;
 
 /** stdout accumulated up to (and including) event `i`. */
 function stdoutUpTo(stdout: Array<{ afterEvent: number; text: string }>, i: number): string {
@@ -119,659 +143,7 @@ function stdoutUpTo(stdout: Array<{ afterEvent: number; text: string }>, i: numb
         .join("");
 }
 
-/* ── stack derivation (pure) ───────────────────────────────────── */
-
-interface DerivedFrame {
-    key: string;
-    func: string;
-    locals: Record<string, string>;
-    returning: boolean;
-}
-
-/** Frames at step `upto`: calls push, returns pop — but a return at r
- * keeps its frame visible (tinted) AT step r and pops it from r+1 on,
- * so the learner sees the frame "leave" as they scrub past the return. */
-function deriveFrames(events: TimeTravelEvent[], upto: number): DerivedFrame[] {
-    const frames: DerivedFrame[] = [];
-    const pops: number[] = []; // event index whose FOLLOWING event pops the frame
-    for (let j = 0; j <= upto && j < events.length; j++) {
-        const ev = events[j];
-        if (!ev) continue;
-        while (pops.length > 0 && pops[0] !== undefined && pops[0] <= j) {
-            pops.shift();
-            if (frames.length > 0) frames.pop();
-        }
-        if (ev.event === "call") {
-            frames.push({key: `call-${j}`, func: ev.func ?? "<module>", locals: ev.locals, returning: false});
-        } else if (ev.event === "return") {
-            if (frames.length === 0) {
-                frames.push({key: `frame-${j}`, func: ev.func ?? "<module>", locals: ev.locals, returning: true});
-            } else {
-                const top = frames[frames.length - 1]!;
-                top.locals = ev.locals;
-                top.returning = true;
-                if (ev.func && top.func === "<module>") top.func = ev.func;
-            }
-            pops.push(j + 1);
-        } else {
-            // line / exception — execution is in the top frame; a first event
-            // without a call (module-level) seeds the frame defensively.
-            if (frames.length === 0) {
-                frames.push({key: `frame-${j}`, func: ev.func ?? "<module>", locals: ev.locals, returning: false});
-            } else {
-                const top = frames[frames.length - 1]!;
-                top.locals = ev.locals;
-                top.returning = false;
-                if (ev.func && top.func === "<module>") top.func = ev.func;
-            }
-        }
-    }
-    return frames;
-}
-
-/* ── minimal repr parsing (pure, unit-testable style) ───────────── */
-
-interface Parsed {
-    val: HeapVal;
-    repr: string;
-}
-
-type HeapVal =
-    | { kind: "int" | "float" | "bool" | "none" | "str"; text: string }
-    | { kind: "list" | "tuple"; items: Parsed[]; total: number }
-    | { kind: "dict"; pairs: Array<{ key: string; value: Parsed }>; total: number }
-    | { kind: "other"; text: string };
-
-const PY_ESCAPES: Record<string, string> = {
-    "\\": "\\",
-    n: "\n",
-    t: "\t",
-    r: "\r",
-    "'": "'",
-    '"': '"',
-};
-
-function unescapePy(s: string): string {
-    let out = "";
-    for (let i = 0; i < s.length; i++) {
-        const c = s[i]!;
-        if (c === "\\" && i + 1 < s.length) {
-            const nxt = s[i + 1]!;
-            const mapped = PY_ESCAPES[nxt];
-            if (mapped !== undefined) {
-                out += mapped;
-                i++;
-                continue;
-            }
-        }
-        out += c;
-    }
-    return out;
-}
-
-/** Split `body` on `sep` at bracket depth 0, quote-aware. */
-function splitTopLevel(body: string, sep: string): string[] {
-    const out: string[] = [];
-    let depth = 0;
-    let start = 0;
-    let quote: string | null = null;
-    for (let i = 0; i < body.length; i++) {
-        const c = body[i]!;
-        if (quote !== null) {
-            if (c === "\\") i++;
-            else if (c === quote) quote = null;
-            continue;
-        }
-        if (c === "'" || c === '"') {
-            quote = c;
-        } else if (c === "[" || c === "(" || c === "{") {
-            depth++;
-        } else if (c === "]" || c === ")" || c === "}") {
-            depth = Math.max(0, depth - 1);
-        } else if (c === sep && depth === 0) {
-            out.push(body.slice(start, i));
-            start = i + 1;
-        }
-    }
-    out.push(body.slice(start));
-    return out
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
-}
-
-/** Parse a python repr minimally: scalars, str, list/tuple, dict.
- * Anything else (or too deeply nested) degrades to "other". */
-function parseRepr(raw: string, depth: number): Parsed {
-    const s = raw.trim();
-    if (s === "True" || s === "False") return {val: {kind: "bool", text: s}, repr: s};
-    if (s === "None") return {val: {kind: "none", text: "None"}, repr: s};
-    if (/^[+-]?\d+$/.test(s)) return {val: {kind: "int", text: s}, repr: s};
-    if (/^[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$/.test(s) && /[.eE]/.test(s)) {
-        return {val: {kind: "float", text: s}, repr: s};
-    }
-    if (s.length >= 2 && (s[0] === "'" || s[0] === '"') && s[s.length - 1] === s[0]) {
-        return {val: {kind: "str", text: unescapePy(s.slice(1, -1))}, repr: s};
-    }
-    if (depth < 3) {
-        if (s.startsWith("[") && s.endsWith("]")) {
-            const items = splitTopLevel(s.slice(1, -1), ",").map((p) => parseRepr(p, depth + 1));
-            return {val: {kind: "list", items, total: items.length}, repr: s};
-        }
-        if (s.startsWith("(") && s.endsWith(")")) {
-            const items = splitTopLevel(s.slice(1, -1), ",").map((p) => parseRepr(p, depth + 1));
-            return {val: {kind: "tuple", items, total: items.length}, repr: s};
-        }
-        if (s.startsWith("{") && s.endsWith("}")) {
-            const pairs = splitTopLevel(s.slice(1, -1), ",").map((entry): { key: string; value: Parsed } => {
-                const parts = splitTopLevel(entry, ":");
-                if (parts.length < 2) {
-                    return {key: truncate(entry, 10), value: parseRepr(entry, depth + 1)};
-                }
-                const keyParsed = parseRepr(parts[0]!, depth + 1);
-                // dict keys render as inline text: unquote strings, raw otherwise
-                const keyText = keyParsed.val.kind === "str" ? keyParsed.val.text : truncate(parts[0]!, 10);
-                return {key: keyText, value: parseRepr(parts.slice(1).join(":"), depth + 1)};
-            });
-            return {val: {kind: "dict", pairs, total: pairs.length}, repr: s};
-        }
-    }
-    return {val: {kind: "other", text: truncate(s, 60)}, repr: s};
-}
-
-/* ── memory-model layout (pure) ────────────────────────────────── */
-/* viewBox geometry: stack column left, heap in two columns right
- * (col A = objects referenced straight from a stack local, col B =
- * values referenced only through a list slot / dict row). */
-
-const STACK_X = 16;
-const STACK_W = 248;
-const FRAME_HEADER = 26;
-const CHIP_H = 22;
-const FRAME_GAP = 12;
-const STACK_TOP = 34;
-const COL_A_X = 330;
-const COL_A_W = 190;
-const COL_A_TOP = 34;
-const COL_B_X = 544;
-const COL_B_W = 112;
-const COL_B_TOP = 34;
-const VIEW_W = 672;
-const MAX_FRAME_LOCALS = 10;
-const MAX_LIST_SLOTS = 8;
-const MAX_DICT_SLOTS = 6;
-
-const KIND_LABEL: Record<HeapVal["kind"], string> = {
-    int: "int",
-    float: "float",
-    bool: "bool",
-    none: "None",
-    str: "str",
-    list: "list",
-    tuple: "tuple",
-    dict: "dict",
-    other: "object",
-};
-
-interface Chip {
-    name: string;
-    value: string;
-    cy: number;
-}
-
-interface LaidFrame {
-    key: string;
-    func: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    chips: Chip[];
-    moreLocals: number;
-    returning: boolean;
-    current: boolean;
-    empty: boolean;
-}
-
-interface SlotRow {
-    label: string;
-    targetId: string;
-    cy: number;
-}
-
-interface LaidNode {
-    id: string;
-    kind: HeapVal["kind"];
-    text: string; // main value / repr text
-    shape: "circle" | "pill" | "box";
-    x: number;
-    cx: number;
-    y: number;
-    w: number;
-    r: number;
-    shapeH: number; // shape only
-    boxH: number; // shape + type-label strip
-    labelY: number;
-    slots: SlotRow[];
-    slotMore: number;
-    refs: number;
-}
-
-interface LaidEdge {
-    d: string;
-    ax: number;
-    ay: number;
-    deg: number;
-    emphasis: boolean;
-}
-
-interface Diagram {
-    width: number;
-    height: number;
-    frames: LaidFrame[];
-    nodes: LaidNode[];
-    edges: LaidEdge[];
-}
-
-type ScalarVal = Extract<HeapVal, { kind: "int" | "float" | "bool" | "none" | "str" }>;
-type ContainerVal = Extract<HeapVal, { kind: "list" | "tuple" | "dict" }>;
-type ListLikeVal = Extract<HeapVal, { kind: "list" | "tuple" }>;
-type DictVal = Extract<HeapVal, { kind: "dict" }>;
-
-function isListLike(val: ContainerVal): val is ListLikeVal {
-    return val.kind !== "dict";
-}
-
-function isScalar(val: HeapVal): val is ScalarVal {
-    return val.kind !== "list" && val.kind !== "tuple" && val.kind !== "dict" && val.kind !== "other";
-}
-
-function isContainer(val: HeapVal): val is ContainerVal {
-    return val.kind === "list" || val.kind === "tuple" || val.kind === "dict";
-}
-
-function buildDiagram(frames: DerivedFrame[]): Diagram {
-    /* pass 1 — lay the stack frames and their local chips */
-    const laidFrames: LaidFrame[] = [];
-    const chipRefs: Array<{ chip: Chip; id: string; frameIdx: number }> = [];
-    const seeds = new Map<string, { val: HeapVal; repr: string }>();
-    // scalars dedupe by value (python interns small ints / common strings —
-    // one node, many arrows, identity made visible); containers dedupe by
-    // repr so the SAME list passed into a call renders as one shared node.
-    const register = (val: HeapVal, repr: string): string => {
-        const id = isScalar(val) ? `${val.kind}:${val.text}` : `r:${repr}`;
-        if (!seeds.has(id)) seeds.set(id, {val, repr});
-        return id;
-    };
-
-    let fy = STACK_TOP;
-    for (let fi = 0; fi < frames.length; fi++) {
-        const f = frames[fi]!;
-        const entries = visibleLocals(f.locals);
-        const shown = entries.slice(0, MAX_FRAME_LOCALS);
-        const more = entries.length - shown.length;
-        const h =
-            FRAME_HEADER + shown.length * CHIP_H + (more > 0 ? 16 : 0) + (entries.length === 0 ? 14 : 0) + 8;
-        const chips: Chip[] = shown.map(([name, value], i) => ({
-            name,
-            value,
-            cy: fy + FRAME_HEADER + i * CHIP_H + CHIP_H / 2,
-        }));
-        for (const chip of chips) {
-            const id = register(parseRepr(chip.value, 0).val, chip.value);
-            chipRefs.push({chip, id, frameIdx: fi});
-        }
-        laidFrames.push({
-            key: f.key,
-            func: f.func,
-            x: STACK_X,
-            y: fy,
-            w: STACK_W,
-            h,
-            chips,
-            moreLocals: more,
-            returning: f.returning,
-            current: fi === frames.length - 1,
-            empty: entries.length === 0,
-        });
-        fy += h + FRAME_GAP;
-    }
-
-    /* pass 2 — expand container nodes: each slot references an element node */
-    interface InnerRef {
-        containerId: string;
-        row: number;
-        label: string;
-        targetId: string;
-    }
-
-    const innerRefs: InnerRef[] = [];
-    const colBOrder: string[] = [];
-    const colBSeen = new Set<string>();
-    const chipIds = new Set(chipRefs.map((r) => r.id));
-    const enqueueColB = (id: string) => {
-        if (!chipIds.has(id) && !colBSeen.has(id)) {
-            colBSeen.add(id);
-            colBOrder.push(id);
-        }
-    };
-    for (const [id, seed] of seeds) {
-        const val = seed.val;
-        if (!isContainer(val)) continue;
-        // only containers referenced straight from the stack render slots —
-        // nested ones are compact boxes, so their children stay inline text
-        if (!chipIds.has(id)) continue;
-        if (isListLike(val)) {
-            const shown = Math.min(val.items.length, MAX_LIST_SLOTS);
-            for (let i = 0; i < shown; i++) {
-                const child = val.items[i]!;
-                const childId = register(child.val, child.repr);
-                enqueueColB(childId);
-                innerRefs.push({containerId: id, row: i, label: String(i), targetId: childId});
-            }
-        } else {
-            const shown = Math.min(val.pairs.length, MAX_DICT_SLOTS);
-            for (let i = 0; i < shown; i++) {
-                const pair = val.pairs[i]!;
-                const childId = register(pair.value.val, pair.value.repr);
-                enqueueColB(childId);
-                innerRefs.push({containerId: id, row: i, label: pair.key, targetId: childId});
-            }
-        }
-    }
-
-    /* pass 3 — column assignment: col A = referenced straight from the stack */
-    const colAList = [...chipIds];
-
-    /* pass 4 — order col A by the y of its lowest referencing chip, so the
-     * reference arrows fan out in roughly parallel bands instead of crossing */
-    const minCy = new Map<string, number>();
-    for (const r of chipRefs) {
-        const cur = minCy.get(r.id);
-        if (cur === undefined || r.chip.cy < cur) minCy.set(r.id, r.chip.cy);
-    }
-    colAList.sort((a, b) => (minCy.get(a) ?? 0) - (minCy.get(b) ?? 0));
-
-    /* pass 5 — stack both heap columns */
-    const laid = new Map<string, LaidNode>();
-    const layScalar = (id: string, val: ScalarVal, col: 0 | 1, y: number): LaidNode => {
-        if (val.kind === "str") {
-            const maxChars = col === 0 ? 24 : 13;
-            const text = truncate(val.text, maxChars);
-            const w = Math.min(col === 0 ? COL_A_W - 8 : COL_B_W, Math.max(46, 26 + text.length * 6.2));
-            const x = (col === 0 ? COL_A_X : COL_B_X) + ((col === 0 ? COL_A_W : COL_B_W) - w) / 2;
-            const shapeH = col === 0 ? 26 : 22;
-            return {
-                id, kind: val.kind, text, shape: "pill",
-                x, cx: x + w / 2, y, w, r: 0, shapeH,
-                boxH: shapeH + 12, labelY: y + shapeH + 9,
-                slots: [], slotMore: 0, refs: 0,
-            };
-        }
-        const r = col === 0 ? 17 : 14;
-        const colX = col === 0 ? COL_A_X : COL_B_X;
-        const colW = col === 0 ? COL_A_W : COL_B_W;
-        const text = truncate(val.text, col === 0 ? 14 : 9);
-        return {
-            id, kind: val.kind, text, shape: "circle",
-            x: colX + (colW - r * 2) / 2, cx: colX + colW / 2, y, w: r * 2, r,
-            shapeH: r * 2, boxH: r * 2 + 12, labelY: y + r * 2 + 9,
-            slots: [], slotMore: 0, refs: 0,
-        };
-    };
-    const layContainer = (id: string, val: ContainerVal, repr: string, col: 0 | 1, y: number): LaidNode => {
-        const kind = val.kind;
-        if (col === 1) {
-            // nested containers render compact — their own repr in a small box
-            return {
-                id, kind, text: truncate(repr, 13), shape: "box",
-                x: COL_B_X, cx: COL_B_X + COL_B_W / 2, y, w: COL_B_W, r: 0,
-                shapeH: 22, boxH: 34, labelY: y + 31,
-                slots: [], slotMore: 0, refs: 0,
-            };
-        }
-        const pairs: Array<{ label: string; childId: string }> = [];
-        let total = 0;
-        if (isListLike(val)) {
-            total = val.total;
-            const shown = Math.min(val.items.length, MAX_LIST_SLOTS);
-            for (let i = 0; i < shown; i++) pairs.push({
-                label: String(i),
-                childId: register(val.items[i]!.val, val.items[i]!.repr)
-            });
-        } else {
-            total = val.total;
-            const shown = Math.min(val.pairs.length, MAX_DICT_SLOTS);
-            for (let i = 0; i < shown; i++) pairs.push({
-                label: val.pairs[i]!.key,
-                childId: register(val.pairs[i]!.value.val, val.pairs[i]!.value.repr)
-            });
-        }
-        const shownRows = pairs.length;
-        const slotMore = Math.max(0, total - shownRows);
-        const shapeH = 22 + shownRows * 20 + (slotMore > 0 ? 16 : 0) + 6;
-        const slots: SlotRow[] = pairs.map((p, i) => ({
-            label: p.label,
-            targetId: p.childId,
-            cy: y + 22 + i * 20 + 10,
-        }));
-        return {
-            id, kind, text: "", shape: "box",
-            x: COL_A_X, cx: COL_A_X + COL_A_W / 2, y, w: COL_A_W, r: 0,
-            shapeH, boxH: shapeH, labelY: -1,
-            slots, slotMore, refs: 0,
-        };
-    };
-    const layOther = (id: string, repr: string, col: 0 | 1, y: number): LaidNode => {
-        if (col === 0) {
-            return {
-                id, kind: "other", text: truncate(repr, 26), shape: "box",
-                x: COL_A_X, cx: COL_A_X + COL_A_W / 2, y, w: COL_A_W, r: 0,
-                shapeH: 24, boxH: 36, labelY: y + 33,
-                slots: [], slotMore: 0, refs: 0,
-            };
-        }
-        return {
-            id, kind: "other", text: truncate(repr, 13), shape: "box",
-            x: COL_B_X, cx: COL_B_X + COL_B_W / 2, y, w: COL_B_W, r: 0,
-            shapeH: 22, boxH: 34, labelY: y + 31,
-            slots: [], slotMore: 0, refs: 0,
-        };
-    };
-
-    let ya = COL_A_TOP;
-    for (const id of colAList) {
-        const seed = seeds.get(id);
-        if (!seed) continue;
-        const val = seed.val;
-        let n: LaidNode;
-        if (isScalar(val)) n = layScalar(id, val, 0, ya);
-        else if (isContainer(val)) n = layContainer(id, val, seed.repr, 0, ya);
-        else n = layOther(id, seed.repr, 0, ya);
-        laid.set(id, n);
-        ya += n.boxH + 14;
-    }
-    let yb = COL_B_TOP;
-    for (const id of colBOrder) {
-        const seed = seeds.get(id);
-        if (!seed) continue;
-        const val = seed.val;
-        let n: LaidNode;
-        if (isScalar(val)) n = layScalar(id, val, 1, yb);
-        else if (isContainer(val)) n = layContainer(id, val, seed.repr, 1, yb);
-        else n = layOther(id, seed.repr, 1, yb);
-        laid.set(id, n);
-        yb += n.boxH + 14;
-    }
-
-    /* pass 6 — reference edges. Ports fan along the target's left/top edge
-     * so several arrows into one shared node stay distinguishable. */
-    const incoming = new Map<string, Array<{ x1: number; y1: number; emphasis: boolean; mode: "left" | "top" }>>();
-    const pushIncoming = (targetId: string, e: { x1: number; y1: number; emphasis: boolean; mode: "left" | "top" }) => {
-        const list = incoming.get(targetId);
-        if (list) list.push(e);
-        else incoming.set(targetId, [e]);
-    };
-    for (const r of chipRefs) {
-        pushIncoming(r.id, {
-            x1: STACK_X + STACK_W + 2,
-            y1: r.chip.cy,
-            emphasis: r.frameIdx === laidFrames.length - 1,
-            mode: "left",
-        });
-    }
-    for (const ir of innerRefs) {
-        const container = laid.get(ir.containerId);
-        const target = laid.get(ir.targetId);
-        if (!container || !target) continue;
-        const slot = container.slots[ir.row];
-        if (!slot) continue;
-        // a slot pointing at a value that is ALSO a stack local (col A)
-        // wraps over the node's top edge; col-B targets enter from the left.
-        pushIncoming(ir.targetId, {
-            x1: container.x + container.w + 2,
-            y1: slot.cy,
-            emphasis: false,
-            mode: chipIds.has(ir.targetId) ? "top" : "left",
-        });
-    }
-    const edges: LaidEdge[] = [];
-    const refsCount = new Map<string, number>();
-    for (const [targetId, list] of incoming) {
-        refsCount.set(targetId, list.length);
-        const n = laid.get(targetId);
-        if (!n) continue;
-        const sorted = [...list].sort((a, b) => a.y1 - b.y1);
-        const lefts = sorted.filter((e) => e.mode === "left");
-        const tops = sorted.filter((e) => e.mode === "top");
-        lefts.forEach((e, i) => {
-            const py = n.y + (n.shapeH * (i + 1)) / (lefts.length + 1);
-            const x2 = n.x;
-            const dx = Math.max(30, Math.abs(x2 - e.x1) * 0.5);
-            const c1x = e.x1 + dx;
-            const c2x = x2 - dx;
-            // control P2 shares the target y → the end tangent is horizontal,
-            // so the arrowhead points straight into the left edge.
-            edges.push({
-                d: `M ${e.x1} ${e.y1} C ${c1x} ${e.y1}, ${c2x} ${py}, ${x2} ${py}`,
-                ax: x2,
-                ay: py,
-                deg: 0,
-                emphasis: e.emphasis,
-            });
-        });
-        tops.forEach((e, i) => {
-            const px = n.x + (n.w * (i + 1)) / (tops.length + 1);
-            const x2 = px;
-            const y2 = n.y - 1;
-            // end tangent is vertical (pointing down into the top edge)
-            edges.push({
-                d: `M ${e.x1} ${e.y1} C ${e.x1 + 46} ${e.y1}, ${x2} ${y2 - 46}, ${x2} ${y2}`,
-                ax: x2,
-                ay: y2,
-                deg: 90,
-                emphasis: e.emphasis,
-            });
-        });
-    }
-
-    const height = Math.max(fy, ya, yb) + 12;
-    return {
-        width: VIEW_W,
-        height: Math.max(height, 120),
-        frames: laidFrames,
-        nodes: [...laid.values()].map((n) => ({...n, refs: refsCount.get(n.id) ?? 0})),
-        edges,
-    };
-}
-
-/* ── rule-based narrator (pure) ─────────────────────────────────── */
-
-function fmtNum(n: number): string {
-    return Number.isInteger(n) ? String(n) : n.toFixed(2);
-}
-
-function shortVal(v: string, n = 18): string {
-    return truncate(v, n);
-}
-
-/** Plain-language description of the current event, driven by the event
- * kind, the source line text and the locals before/after. */
-function narrate(
-    ev: TimeTravelEvent,
-    prev: TimeTravelEvent | undefined,
-    srcLine: string | undefined,
-    printedNow: string
-): string {
-    const fn = ev.func && ev.func !== "<module>" ? ev.func : "the module";
-    if (ev.event === "call") {
-        if (fn === "the module") return "The program starts — the module frame opens.";
-        const params = visibleLocals(ev.locals)
-            .slice(0, 3)
-            .map(([k, v]) => `${k}=${shortVal(v, 10)}`)
-            .join(", ");
-        return params ? `Calling ${fn} with ${params}.` : `Calling ${fn} with no arguments.`;
-    }
-    if (ev.event === "return") {
-        const ret = ev.locals["__return__"];
-        if (ret !== undefined) return `${fn} returns ${shortVal(ret)} — its frame goes away.`;
-        return `${fn} finishes — its frame goes away.`;
-    }
-    if (ev.event === "exception") {
-        return `An exception is raised on line ${ev.line} — the run stops there.`;
-    }
-    const line = (srcLine ?? "").trim();
-    const defMatch = /^def\s+([A-Za-z_]\w*)/.exec(line);
-    if (defMatch) return `Line ${ev.line} defines the function ${defMatch[1]} — calling it opens a new frame.`;
-    const classMatch = /^class\s+([A-Za-z_]\w*)/.exec(line);
-    if (classMatch) return `Line ${ev.line} defines the class ${classMatch[1]}.`;
-    if (/^print\s*\(/.test(line)) {
-        return printedNow
-            ? `Line ${ev.line} prints "${shortVal(printedNow.trim(), 22)}" to the terminal below.`
-            : `Line ${ev.line} prepares a print — the text lands once the line finishes.`;
-    }
-    const aug = /^([A-Za-z_]\w*)\s*([+\-*/%]{1,2})=(?!=)/.exec(line);
-    if (aug) {
-        const name = aug[1]!;
-        const op = aug[2]!;
-        const to = ev.locals[name];
-        const from = prev?.locals?.[name];
-        if (to !== undefined && from !== undefined) {
-            const a = Number(from);
-            const b = Number(to);
-            if (Number.isFinite(a) && Number.isFinite(b)) {
-                const d = b - a;
-                if (op === "+" && d >= 0) return `Line ${ev.line} adds ${fmtNum(d)} to ${name}, so ${name} becomes ${shortVal(to)}.`;
-                if (op === "-" && d <= 0) return `Line ${ev.line} subtracts ${fmtNum(-d)} from ${name}, so ${name} becomes ${shortVal(to)}.`;
-                if (op === "*") return `Line ${ev.line} multiplies ${name}, so it becomes ${shortVal(to)}.`;
-            }
-            return `Line ${ev.line} updates ${name} with ${op}=, so it becomes ${shortVal(to)}.`;
-        }
-        return `Line ${ev.line} runs the ${op}= step on ${name}.`;
-    }
-    const assign = /^([A-Za-z_]\w*)\s*=(?!=)/.exec(line);
-    if (assign) {
-        const name = assign[1]!;
-        const to = ev.locals[name];
-        if (to !== undefined) {
-            const existed = prev?.locals?.[name] !== undefined;
-            return existed
-                ? `Line ${ev.line} sets ${name} to ${shortVal(to)}.`
-                : `Line ${ev.line} creates ${name} and sets it to ${shortVal(to)}.`;
-        }
-        return `Line ${ev.line} assigns to ${name}.`;
-    }
-    if (/^if\b/.test(line)) return `Line ${ev.line} tests a condition — the indented block runs when it holds.`;
-    if (/^while\b/.test(line)) return `Line ${ev.line} checks the loop condition for another lap.`;
-    const forMatch = /^for\s+([A-Za-z_]\w*)/.exec(line);
-    if (forMatch) {
-        const v = ev.locals[forMatch[1]!];
-        return v !== undefined
-            ? `Line ${ev.line} advances the loop — ${forMatch[1]} is now ${shortVal(v)}.`
-            : `Line ${ev.line} starts a for loop.`;
-    }
-    if (/^return\b/.test(line)) return `Line ${ev.line} gets ready to return from ${fn}.`;
-    return `Line ${ev.line} runs inside ${fn}.`;
-}
+/* ── rule-based narrator (pure) ── extracted to lib/tutor-narration ── */
 
 /* ── custom scrollbar styling (matches the app's thin rails) ───── */
 
@@ -780,6 +152,9 @@ const SCROLLBAR =
 
 /* ── the panel ──────────────────────────────────────────────────── */
 
+/** The zoom ladder for the advanced zoom controls . */
+const ZOOM_STEPS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
+
 export interface TutorViewProps {
     active: boolean;
     folderSlug: string;
@@ -787,15 +162,52 @@ export interface TutorViewProps {
     fileName: string;
     code?: string;
     onGoToLine?: (line: number) => void;
+    /** "export EVERYTHING": the page lifts the LAST recorded
+     *  tutor trace so the Tools ▸ Export family can bundle the Tutor
+     *  section without re-recording. Fires on every successful record. */
+    onTraceRecorded?: (trace: TimeTravelTrace) => void;
 }
 
-export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToLine}: TutorViewProps) {
+export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToLine, onTraceRecorded}: TutorViewProps) {
     const {toast} = useToast();
     const [trace, setTrace] = React.useState<TimeTravelTrace | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [step, setStep] = React.useState(0);
     const [playing, setPlaying] = React.useState(false);
+    // — "Show in large area": the SAME component instance is
+    // promoted to a 90vw × 90vh centered overlay (CSS promotion, not a
+    // second mount), so the recording, the step and the narration all
+    // survive the round trip.
+    const [expanded, setExpanded] = React.useState(false);
+    // - advanced zoom controls: scale the tutor BODY (diagram,
+    // narration, terminal) between 75% and 150%.
+    const [zoom, setZoom] = React.useState(1);
+
+    /** Step one rung up the zoom ladder (clamped at the top). */
+    const zoomIn = () => {
+        const next = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS.indexOf(zoom) + 1)];
+        if (typeof next === "number") setZoom(next);
+    };
+    /** Step one rung down the zoom ladder (clamped at the bottom). */
+    const zoomOut = () => {
+        const next = ZOOM_STEPS[Math.max(0, ZOOM_STEPS.indexOf(zoom) - 1)];
+        if (typeof next === "number") setZoom(next);
+    };
+
+    // Escape exits the large area (capture-phase so the panel never
+    // depends on where focus sits).
+    React.useEffect(() => {
+        if (!expanded) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.stopPropagation();
+                setExpanded(false);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [expanded]);
 
     // a different file must never replay the previous file's recording
     React.useEffect(() => {
@@ -831,6 +243,95 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
         [trace, idx]
     );
 
+    // - the exportable step rows (narration recomputed per step
+    // through the same rule-based narrator the panel renders with).
+    const exportRows: TraceStepRow[] = React.useMemo(
+        () =>
+            trace
+                ? buildTraceRows(trace, srcLines, (i) => {
+                    const e = trace.events[i];
+                    const prev = i > 0 ? trace.events[i - 1] : undefined;
+                    const src = e.line >= 1 ? srcLines[e.line - 1]?.trim() : undefined;
+                    const printed = trace.stdout
+                        .filter((d) => d.afterEvent === i)
+                        .map((d) => d.text)
+                        .join("");
+                    return narrate(e, prev, src, printed);
+                })
+                : [],
+        [trace, srcLines]
+    );
+
+    /** Export the recorded run in one of the six formats (round
+     *  3: + styled HTML "good view", PNG image and a real PDF — and the
+     *  expanded large-area view can reach every one of them; the menu
+     *  now layers ABOVE the z-[81] expanded panel).
+     *
+     *  "export the figure" round: the memory-model DIAGRAM ships
+     *  with every visual format — the CURRENT step's figure up top plus
+     *  a per-step figure section in the HTML (and through it the PNG),
+     *  the current figure rasterized INTO the PDF, and inlined in the
+     *  Markdown. */
+    const exportAs = async (format: "md" | "csv" | "json" | "html" | "png" | "pdf") => {
+        if (!trace) return;
+        const base = exportBaseName(fileName);
+        // The exported figures: the diagram AT THE CURRENT SCRUB POSITION
+        // (what the user sees) plus per-step diagrams for the HTML family.
+        // Dark palette for the dark HTML/PNG surfaces, light for PDF/MD.
+        const currentStepSvg = traceStepDiagramSvg(trace.events, idx, {dark: true});
+        const currentStepSvgLight = traceStepDiagramSvg(trace.events, idx, {dark: false});
+        if (format === "md") {
+            downloadTextFile(
+                buildTutorMarkdown(fileName, trace, exportRows, {currentStep: idx, diagramSvg: currentStepSvgLight}),
+                `${base}-tutor-steps.md`,
+                "text/markdown"
+            );
+        } else if (format === "csv") {
+            downloadTextFile(buildTraceCsv(exportRows), `${base}-tutor-steps.csv`, "text/csv");
+        } else if (format === "json") {
+            downloadTextFile(
+                buildTraceJson("tutor", fileName, trace, exportRows),
+                `${base}-tutor-trace.json`,
+                "application/json"
+            );
+        } else if (format === "html") {
+            // Per-step figures (each collapsible, the current one pre-opened)
+            // plus the current-step figure at the top of the document.
+            const diagrams = trace.events.map((_, i) => traceStepDiagramSvg(trace.events, i, {dark: true}));
+            downloadTextFile(
+                buildTutorHtml(fileName, trace, exportRows, {diagrams, currentStep: idx}),
+                `${base}-tutor-steps.html`,
+                "text/html"
+            );
+        } else if (format === "png") {
+            try {
+                const blob = await renderHtmlToPngBlob(
+                    buildTutorHtml(fileName, trace, exportRows, {diagrams: [currentStepSvg], currentStep: idx})
+                );
+                downloadBlobFile(blob, `${base}-tutor-steps.png`);
+            } catch (err) {
+                toast({title: "Image export failed", description: (err as Error).message, variant: "destructive"});
+                return;
+            }
+        } else {
+            try {
+                // Rasterize the current-step figure (light palette — the PDF
+                // sheet is white) and embed it as a real image page section.
+                const figurePng = await svgToPngDataUrl(currentStepSvgLight, 1.5);
+                const blob = await buildPdfReport(
+                    "Step-through tutor",
+                    `${fileName} - ${trace.events.length} events - exported ${new Date().toLocaleString()}`,
+                    buildTutorPdfSections(fileName, trace, exportRows, {currentStep: idx, diagramPng: figurePng})
+                );
+                downloadBlobFile(blob, `${base}-tutor-steps.pdf`);
+            } catch (err) {
+                toast({title: "PDF export failed", description: (err as Error).message, variant: "destructive"});
+                return;
+            }
+        }
+        toast({title: "Export ready", description: `The tutor walkthrough was downloaded as ${format.toUpperCase()}.`});
+    };
+
     const record = React.useCallback(async (): Promise<void> => {
         setBusy(true);
         setError(null);
@@ -860,6 +361,9 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
             } else {
                 setTrace(normalized);
                 setStep(0);
+                // "export EVERYTHING": hand the fresh trace to the
+                // page so the full-export collector sees it.
+                onTraceRecorded?.(normalized);
                 toast({
                     title: "Run recorded",
                     description:
@@ -876,7 +380,7 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
         } finally {
             setBusy(false);
         }
-    }, [folderSlug, fileSlug, code, fileName, toast]);
+    }, [folderSlug, fileSlug, code, fileName, toast, onTraceRecorded]);
 
     // auto-advance at 800ms — a timeout keyed on the current step avoids
     // stale-closure drift and stops cleanly at the last event.
@@ -1289,15 +793,38 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
     }
 
     return (
-        <section
-            aria-label={`Step-through tutor for ${fileName}`}
-            className={cn("flex h-full min-h-0 flex-col", active ? "flex" : "hidden")}
-        >
+        <>
+            {/* Large-area backdrop  — click anywhere to exit. */}
+            {expanded && (
+                <div
+                    className="fixed inset-0 z-[80] bg-black/60"
+                    onClick={() => setExpanded(false)}
+                    aria-hidden
+                />
+            )}
+            <section
+                aria-label={`Step-through tutor for ${fileName}`}
+                className={cn(
+                    "flex min-h-0 flex-col",
+                    expanded
+                        // "Show in large area": 90% of the screen,
+                        // centered (5vw/5vh margins all around), above
+                        // every dialog (z-80) — the full-step-through
+                        // experience with the stack/heap diagram at real
+                        // estate scale.
+                        ? "fixed left-[5vw] top-[5vh] z-[81] h-[90vh] w-[90vw] rounded-lg border bg-background shadow-2xl"
+                        : cn("h-full", active ? "flex" : "hidden")
+                )}
+            >
             {/* header row */}
             <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2 pt-3">
                 <GraduationCap className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden/>
                 <p className="text-sm font-semibold">Step-through tutor</p>
-                <Badge variant="secondary" className="max-w-[220px] truncate text-[10px] font-normal" title={fileName}>
+                {/* - the file-name badge WRAPS instead of truncating:
+                    long names like "Cap 1 Phase 1 Descriptive Statistics for
+                    Classification Models.py" stay fully readable (the old
+                    max-w-[220px] truncate cut them mid-word). */}
+                <Badge variant="secondary" className="max-w-none whitespace-normal break-all text-left text-[10px] font-normal leading-tight" title={fileName}>
                     {fileName}
                 </Badge>
                 {trace && (
@@ -1315,7 +842,104 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
                         capped at {trace.totalEvents} events
                     </Badge>
                 )}
-                {trace && <div className="ml-auto">{recordButton("Re-record")}</div>}
+                <div className="ml-auto flex items-center gap-1.5">
+                    {/* - zoom out / reset / zoom in (75%-150%). */}
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={zoomOut}
+                        disabled={zoom <= ZOOM_STEPS[0]}
+                        aria-label="Zoom the tutor out"
+                        title="Zoom out (down to 75%)"
+                    >
+                        <ZoomOut className="size-3.5"/>
+                    </Button>
+                    <span
+                        className="w-10 text-center font-mono text-[10px] text-muted-foreground"
+                        aria-live="polite"
+                        title="Current zoom level"
+                    >
+                        {Math.round(zoom * 100)}%
+                    </span>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={() => setZoom(1)}
+                        disabled={zoom === 1}
+                        aria-label="Reset the tutor zoom to 100%"
+                        title="Reset zoom to 100%"
+                    >
+                        <RotateCcw className="size-3.5"/>
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={zoomIn}
+                        disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                        aria-label="Zoom the tutor in"
+                        title="Zoom in (up to 150%)"
+                    >
+                        <ZoomIn className="size-3.5"/>
+                    </Button>
+                    {/* - export options (Markdown / CSV / JSON +
+                        round 3: styled HTML "good view", PNG image, PDF).
+                        The content layers at z-[90] so it opens ABOVE the
+                        z-[81] large-area panel — the expanded view's
+                        export menu used to render BEHIND it and read as
+                        "not working". */}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 gap-1 text-xs"
+                                disabled={!trace}
+                                aria-label="Export the recorded run"
+                                title="Export the recorded run — Markdown report, CSV step table, JSON trace, styled HTML, PNG image or PDF"
+                            >
+                                <Download className="size-3"/>
+                                Export
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="z-[90]">
+                            <DropdownMenuItem onClick={() => void exportAs("html")}>
+                                Styled HTML report (.html)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("png")}>
+                                PNG image (.png)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("pdf")}>
+                                PDF report (.pdf)
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator/>
+                            <DropdownMenuItem onClick={() => void exportAs("md")}>
+                                Markdown report (.md)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("csv")}>
+                                Step table (.csv)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("json")}>
+                                Full trace (.json)
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    {/* - show in large area (90% of the screen). */}
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={() => setExpanded((v) => !v)}
+                        aria-label={expanded ? "Exit the large area" : "Show in large area"}
+                        aria-expanded={expanded}
+                        title={expanded ? "Back to the bottom panel (Esc)" : "Show in large area — 90% of the screen, centered, for the full experience (Esc to exit)"}
+                    >
+                        {expanded ? <Minimize2 className="size-3.5"/> : <Maximize2 className="size-3.5"/>}
+                    </Button>
+                    {trace && recordButton("Re-record")}
+                </div>
             </div>
 
             {/* step scrubber — shown once a recording exists */}
@@ -1369,7 +993,24 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
                 </div>
             )}
 
-            {body}
+            {/* - zoom wrapper: the body scales between 75% and
+                150% with width/height compensation so the panel content
+                keeps filling its box at every zoom level (the SVG diagram,
+                the narration and the terminal all zoom together). */}
+            <div className="flex-1 min-h-0">
+                <div
+                    className="flex flex-col"
+                    style={{
+                        width: `${100 / zoom}%`,
+                        height: `${100 / zoom}%`,
+                        transform: zoom === 1 ? undefined : `scale(${zoom})`,
+                        transformOrigin: "top left",
+                    }}
+                >
+                    {body}
+                </div>
+            </div>
         </section>
+        </>
     );
 }

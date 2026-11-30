@@ -10,9 +10,18 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  * screen by its top handle and RESIZE by its edges / corner, exactly
  * like a desktop tool window.
  *
- * ▸ Position + size persist per dialog id at praxis.modalFloat.<id> —
- * reopening starts where it was left; the default is centered at
- * defaultW × defaultH.
+ * ▸ CENTER ON OPEN (— default): every open re-lands the
+ *   window in the true horizontal AND vertical center of the viewport
+ *   ("when any modal like Developer Toolbox is opened, it should be
+ *   automatically centered"). A drag still moves it freely for the
+ *   CURRENT session and the SIZE persists across opens — only the
+ *   remembered POSITION stopped being restored, because a remembered
+ *   position re-opened off-center (or half off-screen after a viewport
+ *   change) on every launch. Pass centerOnOpen={false} to restore the
+ *   old position-remembering behavior for a specific window.
+ * ▸ Size persists per dialog id at praxis.modalFloat.<id> — reopening
+ *   starts at the remembered width/height; the default is centered at
+ *   defaultW × defaultH.
  * ▸ The drag handle is the small ⠿ pill pinned to the dialog's top edge
  * (never covers the content); pointer capture keeps the drag alive
  * outside the handle.
@@ -47,6 +56,11 @@ export interface FloatingDialogContentProps
      *  height for the CURRENT window session; the next open is
      *  fit-content again (position + width are still remembered). */
     fitHeight?: boolean;
+    /** CENTER THE WINDOW ON EVERY OPEN (default true,): the
+     *  remembered SIZE (width/height) is reused but the position is
+     *  recomputed to the viewport's true center. False restores the
+     *  legacy position-remembering behavior. */
+    centerOnOpen?: boolean;
 }
 
 const BOX_PREFIX = "praxis.modalFloat";
@@ -111,15 +125,34 @@ export function FloatingDialogContent({
                                           minW = 480,
                                           minH = 360,
                                           fitHeight = false,
+                                          centerOnOpen = true,
                                           className,
                                           style,
                                           children,
+                                          onOpenAutoFocus,
                                           ...rest
                                       }: FloatingDialogContentProps) {
     const resolvedDefaultH =
         defaultH >= 9000 && typeof window !== "undefined"
             ? Math.round(window.innerHeight * 0.88)
             : defaultH;
+    /* The centered variant of a box: same size, viewport-center position
+     * (≥8px margins). Applied on every open while centerOnOpen is set —
+     * horizontal AND vertical center, per the modal centering contract. */
+    const centerBox = (b: Box): Box => ({
+        ...b,
+        x: Math.max(8, Math.round((window.innerWidth - b.w) / 2)),
+        y: Math.max(8, Math.round((window.innerHeight - b.h) / 2)),
+    });
+    /* CENTER ON EVERY OPEN — the mount-time initializer alone is not
+     * enough: React state (and the radix portal subtree) can SURVIVE a
+     * close → reopen cycle within a session, so a dialog dragged to a
+     * corner used to re-open at the remembered position instead of the
+     * center. Radix fires onOpenAutoFocus at EVERY open (fresh mount or
+     * re-shown portal alike), which makes it the reliable "just opened"
+     * signal — recenter there, then chain to any caller-provided
+     * handler (the event itself is untouched, so preventDefault still
+     * works). */
     const [state, setState] = React.useState<{ box: Box; fitH: boolean }>(() =>
         typeof window === "undefined"
             ? {box: {x: 8, y: 8, w: defaultW, h: resolvedDefaultH}, fitH: fitHeight}
@@ -135,9 +168,18 @@ export function FloatingDialogContent({
                     const defaultCap = Math.round(
                         Math.min(resolvedDefaultH, Math.max(240, window.innerHeight * 0.88))
                     );
-                    return {box: {...loaded.box, h: defaultCap}, fitH: true};
+                    return {
+                        box: centerOnOpen
+                            ? centerBox({...loaded.box, h: defaultCap})
+                            : {...loaded.box, h: defaultCap},
+                        fitH: true,
+                    };
                 }
-                return loaded;
+                // centerOnOpen (the default): reuse the remembered SIZE but
+                // re-land the position in the viewport's true center.
+                return centerOnOpen
+                    ? {box: centerBox(loaded.box), fitH: loaded.fitH}
+                    : loaded;
             })()
     );
     const box = state.box;
@@ -145,6 +187,63 @@ export function FloatingDialogContent({
     const setBox = React.useCallback((updater: (prev: Box) => Box) => {
         setState((prev) => ({...prev, box: updater(prev.box)}));
     }, []);
+    const recenterOnOpen = React.useCallback(
+        (event: Event) => {
+            if (centerOnOpen && typeof window !== "undefined") {
+                setBox((prev) => ({...prev, ...centerBox(prev)}));
+            }
+            onOpenAutoFocus?.(event);
+        },
+        // centerBox is a render-local pure helper (recreated per render,
+        // always the same math) — listing it would churn the callback.
+        [centerOnOpen, onOpenAutoFocus, setBox]
+    );
+
+    /* TRUE vertical centering for FIT-CONTENT windows: the cap-
+     * based y from centerBox assumes the window is as tall as its height
+     * cap, but a fit-content window renders at its CONTENT height (often
+     * shorter, and settling ASYNCronously — skeletons swap for real
+     * content after the first frame) — so the visual box sat low by
+     * (cap − content)/2. A ResizeObserver keeps y glued to the REAL
+     * height until the user drags (then the position is theirs); every
+     * reopen re-arms the correction through onOpenAutoFocus. */
+    const contentRef = React.useRef<HTMLDivElement | null>(null);
+    const alignFitHeightToCenter = React.useCallback(() => {
+        if (!centerOnOpen || !fitH || typeof window === "undefined") return;
+        const el = contentRef.current;
+        if (!el || userDraggedRef.current) return;
+        const realH = el.getBoundingClientRect().height;
+        if (!Number.isFinite(realH) || realH <= 0) return;
+        setBox((prev) => {
+            const y = Math.max(8, Math.round((window.innerHeight - realH) / 2));
+            if (Math.abs(y - prev.y) < 2) return prev;
+            return {...prev, y};
+        });
+    }, [centerOnOpen, fitH, setBox]);
+
+    const recenterFitOnOpen = React.useCallback(
+        (event: Event) => {
+            recenterOnOpen(event);
+            if (!centerOnOpen || !fitH || typeof window === "undefined") return;
+            // Reset the drag flag for THIS open (the position re-arms to
+            // centered), then align on the next frame + on every content
+            // resize until the user takes over.
+            userDraggedRef.current = false;
+            requestAnimationFrame(alignFitHeightToCenter);
+        },
+        [centerOnOpen, fitH, recenterOnOpen, alignFitHeightToCenter]
+    );
+
+    // The observer lives for the dialog's mounted life (Radix unmounts
+    // the content when closed, so this re-arms on every open).
+    React.useEffect(() => {
+        if (!centerOnOpen || !fitH || typeof window === "undefined") return;
+        const el = contentRef.current;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(() => alignFitHeightToCenter());
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [centerOnOpen, fitH, alignFitHeightToCenter]);
 
     /** Free vs ratio resizing — the SAME app-wide setting the resizable
      *  dialogs use (Settings → Editor → Modal resizing), flippable from
@@ -296,6 +395,8 @@ export function FloatingDialogContent({
                 "left-0 top-0 translate-x-0 translate-y-0 sm:max-w-none max-w-none max-h-none flex flex-col overflow-hidden",
                 className
             )}
+            onOpenAutoFocus={recenterFitOnOpen}
+            ref={contentRef}
             style={{
                 position: "fixed",
                 left: `${clampX(box.x)}px`,

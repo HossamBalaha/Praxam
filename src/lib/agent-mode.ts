@@ -103,9 +103,9 @@ const PLANNABLE_TEXT_EXTS: ReadonlySet<string> = new Set([
     ".py", ".pyw",
     // Markdown / prose
     ".md", ".markdown", ".mdx", ".txt",
-    // Web + config
+    // Web + config (incl. .cff — Citation File Format, YAML-based text)
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".tsx",
-    ".json", ".jsonl", ".yaml", ".yml", ".toml",
+    ".json", ".jsonl", ".yaml", ".yml", ".cff", ".toml",
     ".ini", ".cfg", ".conf", ".env", ".html", ".htm", ".css",
     // Registry / engineering languages (editable text kinds)
     ".sh", ".bash", ".zsh", ".sql", ".r", ".rmd", ".rb", ".go",
@@ -114,16 +114,35 @@ const PLANNABLE_TEXT_EXTS: ReadonlySet<string> = new Set([
     ".kts", ".ps1", ".bat", ".cmd",
 ]);
 
+/** Client-safe mirror of the well-known EXTENSIONLESS text names
+ *  (scripts.ts KNOWN_EXTENSIONLESS_TEXT_NAMES — that module imports
+ *  node:fs, so it cannot be imported here; keep the two lists in
+ *  sync: LICENSE, AUTHORS, Makefile, Dockerfile… classify as text). */
+const PLANNABLE_EXTENSIONLESS_NAMES: ReadonlySet<string> = new Set([
+    "license", "licence", "authors", "contributors", "maintainers",
+    "notice", "credits", "copyright", "copying", "contributing",
+    "changelog", "changes", "history", "news", "readme", "security",
+    "code_of_conduct", "codeowners", "patent", "todo", "version",
+    "makefile", "gnumakefile", "bsdmakefile", "dockerfile", "containerfile",
+    "jenkinsfile", "justfile", "vagrantfile", "gemfile", "rakefile",
+    "brewfile", "procfile", "guardfile", "capfile", "thorfile",
+    "berksfile", "cheffile", "caddyfile", "babelfile",
+]);
+
 /** True when a relative path is a plannable TEXT file (extension
  *  allowlist — binaries/archives/media never qualify). */
 export function isPlannableTextPath(relPath: string): boolean {
     const p = relPath.toLowerCase();
     // Dotfiles with no extension (".gitignore") act as their own ext —
     // the same trick the explorer walk uses. Hidden by the walk anyway.
-    const dot = p.lastIndexOf(".");
     const slash = p.lastIndexOf("/");
+    const dot = p.lastIndexOf(".");
     const ext = dot > slash ? p.slice(dot) : "";
-    return PLANNABLE_TEXT_EXTS.has(ext);
+    if (ext) return PLANNABLE_TEXT_EXTS.has(ext);
+    // No extension at all: the well-known extensionless text names
+    // (LICENSE, Makefile…) qualify — mirrors the walk's classification.
+    const base = p.slice(slash + 1);
+    return PLANNABLE_EXTENSIONLESS_NAMES.has(base);
 }
 
 /** Path depth in segments ("a/b.py" → 1, "a/b/c.py" → 2). */

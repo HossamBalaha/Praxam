@@ -71,14 +71,23 @@ Back to the [feature index](./README-FEATURES.md).
 ## ⚡ Performance & resilience
 
 - **Worker highlighting + progressive rendering**: tokenization off the main thread with
-  a 96-entry LRU and a `workerBroken` fallback; >800-line files render in 200-line
-  chunks per animation frame; a 5,000-line render cap. See
+  a 96-entry LRU (keyed by a full-content 64-bit digest since the mode-switch
+  round — the old length+head/tail key could alias two same-length buffers and paint a
+  stale tree) and a `workerBroken` fallback; >800-line files render in 200-line
+  chunks per animation frame; a 5,000-line render cap; the multi-language viewer's
+  source views render through the same worker pipeline (mode-switch round —
+  the main-thread element build cost 300–650 ms per view↔edit switch on large CSS/HTML
+  files). See
   [ARCHITECTURE-OVERLAYS.md](./ARCHITECTURE-OVERLAYS.md).
 - **Click-time prefetch**: file content fetches start before the React commit, so open
   time is max(render, RTT); prefetched entries are invalidated on save.
 - **Session restore**: tabs, split panes, dirty buffers (12-file LRU, 256 KB, 3-day TTL),
   terminal and console sessions, and layout geometry survive F5; saves are debounced with
-  a `beforeunload` flush and a quota retry without buffers. See
+  a `beforeunload` flush and a quota retry without buffers. A stored dirty buffer only
+  restores into an editor the user has NOT touched since the file opened (remaining-issues round): a live editing
+  session — edit mode active, or a live unsaved
+  buffer — always wins over the snapshot (the pre-gate restore could land right after a
+  Ctrl+Z and resurrect just-removed content). See
   [ARCHITECTURE.md](../ARCHITECTURE.md) §3.5.
 - **Offline support**: a service worker (app-shell precache + a network-first runtime
   cache for `/api/code` and `/api/file` — recently-opened files readable offline) plus

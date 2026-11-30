@@ -641,16 +641,19 @@ export function DevToolbox({open, onOpenChange, initialTab, preload = null}: Dev
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             {/* A floating tool window: DRAG by the ⠿ handle at the top edge and
-          RESIZE by the edges / corner (position + width remembered per
-          browser — the Developer toolbox now behaves like the chart
-          preview, movable anywhere on screen). ~80% of the window by
-          default; the DEFAULT behavior fits the window's HEIGHT to its
-          contents dynamically (compact for text tools, tall for the
-          media suites whose previews carry their own bounded heights,
-          e.g. max-h-[480/560px]), capped at ~70% of the viewport.
-          Dragging a height grip switches to a manual height for the
-          current session; the next open fits the contents again. */}
+          RESIZE by the edges / corner. It opens CENTERED on every launch
+          (— horizontal + vertical center; only the SIZE is
+          remembered across sessions, a drag moves it for the current
+          session) and the Developer toolbox remains movable anywhere on
+          screen. ~80% of the window by default; the DEFAULT behavior
+          fits the window's HEIGHT to its contents dynamically (compact
+          for text tools, tall for the media suites whose previews carry
+          their own bounded heights, e.g. max-h-[480/560px]), capped at
+          ~70% of the viewport. Dragging a height grip switches to a
+          manual height for the current session; the next open fits the
+          contents again. */}
             <FloatingDialogContent id="dev-toolbox-fit" fitHeight
+                                   centerOnOpen
                                    defaultW={Math.round((typeof window !== "undefined" ? window.innerWidth : 1280) * 0.8)}
                                    defaultH={Math.round((typeof window !== "undefined" ? window.innerHeight : 900) * 0.7)}
                                    className="p-6" data-toolbox-dialog="true">

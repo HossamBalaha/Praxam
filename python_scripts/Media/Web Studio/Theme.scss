@@ -1,0 +1,20 @@
+// Theme.scss — the SCSS dialect highlights through the css grammar
+// (kind "css": edit + format + highlight all keep working).
+$brandPrimary: #10b981;
+$brandMuted: #6b7280;
+$radius: 8px;
+
+@mixin CardBase($pad) {
+  border: 1px solid rgba(107, 114, 128, 0.25);
+  border-radius: $radius;
+  padding: $pad;
+}
+
+.theme-card {
+  @include CardBase(0.75rem);
+  color: $brandPrimary;
+}
+
+.theme-muted {
+  color: $brandMuted;
+}

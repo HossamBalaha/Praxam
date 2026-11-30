@@ -175,6 +175,11 @@ export function VariableGridDialog({open, onOpenChange, data}: VariableGridDialo
         [showStats, data, filteredRows]
     );
 
+    // TanStack Table's useReactTable() returns instance functions that
+    // cannot be memoized without staleness (react-hooks/incompatible-library) —
+    // the React Compiler skips optimizing this hook by design; the disable
+    // documents that skip instead of fighting the table API.
+    // eslint-disable-next-line react-hooks/incompatible-library
     const table = useReactTable<unknown[]>({
         data: filteredRows,
         columns,

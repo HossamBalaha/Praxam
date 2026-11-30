@@ -14,6 +14,7 @@ import {readSourceText} from "@/lib/export-guard";
  *   stderr?: string,
  *   figures?: string[],   // figure file names (resolved via runId)
  *   runId?: string,       // required to resolve figure paths
+ *   sections?: { source?: boolean; output?: boolean; figures?: boolean },  // Settings ▸ Export gates
  * }
  *
  * Bundles the script's source code, last-run stdout/stderr, and any
@@ -213,6 +214,7 @@ export async function POST(request: Request) {
         figures?: string[];
         runId?: string;
         source?: string; // live editor buffer (client-supplied)
+        sections?: { source?: boolean; output?: boolean; figures?: boolean }; // Settings ▸ Export gates
     };
     try {
         body = await request.json();
@@ -223,7 +225,7 @@ export async function POST(request: Request) {
         );
     }
 
-    const {folder, file, stdout, stderr, figures, runId, source: inlineSource} = body;
+    const {folder, file, stdout, stderr, figures, runId, source: inlineSource, sections} = body;
     if (!folder || !file) {
         return NextResponse.json(
             {error: "Body must include 'folder' and 'file' slugs."},
@@ -241,11 +243,18 @@ export async function POST(request: Request) {
         );
     }
 
+    const includeSource = sections?.source !== false;
+    const includeOutput = sections?.output !== false;
+    const includeFigures = sections?.figures !== false;
     let source: string;
     // Live buffer first (≤ 2 MB, mirrors the .md route): unsaved edits
     // belong in the exported report. Binary disk sources are refused
-    // (utf-8 pipes produce mojibake in the standalone report).
-    if (typeof inlineSource === "string" && inlineSource.length > 0 && inlineSource.length <= 2 * 1024 * 1024) {
+    // (utf-8 pipes produce mojibake in the standalone report). With the
+    // Source section disabled the read is SKIPPED — a binary file with
+    // "Source" unticked still exports its tabs.
+    if (!includeSource) {
+        source = "";
+    } else if (typeof inlineSource === "string" && inlineSource.length > 0 && inlineSource.length <= 2 * 1024 * 1024) {
         source = inlineSource;
     } else {
         const text = await readSourceText(resolved.absPath, resolved.fileName);
@@ -260,7 +269,7 @@ export async function POST(request: Request) {
 
     // Resolve + base64-encode each requested figure.
     const figureBlocks: string[] = [];
-    if (runId && figures && figures.length > 0) {
+    if (includeFigures && runId && figures && figures.length > 0) {
         for (const figName of figures) {
             try {
                 const figPath = await resolveFigurePath(runId, figName);
@@ -300,15 +309,21 @@ export async function POST(request: Request) {
     const isPythonSource = /\.pyw?$/i.test(resolved.fileName);
     const highlighted = isPythonSource ? highlightPython(escapedSource) : escapedSource;
 
-    const stdoutHtml = stdout?.trim()
-        ? `<pre>${escapeHtml(stdout.trimEnd())}</pre>`
-        : `<p class="empty">(no stdout)</p>`;
-    const stderrHtml = stderr?.trim()
-        ? `<pre class="stderr">${escapeHtml(stderr.trimEnd())}</pre>`
-        : `<p class="empty">(no stderr)</p>`;
-    const figuresHtml = figureBlocks.length > 0
-        ? `<div class="figures">${figureBlocks.join("\n")}</div>`
-        : `<p class="empty">(no figures)</p>`;
+    const stdoutHtml = !includeOutput
+        ? ``
+        : stdout?.trim()
+            ? `<pre>${escapeHtml(stdout.trimEnd())}</pre>`
+            : `<p class="empty">(no stdout)</p>`;
+    const stderrHtml = !includeOutput
+        ? ``
+        : stderr?.trim()
+            ? `<pre class="stderr">${escapeHtml(stderr.trimEnd())}</pre>`
+            : `<p class="empty">(no stderr)</p>`;
+    const figuresHtml = !includeFigures
+        ? ``
+        : figureBlocks.length > 0
+            ? `<div class="figures">${figureBlocks.join("\n")}</div>`
+            : `<p class="empty">(no figures)</p>`;
 
     const exportedAt = new Date().toISOString();
     const html = `<!DOCTYPE html>
@@ -328,12 +343,15 @@ export async function POST(request: Request) {
   </div>
 </header>
 
-<section>
+${includeSource ? `<section>
   <h2>Source</h2>
   <pre class="code">${highlighted}</pre>
-</section>
+</section>` : `<section>
+  <h2>Source</h2>
+  <p class="empty">(source section disabled in Settings &gt; Export)</p>
+</section>`}
 
-<section>
+${includeOutput ? `<section>
   <h2>stdout</h2>
   ${stdoutHtml}
 </section>
@@ -341,12 +359,12 @@ export async function POST(request: Request) {
 <section>
   <h2>stderr</h2>
   ${stderrHtml}
-</section>
+</section>` : ""}
 
-<section>
+${includeFigures ? `<section>
   <h2>Figures</h2>
   ${figuresHtml}
-</section>
+</section>` : ""}
 </body>
 </html>`;
 

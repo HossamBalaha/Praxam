@@ -26,7 +26,7 @@ import {getProjectsParentRoot, registerCreatedProject, setActiveProjectRoot,} fr
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _\-]{0,63}$/;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/;
 
 export async function POST(request: Request) {
     let body: { name?: string; parentDir?: string };

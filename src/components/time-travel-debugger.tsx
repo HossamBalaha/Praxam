@@ -6,23 +6,49 @@ import {
     Bug,
     ChevronLeft,
     Crosshair,
+    Download,
     Eye,
     History,
     Loader2,
+    Maximize2,
+    Minimize2,
     Pause,
     Play,
     RotateCcw,
     Search,
     TriangleAlert,
     X,
+    ZoomIn,
+    ZoomOut,
 } from "lucide-react";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {configuredInterpreter} from "@/lib/settings";
+import {
+    buildDebuggerHtml,
+    buildDebuggerMarkdown,
+    buildDebuggerPdfSections,
+    buildPdfReport,
+    buildTraceCsv,
+    buildTraceJson,
+    buildTraceRows,
+    downloadTextFile,
+    downloadBlobFile,
+    exportBaseName,
+    renderHtmlToPngBlob,
+    type TraceStepRow,
+} from "@/lib/trace-export";
 import {diffLocals, type LocalDiff} from "@/lib/trace-format";
 
 /**
@@ -181,6 +207,11 @@ export interface TimeTravelDebuggerProps {
     fileName: string;
     code?: string;
     onGoToLine?: (line: number) => void;
+    /** "export EVERYTHING": the page lifts the LAST recorded
+     *  debugger trace so the Tools ▸ Export family can bundle the
+     *  Replay section without re-recording. Fires on every successful
+     *  record. */
+    onTraceRecorded?: (trace: TimeTravelTrace) => void;
 }
 
 interface VarRow {
@@ -196,13 +227,17 @@ const KIND_BADGE: Record<TraceEventKind, string> = {
     line: "",
 };
 
+/** The zoom ladder for the advanced zoom controls . */
+const ZOOM_STEPS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
+
 export function TimeTravelDebugger({
                                        active,
                                        folderSlug,
                                        fileSlug,
                                        fileName,
                                        code,
-                                       onGoToLine
+                                       onGoToLine,
+                                       onTraceRecorded
                                    }: TimeTravelDebuggerProps) {
     const {toast} = useToast();
     const [trace, setTrace] = React.useState<TimeTravelTrace | null>(null);
@@ -214,6 +249,39 @@ export function TimeTravelDebugger({
     const [watches, setWatches] = React.useState<string[]>([]);
     const [watchInput, setWatchInput] = React.useState("");
     const [query, setQuery] = React.useState("");
+    // — "Show in large area": the SAME component instance is
+    // promoted to a 90vw × 90vh centered overlay (CSS promotion, not a
+    // second mount), so the recording, the timeline position, the
+    // watches and the time breakpoints all survive the round trip.
+    const [expanded, setExpanded] = React.useState(false);
+    // - advanced zoom controls: scale the debugger BODY (event
+    // details, variables table, watchpoints) between 75% and 150%.
+    const [zoom, setZoom] = React.useState(1);
+
+    /** Step one rung up the zoom ladder (clamped at the top). */
+    const zoomIn = () => {
+        const next = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS.indexOf(zoom) + 1)];
+        if (typeof next === "number") setZoom(next);
+    };
+    /** Step one rung down the zoom ladder (clamped at the bottom). */
+    const zoomOut = () => {
+        const next = ZOOM_STEPS[Math.max(0, ZOOM_STEPS.indexOf(zoom) - 1)];
+        if (typeof next === "number") setZoom(next);
+    };
+
+    // Escape exits the large area (capture-phase so the panel never
+    // depends on where focus sits).
+    React.useEffect(() => {
+        if (!expanded) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.stopPropagation();
+                setExpanded(false);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [expanded]);
 
     // a different file must never replay the previous file's recording
     React.useEffect(() => {
@@ -273,6 +341,70 @@ export function TimeTravelDebugger({
         [queryName, events]
     );
 
+    // - the exportable event rows for the export options.
+    const exportRows: TraceStepRow[] = React.useMemo(
+        () => (trace ? buildTraceRows(trace, srcLines) : []),
+        [trace, srcLines]
+    );
+
+    /** Export the recorded run (with watchpoints and breakpoints) in
+     *  one of the six formats (round 3: + styled HTML "good
+     *  view", PNG image and a real PDF — reachable from the expanded
+     *  large-area view too; the menu layers above the z-[81] panel). */
+    const exportAs = async (format: "md" | "csv" | "json" | "html" | "png" | "pdf") => {
+        if (!trace) return;
+        const base = exportBaseName(fileName);
+        const watchSummary = watchData.map((w) => ({name: w.name, changes: w.changes.length}));
+        if (format === "md") {
+            downloadTextFile(
+                buildDebuggerMarkdown(fileName, trace, exportRows, watchSummary, markers, idx),
+                `${base}-debugger-report.md`,
+                "text/markdown"
+            );
+        } else if (format === "csv") {
+            downloadTextFile(buildTraceCsv(exportRows), `${base}-debugger-events.csv`, "text/csv");
+        } else if (format === "json") {
+            downloadTextFile(
+                buildTraceJson("debugger", fileName, trace, exportRows, {
+                    watches,
+                    markers,
+                    currentIndex: idx,
+                }),
+                `${base}-debugger-trace.json`,
+                "application/json"
+            );
+        } else if (format === "html") {
+            downloadTextFile(
+                buildDebuggerHtml(fileName, trace, exportRows, watchSummary, markers, idx),
+                `${base}-debugger-report.html`,
+                "text/html"
+            );
+        } else if (format === "png") {
+            try {
+                const blob = await renderHtmlToPngBlob(
+                    buildDebuggerHtml(fileName, trace, exportRows, watchSummary, markers, idx)
+                );
+                downloadBlobFile(blob, `${base}-debugger-report.png`);
+            } catch (err) {
+                toast({title: "Image export failed", description: (err as Error).message, variant: "destructive"});
+                return;
+            }
+        } else {
+            try {
+                const blob = await buildPdfReport(
+                    "Time-travel debugger",
+                    `${fileName} - ${trace.events.length} events - exported ${new Date().toLocaleString()}`,
+                    buildDebuggerPdfSections(fileName, trace, exportRows, watchSummary, markers, idx)
+                );
+                downloadBlobFile(blob, `${base}-debugger-report.pdf`);
+            } catch (err) {
+                toast({title: "PDF export failed", description: (err as Error).message, variant: "destructive"});
+                return;
+            }
+        }
+        toast({title: "Export ready", description: `The debugger session was downloaded as ${format.toUpperCase()}.`});
+    };
+
     const record = React.useCallback(async (): Promise<void> => {
         setBusy(true);
         setError(null);
@@ -301,6 +433,9 @@ export function TimeTravelDebugger({
                 });
             } else {
                 setTrace(normalized);
+                // "export EVERYTHING": hand the fresh trace to the
+                // page so the full-export collector sees it.
+                onTraceRecorded?.(normalized);
                 setStep(0);
                 setMarkers([]);
                 toast({
@@ -319,7 +454,7 @@ export function TimeTravelDebugger({
         } finally {
             setBusy(false);
         }
-    }, [folderSlug, fileSlug, code, fileName, toast]);
+    }, [folderSlug, fileSlug, code, fileName, toast, onTraceRecorded]);
 
     // playback at 800ms — stops when it ARRIVES at a time breakpoint
     React.useEffect(() => {
@@ -711,15 +846,38 @@ export function TimeTravelDebugger({
     }
 
     return (
-        <section
-            aria-label={`Time-travel debugger for ${fileName}`}
-            className={cn("flex h-full min-h-0 flex-col", active ? "flex" : "hidden")}
-        >
+        <>
+            {/* Large-area backdrop  — click anywhere to exit. */}
+            {expanded && (
+                <div
+                    className="fixed inset-0 z-[80] bg-black/60"
+                    onClick={() => setExpanded(false)}
+                    aria-hidden
+                />
+            )}
+            <section
+                aria-label={`Time-travel debugger for ${fileName}`}
+                className={cn(
+                    "flex min-h-0 flex-col",
+                    expanded
+                        // "Show in large area": 90% of the screen,
+                        // centered (5vw/5vh margins all around), above
+                        // every dialog (z-80) — the timeline, the variables
+                        // table and the watchpoint histories at real
+                        // estate scale.
+                        ? "fixed left-[5vw] top-[5vh] z-[81] h-[90vh] w-[90vw] rounded-lg border bg-background shadow-2xl"
+                        : cn("h-full", active ? "flex" : "hidden")
+                )}
+            >
             {/* header row */}
             <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2 pt-3">
                 <Bug className="size-4 text-red-500" aria-hidden/>
                 <p className="text-sm font-semibold">Time-travel debugger</p>
-                <Badge variant="secondary" className="max-w-[220px] truncate text-[10px] font-normal" title={fileName}>
+                {/* - the file-name badge WRAPS instead of truncating:
+                    long names like "Cap 1 Phase 1 Descriptive Statistics for
+                    Classification Models.py" stay fully readable (the old
+                    max-w-[220px] truncate cut them mid-word). */}
+                <Badge variant="secondary" className="max-w-none whitespace-normal break-all text-left text-[10px] font-normal leading-tight" title={fileName}>
                     {fileName}
                 </Badge>
                 {trace && (
@@ -737,7 +895,103 @@ export function TimeTravelDebugger({
                         capped at {trace.totalEvents} events
                     </Badge>
                 )}
-                {trace && <div className="ml-auto">{recordButton("Re-record")}</div>}
+                <div className="ml-auto flex items-center gap-1.5">
+                    {/* - zoom out / reset / zoom in (75%-150%). */}
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={zoomOut}
+                        disabled={zoom <= ZOOM_STEPS[0]}
+                        aria-label="Zoom the debugger out"
+                        title="Zoom out (down to 75%)"
+                    >
+                        <ZoomOut className="size-3.5"/>
+                    </Button>
+                    <span
+                        className="w-10 text-center font-mono text-[10px] text-muted-foreground"
+                        aria-live="polite"
+                        title="Current zoom level"
+                    >
+                        {Math.round(zoom * 100)}%
+                    </span>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={() => setZoom(1)}
+                        disabled={zoom === 1}
+                        aria-label="Reset the debugger zoom to 100%"
+                        title="Reset zoom to 100%"
+                    >
+                        <RotateCcw className="size-3.5"/>
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={zoomIn}
+                        disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                        aria-label="Zoom the debugger in"
+                        title="Zoom in (up to 150%)"
+                    >
+                        <ZoomIn className="size-3.5"/>
+                    </Button>
+                    {/* - export options (Markdown / CSV / JSON). */}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 gap-1 text-xs"
+                                disabled={!trace}
+                                aria-label="Export the recorded run"
+                                title="Export the recorded run - Markdown report, CSV event table or the full JSON trace"
+                            >
+                                <Download className="size-3"/>
+                                Export
+                            </Button>
+                        </DropdownMenuTrigger>
+                        {/* round 3 — the content layers at z-[90] so
+                            the menu opens ABOVE the z-[81] large-area panel
+                            (the expanded view's export used to render
+                            BEHIND it and read as "not working"). */}
+                        <DropdownMenuContent align="end" className="z-[90]">
+                            <DropdownMenuItem onClick={() => void exportAs("html")}>
+                                Styled HTML report (.html)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("png")}>
+                                PNG image (.png)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("pdf")}>
+                                PDF report (.pdf)
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator/>
+                            <DropdownMenuItem onClick={() => void exportAs("md")}>
+                                Markdown report (.md)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("csv")}>
+                                Event table (.csv)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void exportAs("json")}>
+                                Full trace (.json)
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    {/* — show in large area (90% of the screen). */}
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-7"
+                        onClick={() => setExpanded((v) => !v)}
+                        aria-label={expanded ? "Exit the large area" : "Show in large area"}
+                        aria-expanded={expanded}
+                        title={expanded ? "Back to the bottom panel (Esc)" : "Show in large area — 90% of the screen, centered, for the full experience (Esc to exit)"}
+                    >
+                        {expanded ? <Minimize2 className="size-3.5"/> : <Maximize2 className="size-3.5"/>}
+                    </Button>
+                    {trace && recordButton("Re-record")}
+                </div>
             </div>
 
             {/* timeline scrubber + transport — shown once a recording exists */}
@@ -883,7 +1137,25 @@ export function TimeTravelDebugger({
                 </div>
             )}
 
-            {body}
+            {/* - zoom wrapper: the body scales between 75% and
+                150% with width/height compensation so the panel content
+                keeps filling its box at every zoom level (the event
+                details, the variables table and the watchpoints zoom
+                together). */}
+            <div className="flex-1 min-h-0">
+                <div
+                    className="flex flex-col"
+                    style={{
+                        width: `${100 / zoom}%`,
+                        height: `${100 / zoom}%`,
+                        transform: zoom === 1 ? undefined : `scale(${zoom})`,
+                        transformOrigin: "top left",
+                    }}
+                >
+                    {body}
+                </div>
+            </div>
         </section>
+        </>
     );
 }

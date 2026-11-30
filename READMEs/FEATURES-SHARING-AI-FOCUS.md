@@ -12,6 +12,21 @@ Back to the [feature index](./README-FEATURES.md).
   requirements injected inside the archive), plus Compress-to-ZIP (on-disk, never
   overwrites), folder zip downloads, batch zip of multi-selections, and Download (any
   file, ascii-folded filenames).
+- **"Export EVERYTHING"** (round 3): every REPORT format — the standalone HTML,
+  the PDF print sheet, Markdown, plain text, the JSON bundle, LaTeX, RST and the session
+  report — bundles EVERY bottom-panel tab at once: Notes, TODOs / FIXMEs, Tasks,
+  Variables (kernel namespace), Async tasks, Replay (the time-travel trace), Tutor (the
+  narrated walkthrough) and the Line & Memory Profile runs. One collector (`src/lib/full-export.ts`) gathers one section
+  per surface (network surfaces through
+  `Promise.allSettled` — a failing surface ships an error note, never aborts; empty
+  surfaces are skipped) and renders the same document per format: a styled dark HTML
+  fragment injected before `</body>`, a light ink-friendly print variant for the PDF
+  sheet, Markdown tables, aligned plain text, a structured `tabs` array in the JSON
+  bundle, LaTeX lstlistings and RST code-blocks. Configurable in **Settings ▸ Export**
+  — eleven checkboxes, ALL on by default ("selecting which to be exported (default
+  checked)"), Source / Output / Figures also gate the md + html routes' base sections (a binary file with Source
+  unticked still exports its tabs), and the success toast
+  lists exactly what shipped.
 - **Publish Snapshot Link**: the whole workspace packed into the URL hash (`#praxis=`,
   never the query — servers never see it; ≤200 files, ≤256 KB each, ≤1.5 MB total, with
   dictionary dedupe of repeated contents). Opening the link restores the workspace.
@@ -83,8 +98,9 @@ Back to the [feature index](./README-FEATURES.md).
   streaks, all-time totals) with a reset.
 - **Ambient sounds**: 105 fully synthesized tracks in 8 categories (rain & water, fire &
   air, nature, places, urban & machines, noise & tones, space & sci-fi, rhythmic &
-  tonal) — zero network assets; per-track volume sliders, a master volume, 24 one-click
-  quick-blends (Rainy café, Night storm, Airplane focus, Zen drone, …), a draggable
+  tonal) — zero network assets; per-track volume sliders, a master volume, 38 one-click
+  quick-blends (Rainy café, Night storm, Airplane focus, Zen drone, Beach house, Temple
+  garden, … — in their own inner scroller since), a draggable
   non-modal mixer panel, and an opt-in coupling that starts the mix with each focus
   block.
 - **Breaks**: the short-break phase between blocks, skip-phase, and stop controls from

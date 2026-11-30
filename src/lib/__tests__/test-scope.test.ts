@@ -31,6 +31,11 @@ import {slugify} from "@/lib/scripts";
 
 const TMP_BASE = path.join(os.tmpdir(), `praxis-testscope-${process.pid}`);
 const ROOT = path.join(TMP_BASE, "root");
+// Pinned for THIS file only — `bun test` shares one process across every
+// test file (vitest gives each its own worker), so the env var MUST go
+// back in afterAll or later files resolve python_scripts against this
+// deleted temp root. Same contract as path-traversal.test.ts.
+const PREV_SCRIPTS_ROOT = process.env.SCRIPTS_ROOT;
 process.env.SCRIPTS_ROOT = ROOT;
 
 async function write(...segments: string[]): Promise<string> {
@@ -57,6 +62,10 @@ beforeAll(async () => {
 afterAll(async () => {
     await fs.rm(TMP_BASE, {recursive: true, force: true}).catch(() => {
     });
+    // Restore the pinned env (see the comment up top) for `bun test`'s
+    // shared-process model.
+    if (PREV_SCRIPTS_ROOT === undefined) delete process.env.SCRIPTS_ROOT;
+    else process.env.SCRIPTS_ROOT = PREV_SCRIPTS_ROOT;
 });
 
 describe("TEST_FILE_RE", () => {

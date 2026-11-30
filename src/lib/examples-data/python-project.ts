@@ -73,8 +73,7 @@ if __name__ == "__main__":
 `;
         }),
     py("py-ex-dunder-main", "__main__.py", "Makes the folder runnable as `python -m` — the package entry idiom.", "Entry points", "dunder_main",
-        (s) => {
-            const f = fn(s);
+        () => {
             return `# -*- coding: utf-8 -*-
 """Executed when the package runs as \`python -m my_project\`.
 
@@ -132,7 +131,7 @@ if __name__ == "__main__":
         }),
     py("py-ex-streamlit", "streamlit_app.py — dashboard", "Streamlit dashboard skeleton; prints install advice when Streamlit is missing.", "Web & dashboards", "streamlit_app",
         (s) => {
-            const f = fn(s), v = vr(s);
+            const v = vr(s);
             return `# -*- coding: utf-8 -*-
 """A Streamlit dashboard — the fastest route from data to UI.
 
@@ -369,7 +368,7 @@ if __name__ == "__main__":
     // ─── Quality & tests ──────────────────────────────────────────────
     py("py-ex-conftest", "conftest.py — shared fixtures", "pytest fixtures shared by the whole test suite; runs standalone too.", "Quality & tests", "conftest",
         (s) => {
-            const f = fn(s), v = vr(s);
+            const v = vr(s);
             return `# -*- coding: utf-8 -*-
 """Shared pytest fixtures — auto-discovered by every test in the folder.
 
@@ -413,7 +412,7 @@ if __name__ == "__main__":
         }, "conftest.py"),
     py("py-ex-test-basic", "test_basic.py — unittest suite", "Runnable both ways: `python test_basic.py` AND `pytest` collects it.", "Quality & tests", "test_basic",
         (s) => {
-            const f = fn(s), v = vr(s), c = cl(s);
+            const f = fn(s), c = cl(s);
             return `# -*- coding: utf-8 -*-
 """Smoke tests that need no framework beyond the standard library.
 
@@ -447,7 +446,7 @@ if __name__ == "__main__":
         }, "test_basic.py"),
     py("py-ex-db-sqlite", "db.py — SQLite layer", "Schema + CRUD behind functions — the stdlib persistence pattern.", "Quality & tests", "db_module",
         (s) => {
-            const f = fn(s), v = vr(s), c = cl(s);
+            const f = fn(s), v = vr(s);
             return `# -*- coding: utf-8 -*-
 """A tiny SQLite data layer: schema in one place, CRUD behind functions.
 

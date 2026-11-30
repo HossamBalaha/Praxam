@@ -17,6 +17,7 @@ const base = (): Settings => ({
     topRightQuickActions: {run: false, palette: true, jump: true},
     formatLangIndent: {sql: 4},
     formatLangAutoSave: {yaml: true},
+    exportSections: {notes: false, tutor: false},
 });
 
 describe("mergeProjectSettings — plain values", () => {
@@ -73,5 +74,20 @@ describe("mergeProjectSettings — map-shaped settings merge per key", () => {
     it("a project map without the key leaves the browser map untouched", () => {
         const out = mergeProjectSettings(base(), {runTimeoutSeconds: 30});
         expect(out.topRightQuickActions).toEqual({run: false, palette: true, jump: true});
+    });
+
+    // "export EVERYTHING" — the export-section map is a
+    // per-key-merged map too: a seeded project file carrying the DEFAULT
+    // EMPTY map (any Settings ▸ Export save mirrors the draft into
+    // .praxis/settings.json) must never resurrect sections the user
+    // unticked browser-locally.
+    it("a seeded EMPTY project exportSections map never wipes the browser's unticks", () => {
+        const out = mergeProjectSettings(base(), {exportSections: {}});
+        expect(out.exportSections).toEqual({notes: false, tutor: false});
+    });
+
+    it("a project export-section pin wins per section, the browser fills the rest", () => {
+        const out = mergeProjectSettings(base(), {exportSections: {notes: true}});
+        expect(out.exportSections).toEqual({notes: true, tutor: false});
     });
 });

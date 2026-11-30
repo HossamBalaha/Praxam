@@ -271,7 +271,10 @@ interface FolderTreeProps {
      *  is async — mutations that set a selection afterwards want to
      *  AWAIT the refresh first (see handleCreateFile) so the page's
      *  selection guard doesn't race the stale folders list. */
-    onRefresh: () => void | Promise<void>;
+    /** Refresh the project listing. The handler may return the fetched
+     *  folder list (refreshFolders does — callers like "Reopen last
+     *  session" use it); the tree ignores the value. */
+    onRefresh: () => unknown;
     favorites: Set<string>;
     onToggleFavorite: (fileSlug: string) => void;
     sortMode: "alpha" | "mtime";
@@ -307,6 +310,15 @@ interface FolderTreeProps {
     projects?: { name: string; path: string; scriptCount: number }[];
     /** The active project's absolute path (empty = default python_scripts/). */
     activeProject?: string;
+    /** "start unloaded": true while NO project is loaded — the
+     *  tree renders its "No project open" landing state (open the
+     *  default project / browse for one) instead of the regular empty
+     *  listing. */
+    noProjectLoaded?: boolean;
+    /** "start unloaded": called when the user clicks "Open the
+     *  default project" in the no-project state (the parent switches to
+     *  the default python_scripts/ project and loads the tree). */
+    onOpenDefaultProject?: () => void;
     /** Called when the user selects a project from the MenuBar's File → Open project. */
     onSelectProject?: (projectPath: string) => void;
     /** Called when the user clicks "Upload ZIP…" in the "+" toolbar or MenuBar. */
@@ -394,6 +406,19 @@ interface FolderTreeProps {
      * in this folder" (F7). The parent runs the folder batch.
      * `sub` scopes the batch to that NESTED subfolder. */
     onRunAllInFolder?: (folderSlug: string, sub?: string) => void;
+    /** Called when the user right-clicks a FOLDER → "Format ▸" .
+     *  The menu item is DYNAMIC: it only renders when at least one file
+     *  in the folder (or the `sub` scope) has a formatter (Python via
+     *  black/ruff + re-indent, or any of the 37 offline formattable
+     *  kinds); unsuitable files are skipped, and a folder with NO
+     *  formattable files hides the whole Format submenu. mode is
+     *  "format" or "indent" — one handler for every kind, mirroring
+     *  onFormatFile. */
+    onFormatFolder?: (
+        folderSlug: string,
+        sub: string | undefined,
+        mode: "format" | "indent"
+    ) => void;
     /** file right-click "AI ▸" actions — the tree fetches the
      *  file itself and hands a ready prompt to the page's AI chat
      *  (sendAiPrompt opens the sidebar). */
@@ -504,17 +529,11 @@ function TreeBadge({
     );
 }
 
-/** total byte size of every file inside a subfolder subtree
- *  (the direct files PLUS everything in deeper nested folders). */
-function subtreeSize(files: TreeFile[], dirPath: string): number {
-    return files
-        .filter(
-            (f) =>
-                (f.dir ?? "") === dirPath ||
-                (f.dir ?? "").startsWith(dirPath + "/")
-        )
-        .reduce((n, f) => n + f.size, 0);
-}
+/* subtreeSize(files, dirPath) was REMOVED : its only caller was
+   the subfolder row renderer, which ran it TWICE per mounted row per
+   render. The rows memo now precomputes `subtreeBytes` once at flatten
+   time — see the directCount / descendantCount / subtreeBytes fields
+   on VirtualTreeRow. */
 
 /** JIT-safe static indent classes for the (now flattened / windowed)
  *  tree rows — Tailwind can't compile template-literal classes, so the
@@ -1892,7 +1911,7 @@ function ExplorerDetailsTable({
                                             }
                                         }}
                                         className={cn(
-                                            "cursor-pointer hover:bg-accent/40 transition-colors",
+                                            "cursor-pointer hover:bg-accent/40",
                                             isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                                             inMultiSelect && "bg-sky-500/10 text-sky-700 dark:text-sky-300"
                                         )}
@@ -1970,6 +1989,24 @@ const KIND_GROUP_LABELS: Record<string, string> = {
     other: "Other files",
 };
 
+/** Kind of a row in the virtualized tree list. Declared at module scope
+ *  (with the height table below) so the memoized row-position math can
+ *  depend on them with a stable reference. */
+type VirtualTreeRowKind = "folder" | "filter" | "rootdata" | "tags" | "subfolder" | "file";
+
+/** Estimated row heights before first measurement (px). The uniform
+ *  rows (folder / subfolder / file) are exact — py-1 (8px) + a 16px
+ *  line box; the variable rows (filter input, tags, root data chip)
+ *  get corrected by the measurement pass as soon as they mount. */
+const VIRTUAL_ROW_ESTIMATE: Record<VirtualTreeRowKind, number> = {
+    folder: 24,
+    filter: 33,
+    rootdata: 23,
+    tags: 20,
+    subfolder: 24,
+    file: 24,
+};
+
 /**
  * VSCode-style file-tree sidebar. Replaces the two dropdown selectors.
  *
@@ -2013,9 +2050,11 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onDataFileBrowserOpen,
                                                              showLastRunStatus,
                                                              lastRunStatus,
-                                                             projects,
+                                                             projects: _projects,
                                                              activeProject,
-                                                             onSelectProject,
+                                                             noProjectLoaded = false,
+                                                             onOpenDefaultProject,
+                                                             onSelectProject: _onSelectProject,
                                                              onUploadZip,
                                                              uploadingZip,
                                                              onOpenFolderPicker,
@@ -2038,6 +2077,8 @@ export const FolderTree = React.memo(function FolderTree({
                                                              // Explorer right-click Run actions (F7 / F8)
                                                              onRunFile,
                                                              onRunAllInFolder,
+                                                             // Explorer right-click FOLDER Format ▸ (, dynamic)
+                                                             onFormatFolder,
                                                              onAiPrompt,
                                                              onGenerateTestsForFile,
                                                              // additions
@@ -2321,7 +2362,7 @@ export const FolderTree = React.memo(function FolderTree({
             }
             return next;
         });
-    }, []);
+    }, [TREE_SORT_KEY]);
     /** Effective sort: local override wins; else the prop's alpha/mtime. */
     const effectiveSortMode: ExplorerSortMode = explorerSort?.mode ?? (sortMode === "mtime" ? "mtime" : "alpha");
     /** mtime/size default DESCENDING (newest/largest first) unless the
@@ -2348,7 +2389,7 @@ export const FolderTree = React.memo(function FolderTree({
             window.localStorage.setItem(TREE_VIEW_KEY, mode);
         } catch { /* ignore */
         }
-    }, []);
+    }, [TREE_VIEW_KEY]);
 
     // the per-folder file sort (favorites on top,
     // then mtime/alpha) is memoized keyed by (folders, favorites,
@@ -2443,7 +2484,6 @@ export const FolderTree = React.memo(function FolderTree({
                 });
             }
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedFolderSlug, selectedFileSlug, folders]);
 
     const toggleFolder = (slug: string) => {
@@ -2569,7 +2609,7 @@ export const FolderTree = React.memo(function FolderTree({
             setDeleting(false);
             setDeleteTarget(null);
         }
-    }, [deleteTarget, onFileDeleted, onRefresh]);
+    }, [deleteTarget, onFileDeleted, onRefresh, toast]);
 
     // ─── Rename-file state ──────────────────────────────────────────
     // Right-click "Rename…" on a file row → dialog with new name input
@@ -2587,7 +2627,7 @@ export const FolderTree = React.memo(function FolderTree({
     const handleStartRename = React.useCallback((folder: string, folderName: string, file: string, fileName: string) => {
         setRenameTarget({folder, folderName, file, fileName});
         setRenameValue(fileName);
-    }, []);
+    }, [setRenameTarget, setRenameValue]);
 
     const handleRenameFile = React.useCallback(async () => {
         if (!renameTarget) return;
@@ -2620,7 +2660,7 @@ export const FolderTree = React.memo(function FolderTree({
             setRenaming(false);
             setRenameTarget(null);
         }
-    }, [renameTarget, renameValue, onFileRenamed, onRefresh]);
+    }, [renameTarget, renameValue, onFileRenamed, onRefresh, toast, setRenameTarget]);
 
     /** Copy the file's (or folder's) relative path to the clipboard.
      *  For files: `folder/file`. For folders (fileName=""): just `folder`. */
@@ -2632,7 +2672,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     // ═══ folder/file menu expansion ═════════════════════════
     // ─── "Copy absolute path" (VS Code explorer parity) ──────────────
@@ -2659,7 +2699,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, []);
+    }, [toast]);
 
     // ─── "Open in Terminal" / "Run in Console" ──────────────
     /** Resolve a folder (+ optional nested sub) to its absolute path and
@@ -2684,7 +2724,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, []);
+    }, [toast]);
 
     /** Fetch the file fresh from disk and run it in the persistent Python
      *  console (the same durable queue the menu-bar's Run ▸ Run in
@@ -2710,7 +2750,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, []);
+    }, [toast]);
 
     /** "Debug with pdb…" — the file right-click twin of the navbar's
      *  Run ▸ Debug: resolve the containing directory, then dispatch
@@ -2742,7 +2782,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, []);
+    }, [toast]);
 
     // ─── "Run in Terminal" / "AI ▸" file actions ───────────
     /** PyCharm-style "Run file in Terminal": resolve the containing
@@ -2781,7 +2821,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, []);
+    }, [toast]);
 
     /** Fetch the file fresh from disk and hand it to the AI chat with an
      *  explain / improve prompt (the tree's equivalent of the editor's
@@ -2827,7 +2867,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setAiBusyFile(null);
         }
-    }, [onAiPrompt]);
+    }, [onAiPrompt, toast]);
 
     // ─── "Reveal in OS explorer" (folder mode) ────────────────────────
     // POSTs /api/open-folder WITHOUT a file — the route change
@@ -2856,7 +2896,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setRevealingFolder(false);
         }
-    }, []);
+    }, [toast]);
 
     // ─── "Download folder as .zip" ────────────────────────────────────
     // Streams /api/folder-zip as a blob download (same pattern as the
@@ -2896,7 +2936,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setZippingFolder(false);
         }
-    }, []);
+    }, [toast]);
 
     // ─── Right-click "Export ▸" — FULL navbar parity ──────────────────
     // The file Export submenu offers EXACTLY the formats the navbar's
@@ -2948,7 +2988,7 @@ export const FolderTree = React.memo(function FolderTree({
                 description: e instanceof Error ? e.message : String(e)
             });
         }
-    }, []);
+    }, [toast]);
 
     // ─── "Import .zip into this folder…" ──────────────────────────────
     // Hidden file input → POST /api/upload-zip with the `folder` field
@@ -3000,7 +3040,7 @@ export const FolderTree = React.memo(function FolderTree({
             setImportingZip(false);
             setImportZipTarget(null);
         }
-    }, [importZipTarget, onFilesImported, onRefresh]);
+    }, [importZipTarget, onFilesImported, onRefresh, toast]);
 
     // ─── "New from Template ▸" ────────────────────────────────────────
     // Lazily fetches /api/templates the first time the submenu opens.
@@ -3041,7 +3081,7 @@ export const FolderTree = React.memo(function FolderTree({
         setNewFileName(pascalName);
         setNewFileContent(t.content);
         setShowNewFile(true);
-    }, []);
+    }, [setNewFileContent]);
 
     // ─── "Search in folder…" (scoped full-text) ───────────────────────
     // Server change: /api/full-text-search?folder=<slug>. A
@@ -3094,7 +3134,7 @@ export const FolderTree = React.memo(function FolderTree({
             const el = document.getElementById("folder-search-input") as HTMLInputElement | null;
             el?.focus();
         });
-    }, []);
+    }, [setFolderSearch, setFolderSearchQuery]);
 
     // ─── Collapse all / Expand all ────────────────────────────────────
     // BOTH the toolbar buttons and the right-click menu items route
@@ -3227,7 +3267,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setTesting(false);
         }
-    }, [pythonInterpreter]);
+    }, [pythonInterpreter, setTestTarget, setTestReport]);
 
     // ─── "Run with… interpreter" ──────────────────────────────────────
     // Small dialog prefilled with the configured interpreter; confirming
@@ -3246,7 +3286,7 @@ export const FolderTree = React.memo(function FolderTree({
             detail: {folder: runWithTarget.folderSlug, file: runWithTarget.fileSlug, interpreter: interp || undefined},
         }));
         setRunWithTarget(null);
-    }, [runWithTarget, runWithInterpreter]);
+    }, [runWithTarget, runWithInterpreter, setRunWithTarget]);
 
     // ─── "Move to… / Copy to…" ────────────────────────────────────────
     // Folder-picker dialog (the folder list) + the SAME file-move /
@@ -3324,7 +3364,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setMoveCopyBusy(false);
         }
-    }, [moveCopyTarget, onFileCopied, onFileMoved, onRefresh]);
+    }, [moveCopyTarget, onFileCopied, onFileMoved, onRefresh, toast, setMoveCopyTarget]);
 
     // ─── "Compare with…" (Local History / git HEAD) ───────────────────
     // Both dispatch window events page.tsx already knows how to answer:
@@ -3421,7 +3461,7 @@ export const FolderTree = React.memo(function FolderTree({
             setDeletingFolder(false);
             setFolderDeleteTarget(null);
         }
-    }, [folderDeleteTarget, onFolderDeleted, onRefresh]);
+    }, [folderDeleteTarget, onFolderDeleted, onRefresh, toast]);
 
     const [folderRenameTarget, setFolderRenameTarget] = React.useState<{
         folder: string;
@@ -3434,7 +3474,7 @@ export const FolderTree = React.memo(function FolderTree({
     const handleStartFolderRename = React.useCallback((folder: string, folderName: string, sub?: string) => {
         setFolderRenameTarget({folder, folderName, sub});
         setFolderRenameValue(sub ? sub.split("/").pop()! : folderName);
-    }, []);
+    }, [setFolderRenameTarget, setFolderRenameValue]);
 
     const handleRenameFolder = React.useCallback(async () => {
         if (!folderRenameTarget) return;
@@ -3475,7 +3515,7 @@ export const FolderTree = React.memo(function FolderTree({
             setRenamingFolder(false);
             setFolderRenameTarget(null);
         }
-    }, [folderRenameTarget, folderRenameValue, onFolderRenamed, onRefresh]);
+    }, [folderRenameTarget, folderRenameValue, onFolderRenamed, onRefresh, toast, setFolderRenameTarget]);
 
     /** Copy the folder name to the clipboard. */
     const handleCopyFolderName = React.useCallback(async (folderName: string) => {
@@ -3485,7 +3525,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     /** Copy the file name to the clipboard. */
     const handleCopyFileName = React.useCallback(async (fileName: string) => {
@@ -3495,7 +3535,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     // ─── extra Clipboard ▸ entries for file rows ────────────
     /** Copy the file name WITHOUT its extension ("QuickSort.py" →
@@ -3508,7 +3548,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     /** Copy the dotted import path of a python file ("QuickSort.py" in
      *  Algorithms/Sorting → "Algorithms.Sorting.QuickSort"). Folders whose
@@ -3528,7 +3568,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     /** copy a ready import STATEMENT — "from
      *  Algorithms.Sorting import QuickSort" (or "import Algorithms…"
@@ -3553,7 +3593,7 @@ export const FolderTree = React.memo(function FolderTree({
         } catch {
             toast({variant: "destructive" as const, title: "Clipboard access denied."});
         }
-    }, []);
+    }, [toast]);
 
     /** Fetch the file fresh from disk and copy its CONTENT to the
      *  clipboard — works even when the file isn't open in the editor. */
@@ -3585,7 +3625,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setCopyingContents(false);
         }
-    }, []);
+    }, [toast]);
 
     // ─── Enhanced file properties (with stats from /api/file-stats) ────
     interface FileStats {
@@ -3768,7 +3808,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setCreatingProject(false);
         }
-    }, [newProjectName, newProjectParent, onProjectCreated, onRefresh]);
+    }, [newProjectName, newProjectParent, onProjectCreated, onRefresh, toast, setShowCreateProject, setNewProjectName, setNewProjectParent, setProjectBrowse]);
 
     /** prefill the location with the default projects root
      *  whenever the create-project dialog opens. */
@@ -3810,7 +3850,7 @@ export const FolderTree = React.memo(function FolderTree({
             setProjectBrowse(null);
             toast({variant: "destructive" as const, title: "Could not browse that location."});
         }
-    }, [toast]);
+    }, [toast, setProjectBrowse]);
 
     // ─── New-folder / New-file dialog state ──────────────────────────
     // Toolbar "+" button → "New folder" creates a folder via
@@ -3864,7 +3904,7 @@ export const FolderTree = React.memo(function FolderTree({
             }
             return next;
         });
-    }, []);
+    }, [setExpandedFolders]);
     const expandFolderPath = React.useCallback((folderSlug: string, dir: string) => {
         // Expand every ANCESTOR of dir too, so the new folder is visible.
         setExpandedFolders((prev) => {
@@ -3879,7 +3919,7 @@ export const FolderTree = React.memo(function FolderTree({
             }
             return next;
         });
-    }, []);
+    }, [setExpandedFolders]);
 
     const handleCreateFolder = React.useCallback(async () => {
         const name = newFolderName.trim();
@@ -3937,7 +3977,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setCreatingFolder(false);
         }
-    }, [newFolderName, newFolderTarget, expandFolderPath, onFolderCreated, onRefresh]);
+    }, [newFolderName, newFolderTarget, expandFolderPath, onFolderCreated, onRefresh, toast, setShowNewFolder, setNewFolderName]);
 
     const handleCreateFile = React.useCallback(async () => {
         const folder = newFileFolder;
@@ -3999,7 +4039,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setCreatingFile(false);
         }
-    }, [newFileFolder, newFileName, newFileSub, newFileContent, expandFolderPath, onFileCreated, onRefresh]);
+    }, [newFileFolder, newFileName, newFileSub, newFileContent, expandFolderPath, onFileCreated, onRefresh, toast, setShowNewFile, setNewFileName, setNewFileContent, setNewFileSub]);
 
     // ─── Clipboard (cut / copy / paste) ──────────────────────────────
     // Holds the source file for the next paste. The mode ("cut"|"copy")
@@ -4122,7 +4162,7 @@ export const FolderTree = React.memo(function FolderTree({
             files: [{folderSlug, folderName, fileSlug, fileName}]
         });
         toast({title: `Cut "${fileName}" — right-click a folder and pick Paste to move it.`});
-    }, [persistClipboard]);
+    }, [persistClipboard, toast]);
 
     const handleCopyFile = React.useCallback((folderSlug: string, folderName: string, fileSlug: string, fileName: string) => {
         persistClipboard({
@@ -4134,7 +4174,7 @@ export const FolderTree = React.memo(function FolderTree({
             files: [{folderSlug, folderName, fileSlug, fileName}]
         });
         toast({title: `Copied "${fileName}" — right-click a folder and pick Paste to copy it.`});
-    }, [persistClipboard]);
+    }, [persistClipboard, toast]);
 
     // ─── multi-file clipboard actions ──────────────────
     /** Resolve the CURRENT folder/file records for a set of multi-select
@@ -4171,7 +4211,7 @@ export const FolderTree = React.memo(function FolderTree({
             setMultiSelect([]);
             toast({title: `Cut ${files.length} file${files.length === 1 ? "" : "s"} — right-click a folder and pick Paste to move them.`});
         },
-        [resolveMultiFiles, persistClipboard]
+        [resolveMultiFiles, persistClipboard, toast]
     );
 
     const handleCopyFiles = React.useCallback(
@@ -4189,7 +4229,7 @@ export const FolderTree = React.memo(function FolderTree({
             setMultiSelect([]);
             toast({title: `Copied ${files.length} file${files.length === 1 ? "" : "s"} — right-click a folder and pick Paste to copy them.`});
         },
-        [resolveMultiFiles, persistClipboard]
+        [resolveMultiFiles, persistClipboard, toast]
     );
 
     // ─── drag-to-move handler lives after askPasteConflict
@@ -4327,7 +4367,7 @@ export const FolderTree = React.memo(function FolderTree({
                 setMovingByDrag(false);
             }
         },
-        [movingByDrag, askPasteConflict, onFileMoved, onRefresh]
+        [movingByDrag, askPasteConflict, onFileMoved, onRefresh, toast]
     );
 
     /* ─── drag a SUBFOLDER to another folder ────────────────
@@ -4516,7 +4556,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setPasting(false);
         }
-    }, [clipboard, onFileMoved, onFileCopied, onRefresh, persistClipboard, askPasteConflict]);
+    }, [clipboard, onFileMoved, onFileCopied, onRefresh, persistClipboard, askPasteConflict, toast]);
 
     /** Duplicate a file in-place via /api/file-duplicate. The new file
      *  gets the name `<stem> (N).<ext>` (auto-incremented). */
@@ -4545,7 +4585,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setDuplicating(false);
         }
-    }, [onFileDuplicated, onRefresh]);
+    }, [onFileDuplicated, onRefresh, toast]);
 
     // ─── batch operations on the multi-selection ─────────
     const [multiDeleteTarget, setMultiDeleteTarget] = React.useState<{ count: number } | null>(null);
@@ -4594,7 +4634,7 @@ export const FolderTree = React.memo(function FolderTree({
             setMultiDeleteTarget(null);
             setMultiSelect([]);
         }
-    }, [multiDeleteTarget, multiSelect, resolveMultiFiles, onFileDeleted, onRefresh]);
+    }, [multiDeleteTarget, multiSelect, resolveMultiFiles, onFileDeleted, onRefresh, toast]);
 
     /** Toggle favorites for every file in the multi-selection (all to the
      *  majority state — favoriting when any is unfavored, clearing when
@@ -4610,7 +4650,7 @@ export const FolderTree = React.memo(function FolderTree({
         }
         toast({title: anyUnfavored ? `Added ${files.length} file${files.length === 1 ? "" : "s"} to favorites.` : `Removed ${files.length} file${files.length === 1 ? "" : "s"} from favorites.`});
         setMultiSelect([]);
-    }, [multiSelect, resolveMultiFiles, favorites, handleToggleFavorite]);
+    }, [multiSelect, resolveMultiFiles, favorites, handleToggleFavorite, toast]);
 
     // ─── batch ZIP of the multi-selection ─────────────────
     // The deferred "zip" from the bulk-ops list: one POST /api/batch-zip
@@ -4830,7 +4870,7 @@ export const FolderTree = React.memo(function FolderTree({
                 return;
             }
         },
-        [folders, multiSelect, handleCopyFiles, handleCopyFile, handleCutFiles, handleCutFile, handlePaste, handleStartRename]
+        [folders, multiSelect, handleCopyFiles, handleCopyFile, handleCutFiles, handleCutFile, handlePaste, handleStartRename, setDeleteTarget, setMultiDeleteTarget]
     );
 
     // ─── folder issues summary fetch ────────────────────
@@ -4861,7 +4901,7 @@ export const FolderTree = React.memo(function FolderTree({
                 description: e instanceof Error ? e.message : String(e)
             });
         }
-    }, [pythonInterpreter]);
+    }, [pythonInterpreter, toast]);
 
     // ─── "Install ruff" (shown when linter === "none") ───────
     // Installs ruff into the SELECTED environment via /api/pip-install,
@@ -4899,7 +4939,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setInstallingPkg(null);
         }
-    }, [folderLint, installingPkg, pythonInterpreter, handleFetchFolderLint]);
+    }, [folderLint, installingPkg, pythonInterpreter, handleFetchFolderLint, toast]);
 
     /** Build the markdown report for the issues summary dialog (used by
      * both Download and Save-in-folder). when no linter was
@@ -4983,7 +5023,7 @@ export const FolderTree = React.memo(function FolderTree({
                 description: e instanceof Error ? e.message : String(e)
             });
         }
-    }, [folderLint, buildFolderLintMarkdown, onRefresh]);
+    }, [folderLint, buildFolderLintMarkdown, onRefresh, toast]);
 
     // ─── Upload-files-into-specific-folder ───────────────────────────
     // Used by the folder Properties dialog's "Upload files" button.
@@ -5122,7 +5162,7 @@ export const FolderTree = React.memo(function FolderTree({
             setUploadingFiles(false);
             setUploadTargetFolder(null);
         }
-    }, [uploadTargetFolder, onFilesImported, onRefresh]);
+    }, [uploadTargetFolder, onFilesImported, onRefresh, toast]);
 
     // ─── Drag-and-drop file import state ─────────────────────────────
     // The folder row that the user is currently dragging files over
@@ -5177,19 +5217,6 @@ export const FolderTree = React.memo(function FolderTree({
             r.readAsDataURL(file);
         });
 
-    // Binary file extensions — same list as page.tsx's handleDrop.
-    // Used to decide whether to read a dropped file as text or base64.
-    const BINARY_EXTS = new Set([
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".tif", ".tiff",
-        ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a",
-        ".mp4", ".avi", ".mov", ".mkv", ".webm",
-        ".pdf",
-        ".zip", ".tar", ".gz", ".bz2", ".7z", ".rar",
-        ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt",
-        ".pickle", ".pkl", ".npy", ".npz", ".parquet", ".feather", ".h5", ".hdf5",
-        ".db", ".sqlite", ".sqlite3",
-    ]);
-
     /** Handle files dropped onto a folder header OR a nested subfolder row
      * (the 4th arg is the subfolder's relative path — the
      *  import lands inside it via /api/files-import's `sub` field). */
@@ -5201,6 +5228,19 @@ export const FolderTree = React.memo(function FolderTree({
         // Read each file — base64 for binary, utf-8 for text. This lets
         // the user drop ANY file type (images, CSVs, PDFs, etc.) into a
         // folder, not just .py / .ipynb.
+        // Binary file extensions — same list as page.tsx's handleDrop.
+        // Used to decide whether to read a dropped file as text or base64.
+        // Declared INSIDE this callback so the hook's deps stay stable.
+        const BINARY_EXTS = new Set([
+            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".tif", ".tiff",
+            ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a",
+            ".mp4", ".avi", ".mov", ".mkv", ".webm",
+            ".pdf",
+            ".zip", ".tar", ".gz", ".bz2", ".7z", ".rar",
+            ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt",
+            ".pickle", ".pkl", ".npy", ".npz", ".parquet", ".feather", ".h5", ".hdf5",
+            ".db", ".sqlite", ".sqlite3",
+        ]);
         const pending: PendingFile[] = [];
         for (const f of files) {
             // Skip directories (their type is empty AND they have no size).
@@ -5279,7 +5319,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setImporting(false);
         }
-    }, [onFilesImported, onRefresh, pendingImport]);
+    }, [onFilesImported, onRefresh, pendingImport, toast]);
 
     /** Re-import with overwrite=true for the chosen files. */
     const resolveConflicts = React.useCallback(async (mode: "overwrite_all" | "skip_all") => {
@@ -5333,7 +5373,7 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setImporting(false);
         }
-    }, [pendingImport, conflictResult, onFilesImported, onRefresh]);
+    }, [pendingImport, conflictResult, onFilesImported, onRefresh, toast, setPendingImport, setConflictResult]);
 
     // ─── Recently modified section ───────────────────────────────────
     // The 5 most-recently-modified files across ALL folders, shown in
@@ -5481,7 +5521,8 @@ export const FolderTree = React.memo(function FolderTree({
     //     / filter edits) the viewport is re-anchored to the row that sat
     //     at its top edge, so collapsing a folder far above doesn't jump
     //     the view (and the browser clamps collapses at the bottom).
-    type VirtualTreeRowKind = "folder" | "filter" | "rootdata" | "tags" | "subfolder" | "file";
+    // (VirtualTreeRowKind + VIRTUAL_ROW_ESTIMATE live at module scope so
+    //  the memoized row math can depend on them stably.)
 
     interface VirtualTreeRow {
         /** stable row key — `f:` folder header, `ff:` folder-filter box,
@@ -5508,6 +5549,18 @@ export const FolderTree = React.memo(function FolderTree({
         depth?: number;
         /** nested subfolder expanded state (subfolder rows). */
         isOpen?: boolean;
+        /** direct files inside THIS subfolder (precomputed in the rows
+         *  memo — the row renderer used to re-filter folderFiles per
+         *  render per row, an O(rows×files) scroll-lag source). */
+        directCount?: number;
+        /** files in DEEPER nested subfolders (precomputed, same reason). */
+        descendantCount?: number;
+        /** total bytes of the whole subtree (precomputed, same reason). */
+        subtreeBytes?: number;
+        /** files inside this subfolder AND everything nested below it —
+         *  the scoped list the folder right-click menu counts from
+         *  (precomputed in the rows memo, same reason). */
+        scopedFiles?: TreeFile[];
         /** the file record (file rows). */
         file?: TreeFile;
         /** the row belongs to the synthetic PROJECT-ROOT entry — its
@@ -5516,22 +5569,21 @@ export const FolderTree = React.memo(function FolderTree({
         rootShift?: boolean;
     }
 
-    /** Estimated row heights before first measurement (px). The uniform
-     *  rows (folder / subfolder / file) are exact — py-1 (8px) + a 16px
-     *  line box; the variable rows (filter input, tags, root data chip)
-     *  get corrected by the measurement pass as soon as they mount. */
-    const VIRTUAL_ROW_ESTIMATE: Record<VirtualTreeRowKind, number> = {
-        folder: 24,
-        filter: 33,
-        rootdata: 23,
-        tags: 20,
-        subfolder: 24,
-        file: 24,
-    };
-    /** Rows mounted beyond each viewport edge (~10 rows) — the
+    /** Rows mounted beyond each viewport edge — the
      *  hysteresis that keeps the scroll listener from re-rendering on
-     *  every scroll frame. */
-    const VIRTUAL_OVERSCAN_PX = 240;
+     *  every scroll frame. Raised 240 → 420 → 900 (final):
+     *  each crossing re-renders this whole (large) component, so a wider
+     *  band directly cuts the number of crossings during a flick scroll
+     *  (~75 extra mounted rows at 24px — trivial DOM, but every
+     *  AVOIDED crossing saves a full reconcile of the tree). The scroll
+     *  listener itself is already rAF-coalesced; this widens the window
+     *  it defends. */
+    /* round 3: 900 → 1200 — the user still reports occasional
+     * vertical-scroll lag in the explorer; each band crossing re-renders
+     * this whole (large) component, so widening the hysteresis further
+     * directly removes crossings during long flicks (~50 extra mounted
+     * rows at 24px — trivial DOM next to a saved full reconcile). */
+    const VIRTUAL_OVERSCAN_PX = 1200;
 
     /** The flattened list of every VISIBLE tree row, in document order.
      *  Purely structural — see the deps array; row CONTENT (favorites,
@@ -5619,6 +5671,29 @@ export const FolderTree = React.memo(function FolderTree({
                     // collapsed all (the override).
                     const isOpen =
                         expandedFolders.has(folderKey) || filterAutoExpand || folderFilterActive;
+                    // Precomputed per-row derived stats  — the row
+                    // renderer used to run THREE O(folderFiles) passes per
+                    // mounted subfolder row PER RENDER (direct filter,
+                    // descendant filter, subtreeSize reduce, plus the scoped
+                    // menu list) — O(rows×files) work on every scroll-window
+                    // re-render and a real source of explorer scroll lag.
+                    // One pass here, at flatten time, pays it once.
+                    let directCount = 0;
+                    let descendantCount = 0;
+                    let subtreeBytes = 0;
+                    const scoped: TreeFile[] = [];
+                    for (const f of folderFiles) {
+                        const d = f.dir ?? "";
+                        if (d === dirPath) {
+                            directCount++;
+                            subtreeBytes += f.size;
+                            scoped.push(f);
+                        } else if (d.startsWith(dirPath + "/")) {
+                            descendantCount++;
+                            subtreeBytes += f.size;
+                            scoped.push(f);
+                        }
+                    }
                     rows.push({
                         ...base,
                         key: `d:${folder.slug}::${dirPath}`,
@@ -5627,6 +5702,10 @@ export const FolderTree = React.memo(function FolderTree({
                         depth,
                         isOpen,
                         rootShift,
+                        directCount,
+                        descendantCount,
+                        subtreeBytes,
+                        scopedFiles: scoped,
                     });
                     if (isOpen) {
                         for (const child of childDirsOf(dirPath)) walkDir(child, depth + 1);
@@ -5782,6 +5861,14 @@ export const FolderTree = React.memo(function FolderTree({
     );
 
     // Wire the passive scroll listener + viewport-size observer once.
+    // rAF-COALESCED : scroll events fire per frame but browsers
+    // can deliver several per commit — and the ResizeObserver callback
+    // fires in bursts too — each one used to run the binary-search
+    // recompute synchronously and, when the hysteresis band was crossed,
+    // schedule a full re-render of this (very large) component. One
+    // recompute per animation frame is provably enough (the window can
+    // only move once per frame), so the handler now batches to ≤1 call
+    // per frame — a direct cut of the explorer's scroll jank.
     useTreeLayoutEffect(() => {
         const anchor = treeViewportAnchorRef.current;
         const vp = (
@@ -5790,12 +5877,21 @@ export const FolderTree = React.memo(function FolderTree({
         ) as HTMLDivElement | null;
         if (!vp) return;
         treeViewportRef.current = vp;
-        const onScroll = () => recomputeVirtualRangeRef.current();
+        let rafId = 0;
+        const scheduleRecompute = () => {
+            if (rafId) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = 0;
+                recomputeVirtualRangeRef.current();
+            });
+        };
+        const onScroll = scheduleRecompute;
         vp.addEventListener("scroll", onScroll, {passive: true});
-        const ro = new ResizeObserver(() => recomputeVirtualRangeRef.current());
+        const ro = new ResizeObserver(scheduleRecompute);
         ro.observe(vp);
         recomputeVirtualRangeRef.current();
         return () => {
+            if (rafId) cancelAnimationFrame(rafId);
             vp.removeEventListener("scroll", onScroll);
             ro.disconnect();
         };
@@ -5805,7 +5901,23 @@ export const FolderTree = React.memo(function FolderTree({
     // sync — estimates are replaced by real heights, which also keeps
     // the spacers (and therefore the scrollbar) honest. Runs after every
     // commit; only writes state when a height actually changed.
-    useTreeLayoutEffect(() => {
+    //
+    // rAF-COALESCED (final): this pass used to run SYNCHRONOUSLY
+    // after EVERY commit — including unrelated ones (selection, toasts,
+    // watcher refreshes) — each one forcing a synchronous layout
+    // (querySelectorAll + a getBoundingClientRect per mounted row).
+    // Bursts of commits now coalesce into AT MOST ONE DOM pass per
+    // animation frame, the same budget the scroll handler already uses;
+    // heights can only change once per frame anyway, so the one-frame
+    // deferral is invisible (uniform rows' estimates are exact; a rare
+    // variable-height row corrects one frame later).
+    const measureRafRef = React.useRef(0);
+    // A plain per-render function (NOT a useCallback): the rAF closure
+    // captures the current render's copy when it schedules, and avoiding
+    // the manual memo keeps the React Compiler's memoization analysis
+    // clean (a useCallback it cannot preserve disables compilation of
+    // this whole component).
+    const measureRowsNow = () => {
         const host = treeHostRef.current;
         if (!host) return;
         const cache = rowHeightsRef.current;
@@ -5832,6 +5944,14 @@ export const FolderTree = React.memo(function FolderTree({
             rowHeightsRef.current = {...cache, ...patch};
             setRowHeights(rowHeightsRef.current);
         }
+    };
+    useTreeLayoutEffect(() => {
+        // One DOM pass per frame, MAX — duplicate schedulings are dropped.
+        if (measureRafRef.current) return;
+        measureRafRef.current = requestAnimationFrame(() => {
+            measureRafRef.current = 0;
+            measureRowsNow();
+        });
     });
 
     // Where the rows host sits in the scroll content — recomputed every
@@ -5839,6 +5959,12 @@ export const FolderTree = React.memo(function FolderTree({
     // banners above it can change height). A MOVE of the host (view
     // switch back to tree, Recent collapse, banners appearing) invalidates
     // the scrollTop → row-index math, so the window is recomputed too.
+    // PERF note (final): unlike the row-measurement pass above,
+    // this one stays SYNCHRONOUS — it invalidates the scrollTop →
+    // row-index math the scroll handler reads in the SAME frame, and a
+    // stale offset for one frame visibly mis-windows on view switches.
+    // It is 2 rect reads (cheap next to the row sweep that got
+    // rAF-coalesced).
     useTreeLayoutEffect(() => {
         const host = treeHostRef.current;
         const vp = treeViewportRef.current;
@@ -7151,6 +7277,48 @@ appear"). */}
                         </ContextMenuItem>
                     ) : null;
                 })()}
+                {/* ── Format ▸  — DYNAMIC folder formatting ──
+                    Renders ONLY when at least one file in this folder (or
+                    the nested `sub` scope) has a formatter: Python (black /
+                    ruff + re-indent) or any of the 37 offline formattable
+                    kinds. Files with no formatter are SKIPPED by the page
+                    handler; a folder where NOTHING is formattable hides the
+                    whole submenu (no empty menus). Mirrors the file menu's
+                    Format ▸ twin. */}
+                {onFormatFolder && (() => {
+                    const formattableCount = scopedFiles.filter(
+                        (f) => !f.kind || f.kind === "python" || formattableKindFor(f.kind) !== null
+                    ).length;
+                    return formattableCount > 0 ? (
+                        <ContextMenuSub>
+                            <ContextMenuSubTrigger
+                                className="gap-2 cursor-pointer"
+                                title={`Auto-format / re-indent every formattable file in "${label}" on disk (${formattableCount} suitable — unsuitable files are skipped)`}
+                            >
+                                <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
+                                <span className="flex-1">Format ({formattableCount})</span>
+                            </ContextMenuSubTrigger>
+                            <ContextMenuSubContent className="w-60">
+                                <ContextMenuItem
+                                    onClick={() => onFormatFolder(folderSlug, sub, "format")}
+                                    className="gap-2 cursor-pointer"
+                                    title={`Format every suitable file in "${label}" sequentially (Python through black / ruff, other kinds through their offline formatters) — unsuitable files are skipped`}
+                                >
+                                    <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
+                                    <span className="flex-1">Auto-Format All ({formattableCount})</span>
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                    onClick={() => onFormatFolder(folderSlug, sub, "indent")}
+                                    className="gap-2 cursor-pointer"
+                                    title={`Re-indent every suitable file in "${label}" to the configured indentation — line content untouched`}
+                                >
+                                    <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                    <span className="flex-1">Auto-Indent All ({formattableCount})</span>
+                                </ContextMenuItem>
+                            </ContextMenuSubContent>
+                        </ContextMenuSub>
+                    ) : null;
+                })()}
                 {/* The top-level "New file here…" /
 "New subfolder here…" rows moved INTO the
 Create ▸ submenu below ("New file here…" was
@@ -7870,7 +8038,7 @@ inside folders. */}
                             }
                         }}
                         className={cn(
-                            "w-full flex items-center gap-1.5 pl-2 pr-1 py-1 text-xs hover:bg-accent/40 transition-colors group cursor-pointer",
+                            "w-full flex items-center gap-1.5 pl-2 pr-1 py-1 text-xs hover:bg-accent/40 group cursor-pointer",
                             isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                             inMultiSelect && "ring-1 ring-inset ring-sky-500/70 bg-sky-500/10"
                         )}
@@ -8126,7 +8294,7 @@ inside folders. */}
                                 }}
                                 title={`Click to expand/collapse. Drag files from your computer and drop here to import them into "${folder.name}" — drag a file OR a subfolder from another folder here to MOVE it.`}
                                 className={cn(
-                                    "w-full flex items-center gap-1 pl-2 py-1 text-xs hover:bg-accent/40 transition-colors group cursor-pointer",
+                                    "w-full flex items-center gap-1 pl-2 py-1 text-xs hover:bg-accent/40 group cursor-pointer",
                                     isSelectedFolder && "bg-accent/20",
                                     dragOverFolder === folder.slug && "ring-2 ring-emerald-500 ring-inset bg-emerald-500/5"
                                 )}
@@ -8385,10 +8553,12 @@ inside folders. */}
                     appearanceIcon(subAppearance?.icon, FOLDER_ICON_CHOICES) ?? Folder;
                 const subIconColor = appearanceIconColor(subAppearance);
                 const subTextColor = appearanceTextColor(subAppearance);
-                const directFiles = row.folderFiles.filter((f) => f.dir === dirPath);
-                const descendantCount = row.folderFiles.filter(
-                    (f) => (f.dir ?? "").startsWith(dirPath + "/")
-                ).length;
+                // Precomputed per-row stats  — the rows memo already
+                // derived these at flatten time; the renderer no longer re-runs
+                // O(folderFiles) passes per mounted row per render (scroll lag).
+                const directCount = row.directCount ?? 0;
+                const descendantCount = row.descendantCount ?? 0;
+                const subtreeBytes = row.subtreeBytes ?? 0;
                 return (
                     <ContextMenu>
                         <ContextMenuTrigger asChild>
@@ -8488,11 +8658,11 @@ inside folders. */}
                                     }
                                 }}
                                 className={cn(
-                                    "w-full flex items-center gap-1.5 py-1 text-xs font-medium hover:bg-accent/40 transition-colors cursor-pointer select-none text-foreground/90",
+                                    "w-full flex items-center gap-1.5 py-1 text-xs font-medium hover:bg-accent/40 cursor-pointer select-none text-foreground/90",
                                     treeRowFolderPadClass(depth),
                                     dragOverFolder === folderKey && "ring-2 ring-emerald-500 ring-inset bg-emerald-500/5"
                                 )}
-                                title={`${folder.name}/${dirPath} — ${directFiles.length + descendantCount} file${directFiles.length + descendantCount === 1 ? "" : "s"}. Drag files from your computer and drop here to import them into "${name}" — drag a file from another folder here to MOVE it — or DRAG THIS ROW onto another folder/subfolder to move the whole subfolder.`}
+                                title={`${folder.name}/${dirPath} — ${directCount + descendantCount} file${directCount + descendantCount === 1 ? "" : "s"}. Drag files from your computer and drop here to import them into "${name}" — drag a file from another folder here to MOVE it — or DRAG THIS ROW onto another folder/subfolder to move the whole subfolder.`}
                             >
                 <span
                     className={cn(
@@ -8518,20 +8688,20 @@ inside folders. */}
                 </span>
                                 {/* count + size badges for subfolders too — count covers
                     direct + nested files, size totals the whole
-                    subtree. */}
+                    subtree (both precomputed in the rows memo). */}
                                 <span className="ml-auto shrink-0 flex items-center gap-1 pr-1.5">
                   <TreeBadge
                       variant="count"
-                      title={`${directFiles.length + descendantCount} file${directFiles.length + descendantCount === 1 ? "" : "s"} inside ${folder.name}/${dirPath}`}
+                      title={`${directCount + descendantCount} file${directCount + descendantCount === 1 ? "" : "s"} inside ${folder.name}/${dirPath}`}
                   >
-                    {directFiles.length + descendantCount}
+                    {directCount + descendantCount}
                   </TreeBadge>
                                     {showFolderSize && (
                                         <TreeBadge
                                             variant="size"
-                                            title={`${subtreeSize(row.folderFiles, dirPath).toLocaleString()} bytes inside ${folder.name}/${dirPath}`}
+                                            title={`${subtreeBytes.toLocaleString()} bytes inside ${folder.name}/${dirPath}`}
                                         >
-                                            {formatSize(subtreeSize(row.folderFiles, dirPath))}
+                                            {formatSize(subtreeBytes)}
                                         </TreeBadge>
                                     )}
                 </span>
@@ -8545,7 +8715,9 @@ inside folders. */}
                             folderName: folder.name,
                             sub: dirPath,
                             label: `${folder.name}/${dirPath}`,
-                            scopedFiles: row.folderFiles.filter(
+                            // the precomputed scoped list from the rows memo
+                            // (direct + nested files for THIS subfolder).
+                            scopedFiles: row.scopedFiles ?? row.folderFiles.filter(
                                 (f) => (f.dir ?? "") === dirPath || (f.dir ?? "").startsWith(dirPath + "/")
                             ),
                             isRootFolder: false,
@@ -8661,7 +8833,7 @@ inside folders. */}
                                     e.dataTransfer.effectAllowed = "move";
                                 }}
                                 className={cn(
-                                    "w-full flex items-center gap-1.5 py-1 text-xs hover:bg-accent/40 transition-colors group cursor-pointer",
+                                    "w-full flex items-center gap-1.5 py-1 text-xs hover:bg-accent/40 group cursor-pointer",
                                     // depth-aware indent — files inside nested folders
                                     // shift right by their folder depth (root files keep
                                     // pl-7).
@@ -9167,7 +9339,62 @@ flex-1 — no percentages anywhere. */}
                             ))}
                         </div>
                     )}
-                    {!loading && folders.length === 0 && !error && (
+                    {/* "start unloaded": the launch lists NO
+                        project — this landing state replaces the tree
+                        until the user loads one (the footer reads "No
+                        project" in the meantime). */}
+                    {noProjectLoaded && !loading && !error && folders.length === 0 && (
+                        <div className="px-3 py-6 text-xs text-muted-foreground space-y-3 text-center" data-testid="no-project-state">
+                            <FolderTreeIcon className="size-5 mx-auto text-muted-foreground/60"/>
+                            <p className="font-medium text-foreground/80">No project open</p>
+                            <p className="leading-relaxed">
+                                Praxis starts unloaded — open a project to browse its files.
+                            </p>
+                            <div className="flex flex-col items-center gap-1.5 pt-1">
+                                {onOpenDefaultProject && (
+                                    <Button
+                                        size="sm"
+                                        className="h-7 gap-1.5 text-[11px]"
+                                        onClick={onOpenDefaultProject}
+                                        title="Load the default python_scripts/ project (the sample workspace)"
+                                    >
+                                        <FolderTreeIcon className="size-3"/>
+                                        Open the default project
+                                    </Button>
+                                )}
+                                {onOpenFolderPicker && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7 gap-1.5 text-[11px]"
+                                        onClick={onOpenFolderPicker}
+                                        title="Browse the filesystem for a project folder (File → Open project → Browse…)"
+                                    >
+                                        <FolderOpen className="size-3"/>
+                                        Browse for a project…
+                                    </Button>
+                                )}
+                                {onUploadZip && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 gap-1.5 text-[11px]"
+                                        onClick={onUploadZip}
+                                        disabled={uploadingZip}
+                                        title="Upload a .zip archive — extracts into a new project directory"
+                                    >
+                                        {uploadingZip ? <Loader2 className="size-3 animate-spin"/> :
+                                            <Upload className="size-3"/>}
+                                        Upload ZIP as project
+                                    </Button>
+                                )}
+                            </div>
+                            <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
+                                File → Open project lists every registered project too.
+                            </p>
+                        </div>
+                    )}
+                    {!loading && !noProjectLoaded && folders.length === 0 && !error && (
                         <div className="px-3 py-4 text-xs text-muted-foreground text-center space-y-2">
                             <p>
                                 {activeProject ? (
@@ -9233,7 +9460,7 @@ flex-1 — no percentages anywhere. */}
                             <button
                                 type="button"
                                 onClick={() => setRecentCollapsed((v) => !v)}
-                                className="w-full flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-accent/40 transition-colors"
+                                className="w-full flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:bg-accent/40"
                                 title={recentCollapsed ? "Expand Recent section" : "Collapse Recent section"}
                                 aria-expanded={!recentCollapsed}
                             >
@@ -9300,7 +9527,7 @@ flex-1 — no percentages anywhere. */}
                                                             }
                                                         }}
                                                         className={cn(
-                                                            "w-full flex items-center gap-1.5 pl-6 py-1 text-xs hover:bg-accent/40 transition-colors cursor-pointer",
+                                                            "w-full flex items-center gap-1.5 pl-6 py-1 text-xs hover:bg-accent/40 cursor-pointer",
                                                             isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                                                         )}
                                                         title={`${r.file.name} — ${r.folderName}`}

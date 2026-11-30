@@ -2208,7 +2208,7 @@ function ToolResult({
                     </p>
                 ) : (
                     <ul className="divide-y rounded-md border max-h-64 overflow-auto">
-                        {visible.map(({d, sev}, i) => {
+                        {visible.map(({d}, i) => {
                             const key = `typecheck-${d.line}-${d.col}`;
                             const fixing = fixingKey === key;
                             // Annotate / Cast availability is computed from the file

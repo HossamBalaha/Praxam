@@ -80,6 +80,54 @@ export function centeredTextareaScrollTop(
     return Math.max(0, 16 + lineNumber * lineHeightPx - clientHeight / 2);
 }
 
+/**
+ * The comment-continuation prefix for an Enter press inside a LINE
+ * comment ("if i clicked after compute, the next line should be
+ * commented too, following the indentation"):
+ *
+ * - `null`   — the line (up to the caret) is NOT a line comment (or is
+ *   a CELL MARKER — Jupyter `# %%` / MATLAB `%%` open code, not
+ *   comments): the caller applies its normal Enter auto-indent.
+ * - `""`     — an EMPTY comment line (token + whitespace only): pressing
+ *   Enter EXITS the comment run (plain indent), the standard escape
+ *   hatch so a stray `# ` can always be dropped (VS Code parity).
+ * - `"# "`   — the prefix to append after the new line's indent so the
+ *   comment run continues at the same depth.
+ *
+ * The separator style is preserved: a `# comment` line continues with
+ * `# ` while a `#comment` line continues with `#`. Word-like tokens
+ * (`REM`) require whitespace after the token so `REMOTE` never matches.
+ */
+export function commentContinuationPrefix(
+    lineText: string,
+    token: string
+): string | null {
+    if (!token) return null;
+    const tok = token.trimEnd();
+    if (!tok) return null;
+    const trimmed = lineText.trimStart();
+    if (!trimmed.startsWith(tok)) return null;
+    const rest = trimmed.slice(tok.length);
+    // Word-like tokens (batch REM) need a delimiter after them.
+    if (/^[A-Za-z]+$/.test(tok) && rest.length > 0 && !/^\s/.test(rest)) {
+        return null;
+    }
+    /* Cell markers open CODE blocks, not comment runs — Enter must
+     * apply the normal auto-indent instead of continuing them:
+     * Jupyter `# %%` / `#%%` / `# %% [markdown]` (the # family) and
+     * MATLAB `%%` sections (the % family, where the second % is the
+     * rest's first char). Pinned by both continuation test suites. */
+    const restTrim = rest.trimStart();
+    if (tok === "#" && restTrim.startsWith("%%")) return null;
+    if (tok === "%" && restTrim.startsWith("%")) return null;
+    // Empty comment line → exit the run.
+    if (rest.trim().length === 0) return "";
+    // Tokens that demand a separator ("REM ") keep it verbatim.
+    if (token.endsWith(" ")) return token;
+    // Preserve the author's separator style.
+    return tok + (/^\s/.test(rest) ? " " : "");
+}
+
 /** Toggle `#` comments across the selected lines: when every
  *  meaningful line is already commented they are uncommented,
  *  otherwise each non-blank line is commented at its indent. Blank

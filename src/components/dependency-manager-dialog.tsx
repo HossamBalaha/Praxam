@@ -6,15 +6,19 @@ import {Dialog, DialogDescription, DialogHeader, DialogTitle,} from "@/component
 import {ResizableDialogContent} from "@/components/ui/resizable-dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import {Badge} from "@/components/ui/badge";
 import {
     ArrowLeftRight,
     ArrowUpCircle,
+    CheckCircle2,
     Info as InfoIcon,
     Loader2,
     Package,
     Pin,
     RefreshCw,
+    RotateCcw,
     Search,
+    Terminal,
     Trash2,
     TriangleAlert,
 } from "lucide-react";
@@ -82,6 +86,7 @@ export function DependencyManagerDialog({
                                             onOpenChange,
                                             interpreter,
                                             folderSlug,
+                                            onApplyInterpreter,
                                         }: {
     open: boolean;
     onOpenChange: (v: boolean) => void;
@@ -92,6 +97,10 @@ export function DependencyManagerDialog({
      * with every request so the package list ALWAYS reflects the env
      * the user picked — not the server's auto-detected default. */
     interpreter?: string;
+    /** — persists a new env as the app-wide CURRENT WORKING
+     * environment (the same handler the footer pill's auto-pin uses:
+     * Settings → Python → pythonInterpreter). */
+    onApplyInterpreter?: (path: string) => void;
 }) {
     const {toast} = useToast();
     const [packages, setPackages] = React.useState<PipPackage[] | null>(null);
@@ -126,14 +135,67 @@ export function DependencyManagerDialog({
     /** Active view: the Packages list or the Environment Sync tab. */
     const [view, setView] = React.useState<"packages" | "sync">("packages");
 
+    // ── environment switcher state ──────────────────────
+    /** One discovered environment from /api/envs. */
+    const [envs, setEnvs] = React.useState<Array<{
+        path: string;
+        label?: string;
+        source?: string;
+        version?: string;
+        hasScientificStack?: boolean;
+    }> | null>(null);
+    /** The env chosen IN THIS DIALOG (null = follow the configured
+     * working env). Switching re-lists instantly but changes NOTHING
+     * app-wide — only "Make Current Working Env" persists. */
+    const [envChoice, setEnvChoice] = React.useState<string | null>(null);
+    /** The env every request uses: the local choice, else the
+     * configured working env. */
+    const effectiveInterpreter = envChoice ?? interpreter;
+
+    // Discover the machine's environments whenever the dialog opens
+    // (the picker's option list; failure keeps the configured env only).
+    React.useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        setEnvs(null);
+        void (async () => {
+            try {
+                const res = await fetch("/api/envs", {cache: "no-store"});
+                const data = (await res.json()) as {envs?: unknown};
+                if (cancelled || !Array.isArray(data.envs)) return;
+                setEnvs(
+                    (data.envs as Array<{path?: unknown; label?: unknown; source?: unknown; version?: unknown; hasScientificStack?: unknown}>)
+                        .filter((e) => e && typeof e.path === "string")
+                        .map((e) => ({
+                            path: e.path as string,
+                            label: typeof e.label === "string" ? e.label : undefined,
+                            source: typeof e.source === "string" ? e.source : undefined,
+                            version: typeof e.version === "string" ? e.version : undefined,
+                            hasScientificStack: e.hasScientificStack === true,
+                        }))
+                );
+            } catch {
+                /* keep null — the select falls back to the configured env */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open]);
+
+    // Reset the local choice whenever the dialog fully closes so the
+    // next open follows the (possibly changed) working env again.
+    React.useEffect(() => {
+        if (!open) setEnvChoice(null);
+    }, [open]);
+
     const load = React.useCallback(async () => {
         setPackages(null);
         setListError(null);
         try {
             // ?interpreter= pins the listing to the environment selected in
-            // the Settings dialog
-            // a different env than the one chosen in the config).
-            const qs = interpreter ? `?interpreter=${encodeURIComponent(interpreter)}` : "";
+            // the dialog (the local choice, else the Settings one).
+            const qs = effectiveInterpreter ? `?interpreter=${encodeURIComponent(effectiveInterpreter)}` : "";
             const res = await fetch(`/api/pip-list${qs}`, {cache: "no-store"});
             const data = (await res.json()) as
                 | {
@@ -183,13 +245,14 @@ export function DependencyManagerDialog({
             setListError("Network error while listing packages.");
             setPackages([]);
         }
-    }, [interpreter]);
+    }, [effectiveInterpreter]);
 
-    // Load whenever the dialog opens (or Refresh is clicked).
+    // Load whenever the dialog opens (or Refresh is clicked, or the
+    // environment select switches).
     React.useEffect(() => {
         if (!open) return;
         void load();
-    }, [open, refreshNonce, load, interpreter]);
+    }, [open, refreshNonce, load]);
 
     const filtered = React.useMemo(() => {
         if (!packages) return null;
@@ -213,7 +276,7 @@ export function DependencyManagerDialog({
                 const res = await fetch("/api/pip-list", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({action, package: pkg, packages, interpreter, version}),
+                    body: JSON.stringify({action, package: pkg, packages, interpreter: effectiveInterpreter, version}),
                 });
                 const data = (await res.json()) as {
                     ok?: boolean;
@@ -356,7 +419,7 @@ export function DependencyManagerDialog({
                 setBusy(null);
             }
         },
-        [load, toast, interpreter]
+        [load, toast, effectiveInterpreter]
     );
 
     const outdatedCount = outdated?.size ?? 0;
@@ -370,7 +433,15 @@ export function DependencyManagerDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <ResizableDialogContent id="dependency-manager" defaultW={940} defaultH={660} className="flex flex-col">
+            {/* round 3 spacing pass: the dialog's vertical rhythm
+                tightened to ~60% of the old one (p-6 → p-4, gap-4 →
+                gap-2.5) and the Packages toolbar gets real breathing
+                room under the Environment band (pt-2.5) — the user's
+                report: "the Environment part has no margin between it
+                and the filter packages; and other vertical margins are
+                too much? make them more reasonable? 60%?" */}
+            <ResizableDialogContent id="dependency-manager" defaultW={940} defaultH={660}
+                                     className="flex flex-col gap-2.5 p-4">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Package className="size-5"/>
@@ -435,10 +506,90 @@ export function DependencyManagerDialog({
                     )}
                 </div>
 
+                {/* ── Environment row  ──────────────────────────
+            List a DIFFERENT environment without leaving the dialog
+            (the choice is local — every request below re-lists it
+            instantly); "Make Current Working Env" persists it
+            app-wide through the same handler the footer pill uses.
+            The band keeps its bottom border but gains pb-2.5 so the
+            Packages toolbar below never sits flush against it. */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0 border-b bg-muted/20 px-3 py-2 pb-2.5">
+                    <Terminal className="size-3.5 text-muted-foreground shrink-0" aria-hidden/>
+                    <label htmlFor="dep-manager-env" className="text-xs font-medium">Environment</label>
+                    <select
+                        id="dep-manager-env"
+                        value={effectiveInterpreter ?? ""}
+                        onChange={(e) => {
+                            const v = e.target.value;
+                            setEnvChoice(v === interpreter ? null : v);
+                        }}
+                        aria-label="Environment whose packages are listed"
+                        className="h-7 min-w-56 flex-1 max-w-[60%] truncate rounded-md border border-input bg-background px-2 text-xs font-mono"
+                        title="The environment whose packages are listed — switching re-lists instantly; only “Make Current Working Env” persists the choice"
+                    >
+                        {envs === null && (
+                            <option value={effectiveInterpreter ?? ""}>discovering environments…</option>
+                        )}
+                        {!interpreter && (
+                            <option value="">auto-detected environment</option>
+                        )}
+                        {/* The configured working env — always selectable, even
+                            when discovery missed it. */}
+                        {interpreter && !(envs ?? []).some((e) => e.path === interpreter) && (
+                            <option value={interpreter}>{interpreter} — working env</option>
+                        )}
+                        {(envs ?? []).map((e) => (
+                            <option key={e.path} value={e.path}>
+                                {e.path}{e.version ? ` — ${e.version}` : ""}
+                                {e.hasScientificStack ? " · sci-stack" : ""}
+                                {e.source ? ` (${e.source})` : ""}
+                            </option>
+                        ))}
+                    </select>
+                    {envChoice == null ? (
+                        <Badge
+                            variant="outline"
+                            className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                            title="This is the env configured in Settings → Python (pythonInterpreter) — every run and listing uses it"
+                        >
+                            <CheckCircle2 className="size-3"/> Current working env
+                        </Badge>
+                    ) : (
+                        <>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 gap-1.5 text-xs"
+                                onClick={() => setEnvChoice(null)}
+                                title="Back to the env configured in Settings → Python"
+                            >
+                                <RotateCcw className="size-3"/> Reset to working env
+                            </Button>
+                            {onApplyInterpreter && (
+                                <Button
+                                    size="sm"
+                                    className="h-7 gap-1.5 text-xs"
+                                    onClick={() => {
+                                        onApplyInterpreter(envChoice);
+                                        toast({
+                                            title: "Current working environment set",
+                                            description: `${envChoice} — every run, listing and install now uses it (Settings → Python).`,
+                                        });
+                                        setEnvChoice(null);
+                                    }}
+                                    title="Persist this env app-wide (Settings → Python → pythonInterpreter) — runs, package installs and the footer pill all follow it"
+                                >
+                                    <Pin className="size-3"/> Make Current Working Env
+                                </Button>
+                            )}
+                        </>
+                    )}
+                </div>
+
                 {view === "sync" ? (
                     <div className="flex-1 min-h-0 overflow-y-auto">
                         {folderSlug ? (
-                            <EnvSyncTab folderSlug={folderSlug} folderName={folderSlug} interpreter={interpreter}/>
+                            <EnvSyncTab folderSlug={folderSlug} folderName={folderSlug} interpreter={effectiveInterpreter}/>
                         ) : (
                             <p className="text-[11px] text-muted-foreground py-6 text-center">
                                 Open a folder first — Environment Sync compares the active project&apos;s declared
@@ -447,7 +598,7 @@ export function DependencyManagerDialog({
                         )}
                     </div>
                 ) : (
-                    <>
+                    <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pt-2.5 pr-0.5">
 
                         {/* Toolbar: search + outdated check + pin */}
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -678,8 +829,9 @@ export function DependencyManagerDialog({
                         {/* Manifests state — which manifest(s) the ACTIVE project
             declares its dependencies in (requirements.txt / pyproject
             [project] / optional groups / [tool.uv]) + their declared
-            entries, each badged with the manifest it came from. */}
-                        <div className="shrink-0 rounded-md border px-2.5 py-2">
+            entries, each badged with the manifest it came from.
+            (round 3: py-2 → py-1.5 — the ~60% rhythm.) */}
+                        <div className="shrink-0 rounded-md border px-2.5 py-1.5">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                 <p className="text-[10px] font-medium text-muted-foreground">Detected manifests</p>
                                 <span
@@ -782,7 +934,7 @@ export function DependencyManagerDialog({
                                 </>
                             ) : null}
                         </div>
-                    </>
+                    </div>
                 )}
             </ResizableDialogContent>
         </Dialog>

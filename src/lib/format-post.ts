@@ -174,7 +174,6 @@ function addTernaryParentheses(line: string): string {
     let i = 0;
     const n = line.length;
     let quote: string | null = null;
-    let depth = 0;
     while (i < n) {
         const ch = line[i];
         if (quote) {
@@ -195,13 +194,11 @@ function addTernaryParentheses(line: string): string {
             continue;
         }
         if (ch === "(" || ch === "[" || ch === "{") {
-            depth++;
             out += ch;
             i++;
             continue;
         }
         if (ch === ")" || ch === "]" || ch === "}") {
-            depth--;
             out += ch;
             i++;
             continue;

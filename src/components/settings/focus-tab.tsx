@@ -79,7 +79,6 @@ export function FocusTabSection({
                                     ambient,
                                     ambientGroups,
                                     toggleAmbient = toggleAmbientFn,
-                                    setAmbientMaster: setMaster = setAmbientMaster,
                                     toast,
                                 }: {
     focusDraft: FocusSettings;

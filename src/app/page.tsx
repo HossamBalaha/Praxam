@@ -43,13 +43,14 @@ import {clearSnapshotHash, decodeSnapshotHash, type SnapshotFile, snapshotUrl} f
 // the client-safe DataFileInfo mirror — the shape /api/folders lists
 // per data file (nested entries carry dir/path/slug).
 import type {DataFileInfo} from "@/lib/data-file-types";
-import {getExtensionState, setDocumentProvider, startEnabled, subscribeExtensions} from "@/lib/extensions-registry";
+import {setDocumentProvider, startEnabled} from "@/lib/extensions-registry";
 import {
     Activity,
     Bookmark,
     BookmarkPlus,
     BookOpen,
     Braces,
+    Gauge,
     Bug,
     CaseSensitive,
     ChartLine,
@@ -166,8 +167,9 @@ import {formatAnySource} from "@/lib/format-any";
 import {capabilitiesForKind} from "@/lib/file-capabilities";
 // diff-view save-through + slug recovery (the save-from-diff 400 fix).
 import {deslugifyClient, saveDiffFileWrite} from "@/lib/diff-file-save";
-// symbol-path breadcrumbs above the editor (module > class > function).
-import {BreadcrumbsBar} from "@/components/breadcrumbs-bar";
+// record-stream parsing for .jsonl / .ndjson sources (both layouts —
+// one record per line AND pretty-printed multi-line records).
+import {parseJsonOrRecords} from "@/lib/json-records";
 // VS Code-style Ctrl+Tab switcher overlay + its key state machine.
 import {TabSwitcherOverlay, useTabSwitcherKeys} from "@/components/tab-switcher-overlay";
 // console variable → grid viewer host (claims PRAXIS_OPEN_VARIABLE_GRID).
@@ -176,7 +178,6 @@ import {VariableGridDialogHost} from "@/components/variable-grid-dialog";
 import {TemplatePickerDialog} from "@/components/template-picker-dialog";
 import {templateById} from "@/lib/templates-manifest";
 import {renderTemplate} from "@/lib/code-templates";
-import type {PythonSymbol} from "@/lib/python-symbols";
 // the persistent cross-run figure gallery (Plots tab).
 import {type PlotEntry, PlotsPanel} from "@/components/plots-panel";
 import {trackRecentScript} from "@/components/search-dialog";
@@ -206,11 +207,11 @@ import {noteRender, noteSseBytes} from "@/lib/perf-metrics";
 // Perf HUD (Settings → Advanced) + the offline indicator + the test
 // watch badge — all footer-level status surfaces.
 import {PerfHud} from "@/components/perf-hud";
-import {OfflineIndicator} from "@/components/offline-indicator";
-import {TestStatusBadge} from "@/components/test-status-badge";
-// The status-bar interpreter pill (Environment Sync): shows the active
-// Python + the folder's pinned state, and auto-applies the pin once.
-import {EnvInterpreterPill} from "@/components/env-interpreter-pill";
+// the status bar / Footer lives in its own component file
+// (status-footer.tsx) — the live chips subscribe to external stores so
+// caret moves never re-render the page. The interpreter pill, git
+// branch picker, offline indicator and test badge ride along with it.
+import {Footer} from "@/components/status-footer";
 // Offline write queue — saves made offline replay in order on reconnect.
 import {queueOfflineWrite} from "@/lib/offline-store";
 // The side-by-side diff surface ("open in editor" for any diff).
@@ -226,6 +227,9 @@ import {
     withSplitWidths,
     type WorkspaceSession,
 } from "@/lib/workspace-session";
+// The dedicated EDITOR-TAB session store (final — its own key;
+// see lib/tab-session.ts for why it no longer shares the layout key).
+import {readTabSession, writeTabSession} from "@/lib/tab-session";
 // Project-path resolution for the AI chat's clickable path:line citations
 // (praxis:open-file-line) — matches a "folder/file.py" reference against
 // the live folder tree and returns the (folderSlug, fileSlug) addressing
@@ -244,10 +248,17 @@ import {RunConfigPopover} from "@/components/run-config-popover";
 import {CapturePicker} from "@/components/capture-picker";
 import {SchedulerDialog} from "@/components/scheduler-dialog";
 import {RunQueueDialog} from "@/components/run-queue-dialog";
+import {LineProfilePanel, type LineProfileMode, type LineProfileResult, type LineProfileRun,} from "@/components/line-profile-panel";
 import {ShortcutTrainer} from "@/components/shortcut-trainer";
 import type {ToolPreload} from "@/lib/toolbox-preload";
 import {SqliteWorkbench} from "@/components/sqlite-workbench";
 import {ChartPreview} from "@/components/chart-preview";
+// the visual undo TIMELINE modal (Edit ▸ Undo History…).
+import {UndoHistoryDialog} from "@/components/UndoHistoryDialog";
+// the Win+V-style clipboard history (Edit ▸ Clipboard History…).
+import {ClipboardHistoryDialog} from "@/components/ClipboardHistoryDialog";
+// the clipboard history capture hooks (copy event + writeText wrap).
+import {InitClipboardHistory} from "@/lib/ClipboardHistory";
 import {TransformPipeline} from "@/components/transform-pipeline";
 import {SnippetManager} from "@/components/snippet-manager";
 import {JumpList} from "@/components/jump-list";
@@ -266,7 +277,7 @@ import {getAiContextFile, getRunEntryPoint,} from "@/lib/workspace-files";
 // file's content starts at the CLICK (before the state updates), so
 // the transfer overlaps with React's render instead of following it.
 import {codeUrlFor, fileUrlFor, invalidatePrefetchedFile, prefetchFileContent, takePrefetched} from "@/lib/prefetch";
-import {loadSchedules, nextDueAt, saveSchedules, type Schedule,} from "@/lib/scheduler";
+import {computeTickPlan, loadSchedules, saveSchedules, type Schedule,} from "@/lib/scheduler";
 import type {RunConfig} from "@/lib/run-configs";
 import {useKeyboardShortcuts} from "@/hooks/use-keyboard-shortcuts";
 import {usePwaInstall} from "@/hooks/use-pwa-install";
@@ -277,11 +288,26 @@ import {
     formatRequestSettings,
     getActiveChatProvider,
     getNamingStyles,
+    isExportSectionEnabled,
     loadSettings,
     mergeProjectSettings,
     saveSettings,
     type Settings,
 } from "@/lib/settings";
+// "export EVERYTHING at once" — the single collector + per-format
+// renderers that bundle EVERY bottom-panel tab (notes, TODOs, tasks,
+// variables, async, replay, tutor, profile) into each report export.
+import {
+    buildFullExportHtmlExtra,
+    buildFullExportLatexExtra,
+    buildFullExportMarkdownExtra,
+    buildFullExportRstExtra,
+    buildFullExportTextExtra,
+    collectFullExportSections,
+    describeFullExport,
+    fullExportSectionsToJson,
+    type FullExportCollectResult,
+} from "@/lib/full-export";
 // the app-wide interface-theme registry (Light / Dark + the extended
 // families) — applies data-theme + resolves the next-themes family.
 import {applyUiTheme} from "@/lib/ui-themes";
@@ -399,7 +425,6 @@ const AmbientMixerDialog = dynamic(() => import("@/components/ambient-mixer-dial
 // "Compress to ZIP…" items AND the navbar's Tools ▸ Export compress
 // items, through the praxis:compress window event.
 const CompressDialog = dynamic(() => import("@/components/compress-dialog").then((m) => m.CompressDialog), {ssr: false});
-const GitBranchPicker = dynamic(() => import("@/components/git-branch-picker").then((m) => m.GitBranchPicker), {ssr: false});
 // the persistent Python console (Console mode).
 const ConsolePanel = dynamic(() => import("@/components/console-panel").then((m) => m.ConsolePanel), {ssr: false});
 const AiTestPreviewDialog = dynamic(() => import("@/components/ai-test-preview-dialog").then((m) => m.AiTestPreviewDialog), {ssr: false});
@@ -410,7 +435,6 @@ const DocstringStudio = dynamic(() => import("@/components/docstring-studio").th
 const RefactorPalette = dynamic(() => import("@/components/refactor-palette").then((m) => m.RefactorPalette), {ssr: false});
 const VariableExplorer = dynamic(() => import("@/components/variable-explorer").then((m) => m.VariableExplorer), {ssr: false});
 const AsyncTaskPanel = dynamic(() => import("@/components/async-tasks-panel").then((m) => m.AsyncTaskPanel), {ssr: false});
-const HypothesisWorkbench = dynamic(() => import("@/components/hypothesis-workbench").then((m) => m.HypothesisWorkbench), {ssr: false});
 const TutorView = dynamic(() => import("@/components/tutor-view").then((m) => m.TutorView), {ssr: false});
 const TimeTravelDebugger = dynamic(() => import("@/components/time-travel-debugger").then((m) => m.TimeTravelDebugger), {ssr: false});
 const CollabSession = dynamic(() => import("@/components/collab-session").then((m) => m.CollabSession), {ssr: false});
@@ -521,11 +545,13 @@ interface BatchResult {
 }
 
 const LAST_SEL_KEY = `${STORAGE_PREFIX}.last-selection`;
-// session-restore key, hoisted to module scope so the
-// file-selection guard effect (declared long before the restore
-// effect) can read the persisted Close-all state without a TDZ on a
-// component-scope const.
-const SESSION_KEY = `${STORAGE_PREFIX}.session`;
+// final: the EDITOR-TAB session moved to its OWN key
+// (lib/tab-session.ts — "<prefix>.session.tabs"). It used to share the
+// "praxis.session" key with the workspace LAYOUT snapshot
+// (workspace-session.ts); the two shapes clobbered each other on every
+// save, so which one "restored" depended on which wrote last. The tab
+// document is now read/written ONLY through readTabSession /
+// writeTabSession (which also migrate a legacy tab document once).
 
 // menu-bar event nonces use a monotonic counter instead
 // of Date.now. FolderTree deduplicates the cross-instance echo via
@@ -570,16 +596,22 @@ function downloadBlob(blob: Blob, filename: string): void {
 function formatExportSource(fileName: string, source: string): string {
     const lower = fileName.toLowerCase();
     if (lower.endsWith(".jsonl") || lower.endsWith(".ndjson")) {
-        const lines = source.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
-        if (lines.length === 0) return source;
-        const records: unknown[] = [];
-        for (const line of lines) {
-            try {
-                records.push(JSON.parse(line));
-            } catch {
-                return source; // not valid JSONL — keep the raw bytes
-            }
-        }
+        // real-world .jsonl exports are often PRETTY-PRINTED
+        // (multi-line records — e.g. the sample project's Records.jsonl),
+        // so the parse goes through the shared record-stream scanner
+        // instead of assuming one record per line. Any layout the
+        // scanner cannot consume keeps the raw bytes.
+        const parsed = parseJsonOrRecords(source);
+        // Any successful parse exports as records: a whole-document value
+        // (one record), line-delimited NDJSON, or a pretty-printed record
+        // stream. A parse failure keeps the raw bytes.
+        const records =
+            parsed.kind === "error"
+                ? null
+                : parsed.kind === "document"
+                    ? [parsed.value]
+                    : parsed.value;
+        if (!records || records.length === 0) return source;
         const renderValue = (v: unknown): string => {
             if (v === null) return "null";
             if (typeof v === "string") return v;
@@ -969,6 +1001,13 @@ Rapid clicking coalesces into one tree update too. */
     const [batchOpen, setBatchOpen] = React.useState(false);
     const [batchRunning, setBatchRunning] = React.useState(false);
     const [batchResults, setBatchResults] = React.useState<BatchResult[] | null>(null);
+    // Batch progress — fed by the /api/run-all SSE stream: `start` carries
+    // the TOTAL runnable-file count, `file-start` the file currently
+    // running + its 0-based index. Together they drive the Run All
+    // progress bar (the dialog used to show only a spinner until
+    // the whole batch finished).
+    const [batchTotal, setBatchTotal] = React.useState<number>(0);
+    const [batchCurrent, setBatchCurrent] = React.useState<{index: number; file: string} | null>(null);
     const batchRunningRef = React.useRef(false);
     React.useEffect(() => {
         batchRunningRef.current = batchRunning;
@@ -1015,6 +1054,14 @@ Rapid clicking coalesces into one tree update too. */
     // (localStorage) settings to produce the effective `settings` state.
     // Re-fetched on mount and after every project switch.
     const [projectOverrides, setProjectOverrides] = React.useState<Partial<Settings>>({});
+    /* REF mirror of projectOverrides — settings listeners merge the FRESH
+     * override set even when a broadcast lands between a state write and
+     * the re-render (a STATE closure carried the previous .praxis/
+     * settings.json values and reverted just-saved toggles — the "toggle
+     * does nothing until the file is re-opened" bug). Writers that need
+     * immediate visibility update the ref directly. */
+    const projectOverridesRef = React.useRef<Partial<Settings>>({});
+    projectOverridesRef.current = projectOverrides;
 
     // --- Explorer + run state ---
     const [favorites, setFavorites] = React.useState<Set<string>>(new Set());
@@ -1038,11 +1085,35 @@ Rapid clicking coalesces into one tree update too. */
     const [extensionsOpen, setExtensionsOpen] = React.useState(false);
     const [openFromUrlOpen, setOpenFromUrlOpen] = React.useState(false);
     const [multiPythonOpen, setMultiPythonOpen] = React.useState(false);
-    const [duckdbTarget, setDuckdbTarget] = React.useState<{ fileSlug: string; fileName: string } | null>(null);
+    const [duckdbTarget, setDuckdbTarget] = React.useState<{ folderSlug?: string; fileSlug: string; fileName: string } | null>(null);
+    // ── Line & Memory Profile output dialog : the profiler's
+    // persistent output surface — opens the INSTANT the command fires
+    // (phase "running" + skeletons) and fills with the tables when the
+    // run lands. Replaces the old silent-fetch + two ephemeral toasts.
+    // round 2 — the Line & Memory Profile lives in a PERSISTENT
+    // bottom-panel tab now (like Replay/Tutor): every run accumulates in
+    // this session history (newest first, 20 kept) instead of starting
+    // from scratch, and the Run menu opens the tab automatically.
+    const [lineProfileRuns, setLineProfileRuns] = React.useState<LineProfileRun[]>([]);
+    const [lineProfileSelectedId, setLineProfileSelectedId] = React.useState<string | null>(null);
+    // ── "export EVERYTHING": the LAST recorded traces of the two
+    // run-mode surfaces, lifted here through the components'
+    // onTraceRecorded props so the Tools ▸ Export family can bundle the
+    // Replay and Tutor sections WITHOUT re-running the script. Kept in
+    // REFS (not state) — the export reads the current value on demand;
+    // re-rendering the whole page on every record would be pure cost.
+    const lastReplayTraceRef = React.useRef<Parameters<NonNullable<React.ComponentProps<typeof TimeTravelDebugger>["onTraceRecorded"]>>[0] | null>(null);
+    const lastTutorTraceRef = React.useRef<Parameters<NonNullable<React.ComponentProps<typeof TutorView>["onTraceRecorded"]>>[0] | null>(null);
+    const handleReplayTraceRecorded = React.useCallback((trace: NonNullable<React.ComponentProps<typeof TimeTravelDebugger>["onTraceRecorded"]> extends (t: infer T) => void ? T : never) => {
+        lastReplayTraceRef.current = trace;
+    }, []);
+    const handleTutorTraceRecorded = React.useCallback((trace: NonNullable<React.ComponentProps<typeof TutorView>["onTraceRecorded"]> extends (t: infer T) => void ? T : never) => {
+        lastTutorTraceRef.current = trace;
+    }, []);
     const [duckdbTargetOpen, setDuckdbTargetOpen] = React.useState(false);
     const [aiReviewOpen, setAiReviewOpen] = React.useState(false);
     const [aiReviewDiff, setAiReviewDiff] = React.useState("");
-    const [aiReviewApplying, setAiReviewApplying] = React.useState(false);
+    const [, setAiReviewApplying] = React.useState(false);
     // Agent Mode (AI ▸ Agent Mode…) — the multi-file AI edit planner.
     const [agentModeOpen, setAgentModeOpen] = React.useState(false);
     const [mergeTarget, setMergeTarget] = React.useState<{ fileName: string; content: string } | null>(null);
@@ -1130,7 +1201,7 @@ Rapid clicking coalesces into one tree update too. */
     // "background" — the dedicated Background Runs tab between
     // Output and Diagnostics (demoted parallel runs live there; Output
     // stays pure for the open file's run).
-    const [bottomTab, setBottomTab] = React.useState<"output" | "background" | "diag" | "notes" | "gitdiff" | "todo" | "tests" | "terminal" | "console" | "plots" | "tasks" | "variables" | "preview" | "replay" | "tutor" | "async">("output");
+    const [bottomTab, setBottomTab] = React.useState<"output" | "background" | "diag" | "notes" | "gitdiff" | "todo" | "tests" | "terminal" | "console" | "plots" | "tasks" | "variables" | "preview" | "replay" | "tutor" | "profile" | "async">("output");
     // The ConsolePanel persists its session id through the workspace
     // session store; the Variables and Async tabs read it whenever they
     // become active (and every 2s while active — cheap localStorage read).
@@ -1644,6 +1715,22 @@ Rapid clicking coalesces into one tree update too. */
         if (kind !== "python") return;
         if (pendingRestore.content === code.content) return;
         const t = setTimeout(() => {
+            // remaining-issues fix — the stored buffer may only
+            // feed an editor the user has NOT touched since the file
+            // opened. The workspace-session capture (the 4 s interval /
+            // beforeunload) can materialize `pendingRestore` on a LATER
+            // render — after the user has already entered edit mode,
+            // typed, and pressed Ctrl+Z. Restoring on top of that live
+            // session resurrected just-removed content ("XXX appears
+            // again"), pushed a ghost group onto the sequenced undo
+            // stack, and made the NEXT Ctrl+Z "return things from old
+            // history". The LIVE session always wins: if the editor is
+            // in edit mode (or carries a live unsaved buffer of its
+            // own), the restore stands down — the key is already marked
+            // consumed so it never retries later either.
+            const live = codeViewerRef.current?.getEditState?.();
+            if (codeViewerRef.current?.isEditMode?.()) return;
+            if (live && live.content !== null) return;
             codeViewerRef.current?.restoreEditState?.({
                 content: pendingRestore.content,
                 caret: pendingRestore.caret,
@@ -1821,6 +1908,19 @@ Rapid clicking coalesces into one tree update too. */
     const [activeProject, setActiveProject] = React.useState<string>("");
     const [uploadingZip, setUploadingZip] = React.useState(false);
 
+    /* ── "Start unloaded"  ────────────────────────────────
+     * The app launches with NO project loaded: the Explorer waits on
+     * its "No project open" state and the footer reads "No project"
+     * until the user EXPLICITLY loads one (File ▸ Open Project, the
+     * Explorer's / the welcome card's open-project buttons, a ZIP
+     * upload, a GitHub import, a snapshot link, "Reopen last session",
+     * or a ?folder=&file= / ?project=default URL deep link — all of
+     * which are deliberate acts). The flag flips the moment ANY folder
+     * listing succeeds (refreshFolders), so every load path above lands
+     * in the same state without each one remembering to set it. */
+    const [projectLoaded, setProjectLoaded] = React.useState(false);
+    const projectLoadedRef = React.useRef(false);
+
     // Hydrate history + sortMode + favorites + settings from localStorage on mount.
     React.useEffect(() => {
         setHistory(loadHistory());
@@ -1988,14 +2088,14 @@ Rapid clicking coalesces into one tree update too. */
     React.useEffect(() => {
         const onSettingsSaved = () => {
             setSettings((prev) => {
-                const effective = mergeProjectSettings(loadSettings(), projectOverrides);
+                const effective = mergeProjectSettings(loadSettings(), projectOverridesRef.current);
                 // Avoid a state churn when nothing actually changed.
                 return JSON.stringify(effective) === JSON.stringify(prev) ? prev : effective;
             });
         };
         window.addEventListener("praxis:settings-saved", onSettingsSaved);
         return () => window.removeEventListener("praxis:settings-saved", onSettingsSaved);
-    }, [projectOverrides]);
+    }, []);
 
     // warn once at startup when no working Python exists.
     // Runs, lint, tests and the figure pipeline all need an
@@ -2097,7 +2197,6 @@ Rapid clicking coalesces into one tree update too. */
         } catch {
             return false;
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fetchProjectSettings = React.useCallback(async (seedIfMissing = true) => {
@@ -2176,7 +2275,6 @@ Rapid clicking coalesces into one tree update too. */
         } catch {
             /* stays browser-local this session — next open loads the file */
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     /** Toast the settings source once per fetch cycle (mount / project
@@ -2384,33 +2482,84 @@ Rapid clicking coalesces into one tree update too. */
         // means one fetch when the first payload settles and one per later
         // watcher-driven refresh.
         if (foldersLoading) return;
+        // "Start unloaded": with no project loaded there is no repository
+        // to report on — the footer's git chip stays off until a project
+        // loads (the refreshFolders success path re-triggers this effect
+        // through the folders dependency).
+        if (!projectLoadedRef.current) return;
         fetchGitStatus();
     }, [fetchGitStatus, folders, foldersLoading]);
 
     /* ---------------------------------------------------------------- */
     /*  URL <-> selection sync  + localStorage persistence     */
     /* ---------------------------------------------------------------- */
-    // On first mount, restore selection from URL (preferred) or localStorage.
+    // On first mount, honor an EXPLICIT URL deep link only.
     // We read directly from window.location so this works even if
     // useSearchParams hasn't hydrated yet.
+    //
+    // CLEAN LAUNCH (final + "start unloaded" round): the app
+    // ALWAYS opens with NOTHING loaded — no auto-restored last
+    // selection, no auto-reopened session tabs, and (
+    // "Start without loading the default project") not even the default
+    // project's folder listing: the Explorer waits on its "No project
+    // open" state until the user loads a project themselves. The one
+    // exception set is EXPLICIT INTENT, which counts as the user
+    // loading a project by hand:
+    //   • a ?folder=&file= URL deep link (bookmarkable),
+    //   • a ?project=default URL (a saved "open with the project
+    //     loaded" launch — what the e2e suite and desktop shortcuts
+    //     use).
+    // Returning users get a one-click "Reopen last session" button on
+    // the welcome card (window event praxis:restore-session →
+    // restoreSavedSession below), which loads the active project and
+    // restores the tabs — nothing is lost, it is simply never forced
+    // back open.
     React.useEffect(() => {
         const url = new URL(window.location.href);
         const urlFolder = url.searchParams.get("folder");
         const urlFile = url.searchParams.get("file");
+        const urlProject = url.searchParams.get("project");
         if (urlFolder) setSelectedFolderSlug(urlFolder);
         if (urlFile) setSelectedFileSlug(urlFile);
         if (!urlFolder && !urlFile) {
-            // Try localStorage.
-            try {
-                const saved = window.localStorage.getItem(LAST_SEL_KEY);
-                if (saved) {
-                    const parsed = JSON.parse(saved) as { folder?: string; file?: string };
-                    if (parsed.folder) setSelectedFolderSlug(parsed.folder);
-                    if (parsed.file) setSelectedFileSlug(parsed.file);
-                }
-            } catch { /* ignore */
+            // No file deep link → clean welcome screen on EVERY launch
+            // (a ?project=default launch loads the TREE but still opens
+            // no file — picking one stays manual).
+            setEditorBlank(true);
+            if (!urlProject) {
+                // Nothing will load at all — drop the folders loader (it
+                // starts `true`, assuming a mount-time fetch that a clean
+                // launch never fires) so the Explorer paints its "No
+                // project open" landing instead of an eternal skeleton.
+                setFoldersLoading(false);
             }
         }
+        if (urlFolder || urlFile || urlProject) {
+            // Explicit launch intent → load the (active) project's tree.
+            // The ref is set SYNCHRONOUSLY so the initial folders-load
+            // effect below (which runs in the same mount pass) sees it.
+            projectLoadedRef.current = true;
+            setProjectLoaded(true);
+        }
+        // RELOAD LANDS CLEAN too: the selection-sync effect below
+        // self-writes ?folder=&file= into the URL on every selection;
+        // strip them when the page unloads so a plain F5 (or a browser
+        // restart that restores the tab) starts on the welcome screen
+        // instead of silently reopening the last file. A deep link that
+        // was COPIED / shared still works — the params only vanish from
+        // the live URL bar at unload time.
+        const stripSelectionParams = () => {
+            try {
+                const u = new URL(window.location.href);
+                if (u.searchParams.has("folder") || u.searchParams.has("file")) {
+                    u.searchParams.delete("folder");
+                    u.searchParams.delete("file");
+                    window.history.replaceState(null, "", u.pathname + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : ""));
+                }
+            } catch { /* ignore */ }
+        };
+        window.addEventListener("pagehide", stripSelectionParams);
+        return () => window.removeEventListener("pagehide", stripSelectionParams);
     }, []);
     // Persist selection to localStorage whenever it changes.
     React.useEffect(() => {
@@ -2501,7 +2650,12 @@ Rapid clicking coalesces into one tree update too. */
         editorBlankRef.current = editorBlank;
     }, [editorBlank]);
 
-    const refreshFolders = React.useCallback(async (opts?: { silent?: boolean }) => {
+    /** Fetch the active project's folder listing into state. Returns
+     *  the fetched list (null on error / when coalesced away) so callers
+     *  that need the FRESH data immediately ("Reopen last session"
+     *  loading a project on demand) don't have to wait a render for the
+     *  state mirror. */
+    const refreshFolders = React.useCallback(async (opts?: { silent?: boolean }): Promise<Folder[] | null> => {
         // Coalesce bursts
         // calls of folder refreshing is made"). Every mutation handler
         // calls onRefresh explicitly, and the /api/watch-dir SSE then
@@ -2510,7 +2664,7 @@ Rapid clicking coalesces into one tree update too. */
         // after a completed one is skipped: one fetch, one toast.
         // Explicit refreshes always run (user intent / project switch).
         if (opts?.silent && Date.now() - lastRefreshCompletedAtRef.current < 1500) {
-            return;
+            return null;
         }
         // Silent (watcher-driven) refreshes don't flash the skeleton —
         // the tree just updates in place.
@@ -2523,7 +2677,23 @@ Rapid clicking coalesces into one tree update too. */
             const res = await fetch(`/api/folders${hiddenSuffix}`, {cache: "no-store"});
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: { folders: Folder[] } = await res.json();
-            setFolders(data.folders ?? []);
+            const fetched = data.folders ?? [];
+            setFolders(fetched);
+            // Mirror the fresh list into the ref SYNCHRONOUSLY — callers
+            // that continue right after `await refreshFolders()` (history
+            // selection, session restore) must see the new listing without
+            // waiting for the state-mirror effect to flush.
+            foldersRef.current = fetched;
+            // Any successful listing means a project is now LOADED in the
+            // workspace ("start unloaded": deep link, project switch, ZIP
+            // upload, GitHub import, snapshot boot, Reopen last session,
+            // the Explorer's open-project buttons — every path funnels
+            // through here). Flip the ref synchronously so fetchProjects'
+            // in-flight adoption of the server's active project sees it.
+            if (!projectLoadedRef.current) {
+                projectLoadedRef.current = true;
+                setProjectLoaded(true);
+            }
 
             // Action notifications: show a toast when
             // the refresh completes successfully — but ONLY for user-initiated
@@ -2554,26 +2724,28 @@ Rapid clicking coalesces into one tree update too. */
             const currentSlug = selectedFolderSlugRef.current;
             const effective =
                 currentSlug ||
-                (urlFolder && data.folders?.some((c) => c.slug === urlFolder)
+                (urlFolder && fetched.some((c) => c.slug === urlFolder)
                     ? urlFolder
                     : "");
 
             if (
                 effective &&
-                !data.folders?.some((c) => c.slug === effective)
+                !fetched.some((c) => c.slug === effective)
             ) {
                 // Current selection no longer exists — fall back to the first folder.
-                setSelectedFolderSlug(data.folders[0]?.slug ?? "");
-            } else if (!effective && data.folders.length > 0 && !editorBlankRef.current) {
+                setSelectedFolderSlug(fetched[0]?.slug ?? "");
+            } else if (!effective && fetched.length > 0 && !editorBlankRef.current) {
                 // No folder selected (initial load, or the user closed all
                 // tabs): pick the first folder — but NOT when the editor is
                 // deliberately blank (Close all), which would silently reopen
                 // a file the user just closed.
-                setSelectedFolderSlug(data.folders[0].slug);
+                setSelectedFolderSlug(fetched[0].slug);
             }
             // else: effective matches a folder — keep it.
+            return fetched;
         } catch (err) {
             setFoldersError((err as Error).message);
+            return null;
         } finally {
             setFoldersLoading(false);
             lastRefreshCompletedAtRef.current = Date.now();
@@ -2637,10 +2809,18 @@ Rapid clicking coalesces into one tree update too. */
     // (and two /api/folders fetches). A ref guard suppresses both while
     // explicit refreshes (View → Refresh, mutations, project switches)
     // keep their own toasts.
+    // "Start unloaded" : on a CLEAN launch (no ?folder=/?file=
+    // /?project= deep link — the clean-launch effect above leaves
+    // projectLoadedRef false) the default project's tree is NOT listed:
+    // the Explorer waits on its "No project open" state until the user
+    // loads a project. Every later load path (project switch, ZIP
+    // upload, GitHub import, snapshot boot, "Reopen last session")
+    // calls refreshFolders on its own.
     const initialFoldersLoadDoneRef = React.useRef(false);
     React.useEffect(() => {
         if (initialFoldersLoadDoneRef.current) return;
         initialFoldersLoadDoneRef.current = true;
+        if (!projectLoadedRef.current) return; // clean launch — wait for the user
         refreshFolders();
     }, [refreshFolders]);
 
@@ -2658,7 +2838,13 @@ Rapid clicking coalesces into one tree update too. */
                 active: string;
             } = await res.json();
             setProjects(data.projects ?? []);
-            if (data.active) setActiveProject(data.active);
+            // "Start unloaded": on a clean launch the projects LIST still
+            // populates (File ▸ Open Project needs it) but the server's
+            // active project is NOT adopted — the footer keeps "No
+            // project" until the user loads one. Once a project is
+            // loaded (or was explicitly deep-linked), the active project
+            // is adopted as before.
+            if (data.active && projectLoadedRef.current) setActiveProject(data.active);
         } catch {
             /* ignore — non-fatal */
         }
@@ -2862,28 +3048,13 @@ Rapid clicking coalesces into one tree update too. */
         ) {
             return;
         }
-        // while a saved session is still pending restoration,
-        // do NOT fall back to auto-opening files[0] when that session is
-        // EMPTY — an empty session is the persisted "Close all" state
-        // (documented that a reload after Close all stays
-        // blank). The restore effect below sets editorBlank for that
-        // case, but it runs AFTER this guard in the same commit, so
-        // without this check the auto-open won the race and the first
-        // folder's first file popped back open on every reload. URL
-        // deep links (handled above) and non-empty sessions are
-        // unaffected; no saved session at all keeps the original
-        // auto-open (first-launch lands on a real example).
-        if (!sessionRestoredRef.current) {
-            try {
-                const raw = window.localStorage.getItem(SESSION_KEY);
-                if (raw) {
-                    const saved = JSON.parse(raw) as { tabs?: unknown[] };
-                    if (!Array.isArray(saved.tabs) || saved.tabs.length === 0) return;
-                }
-            } catch {
-                /* malformed session — ignore, fall through to auto-open */
-            }
-        }
+        // clean-launch note: the auto-restore pass is GONE — the
+        // launch sets editorBlank (the early return above) until the
+        // first real user selection, so this fallback only ever runs for
+        // a deliberate in-app navigation into a folder with no file
+        // picked (e.g. clicking a folder header) — auto-opening that
+        // folder's first file there is the intended, long-standing
+        // behavior. A URL deep link was already honored above.
         setSelectedFileSlug(folder.files[0]?.slug ?? "");
     }, [selectedFolderSlug, folders, selectedFileSlug, editorBlank]);
 
@@ -2941,7 +3112,7 @@ Rapid clicking coalesces into one tree update too. */
     /* ---------------------------------------------------------------- */
     /** Tab flag + name mirror (refs — read synchronously by every
      *  switch path at click time). */
-    const activeTabInfoRef = React.useRef<{ dirty: boolean; fileName: string }>({dirty: false, fileName: ""});
+    const activeTabInfoRef = React.useRef<{ id: string | null; dirty: boolean; fileName: string }>({id: null, dirty: false, fileName: ""});
     /**: a DIRECT page-level dirty
      * mirror fed by every viewer (CodeViewer / FileViewer / notebook /
      * markdown studio). The tab-based flag alone had a hole — beyond
@@ -2951,16 +3122,35 @@ Rapid clicking coalesces into one tree update too. */
     const viewerDirtyRef = React.useRef(false);
     React.useEffect(() => {
         const t = openTabs.find((x) => x.id === activeTabId);
-        activeTabInfoRef.current = {dirty: !!t?.dirty, fileName: t?.fileName ?? ""};
+        activeTabInfoRef.current = {id: activeTabId, dirty: !!t?.dirty, fileName: t?.fileName ?? ""};
     }, [openTabs, activeTabId]);
     const [pendingSwitchTab, setPendingSwitchTab] = React.useState<{
         id: string;
         toName: string;
         fromName: string;
+        /** the tab being LEFT (null when the switch came from the tree
+         *  with no matching open tab) — the Discard path clears this
+         *  tab's dirty dot, which used to stay lit forever. */
+        fromTabId?: string | null;
         /** target picked from the FOLDER TREE
          *  (not an open tab) — the dirty guard covers the Explorer too. */
         tree?: { folderSlug: string; fileSlug: string };
     } | null>(null);
+    /** Resolve the CURRENT file's display name for the dirty-guard
+     *  dialog (never empty — the ghost "Unsaved changes in ''" was a
+     *  stale viewer-dirty mirror with no resolvable name). Falls back
+     *  from the active tab's label to the tree selection's file name. */
+    const resolveDirtyGuardName = React.useCallback(() => {
+        if (activeTabInfoRef.current.fileName) return activeTabInfoRef.current.fileName;
+        const currentKey = selectedFileKeyRef.current;
+        if (!currentKey || !currentKey.includes("/")) return "";
+        const [curFolder, curFile] = currentKey.split("/");
+        return (
+            foldersRef.current
+                .find((c) => c.slug === curFolder)
+                ?.files.find((f) => f.slug === curFile)?.name ?? ""
+        );
+    }, []);
 
     /** An action to run once a GUARDED switch completes (the dialog's
      *  Save / Discard choice finishes it). */
@@ -3058,14 +3248,24 @@ Rapid clicking coalesces into one tree update too. */
                     foldersRef.current
                         .find((c) => c.slug === folderSlug)
                         ?.files.find((f) => f.slug === fileSlug)?.name ?? fileSlug;
-                if (opts?.afterSwitch) pendingAfterSwitchRef.current = opts.afterSwitch;
-                setPendingSwitchTab({
-                    id: "",
-                    toName: targetName,
-                    fromName: activeTabInfoRef.current.fileName,
-                    tree: {folderSlug, fileSlug},
-                });
-                return false;
+                // The FROM name must resolve to a REAL file (tab label or
+                // the current selection). An empty name means the dirty
+                // mirror is STALE (no file is open) — clear it and switch
+                // WITHOUT the ghost "Unsaved changes in ''" modal.
+                const fromName = resolveDirtyGuardName();
+                if (!fromName) {
+                    viewerDirtyRef.current = false;
+                } else {
+                    if (opts?.afterSwitch) pendingAfterSwitchRef.current = opts.afterSwitch;
+                    setPendingSwitchTab({
+                        id: "",
+                        toName: targetName,
+                        fromName,
+                        fromTabId: activeTabInfoRef.current.id,
+                        tree: {folderSlug, fileSlug},
+                    });
+                    return false;
+                }
             }
             // FILE-OPEN SPEED: prefetch at click time (deduped by the fetch
             // effects that run after the selection commits).
@@ -3085,7 +3285,7 @@ Rapid clicking coalesces into one tree update too. */
             opts?.afterSwitch?.();
             return true;
         },
-        []
+        [primePythonSkeleton, resolveDirtyGuardName]
     );
 
 
@@ -3459,7 +3659,7 @@ Rapid clicking coalesces into one tree update too. */
         return () => {
             cancelled = true;
         };
-    }, [selectedFolderSlug, selectedFileSlug, toast, settings.autoLoadCachedOutput, settings.cacheTtlSeconds]);
+    }, [beginCodeSkeleton, cachePut, code, currentMtimeOf, revealCodeWhenReady, selectedFileSlug, selectedFolderSlug, settings.autoLoadCachedOutput, settings.cacheTtlSeconds, settings.tutorViewSuggestions, toast]);
 
     /* the folderReadme state + /api/folder-readme fetch were
    *  REMOVED — README.md is listed as a normal file in the folder tree
@@ -3477,6 +3677,12 @@ Rapid clicking coalesces into one tree update too. */
     // set — backwards compat for older folder data). Used to gate the
     // Output/Diagnostics/Notes tabs (hidden for non-Python files).
     const isPythonFile = !selectedFile?.kind || selectedFile.kind === "python";
+
+    /** the kind of the OPEN file — drives the per-kind
+     *  capability gating (Run button, run options, navbar items, the
+     *  dirty-tab save path). Declared early: callbacks below depend on
+     *  it. */
+    const selectedFileKind = selectedFile?.kind ?? null;
     // when a NON-Python file is selected while a Python-only
     // bottom tab (output / diag / tests) is active, fall back to the
     // Terminal tab. Notes / TODOs / Terminal — and Git Diff when the repo
@@ -4160,12 +4366,12 @@ Rapid clicking coalesces into one tree update too. */
         runResult,
         selectedFolder,
         selectedFile,
-        toast,
         demoteCurrentRun,
         addPlot,
         markFileRunStart,
         markFileRunId,
         markFileRunEnd,
+        setCaptureOverride,
     ]);
 
     /** User-facing Run handler. Estimates the run duration from history
@@ -4227,6 +4433,7 @@ Rapid clicking coalesces into one tree update too. */
         settings.defaultRunMode,
         settings.autoSwitchToOutputOnRun,
         doRun,
+        setTraceCoverageOverride,
     ]);
 
     /* ---------------------------------------------------------------- */
@@ -4535,6 +4742,8 @@ Rapid clicking coalesces into one tree update too. */
             selectedFile,
             toast,
             demoteCurrentRun,
+            addPlot,
+            argsText,
             markFileRunStart,
             markFileRunId,
             markFileRunEnd,
@@ -4774,7 +4983,7 @@ Rapid clicking coalesces into one tree update too. */
             },
         });
         setNavFlags({back: h.index > 0, forward: true});
-    }, []);
+    }, [guardedSelectFile]);
     const handleNavForward = React.useCallback(() => {
         const h = navHistoryRef.current;
         if (h.index >= h.stack.length - 1) return;
@@ -4787,7 +4996,7 @@ Rapid clicking coalesces into one tree update too. */
             },
         });
         setNavFlags({back: true, forward: h.index < h.stack.length - 1});
-    }, []);
+    }, [guardedSelectFile]);
 
     // ─── Edit ▸ Lines & Case dispatcher (menu bar → viewer) ──────────
     const handleEditorUtilityAction = React.useCallback(
@@ -4935,8 +5144,48 @@ Rapid clicking coalesces into one tree update too. */
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedFileSlug]);
 
-    const handleRunAll = React.useCallback(async (sub?: string) => {
+    /* The IDE-styled "Run all" confirmation (final): the old
+     * window.confirm() was the browser's NATIVE box — visually nothing
+     * like the app's other dialogs (e.g. "Unsaved changes in …"). The
+     * confirmation is now the same shadcn AlertDialog family: title,
+     * description, Cancel + a themed Run action. Pending state lives in
+     * runAllConfirm; the dialog's Run button calls startRunAllBatch()
+     * with the stored scope. */
+    const [runAllConfirm, setRunAllConfirm] = React.useState<{
+        sub?: string;
+        count: number;
+        scopeLabel: string;
+    } | null>(null);
+
+    const handleRunAll = React.useCallback((sub?: string) => {
         if (!selectedFolderSlug || !selectedFolder) return;
+        // Re-entry guard : while a BATCH is still streaming, "Run
+        // All In Folder" reopens the (possibly dismissed) batch dialog for
+        // THAT run instead of just toasting "a run is in progress" — the
+        // batch keeps running in the background after the dialog is
+        // closed, so the natural action is to bring its progress back.
+        // A single-file run still answers with the classic toast.
+        if (batchRunningRef.current) {
+            setBatchOpen(true);
+            toast({
+                title: "A batch is already running",
+                description: "Reopened the Run All dialog for the running batch.",
+                variant: "warning",
+            });
+            return;
+        }
+        if (isRunning) {
+            toast({title: "A run is already in progress", variant: "warning"});
+            return;
+        }
+        // `sub` must be a real subfolder path. A DOM/Synthetic EVENT used
+        // to leak in here as `sub` when a caller passed onClick={fn}
+        // directly (the menu-bar wiring leaked the MouseEvent into the
+        // fetch body, and JSON.stringify({sub: event}) died with
+        // "Converting circular structure to JSON" → "Batch failed").
+        // Normalize any non-string to "no scope" so an event-carrying
+        // caller can never corrupt the batch scope.
+        const cleanSub = typeof sub === "string" && sub ? sub : undefined;
         // with a `sub` scope only the scripts inside that nested
         // subfolder run (server-side filter); the confirm dialog reflects
         // the scoped count.
@@ -4944,20 +5193,46 @@ Rapid clicking coalesces into one tree update too. */
         // js/ts/matlab/r/shell/java/c/cpp/ruby/php/go) — the same shared
         // runLanguageForFile table the server-side batch filters with, so
         // the dialog never promises a different set than what runs.
-        const scopedCount = sub
+        const scopedCount = cleanSub
             ? selectedFolder.files.filter(
                 (f) =>
                     runLanguageForFile(f.kind, f.name) !== undefined &&
-                    ((f.dir ?? "") === sub || (f.dir ?? "").startsWith(sub + "/"))
+                    ((f.dir ?? "") === cleanSub || (f.dir ?? "").startsWith(cleanSub + "/"))
             ).length
             : selectedFolder.files.filter((f) => runLanguageForFile(f.kind, f.name) !== undefined).length;
-        const scopeLabel = sub ? `${selectedFolder.name}/${sub}` : selectedFolder.name;
-        if (settings.confirmRunAll && !window.confirm(
-            `Run all ${scopedCount} runnable file${scopedCount === 1 ? "" : "s"} in "${scopeLabel}"? (Python scripts run their full pipeline; other languages run through their own runtimes.)`
-        )) return;
+        const scopeLabel = cleanSub ? `${selectedFolder.name}/${cleanSub}` : selectedFolder.name;
+        // Nothing runnable in the scope → nothing to confirm or run.
+        if (scopedCount === 0) {
+            toast({
+                title: "Nothing to run",
+                description: `"${scopeLabel}" contains no runnable files.`,
+                variant: "warning",
+            });
+            return;
+        }
+        if (settings.confirmRunAll) {
+            // Ask through the APP-STYLED dialog (the browser's native
+            // confirm is gone); Run → startRunAllBatch with the scope.
+            setRunAllConfirm({sub: cleanSub, count: scopedCount, scopeLabel});
+            return;
+        }
+        void startRunAllBatchRef.current(cleanSub);
+    }, [selectedFolderSlug, selectedFolder, toast, isRunning, settings.confirmRunAll]);
+
+    /** The batch executor behind "Run all … in <folder>" — started by the
+     *  confirm dialog's Run button (or directly when the confirmation
+     *  setting is off). Streams the SSE batch, fills the live dialog and
+     *  pushes every per-file result into the run history. */
+    const startRunAllBatch = React.useCallback(async (sub?: string) => {
+        if (!selectedFolderSlug || !selectedFolder) return;
+        const cleanSub = typeof sub === "string" && sub ? sub : undefined;
         setBatchOpen(true);
         setBatchRunning(true);
         setBatchResults(null);
+        // Reset the progress trackers — `start` (total) and `file-start`
+        // (index + file) SSE events fill them as the batch walks the files.
+        setBatchTotal(0);
+        setBatchCurrent(null);
         const batchStartedAt = Date.now();
         // /api/run-all now streams per-file results as
         // SSE (it used to return one JSON blob after the LAST file — 40.6 s
@@ -4970,7 +5245,7 @@ Rapid clicking coalesces into one tree update too. */
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({
-                    folder: selectedFolderSlug, ...(sub ? {sub} : {}),
+                    folder: selectedFolderSlug, ...(cleanSub ? {sub: cleanSub} : {}),
                     interpreter: settings.pythonInterpreter || undefined
                 }),
                 signal: controller.signal,
@@ -5002,10 +5277,65 @@ Rapid clicking coalesces into one tree update too. */
             let streamError: string | null = null;
 
             const handleEvent = (evt: Record<string, unknown>) => {
-                if (evt.type === "file-end" && evt.result) {
+                if (evt.type === "start") {
+                    // Total runnable files — seeds the progress bar denominator.
+                    setBatchTotal(Number(evt.total) || 0);
+                } else if (evt.type === "file-start" && typeof evt.file === "string") {
+                    // The file currently executing — drives the live counter
+                    // and the "now running" line in the batch dialog.
+                    setBatchCurrent({index: Number(evt.index) || 0, file: evt.file});
+                } else if (evt.type === "file-end" && evt.result) {
                     const r = evt.result as unknown as BatchResult;
                     collected.push(r);
                     setBatchResults((prev) => [...(prev ?? []), r]);
+                    /* CACHE EACH RESULT THE MOMENT ITS FILE FINISHES
+                     * : the cache write used to happen
+                     * only AFTER the whole stream ended, so opening a
+                     * file that had ALREADY finished mid-batch showed no
+                     * output — the auto-load-on-open path had nothing to
+                     * load until the last file was done. */
+                    cacheRun({
+                        folderSlug: selectedFolderSlug,
+                        fileSlug: r.fileSlug,
+                        folderName: selectedFolder.name,
+                        fileName: r.file,
+                        result: {
+                            ok: r.ok,
+                            exitCode: r.exitCode,
+                            stdout: r.stdout,
+                            stderr: r.stderr,
+                            figures: r.figureUrls,
+                            durationMs: r.durationMs,
+                            truncated: r.truncated,
+                            killed: r.killed,
+                            timedOut: r.timedOut === true || isTimeoutRun(r.stderr),
+                            isStreaming: false,
+                        },
+                    });
+                    /* LIVE OUTPUT REFRESH (final): when the file that
+                     * just finished is the one OPEN in the editor, push its
+                     * result into the output panel IMMEDIATELY — the user
+                     * used to have to switch to another file and back to see
+                     * it ("the output is not updated automatically"). The
+                     * isRunningRef guard keeps a live foreground stream
+                     * (which cannot run during a batch anyway) untouched. */
+                    if (
+                        selectedFileKeyRef.current === `${selectedFolderSlug}/${r.fileSlug}` &&
+                        !isRunningRef.current
+                    ) {
+                        setRunResult({
+                            ok: r.ok,
+                            exitCode: r.exitCode,
+                            stdout: r.stdout,
+                            stderr: r.stderr,
+                            truncated: r.truncated,
+                            killed: r.killed,
+                            timedOut: r.timedOut === true || isTimeoutRun(r.stderr),
+                            durationMs: r.durationMs,
+                            figures: r.figureUrls,
+                            isStreaming: false,
+                        });
+                    }
                 } else if (evt.type === "end") {
                     summary.value = {
                         passCount: (evt.passCount as number) ?? 0,
@@ -5038,6 +5368,35 @@ Rapid clicking coalesces into one tree update too. */
                 }
             }
 
+            // FINAL REFRESH FOR THE OPEN FILE : when the
+            // batch finishes and the open file was part of it, push its
+            // LATEST result into the panel — covers the file being opened
+            // AFTER its own file-end fired (the live push missed it);
+            // previously the panel kept stale output until you switched
+            // to another file and back.
+            if (selectedFolderSlug && !isRunningRef.current && collected.length > 0) {
+                const openKey = selectedFileKeyRef.current;
+                const lastForOpen = openKey
+                    ? [...collected]
+                        .reverse()
+                        .find((r) => `${selectedFolderSlug}/${r.fileSlug}` === openKey)
+                    : undefined;
+                if (lastForOpen) {
+                    setRunResult({
+                        ok: lastForOpen.ok,
+                        exitCode: lastForOpen.exitCode,
+                        stdout: lastForOpen.stdout,
+                        stderr: lastForOpen.stderr,
+                        truncated: lastForOpen.truncated,
+                        killed: lastForOpen.killed,
+                        timedOut: lastForOpen.timedOut === true || isTimeoutRun(lastForOpen.stderr),
+                        durationMs: lastForOpen.durationMs,
+                        figures: lastForOpen.figureUrls,
+                        isStreaming: false,
+                    });
+                }
+            }
+
             // push each per-file result into the run history so the
             // user can revisit them later from the history drawer.
             // Timestamps are CUMULATIVE (batch start + the durations of every
@@ -5059,30 +5418,9 @@ Rapid clicking coalesces into one tree update too. */
                     // flag, with the stderr-marker sniff (isTimeoutRun) as the
                     // fallback — the server now stamps BOTH for batch timeouts.
                     const fileTimedOut = r.timedOut === true || isTimeoutRun(r.stderr);
-                    // cache EACH per-file result so clicking a file
-                    // after "Run all" loads its latest output automatically (the
-                    // "when running all in folder; and going to one of
-                    // those py files, i don't see the output; the latest execution
-                    // is not loaded automatically"). cacheRun feeds the same
-                    // auto-load path a single run uses.
-                    cacheRun({
-                        folderSlug: selectedFolderSlug,
-                        fileSlug: r.fileSlug,
-                        folderName: selectedFolder.name,
-                        fileName: r.file,
-                        result: {
-                            ok: r.ok,
-                            exitCode: r.exitCode,
-                            stdout: r.stdout,
-                            stderr: r.stderr,
-                            figures: r.figureUrls,
-                            durationMs: r.durationMs,
-                            truncated: r.truncated,
-                            killed: r.killed,
-                            timedOut: fileTimedOut,
-                            isStreaming: false,
-                        },
-                    });
+                    // (The per-file cacheRun moved UP into the file-end
+                    // handler — results are cached the MOMENT each file
+                    // finishes, not after the whole batch; see above.)
                     return {
                         id: r.runId,
                         startedAt,
@@ -5125,7 +5463,7 @@ Rapid clicking coalesces into one tree update too. */
             if (summary.value) {
                 const batchAlertInfo = batchRunNotifyInfo({
                     folderName: selectedFolder.name,
-                    ...(sub ? {sub} : {}),
+                    ...(cleanSub ? {sub: cleanSub} : {}),
                     total: collected.length,
                     failCount: summary.value.failCount,
                     stopped: summary.value.stopped,
@@ -5148,8 +5486,15 @@ Rapid clicking coalesces into one tree update too. */
             });
         } finally {
             setBatchRunning(false);
+            // Keep batchTotal/batchCurrent for the finished dialog (the
+            // header counters and last-run row) — they reset on the next
+            // batch start.
         }
-    }, [selectedFolderSlug, selectedFolder, toast, settings.confirmRunAll, settings.historyMaxEntries, runLanguageForFile]);
+    }, [selectedFolderSlug, selectedFolder, toast, settings.historyMaxEntries, settings.pythonInterpreter]);
+    // Ref bridge so handleRunAll (declared above) can call the batch
+    // executor declared after it without a forward-reference error.
+    const startRunAllBatchRef = React.useRef(startRunAllBatch);
+    startRunAllBatchRef.current = startRunAllBatch;
 
     /** Load a batch result into the main output panel. */
     const handleLoadBatchResult = React.useCallback(
@@ -5452,6 +5797,17 @@ Rapid clicking coalesces into one tree update too. */
     /** Chart preview / transform pipeline for the current data file. */
     const [chartOpen, setChartOpen] = React.useState(false);
     const [pipelineOpen, setPipelineOpen] = React.useState(false);
+    /** the visual undo TIMELINE modal (Edit ▸ Undo History…). */
+    const [undoHistoryOpen, setUndoHistoryOpen] = React.useState(false);
+    /** the Win+V-style clipboard history modal
+     *  (Edit ▸ Clipboard History… / Ctrl+Shift+V). */
+    const [clipboardHistoryOpen, setClipboardHistoryOpen] = React.useState(false);
+    // Install the clipboard-history capture hooks ONCE on the client (the
+    // document copy event + the navigator.clipboard.writeText wrapper —
+    // see lib/ClipboardHistory.ts; idempotent + HMR-safe).
+    React.useEffect(() => {
+        InitClipboardHistory();
+    }, []);
     /** Snippet manager, jump list, folder compare, scaffold. */
     const [snippetManagerOpen, setSnippetManagerOpen] = React.useState(false);
     const [jumpListOpen, setJumpListOpen] = React.useState(false);
@@ -5705,6 +6061,11 @@ Rapid clicking coalesces into one tree update too. */
     React.useEffect(() => {
         schedulesRef.current = schedules;
     }, [schedules]);
+    // Run-history ref for the ready-pattern check (newest-first list).
+    const runHistoryRef = React.useRef<HistoryEntry[]>([]);
+    React.useEffect(() => {
+        runHistoryRef.current = history;
+    }, [history]);
     // Load persisted schedules once on mount.
     React.useEffect(() => {
         setSchedules(loadSchedules());
@@ -5717,24 +6078,36 @@ Rapid clicking coalesces into one tree update too. */
     /* ─── the scheduler tick ──────────────────────────
    * Fires due schedules through the normal explorer run flow. Ticks
    * every 30 s while the tab is open (documented limitation — this is
-   * not a server-side cron). */
+   * not a server-side cron). The whole due/waiting/window decision
+   * lives in the pure computeTickPlan (lib/scheduler.ts, unit-tested). */
+    /** The previous run's output for a schedule's file (null = never
+     * run) — newest history entry wins, matched by slugs first, then
+     * display names parsed back out of the label. */
+    const latestOutputForSchedule = React.useCallback((s: Schedule): string | null => {
+        const entries = runHistoryRef.current;
+        if (entries.length === 0) return null;
+        const bySlug = entries.find((h) => h.folderSlug === s.folderSlug && h.fileSlug === s.fileSlug);
+        if (bySlug) return `${bySlug.stdout}\n${bySlug.stderr}`;
+        const slash = s.label.lastIndexOf("/");
+        const folderName = slash === -1 ? "" : s.label.slice(0, slash);
+        const fileName = slash === -1 ? s.label : s.label.slice(slash + 1);
+        const byName = entries.find((h) => h.folder === folderName && h.file === fileName);
+        return byName ? `${byName.stdout}\n${byName.stderr}` : null;
+    }, []);
+
     const scheduleTickRef = React.useRef(false);
     React.useEffect(() => {
         const tick = () => {
             if (scheduleTickRef.current) return; // a fired run is settling
             const now = Date.now();
-            const due = schedulesRef.current.filter(
-                (s) => s.enabled && now >= nextDueAt(s)
-            );
-            if (due.length === 0) return;
-            const next = schedulesRef.current.map((s) =>
-                due.some((d) => d.id === s.id) ? {...s, lastRunAt: now} : s
-            );
-            updateSchedules(next);
+            const plan = computeTickPlan(schedulesRef.current, now, latestOutputForSchedule);
+            if (plan.due.length === 0 && plan.patternWaiting.length === 0) return;
+            if (plan.next !== schedulesRef.current) updateSchedules(plan.next);
+            if (plan.due.length === 0) return;
             scheduleTickRef.current = true;
             // Fire the FIRST due schedule (one per tick keeps the output
             // panel coherent); the rest catch up on later ticks.
-            const s = due[0];
+            const s = plan.due[0];
             toast({
                 title: "Scheduled run firing",
                 description: `${s.label} (every ${s.everyMinutes} min)`,
@@ -5747,7 +6120,37 @@ Rapid clicking coalesces into one tree update too. */
         };
         const t = setInterval(tick, 30_000);
         return () => clearInterval(t);
-    }, [updateSchedules, toast]);
+    }, [updateSchedules, toast, latestOutputForSchedule]);
+
+    /* ── schedule outcome stamping (round 2) ───────────────
+   * The scheduler used to never write lastOutcome (the "last: OK"
+   * line never showed) and kept no per-schedule run record. Every NEW
+   * run-history entry (scheduled or manual — both are real outcomes
+   * of the file) now stamps the matching schedules: lastOutcome plus
+   * a newest-first history of {at, ok, ms} (capped at 10) that the
+   * dialog shows in its per-row popover. */
+    React.useEffect(() => {
+        if (history.length === 0) return;
+        const newest = history[0];
+        if (!newest.folderSlug || !newest.fileSlug) return;
+        setSchedules((prev) => {
+            let changed = false;
+            const next = prev.map((s) => {
+                if (s.folderSlug !== newest.folderSlug || s.fileSlug !== newest.fileSlug) return s;
+                const lastStamp = s.history?.[0]?.at ?? 0;
+                if (newest.startedAt <= lastStamp) return s;
+                changed = true;
+                return {
+                    ...s,
+                    lastOutcome: newest.ok ? ("ok" as const) : ("fail" as const),
+                    history: [{at: newest.startedAt, ok: newest.ok, ms: newest.durationMs}, ...(s.history ?? [])].slice(0, 10),
+                };
+            });
+            if (!changed) return prev;
+            saveSchedules(next);
+            return next;
+        });
+    }, [history]);
 
     // ─── "Fix with AI" from the Diagnostics panel ───────
     const handleAiFixDiagnostic = React.useCallback(
@@ -5888,6 +6291,16 @@ Rapid clicking coalesces into one tree update too. */
             if (mod && e.shiftKey && !e.altKey && (e.key === "h" || e.key === "H")) {
                 e.preventDefault();
                 setProjectSearchOpen(true);
+            }
+            // Ctrl/Cmd+Shift+V — the clipboard HISTORY panel (Win+V style;
+            // the browser has no default binding for this combination in a
+            // text field, and the plain paste keeps ⌘V). floating
+            // panel round: the shortcut now TOGGLES — the panel is a
+            // draggable non-modal window, so a second press dismisses it
+            // exactly like Win+V does.
+            if (mod && e.shiftKey && !e.altKey && (e.key === "v" || e.key === "V")) {
+                e.preventDefault();
+                setClipboardHistoryOpen((prev) => !prev);
             }
             // Ctrl/Cmd+Shift+J — the Jump list overlay
             // (pinned tabs / favorites / recents / last runs).
@@ -6263,7 +6676,7 @@ Rapid clicking coalesces into one tree update too. */
             window.removeEventListener("praxis:open-reference", onOpenReference);
             window.removeEventListener("keydown", onKey);
         };
-    }, [toggleDistractionFree, toggleFullscreen, toggleTerminalPanel, selectedFileSlug, handleRun, isRunning, batchRunning, handleNavBack, handleNavForward]);
+    }, [toggleDistractionFree, toggleFullscreen, toggleTerminalPanel, selectedFileSlug, handleRun, isRunning, batchRunning, handleNavBack, handleNavForward, guardedSelectFile, selectedFileKind, selectedFolderSlug, toast]);
 
     /* ---------------------------------------------------------------- */
     /*  History interactions                                            */
@@ -6277,11 +6690,27 @@ Rapid clicking coalesces into one tree update too. */
         // same file whose output is loaded below. When the folder/file no
         // longer exists, fall through silently — the output alone is still
         // useful.
-        const ch = foldersRef.current.find((c) => c.name === entry.folder);
-        const file = ch?.files.find((f) => f.name === entry.file);
-        if (ch && file) {
-            // guarded switch — the restored result loads after it.
-            guardedSelectFile(ch.slug, file.slug);
+        // "Start unloaded": on a clean launch the folders list is EMPTY —
+        // loading a history entry first loads the active project (async,
+        // fire-and-forget: this click restores the output immediately and
+        // the tree lands behind it; the FILE opens on the follow-up click
+        // once it resolves, matching the pre-behavior for vanished
+        // files).
+        if (foldersRef.current.length === 0) {
+            void refreshFolders().then((fresh) => {
+                if (!fresh) return;
+                void fetchProjects();
+                const ch = fresh.find((c) => c.name === entry.folder);
+                const file = ch?.files.find((f) => f.name === entry.file);
+                if (ch && file) guardedSelectFile(ch.slug, file.slug);
+            });
+        } else {
+            const ch = foldersRef.current.find((c) => c.name === entry.folder);
+            const file = ch?.files.find((f) => f.name === entry.file);
+            if (ch && file) {
+                // guarded switch — the restored result loads after it.
+                guardedSelectFile(ch.slug, file.slug);
+            }
         }
         // Restore the run result + figures from history (without re-running).
         setRunResult({
@@ -6301,7 +6730,7 @@ Rapid clicking coalesces into one tree update too. */
             description: `${entry.file} · ${entry.folder}`,
             variant: "success",
         });
-    }, [toast]);
+    }, [guardedSelectFile, toast, refreshFolders, fetchProjects]);
 
     const handleHistoryClear = React.useCallback(() => {
         setHistory([]);
@@ -6408,6 +6837,19 @@ Rapid clicking coalesces into one tree update too. */
         [resolveExportTarget, code?.content]
     );
 
+    /** The base-part gates shared by every report handler — Settings ▸
+     *  Export's first three checkboxes (source / run output / figures).
+     *  Missing key = included (default-checked contract, same as the
+     *  tab sections). Declared BEFORE the collectors that read it. */
+    const exportSectionFlags = React.useMemo(
+        () => ({
+            source: isExportSectionEnabled(settings, "source"),
+            output: isExportSectionEnabled(settings, "output"),
+            figures: isExportSectionEnabled(settings, "figures"),
+        }),
+        [settings]
+    );
+
     /** Shared helper — build the (title, body) sections every report
      *  format renders: source, stdout, stderr, notes. Each format then
      *  wraps them in its own markup (LaTeX, RST, HTML). Notes live in
@@ -6430,15 +6872,54 @@ Rapid clicking coalesces into one tree update too. */
                     window.localStorage.getItem(`praxis.notes.${folderSlug}.${fileSlug}`) ?? "";
             } catch { /* storage blocked — notes omitted */
             }
-            const sections: Array<{ title: string; body: string }> = [
-                {title: "Source", body: formatted},
-            ];
-            if (output?.stdout) sections.push({title: "stdout", body: output.stdout});
-            if (output?.stderr) sections.push({title: "stderr", body: output.stderr});
+            // "export EVERYTHING": the base parts obey Settings ▸
+            // Export's first three checkboxes (the LaTeX / RST formats both
+            // render through this collector).
+            const sections: Array<{ title: string; body: string }> = [];
+            if (exportSectionFlags.source) {
+                sections.push({title: "Source", body: formatted});
+            }
+            if (exportSectionFlags.output) {
+                if (output?.stdout) sections.push({title: "stdout", body: output.stdout});
+                if (output?.stderr) sections.push({title: "stderr", body: output.stderr});
+            }
             if (savedNotes.trim()) sections.push({title: "Notes", body: savedNotes});
             return sections;
         },
-        [getCurrentSource, resolveExportTarget]
+        [getCurrentSource, resolveExportTarget, exportSectionFlags]
+    );
+
+    /** "export EVERYTHING" — gather the TAB sections (notes,
+     *  TODOs, tasks, variables, async, replay, tutor, profile) for any
+     *  report export. One shared collector: every handler (HTML / MD /
+     *  TXT / JSON / PDF / LaTeX / RST / session report) appends its own
+     *  rendering of the SAME doc, so the formats can never drift apart.
+     *  The section set is gated by Settings ▸ Export (missing key =
+     *  included — the default is every box checked). */
+    const collectExportExtras = React.useCallback(
+        async (t?: ExplicitExportTarget): Promise<FullExportCollectResult> => {
+            const {folderSlug, fileSlug, fileName, folderName} = resolveExportTarget(t);
+            let notes = "";
+            try {
+                notes = window.localStorage.getItem(`praxis.notes.${folderSlug}.${fileSlug}`) ?? "";
+            } catch { /* storage blocked — the notes section just ships empty */
+            }
+            const source = await getCurrentSource(t);
+            return collectFullExportSections({
+                settings,
+                folderSlug: folderSlug ?? undefined,
+                folderName: folderName ?? undefined,
+                fileSlug: fileSlug ?? undefined,
+                fileName: fileName ?? undefined,
+                source,
+                notes,
+                consoleSessionId,
+                replayTrace: lastReplayTraceRef.current,
+                tutorTrace: lastTutorTraceRef.current,
+                profileRuns: lineProfileRuns,
+            });
+        },
+        [settings, consoleSessionId, lineProfileRuns, resolveExportTarget, getCurrentSource]
     );
 
     const handleExportMd = React.useCallback(async (t?: ExplicitExportTarget) => {
@@ -6474,12 +6955,26 @@ Rapid clicking coalesces into one tree update too. */
                         liveSource !== null
                             ? formatExportSource(fileName, liveSource)
                             : undefined,
+                    // "export EVERYTHING": the base parts are gated
+                    // by Settings ▸ Export exactly like the tab sections.
+                    sections: exportSectionFlags,
                 }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-            downloadBlob(new Blob([data.markdown], {type: "text/markdown"}), data.filename ?? "export.md");
-            announceAction({title: "Markdown exported", description: data.filename, variant: "success"});
+            // "export EVERYTHING": append EVERY tab section (notes,
+            // TODOs, tasks, variables, async, replay, tutor, profile) to the
+            // report — default all on, configurable in Settings ▸ Export.
+            const extras = await collectExportExtras(t);
+            const markdownExtra = buildFullExportMarkdownExtra(extras.doc);
+            const markdown = markdownExtra ? `${data.markdown}\n\n${markdownExtra}` : data.markdown;
+            downloadBlob(new Blob([markdown], {type: "text/markdown"}), data.filename ?? "export.md");
+            const summary = describeFullExport(extras);
+            announceAction({
+                title: "Markdown exported",
+                description: summary ? `${data.filename} — ${summary}` : data.filename,
+                variant: "success",
+            });
         } catch (err) {
             announceAction({
                 title: "Export failed",
@@ -6487,7 +6982,7 @@ Rapid clicking coalesces into one tree update too. */
                 variant: "destructive",
             });
         }
-    }, [resolveExportTarget, currentRunId, announceAction, getCurrentSource]);
+    }, [resolveExportTarget, currentRunId, announceAction, getCurrentSource, exportSectionFlags, collectExportExtras]);
 
     const handleExportIpynb = React.useCallback(async (t?: ExplicitExportTarget) => {
         const {folderSlug, fileSlug, fileName, output, isCurrent} = resolveExportTarget(t);
@@ -6559,16 +7054,33 @@ Rapid clicking coalesces into one tree update too. */
                         liveSource !== null
                             ? formatExportSource(fileName, liveSource)
                             : undefined,
+                    // "export EVERYTHING": the base parts are gated
+                    // by Settings ▸ Export exactly like the tab sections.
+                    sections: exportSectionFlags,
                 }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-            downloadBlob(new Blob([data.html], {type: "text/html"}), data.filename ?? "export.html");
-            announceAction({title: "HTML exported", description: data.filename, variant: "success"});
+            // "export EVERYTHING": inject EVERY tab section (notes,
+            // TODOs, tasks, variables, async, replay, tutor, profile) into
+            // the standalone page right before </body> — a self-contained
+            // styled fragment, so the route's own CSS stays untouched.
+            const extras = await collectExportExtras(t);
+            const htmlExtra = buildFullExportHtmlExtra(extras.doc);
+            const html = htmlExtra
+                ? String(data.html).replace(/<\/body>/i, `${htmlExtra}\n</body>`)
+                : data.html;
+            downloadBlob(new Blob([html], {type: "text/html"}), data.filename ?? "export.html");
+            const summary = describeFullExport(extras);
+            announceAction({
+                title: "HTML exported",
+                description: summary ? `${data.filename} — ${summary}` : data.filename,
+                variant: "success",
+            });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, currentRunId, announceAction, getCurrentSource]);
+    }, [resolveExportTarget, currentRunId, announceAction, getCurrentSource, exportSectionFlags, collectExportExtras]);
 
     /** Tools ▸ Export ▸ Plain text — the script + its (optional) output
      *  as one .txt file. Client-side only: no server round-trip needed,
@@ -6601,20 +7113,32 @@ Rapid clicking coalesces into one tree update too. */
                 `${fileName} — exported ${new Date().toLocaleString()}`,
                 "=".repeat(60),
                 "",
-                "## Source",
-                "",
-                rendered,
             ];
-            if (output) {
+            // "export EVERYTHING": the Source / output parts obey
+            // Settings ▸ Export's first three checkboxes.
+            if (exportSectionFlags.source) {
+                parts.push("## Source", "", rendered);
+            }
+            if (exportSectionFlags.output && output) {
                 parts.push("", "## stdout", "", output.stdout ?? "");
                 if (output.stderr) parts.push("", "## stderr", "", output.stderr);
             }
+            // "export EVERYTHING": append EVERY tab section (notes,
+            // TODOs, tasks, variables, async, replay, tutor, profile).
+            const extras = await collectExportExtras(t);
+            const textExtra = buildFullExportTextExtra(extras.doc);
+            if (textExtra) parts.push("", "=".repeat(60), "", textExtra);
             downloadBlob(new Blob([parts.join("\n")], {type: "text/plain"}), `${fileName.replace(/\.[^.]+$/, "")}.txt`);
-            announceAction({title: "Plain text exported", description: `${fileName} → .txt`, variant: "success"});
+            const summary = describeFullExport(extras);
+            announceAction({
+                title: "Plain text exported",
+                description: summary ? `${fileName} → .txt — ${summary}` : `${fileName} → .txt`,
+                variant: "success",
+            });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, getCurrentSource, announceAction]);
+    }, [resolveExportTarget, getCurrentSource, announceAction, exportSectionFlags, collectExportExtras]);
 
     /** Tools ▸ Export ▸ JSON bundle — a machine-readable record of the
      *  script, its output and metadata (nice for archival / grading). */
@@ -6630,7 +7154,7 @@ Rapid clicking coalesces into one tree update too. */
         }
         try {
             const source = await getCurrentSource(t);
-            if (source === null) {
+            if (source === null && exportSectionFlags.source) {
                 announceAction({
                     title: "Nothing to export",
                     description: `${fileName} cannot be read as text (binary or missing) — use Download instead.`,
@@ -6638,48 +7162,57 @@ Rapid clicking coalesces into one tree update too. */
                 });
                 return;
             }
+            // "export EVERYTHING": collect every tab section for the
+            // bundle's `tabs` array (default all on, gated in Settings ▸
+            // Export). With Source unticked a binary file still exports.
+            const extras = await collectExportExtras(t);
             const bundle = {
                 file: fileName,
                 folder: folderName,
                 exportedAt: new Date().toISOString(),
                 // byteSize now counts actual BYTES (UTF-8), not
                 // UTF-16 code units — non-ASCII sources mis-reported.
-                byteSize: new TextEncoder().encode(source).length,
-                source,
+                byteSize: source !== null ? new TextEncoder().encode(source).length : 0,
+                ...(source !== null ? {source} : {}),
                 // A .jsonl source additionally ships as a parsed records ARRAY
-                // so the bundle is machine-readable end to end (the raw lines
-                // stay in `source`; malformed lines are skipped individually).
-                ...(fileName.toLowerCase().endsWith(".jsonl") || fileName.toLowerCase().endsWith(".ndjson")
+                // so the bundle is machine-readable end to end (the raw bytes
+                // stay in `source`; the shared record-stream parser handles
+                // BOTH layouts — one record per line and pretty-printed
+                // multi-line records like Records.jsonl).
+                ...(source !== null && (fileName.toLowerCase().endsWith(".jsonl") || fileName.toLowerCase().endsWith(".ndjson"))
                     ? {
-                        records: source
-                            .split("\n")
-                            .map((l) => l.trim())
-                            .filter(Boolean)
-                            .map((l) => {
-                                try {
-                                    return JSON.parse(l);
-                                } catch {
-                                    return null;
-                                }
-                            })
-                            .filter((r) => r !== null),
+                        records: (() => {
+                            const parsed = parseJsonOrRecords(source);
+                            if (parsed.kind === "ndjson" || parsed.kind === "records") return parsed.value;
+                            if (parsed.kind === "document") return [parsed.value];
+                            return [];
+                        })(),
                     }
                     : {}),
-                output: output
+                output: output && exportSectionFlags.output
                     ? {
                         stdout: output.stdout ?? "",
                         stderr: output.stderr ?? "",
                         durationMs: output.durationMs ?? null,
-                        figures: (output.figures ?? []).map((f) => f.name),
+                        figures: exportSectionFlags.figures ? (output.figures ?? []).map((f) => f.name) : [],
                     }
                     : null,
+                // "export EVERYTHING": every tab surface, structured
+                // (id / title / blocks) — the machine-readable mirror of what
+                // the HTML / MD / TXT / PDF renderers print.
+                tabs: fullExportSectionsToJson(extras.doc),
             };
             downloadBlob(new Blob([JSON.stringify(bundle, null, 2)], {type: "application/json"}), `${fileName.replace(/\.[^.]+$/, "")}.json`);
-            announceAction({title: "JSON bundle exported", description: `${fileName} → .json`, variant: "success"});
+            const summary = describeFullExport(extras);
+            announceAction({
+                title: "JSON bundle exported",
+                description: summary ? `${fileName} → .json — ${summary}` : `${fileName} → .json`,
+                variant: "success",
+            });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, getCurrentSource, announceAction]);
+    }, [resolveExportTarget, getCurrentSource, announceAction, exportSectionFlags, collectExportExtras]);
 
     /** Tools ▸ Export ▸ PDF (print) — opens a print-ready window with the
      *  source + output and brings up the browser's Save-as-PDF dialog.
@@ -6696,7 +7229,7 @@ Rapid clicking coalesces into one tree update too. */
         }
         try {
             const source = await getCurrentSource(t);
-            if (source === null) {
+            if (source === null && exportSectionFlags.source) {
                 announceAction({
                     title: "Nothing to export",
                     description: `${fileName} cannot be read as text (binary or missing) — use Download instead.`,
@@ -6708,7 +7241,13 @@ Rapid clicking coalesces into one tree update too. */
                 s.replace(/[&<>]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;"));
             // Same readable rendering as the .txt export (jsonl records as
             // key: value blocks, .json pretty-printed).
-            const rendered = formatExportSource(fileName, source);
+            const rendered = source !== null ? formatExportSource(fileName, source) : "";
+            // "export EVERYTHING": collect every tab section FIRST —
+            // it renders into the print sheet as a light, ink-friendly
+            // fragment (the "print" variant of the same HTML renderer the
+            // standalone .html export injects in dark).
+            const extras = await collectExportExtras(t);
+            const htmlExtra = buildFullExportHtmlExtra(extras.doc, "print");
             const html =
                 `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileName)}</title>` +
                 `<style>` +
@@ -6721,11 +7260,14 @@ Rapid clicking coalesces into one tree update too. */
                 `</style></head><body>` +
                 `<h1>${esc(fileName)}</h1>` +
                 `<div class="meta">${esc(folderName)} · exported ${new Date().toLocaleString()}</div>` +
-                `<h2>Source</h2><pre>${esc(rendered)}</pre>` +
-                (output
+                (exportSectionFlags.source && source !== null
+                    ? `<h2>Source</h2><pre>${esc(rendered)}</pre>`
+                    : "") +
+                (exportSectionFlags.output && output
                     ? `<h2>stdout</h2><pre>${esc(output.stdout ?? "")}</pre>` +
                     (output.stderr ? `<h2>stderr</h2><pre>${esc(output.stderr)}</pre>` : "")
                     : "") +
+                `${htmlExtra}` +
                 `</body></html>`;
             const win = window.open("", "_blank", "width=820,height=900");
             if (!win) {
@@ -6741,15 +7283,18 @@ Rapid clicking coalesces into one tree update too. */
             // Give the sheet a beat to lay out before the print dialog.
             win.focus();
             setTimeout(() => win.print(), 350);
+            const summary = describeFullExport(extras);
             announceAction({
                 title: "Print sheet ready",
-                description: "Choose \"Save as PDF\" in the print dialog.",
+                description: summary
+                    ? `Choose "Save as PDF" in the print dialog — ${summary}.`
+                    : "Choose \"Save as PDF\" in the print dialog.",
                 variant: "success"
             });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, getCurrentSource, announceAction]);
+    }, [resolveExportTarget, getCurrentSource, announceAction, exportSectionFlags, collectExportExtras]);
 
     /** 1. LaTeX report (.tex) — a document with lstlisting blocks; runs
      *  through pdflatex / Overleaf as-is (Praxis supports .tex files, so
@@ -6780,26 +7325,32 @@ Rapid clicking coalesces into one tree update too. */
             const body = sections
                 .map((s) => `\\section*{${texEsc(s.title)}}\n\\begin{lstlisting}[breaklines]\n${s.body.replace(/\n$/, "")}\n\\end{lstlisting}`)
                 .join("\n\n");
+            // "export EVERYTHING": every tab section rides along as
+            // LaTeX (text blocks as lstlisting, tables as the same aligned
+            // rows the .txt renderer builds).
+            const extras = await collectExportExtras(t);
+            const latexExtra = buildFullExportLatexExtra(extras.doc);
             const tex =
                 `% Generated by Praxis on ${new Date().toISOString()}\n` +
                 `\\documentclass[11pt]{article}\n\\usepackage[margin=1in]{geometry}\n\\usepackage{listings}\n\\usepackage{xcolor}\n` +
                 `\\lstset{basicstyle=\\ttfamily\\small, breaklines=true, frame=single, backgroundcolor=\\color{gray!8}}\n` +
-                `\\begin{document}\n\\begin{center}{\\LARGE \\bfseries ${safeTitle}}\\end{center}\n\n${body}\n\n\\end{document}\n`;
+                `\\begin{document}\n\\begin{center}{\\LARGE \\bfseries ${safeTitle}}\\end{center}\n\n${body}\n\n${latexExtra}\n\\end{document}\n`;
             const blob = new Blob([tex], {type: "application/x-tex"});
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = `${fileName.replace(/\.[^.]+$/, "")}.tex`;
             a.click();
             URL.revokeObjectURL(a.href);
+            const summary = describeFullExport(extras);
             announceAction({
                 title: "LaTeX exported",
-                description: `${fileName} → .tex (pdflatex-ready)`,
+                description: summary ? `${fileName} → .tex (pdflatex-ready) — ${summary}` : `${fileName} → .tex (pdflatex-ready)`,
                 variant: "success"
             });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, announceAction, collectReportSections]);
+    }, [resolveExportTarget, announceAction, collectReportSections, collectExportExtras]);
 
     /** 2. reStructuredText report (.rst) — Sphinx / docs tooling format. */
     const handleExportRst = React.useCallback(async (t?: ExplicitExportTarget) => {
@@ -6835,21 +7386,27 @@ Rapid clicking coalesces into one tree update too. */
             for (const s of sections) {
                 parts.push(s.title, underline(s.title, "-"), "", ".. code-block:: none", "", ...s.body.split("\n").map((l) => `   ${l}`), "");
             }
+            // "export EVERYTHING": every tab section rides along as
+            // RST (= section underlines, code-blocks and caution notes).
+            const extras = await collectExportExtras(t);
+            const rstExtra = buildFullExportRstExtra(extras.doc);
+            if (rstExtra) parts.push("", rstExtra);
             const blob = new Blob([parts.join("\n")], {type: "text/x-rst"});
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = `${fileName.replace(/\.[^.]+$/, "")}.rst`;
             a.click();
             URL.revokeObjectURL(a.href);
+            const summary = describeFullExport(extras);
             announceAction({
                 title: "reStructuredText exported",
-                description: `${fileName} → .rst (Sphinx-ready)`,
+                description: summary ? `${fileName} → .rst (Sphinx-ready) — ${summary}` : `${fileName} → .rst (Sphinx-ready)`,
                 variant: "success"
             });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, announceAction, collectReportSections]);
+    }, [resolveExportTarget, announceAction, collectReportSections, collectExportExtras]);
 
     /** 3. Session report (self-contained HTML) — code + output + notes +
      *  figure thumbnails in ONE styled page; the homework-submission
@@ -6916,10 +7473,16 @@ Rapid clicking coalesces into one tree update too. */
             const notesHtml = savedNotes.trim()
                 ? `<h2>Notes</h2><pre class="notes">${esc(savedNotes)}</pre>`
                 : "";
-            const outHtml = output
+            const outHtml = output && exportSectionFlags.output
                 ? `<h2>stdout</h2><pre>${esc(output.stdout ?? "")}</pre>` +
                 (output.stderr ? `<h2>stderr</h2><pre class="err">${esc(output.stderr)}</pre>` : "")
                 : "";
+            // "export EVERYTHING": every tab section rides along
+            // here too — the session report is the homework-submission
+            // format, so it gets the same full bundle as every other
+            // export (light "print" variant to match the sheet).
+            const extras = await collectExportExtras(t);
+            const tabsHtml = buildFullExportHtmlExtra(extras.doc, "print");
             const html =
                 `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
                 `<title>Session report — ${esc(fileName)}</title><style>` +
@@ -6944,24 +7507,27 @@ Rapid clicking coalesces into one tree update too. */
                 `<span class="badge">${esc(folderName)}</span>` +
                 (output ? `<span class="badge">${((output.durationMs ?? 0) / 1000).toFixed(1)}s</span>` : "") +
                 `generated ${new Date().toLocaleString()}</div>` +
-                `<h2>Source</h2><pre>${esc(source)}</pre>` +
-                outHtml + figHtml + notesHtml +
-                `</div></body></html>`;
+                (exportSectionFlags.source ? `<h2>Source</h2><pre>${esc(source)}</pre>` : "") +
+                outHtml + (exportSectionFlags.figures ? figHtml : "") + notesHtml +
+                `</div>${tabsHtml}</body></html>`;
             const blob = new Blob([html], {type: "text/html"});
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = `${fileName.replace(/\.[^.]+$/, "")}-session-report.html`;
             a.click();
             URL.revokeObjectURL(a.href);
+            const summary = describeFullExport(extras);
             announceAction({
                 title: "Session report exported",
-                description: "Code + output + figures + notes in one HTML page",
+                description: summary
+                    ? `Code + output + figures + notes + ${summary.replace(/^\+(\d+) tab sections/, "$1 tab sections (tabs)")} in one HTML page`
+                    : "Code + output + figures + notes in one HTML page",
                 variant: "success"
             });
         } catch (err) {
             announceAction({title: "Export failed", description: (err as Error).message, variant: "destructive"});
         }
-    }, [resolveExportTarget, announceAction, getCurrentSource]);
+    }, [resolveExportTarget, announceAction, getCurrentSource, exportSectionFlags, collectExportExtras]);
 
     /** 4. Copy as Markdown — the report on the CLIPBOARD (paste straight
      *  into a PR, an issue, or a chat). */
@@ -7135,7 +7701,7 @@ Rapid clicking coalesces into one tree update too. */
             window.removeEventListener("praxis:run-coverage", onRunCoverage);
             window.removeEventListener("praxis:refresh-folders", onRefreshFolders);
         };
-    }, [routeFileExport, doRun, handleOpenFileAt, refreshFolders, selectedFolderSlug, selectedFileSlug]);
+    }, [routeFileExport, doRun, handleOpenFileAt, refreshFolders, selectedFolderSlug, selectedFileSlug, setTraceCoverageOverride]);
 
     /* Fires the armed coverage run once the right-clicked file's
      selection lands (see pendingCoverageRunRef above). */
@@ -7147,7 +7713,7 @@ Rapid clicking coalesces into one tree update too. */
             setTraceCoverageOverride(true);
             void doRun();
         }
-    }, [selectedFolderSlug, selectedFileSlug, doRun]);
+    }, [selectedFolderSlug, selectedFileSlug, doRun, setTraceCoverageOverride]);
 
     const handleInstallDeps = React.useCallback(async () => {
         if (!selectedFolderSlug) return;
@@ -7553,7 +8119,7 @@ Rapid clicking coalesces into one tree update too. */
                 throw err;
             }
         },
-        [selectedFolderSlug, selectedFile, selectedFileSlug, code, announceAction, settings.autoFormatOnSave, settings.organizeImportsOnSave, settings.pythonInterpreter, settings.trimTrailingOnSave, settings.finalNewlineOnSave, isPythonFile, activeTabId, setTabDirty, toast]
+        [selectedFolderSlug, selectedFile, selectedFileSlug, code, announceAction, cachePut, currentMtimeOf, settings, isPythonFile, activeTabId, setTabDirty, toast]
     );
 
     /* ---------------------------------------------------------------- */
@@ -7637,7 +8203,7 @@ Rapid clicking coalesces into one tree update too. */
                 variant: "destructive",
             });
         }
-    }, [selectedFolderSlug, selectedFile, selectedFileSlug, code, settings, announceAction, toast]);
+    }, [selectedFolderSlug, selectedFile, selectedFileSlug, code, cachePut, currentMtimeOf, settings, announceAction, toast]);
 
     /** auto-indent ANY folder file from
      *  the Explorer without opening it first — fetch, convert, write. */
@@ -7657,13 +8223,27 @@ Rapid clicking coalesces into one tree update too. */
      *  Every other kind: fetch the raw text → lib/format-any's
      *  formatAnySource (the EXACT engine the viewer's edit + view modes
      *  use) → write back through the normal file-save path. */
-    const handleFormatTreeFile = React.useCallback(
+    /** Silent per-file format engine  shared by the FILE Format ▸
+     *  action and the new FOLDER Format ▸ batch: runs ONE file through
+     *  its formatter (Python: black / ruff on disk or the syntactic
+     *  re-indent; every other formattable kind: the shared offline
+     *  engine) WITHOUT announcing, returning a structured outcome so the
+     *  single-file caller can keep its exact toast texts and the folder
+     *  caller can aggregate N files into ONE summary. Unsuitable kinds
+     *  report "skipped" — the folder loop never touches them. */
+    const formatTreeFileCore = React.useCallback(
         async (
             folderSlug: string,
             fileSlug: string,
             mode: "format" | "indent",
             kind?: import("@/lib/scripts").FileKind
-        ) => {
+        ): Promise<{
+            status: "changed" | "unchanged" | "skipped" | "error";
+            title: string;
+            description: string;
+            /** ask the caller to refresh the explorer after this file. */
+            refresh?: boolean;
+        }> => {
             const fileName = deslugify(fileSlug);
             try {
                 const isPython = !kind || kind === "python";
@@ -7685,8 +8265,7 @@ Rapid clicking coalesces into one tree update too. */
                             throw new Error(fmtData?.error ?? `HTTP ${fmtRes.status}`);
                         }
                         if (fmtData.changed === false) {
-                            toast({title: "Already formatted", description: `${fileName} needs no changes.`});
-                            return;
+                            return {status: "unchanged", title: "Already formatted", description: `${fileName} needs no changes.`};
                         }
                         // Refresh the open copy when the formatted file is showing.
                         if (folderSlug === selectedFolderSlug && fileSlug === selectedFileSlug && code) {
@@ -7699,32 +8278,22 @@ Rapid clicking coalesces into one tree update too. */
                             codeCacheRef.current?.delete(`${folderSlug}/${fileSlug}`);
                             codeMtimesRef.current?.delete(`${folderSlug}/${fileSlug}`);
                         }
-                        announceAction({
+                        return {
+                            status: "changed",
                             title: "Python formatted",
                             description: `${fileName} — formatted on disk${fmtData.fallback === "builtin" ? " (built-in formatter — install black for the full engine)" : " with black / ruff"}.`,
-                            variant: "success",
-                        });
-                        return;
+                        };
                     }
                     // indent — the syntactic re-indent the editor uses.
                     const res = await fetch(`/api/code?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}`, {cache: "no-store"});
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const data = (await res.json()) as CodeResponse;
                     if (!/\.pyw?$/i.test(data.file)) {
-                        toast({
-                            title: "Not a Python file",
-                            description: "Auto-indent only re-indents .py / .pyw files.",
-                            variant: "destructive"
-                        });
-                        return;
+                        return {status: "skipped", title: "Not a Python file", description: "Auto-indent only re-indents .py / .pyw files."};
                     }
                     const converted = reindentPython(data.content, getIndentSettings(settings));
                     if (converted === data.content) {
-                        toast({
-                            title: "Already indented",
-                            description: `${data.file} already matches your configured indentation.`
-                        });
-                        return;
+                        return {status: "unchanged", title: "Already indented", description: `${data.file} already matches your configured indentation.`};
                     }
                     const writeRes = await fetch("/api/import-py", {
                         method: "POST",
@@ -7743,34 +8312,32 @@ Rapid clicking coalesces into one tree update too. */
                         codeCacheRef.current?.delete(`${folderSlug}/${fileSlug}`);
                         codeMtimesRef.current?.delete(`${folderSlug}/${fileSlug}`);
                     }
-                    announceAction({
+                    return {
+                        status: "changed",
                         title: "Auto-indented",
                         description: `${data.file} re-indented to ${settings.indentStyle === "tab" ? "tabs" : `${settings.editorIndentWidth} spaces`}.`,
-                        variant: "success"
-                    });
-                    return;
+                    };
                 }
 
                 // Every OTHER formattable kind — the shared offline engine.
                 const entry = formattableKindFor(kind);
                 if (!entry) {
-                    toast({
+                    return {
+                        status: "skipped",
                         title: "No formatter for this file",
-                        description: `${entry ?? kind} files have no Auto-format / Auto-indent engine.`,
-                        variant: "destructive"
-                    });
-                    return;
+                        description: `${kind} files have no Auto-format / Auto-indent engine.`,
+                    };
                 }
                 const res = await fetch(`/api/file?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}`, {cache: "no-store"});
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const text = await res.text();
                 const converted = formatAnySource(kind!, mode, text, loadSettings());
                 if (converted === text) {
-                    toast({
+                    return {
+                        status: "unchanged",
                         title: mode === "format" ? "Already formatted" : "Already indented",
-                        description: `${fileName} needs no changes.`
-                    });
-                    return;
+                        description: `${fileName} needs no changes.`,
+                    };
                 }
                 const writeRes = await fetch("/api/file-write", {
                     method: "POST",
@@ -7782,17 +8349,105 @@ Rapid clicking coalesces into one tree update too. */
                 // Drop any cached copy so the next open shows the formatted file.
                 codeCacheRef.current?.delete(`${folderSlug}/${fileSlug}`);
                 codeMtimesRef.current?.delete(`${folderSlug}/${fileSlug}`);
-                announceAction({
+                return {
+                    status: "changed",
                     title: mode === "format" ? `${entry.label} formatted` : `${entry.label} re-indented`,
                     description: `${fileName} — the same engine the editor's view + edit modes use; code fences and raw regions were left untouched.`,
-                    variant: "success",
-                });
-                refreshFolders();
+                    refresh: true,
+                };
             } catch (err) {
-                announceAction({title: "Format failed", description: (err as Error).message, variant: "destructive"});
+                return {status: "error", title: "Format failed", description: (err as Error).message};
             }
         },
-        [settings, selectedFolderSlug, selectedFileSlug, code, announceAction, toast, refreshFolders]
+        [settings, selectedFolderSlug, selectedFileSlug, code, cachePut, currentMtimeOf]
+    );
+
+    const handleFormatTreeFile = React.useCallback(
+        async (
+            folderSlug: string,
+            fileSlug: string,
+            mode: "format" | "indent",
+            kind?: import("@/lib/scripts").FileKind
+        ) => {
+            const outcome = await formatTreeFileCore(folderSlug, fileSlug, mode, kind);
+            switch (outcome.status) {
+                case "changed":
+                    announceAction({title: outcome.title, description: outcome.description, variant: "success"});
+                    break;
+                case "unchanged":
+                    toast({title: outcome.title, description: outcome.description});
+                    break;
+                case "skipped":
+                    toast({title: outcome.title, description: outcome.description, variant: "destructive"});
+                    break;
+                default:
+                    announceAction({title: "Format failed", description: outcome.description, variant: "destructive"});
+            }
+            if (outcome.refresh) refreshFolders();
+        },
+        [formatTreeFileCore, announceAction, toast, refreshFolders]
+    );
+
+    /** Explorer right-click FOLDER → "Format ▸" : runs every
+     *  SUITABLE file in the folder (or the nested `sub` scope) through the
+     *  SAME per-file engine the file menu uses — Python via black / ruff
+     *  (+ re-indent), every formattable kind via its offline formatter.
+     *  Files whose type has no formatter are SKIPPED (never mangled), and
+     *  the menu item itself is hidden when NOTHING in scope is
+     *  formattable. ONE summary announcement at the end — no per-file
+     *  toast spam for a 17-script folder. */
+    const handleFormatTreeFolder = React.useCallback(
+        async (folderSlug: string, sub: string | undefined, mode: "format" | "indent") => {
+            const folder = folders.find((c) => c.slug === folderSlug);
+            if (!folder) return;
+            const scopeLabel = `${folder.name}${sub ? `/${sub}` : ""}`;
+            // The same suitability table the menu gate uses — nothing else
+            // is ever touched.
+            const scoped = (sub
+                ? folder.files.filter((f) => (f.dir ?? "") === sub || (f.dir ?? "").startsWith(sub + "/"))
+                : folder.files
+            ).filter((f) => !f.kind || f.kind === "python" || formattableKindFor(f.kind) !== null);
+            if (scoped.length === 0) {
+                toast({
+                    title: "Nothing to format",
+                    description: `No file in "${scopeLabel}" has a formatter.`,
+                });
+                return;
+            }
+            let changed = 0;
+            let unchanged = 0;
+            let failed = 0;
+            let lastError = "";
+            let needRefresh = false;
+            for (const f of scoped) {
+                const outcome = await formatTreeFileCore(folderSlug, f.slug, mode, f.kind);
+                if (outcome.status === "changed") changed++;
+                else if (outcome.status === "unchanged") unchanged++;
+                else if (outcome.status === "error") {
+                    failed++;
+                    lastError = outcome.description;
+                }
+                if (outcome.refresh) needRefresh = true;
+            }
+            if (needRefresh) refreshFolders();
+            if (failed > 0 && changed === 0) {
+                announceAction({
+                    title: "Folder format failed",
+                    description: `${failed} of ${scoped.length} files failed in "${scopeLabel}". ${lastError}`,
+                    variant: "destructive",
+                });
+                return;
+            }
+            const parts = [`${changed} ${mode === "format" ? "formatted" : "re-indented"}`];
+            if (unchanged > 0) parts.push(`${unchanged} already ${mode === "format" ? "formatted" : "indented"}`);
+            if (failed > 0) parts.push(`${failed} failed`);
+            announceAction({
+                title: mode === "format" ? `Folder formatted — ${scopeLabel}` : `Folder re-indented — ${scopeLabel}`,
+                description: `${parts.join(" · ")} of ${scoped.length} suitable files — unsuitable types were skipped (Python via black / ruff; other kinds via their offline formatters).`,
+                variant: failed > 0 ? "warning" : "success",
+            });
+        },
+        [folders, formatTreeFileCore, refreshFolders, toast, announceAction]
     );
 
     /* ---------------------------------------------------------------- */
@@ -7974,7 +8629,7 @@ Rapid clicking coalesces into one tree update too. */
                 prev ? {...prev, busy: false, error: (err as Error).message} : prev
             );
         }
-    }, [newFileFromSel, announceAction, refreshFolders]);
+    }, [newFileFromSel, announceAction, guardedSelectFile, refreshFolders]);
 
     /* ---------------------------------------------------------------- */
     /*  Create an example file (Examples menu / Explorer right-click)    */
@@ -8069,7 +8724,7 @@ Rapid clicking coalesces into one tree update too. */
                 });
             }
         },
-        [folders, refreshFolders, toast]
+        [folders, guardedSelectFile, refreshFolders, toast]
     );
 
     /* ---------------------------------------------------------------- */
@@ -8217,24 +8872,36 @@ Rapid clicking coalesces into one tree update too. */
     // consistent with 's solid-blank workspace. (the
     // restore key SESSION_KEY now lives at module scope — the selection
     // guard effect reads it too.)
-    const sessionRestoredRef = React.useRef(false);
+    // ─── session save + MANUAL restore ────────────────────────
+    // Persist the open tabs (+ active tab + caret line) whenever they
+    // change, debounced 500 ms. final: the session is SAVED on
+    // every change but NEVER auto-restored on launch — the app opens on
+    // the welcome screen ("clean clear") and the welcome card's
+    // "Reopen last session" button fires the praxis:restore-session
+    // window event, which runs restoreSavedSession() below (tabs +
+    // active tab + split panes + caret, all validated against the live
+    // folder listing). Close-all persists an empty tab list; restoring
+    // it simply returns to the welcome card.
+    /* The saver is ARMED only by real use: a tab actually opening in
+     * THIS page life, or a manual session restore. The old "folders
+     * loaded" gate armed the saver before ANY user action, so the
+     * mount-time 500 ms persist wrote the transient empty state —
+     * tabs: [] — over the REAL saved session (found by the-final
+     * e2e: the welcome card still offered "Reopen last session (1 tab)"
+     * from its mount-time read while the clobbered store behind it
+     * already said tabs: []). */
+    const sessionArmedRef = React.useRef(false);
+    React.useEffect(() => {
+        if (!sessionArmedRef.current && openTabs.length > 0) {
+            sessionArmedRef.current = true;
+        }
+    }, [openTabs]);
     React.useEffect(() => {
         const t = setTimeout(() => {
-            // never write the session before the restore pass has
-            // run. On a reload, this 500 ms-debounced persist used to fire
-            // while the folder list was still loading (dev compiles take
-            // 1-3 s), persisting the pre-restore state — tabs: [] — over
-            // the REAL saved session, so the restore that followed
-            // read its own clobbered output and "session restore does not
-            // work" / "reload reopens files[0]". Gating on the ref keeps the
-            // first write after any load the RESTORED state (or a genuine
-            // user action), never the transient empty one.
-            if (!sessionRestoredRef.current) return;
+            if (!sessionArmedRef.current) return;
             try {
                 const cursor = footerStore.getCursor();
-                window.localStorage.setItem(
-                    SESSION_KEY,
-                    JSON.stringify({
+                writeTabSession({
                         savedAt: Date.now(),
                         /* Round 3 — untitled drafts are IN-MEMORY ONLY: they never
              * ride the persisted session (the restore filter could not
@@ -8251,49 +8918,39 @@ Rapid clicking coalesces into one tree update too. */
                             })),
                         activeId: activeTabId,
                         caretLine: cursor?.line ?? null,
-                    })
-                );
+                });
             } catch {
                 /* quota — ignore */
             }
         }, 500);
         return () => clearTimeout(t);
-    }, [openTabs, activeTabId, SESSION_KEY]);
-    React.useEffect(() => {
-        if (sessionRestoredRef.current || folders.length === 0) return;
-        sessionRestoredRef.current = true;
-        if (!settings.sessionRestore) return;
-        if (selectedFileSlug) return; // URL deep link already picked a file
+    }, [openTabs, activeTabId]);
+
+    /** Manual "Reopen last session" (welcome card → praxis:restore-session).
+     *  Restores the saved tab list + active tab + split-pane layout +
+     *  caret line, exactly like the old auto-restore — but only when the
+     *  user asks for it. `foldersOverride` lets the caller pass a JUST-
+     *  FETCHED listing (the "start unloaded" flow loads the project on
+     *  demand first — the state mirror may still be a render behind).
+     *  Returns a human-readable summary for the toast. */
+    const restoreSavedSession = React.useCallback((foldersOverride?: Folder[]): { restored: number; label: string } => {
+        // The listing the saved tabs are validated against — the override
+        // when provided (fresher than the state mirror), else the state.
+        const liveFolders = foldersOverride ?? folders;
         try {
-            const raw = window.localStorage.getItem(SESSION_KEY);
-            if (!raw) return;
-            const parsed = JSON.parse(raw) as {
-                tabs?: Array<{
-                    folderSlug: string;
-                    fileSlug: string;
-                    fileName: string;
-                    folderName: string;
-                }>;
-                activeId?: string | null;
-                caretLine?: number | null;
-            };
+            const parsed = readTabSession();
+            if (!parsed) return {restored: 0, label: "No saved session found."};
             const valid = (parsed.tabs ?? []).filter((t) =>
-                folders.some(
+                liveFolders.some(
                     (c) => c.slug === t.folderSlug && c.files.some((f) => f.slug === t.fileSlug)
                 )
             );
             if (valid.length === 0) {
-                // The saved session has no live tabs — this is the persisted
-                // "Close all" state (documented that a reload after
-                // Close all stays blank). Restore editorBlank so the auto-
-                // select effect does NOT silently re-open files[0]: without
-                // this, the guard effect ran with editorBlank=false and the
-                // first folder's first file popped back open on every
-                // reload, contradicting the blank-workspace behavior. (Also
-                // covers "all saved tabs were deleted from disk" — the
-                // welcome card is the right landing there too.)
-                setEditorBlank(true);
-                return;
+                // The saved session has no live tabs — the persisted
+                // "Close all" state (or every saved tab was deleted from
+                // disk). The welcome card is the right landing; nothing
+                // to reopen.
+                return {restored: 0, label: "The saved session has no open tabs to reopen."};
             }
             const restored: EditorTab[] = valid.map((t) => ({
                 id: `${t.folderSlug}/${t.fileSlug}`,
@@ -8305,6 +8962,9 @@ Rapid clicking coalesces into one tree update too. */
                 runOk: null,
             }));
             setOpenTabs(restored);
+            // A restore is real use — the saver must be armed so the
+            // restored working set keeps persisting from here on.
+            sessionArmedRef.current = true;
             const active = parsed.activeId
                 ? restored.find((t) => t.id === parsed.activeId)
                 : restored[restored.length - 1];
@@ -8312,6 +8972,8 @@ Rapid clicking coalesces into one tree update too. */
                 setActiveTabId(active.id);
                 setSelectedFolderSlug(active.folderSlug);
                 setSelectedFileSlug(active.fileSlug);
+                // Leaving the welcome screen — a real file is open now.
+                setEditorBlank(false);
                 // Split-pane layout rides the workspace snapshot: restore
                 // it together with the tabs, targets validated against the
                 // fresh folder listing.
@@ -8345,7 +9007,7 @@ Rapid clicking coalesces into one tree update too. */
                     if (snap?.splitPane?.open && snap.splitPane.targets.length > 0) {
                         const targets = snap.splitPane.targets
                             .map((t) => {
-                                const file = folders
+                                const file = liveFolders
                                     .find((c) => c.slug === t.folderSlug)
                                     ?.files.find((f) => f.slug === t.fileSlug);
                                 if (!file) return null;
@@ -8353,17 +9015,17 @@ Rapid clicking coalesces into one tree update too. */
                                     folderSlug: t.folderSlug,
                                     fileSlug: t.fileSlug,
                                     fileName: file.name,
-                                    folderName: folders.find((c) => c.slug === t.folderSlug)?.name ?? "",
+                                    folderName: liveFolders.find((c) => c.slug === t.folderSlug)?.name ?? "",
                                 } satisfies SplitTarget;
                             })
                             .filter((t): t is SplitTarget => !!t);
                         if (targets.length > 0) {
                             /* The dragged per-pane shares ride the snapshot; the
-               * engine's restore trusts them only when well-formed
-               * (aligned length, sum 100, floor respected) and falls
-               * back to equal shares otherwise. Captured into locals
-               * so the null guards above keep narrowing inside the
-               * setState closure. */
+                             * engine's restore trusts them only when well-formed
+                             * (aligned length, sum 100, floor respected) and falls
+                             * back to equal shares otherwise. Captured into locals
+                             * so the null guards above keep narrowing inside the
+                             * setState closure. */
                             const savedOrientation = snap.splitPane.orientation;
                             const savedSizes = snap.splitPane.sizes;
                             setSplitLayout((prev) =>
@@ -8384,11 +9046,55 @@ Rapid clicking coalesces into one tree update too. */
                     }, 600);
                 }
             }
+            return {
+                restored: restored.length,
+                label: active ? active.fileName : `${restored.length} tabs`,
+            };
         } catch {
-            /* malformed — ignore */
+            /* malformed — treat as no session */
+            return {restored: 0, label: "The saved session could not be read."};
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [folders, settings.sessionRestore, selectedFileSlug, SESSION_KEY]);
+    }, [folders]);
+    // The welcome card's "Reopen last session" button → restore + toast.
+    React.useEffect(() => {
+        const onRestoreSession = async () => {
+            // "Start unloaded" : the launch lists NO project, so a
+            // session restore must LOAD the active project first — the
+            // saved tabs resolve against its listing. The fresh list is
+            // passed straight into the restore (the state mirror may lag
+            // a render behind the fetch), and fetchProjects then adopts
+            // the server's active-project label for the footer.
+            let live: Folder[] | undefined;
+            if (folders.length === 0) {
+                const fresh = await refreshFolders();
+                if (fresh && fresh.length > 0) {
+                    live = fresh;
+                    await fetchProjects();
+                }
+            }
+            const outcome = restoreSavedSession(live);
+            toast({
+                title: outcome.restored > 0 ? "Session reopened" : "Nothing to reopen",
+                description:
+                    outcome.restored > 0
+                        ? `${outcome.restored} tab${outcome.restored === 1 ? "" : "s"} restored — active: ${outcome.label}.`
+                        : outcome.label,
+                variant: outcome.restored > 0 ? "success" : "default",
+            });
+        };
+        window.addEventListener("praxis:restore-session", onRestoreSession);
+        return () => window.removeEventListener("praxis:restore-session", onRestoreSession);
+    }, [restoreSavedSession, toast, refreshFolders, fetchProjects, folders]);
+
+    // "start unloaded": the welcome card's "Open a project" CTA —
+    // opens the same FolderPickerDialog File ▸ Open project → Browse
+    // for folder… uses (the dialog switches the active project, and its
+    // onRefresh loads the tree, which flips projectLoaded).
+    React.useEffect(() => {
+        const onOpenProjectPicker = () => setFolderPickerOpen(true);
+        window.addEventListener("praxis:open-project-picker", onOpenProjectPicker);
+        return () => window.removeEventListener("praxis:open-project-picker", onOpenProjectPicker);
+    }, []);
 
     // ─── live word/char counts for the Footer ────────────
     // Written into the footerStore external store so count updates
@@ -8425,11 +9131,6 @@ Rapid clicking coalesces into one tree update too. */
         );
     }, [runResult, activeTabId]);
 
-    /** the kind of the OPEN file — drives the per-kind
-     *  capability gating (Run button, run options, navbar items, the
-     *  dirty-tab save path). Declared early: callbacks below depend on
-     *  it. */
-    const selectedFileKind = selectedFile?.kind ?? null;
     /** the language of the open file (drives the FileViewer's
      *  in-header Run control + the runtime status chip). */
     const viewerRunLanguage = runLanguageForKind(selectedFileKind);
@@ -8529,7 +9230,7 @@ Rapid clicking coalesces into one tree update too. */
     // re-registering listeners per tab switch.
     const tabSwitcher = useTabSwitcherKeys({
         getFiles: () => {
-            const {openTabs, activeTabId} = tabsStateRef.current;
+            const {openTabs} = tabsStateRef.current;
             const mru = tabMruRef.current.length
                 ? tabMruRef.current
                 : openTabs.map((t) => t.id);
@@ -8559,16 +9260,29 @@ Rapid clicking coalesces into one tree update too. */
        * ⌘S Save As stays available whenever the user comes back). */
             if (shouldGuardTabSwitch(current, viewerDirtyRef.current)) {
                 const tab = openTabs.find((t) => t.id === id);
+                // Resolve the FROM name from the tab label, the mirror, or
+                // the current tree selection — NEVER empty. An empty name
+                // means the dirty mirror is STALE (no open file backs it):
+                // clear it and switch directly instead of the ghost
+                // "Unsaved changes in ''" modal.
+                const fromName =
+                    current?.fileName ?? (activeTabInfoRef.current.fileName || resolveDirtyGuardName());
+                if (!fromName) {
+                    viewerDirtyRef.current = false;
+                    performTabSwitch(id);
+                    return;
+                }
                 if (tab) setPendingSwitchTab({
                     id,
                     toName: tab.fileName,
-                    fromName: current?.fileName ?? activeTabInfoRef.current.fileName
+                    fromName,
+                    fromTabId: activeTabInfoRef.current.id
                 });
                 return; // ask first — performTabSwitch runs after the choice
             }
             performTabSwitch(id);
         },
-        [openTabs, activeTabId, performTabSwitch]
+        [openTabs, activeTabId, performTabSwitch, resolveDirtyGuardName]
     );
 
     /** Save the dirty ACTIVE tab, then switch. Python saves through the
@@ -8585,6 +9299,12 @@ Rapid clicking coalesces into one tree update too. */
             const after = pendingAfterSwitchRef.current;
             pendingAfterSwitchRef.current = null;
             after?.();
+            // The guard dialog has RESOLVED — the dirty state is settled
+            // (saved or discarded). Reset the page-level mirror here so it
+            // can never leak into the NEXT file's switch guard (the old
+            // stuck-TRUE mirror is what re-prompted "Unsaved changes" for
+            // perfectly clean files after a Discard & switch).
+            viewerDirtyRef.current = false;
             if (target.tree) {
                 // INSTANT PYTHON SKELETON — same-render flip on guarded
                 // (tree) switches too.
@@ -8597,6 +9317,34 @@ Rapid clicking coalesces into one tree update too. */
             }
         },
         [performTabSwitch, primePythonSkeleton]
+    );
+
+    /** Discard the active tab's edits, then switch (the dialog's
+     *  "Discard & switch" action). the discard now actually
+     *  REACHES the viewers — the old flow only moved the selection,
+     *  which left (a) the page's viewer-dirty mirror stuck TRUE, so the
+     *  NEXT switch re-prompted "Unsaved changes" for files that were
+     *  never edited, (b) the LEFT tab's dirty dot lit forever, and
+     *  (c) the CodeViewer's own fileName-change guard firing a SECOND
+     *  confirm for the same choice. The buffer is dropped FIRST, then
+     *  the switch proceeds. */
+    const discardAndSwitchTab = React.useCallback(
+        (target: { id: string; fromTabId?: string | null; tree?: { folderSlug: string; fileSlug: string } }) => {
+            // Kill the page-level dirty mirror NOW (both the CodeViewer's
+            // discardEdits and the FileViewer's discard event also report
+            // false, but the switch must never race them).
+            viewerDirtyRef.current = false;
+            // The tab being LEFT is no longer dirty — its edits are gone.
+            if (target.fromTabId) setTabDirty(target.fromTabId, false);
+            // Drop the live viewer's buffer before the selection moves.
+            if (selectedFileKind === "python") {
+                codeViewerRef.current?.discardEdits?.();
+            } else {
+                window.dispatchEvent(new Event("praxis:file-viewer-discard"));
+            }
+            performPendingSwitch(target);
+        },
+        [selectedFileKind, performPendingSwitch, setTabDirty]
     );
 
     const saveAndSwitchTab = React.useCallback(
@@ -8997,7 +9745,20 @@ Rapid clicking coalesces into one tree update too. */
      *  the tree only shows the item for those. */
     const handleRunFileFromTree = React.useCallback(
         (folderSlug: string, fileSlug: string) => {
-            if (isRunning || batchRunning) {
+            if (batchRunning) {
+                // a batch is still streaming — reopen the (possibly
+                // dismissed) Run All dialog for THAT run instead of a bare
+                // "already in progress" toast; the file run cannot start
+                // while the batch owns the runner.
+                setBatchOpen(true);
+                toast({
+                    title: "A batch is already running",
+                    description: "Reopened the Run All dialog for the running batch.",
+                    variant: "warning",
+                });
+                return;
+            }
+            if (isRunning) {
                 toast({title: "A run is already in progress", variant: "warning"});
                 return;
             }
@@ -9015,7 +9776,7 @@ Rapid clicking coalesces into one tree update too. */
                 },
             });
         },
-        [isRunning, batchRunning, selectedFolderSlug, selectedFileSlug, handleRun, toast]
+        [isRunning, batchRunning, selectedFolderSlug, selectedFileSlug, guardedSelectFile, handleRun, toast]
     );
 
     // keep a late-bound ref to the tree-run handler so
@@ -9033,7 +9794,21 @@ Rapid clicking coalesces into one tree update too. */
      *  menu as the main folder). */
     const handleRunAllFromTree = React.useCallback(
         (folderSlug: string, sub?: string) => {
-            if (isRunning || batchRunning) {
+            if (batchRunning) {
+                // a batch is already streaming for a folder — the
+                // user dismissed its dialog and clicked "Run All" again:
+                // REOPEN the modal for the running batch (it keeps running
+                // in the background after dismissal) instead of the old
+                // "A run is already in progress" dead end.
+                setBatchOpen(true);
+                toast({
+                    title: "A batch is already running",
+                    description: "Reopened the Run All dialog for the running batch.",
+                    variant: "warning",
+                });
+                return;
+            }
+            if (isRunning) {
                 toast({title: "A run is already in progress", variant: "warning"});
                 return;
             }
@@ -9074,6 +9849,12 @@ Rapid clicking coalesces into one tree update too. */
     // can never clobber each other's pending timer.
     const dirWatchReconnectTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     React.useEffect(() => {
+        // "Start unloaded": with no project loaded there is nothing to
+        // watch — an external change in the (not-yet-opened) default
+        // project's directory would silently LOAD the tree through the
+        // silent refresh below, defeating the manual-load contract. The
+        // effect re-runs (and connects) the moment projectLoaded flips.
+        if (!projectLoaded) return;
         // Cancel any existing watcher.
         if (dirWatchAbortRef.current) {
             dirWatchAbortRef.current.abort();
@@ -9165,7 +9946,7 @@ Rapid clicking coalesces into one tree update too. */
                 dirWatchReconnectTimerRef.current = null;
             }
         };
-    }, [refreshFolders, watchGeneration, activeProject]);
+    }, [refreshFolders, watchGeneration, activeProject, projectLoaded]);
 
     // ─── Deferred watcher refresh flush (F6) ──────────────────────
     // When a run (single script or run-all batch) finishes, perform the
@@ -9182,6 +9963,23 @@ Rapid clicking coalesces into one tree update too. */
         return () => clearTimeout(t);
     }, [isRunning, batchRunning, refreshFolders]);
 
+
+    /** the ONE guarded file-open path — every interactive
+     *  switch surface (tree click, ⌘K palette, run history, go-to-def,
+     *  recent files, data browser, back/forward, reveal, reopen-tab,
+     *  auto-open-after-create…) funnels through here. If the open file
+     *  is dirty (tab flag OR the direct viewerDirtyRef mirror), the
+     *  Save / Discard dialog blocks the switch — enforced for ALL
+     *  file kinds, notebooks included. Returns true when the switch
+     *  went through. */
+    const treeSelectFile = React.useCallback(
+        (folderSlug: string, fileSlug: string) => {
+            // both the keyboard navigation and the explorer click delegate
+            // to the ONE guarded path (dirty guard enforced for all files).
+            guardedSelectFile(folderSlug, fileSlug);
+        },
+        [guardedSelectFile]
+    );
     /* ---------------------------------------------------------------- */
     /*  Drag-drop file upload                                      */
     /*  Accepts ANY file type — text or binary — into the currently-    */
@@ -9314,8 +10112,33 @@ Rapid clicking coalesces into one tree update too. */
                 variant: "destructive",
             });
         }
-    }, [settings.dragDropUpload, selectedFolderSlug, selectedFolder, handleImportNotebook, announceAction, refreshFolders]);
+    }, [settings.dragDropUpload, selectedFolderSlug, selectedFolder, handleImportNotebook, treeSelectFile, announceAction, refreshFolders]);
 
+
+    // Save routing — the Python CodeViewer owns its own save path, but
+    // non-Python files render in the FileViewer, which flushes its edit /
+    // studio buffer on the praxis:file-viewer-save request (it only
+    // writes when the buffer is dirty, then confirms with
+    // praxis:file-viewer-saved). ⌘S / File ▸ Save now reach BOTH editors.
+    const saveActiveFile = useStableEvent(() => {
+        /* Phase 2 — the ROUTING decision is the pure routeSaveIntent rule
+     * (lib/tab-lifecycle.ts): an untitled draft opens the Save As
+     * picker (it has no disk file and no mounted editor); real files
+     * route by kind — FileViewer event for non-Python, CodeViewer
+     * ref for Python (a no-op when nothing is mounted). */
+        const active = openTabs.find((t) => t.id === activeTabId) ?? null;
+        const route = routeSaveIntent(active, selectedFileKindRef.current);
+        if (route === "open-save-as" && active) {
+            // Seed the picker through the lifecycle hook (folder + default name).
+            openSaveAsPicker(active, selectedFolderSlug);
+            return;
+        }
+        if (route === "file-viewer") {
+            window.dispatchEvent(new Event("praxis:file-viewer-save"));
+            return;
+        }
+        void codeViewerRef.current?.save();
+    });
     /* ---------------------------------------------------------------- */
     /*  Export run as HTML                                         */
     /* ---------------------------------------------------------------- */
@@ -9502,11 +10325,11 @@ Rapid clicking coalesces into one tree update too. */
         }
         return actions;
     }, [
-        selectedFileSlug, isRunning, currentRunId, selectedFolderSlug, selectedFolder,
-        handleRun, handleStop, handleRunAll, handleReopenClosedTab, resolvedTheme, setTheme,
+        selectedFileSlug, isRunning, selectedFolderSlug, selectedFolder,
+        handleRun, handleRunAll, handleReopenClosedTab, resolvedTheme, setTheme,
         openTabs.length, handleCloseAllEditors,
         runResult, handleExportMd, handleExportIpynb, handleExportHtml, closedTabHistory.length,
-        toggleSidebarVisible,
+        toggleSidebarVisible, handleSaveAll, handleStopPrimary, isPythonFile, saveActiveFile,
     ]);
 
     // Add Ctrl+Shift+P (command palette) + Ctrl+Shift+T (reopen tab) to
@@ -9683,7 +10506,7 @@ Rapid clicking coalesces into one tree update too. */
         } finally {
             setTestPreviewWriting(false);
         }
-    }, [selectedFolderSlug, testPreviewFileName, testPreviewCode, announceAction, refreshFolders]);
+    }, [selectedFolderSlug, testPreviewFileName, testPreviewCode, announceAction, guardedSelectFile, refreshFolders]);
 
     /** Discard the preview + abort any in-flight stream. */
     const discardTestPreview = React.useCallback(() => {
@@ -9866,22 +10689,6 @@ Rapid clicking coalesces into one tree update too. */
      *  an empty dep list (tree render perf) — it reads the active tab's
      *  dirty flag + name through this ref mirror instead. */
 
-    /** the ONE guarded file-open path — every interactive
-     *  switch surface (tree click, ⌘K palette, run history, go-to-def,
-     *  recent files, data browser, back/forward, reveal, reopen-tab,
-     *  auto-open-after-create…) funnels through here. If the open file
-     *  is dirty (tab flag OR the direct viewerDirtyRef mirror), the
-     *  Save / Discard dialog blocks the switch — enforced for ALL
-     *  file kinds, notebooks included. Returns true when the switch
-     *  went through. */
-    const treeSelectFile = React.useCallback(
-        (folderSlug: string, fileSlug: string) => {
-            // both the keyboard navigation and the explorer click delegate
-            // to the ONE guarded path (dirty guard enforced for all files).
-            guardedSelectFile(folderSlug, fileSlug);
-        },
-        [guardedSelectFile]
-    );
     const treeToggleSort = React.useCallback(
         () => setSortMode((m) => (m === "alpha" ? "mtime" : "alpha")),
         []
@@ -10024,6 +10831,8 @@ Rapid clicking coalesces into one tree update too. */
     /* ---------------------------------------------------------------- */
     // the ONE generic right-click formatter (every language).
     const treeStFormatFile = useStableEvent(handleFormatTreeFile);
+    // the right-click FOLDER formatter (Format ▸ Auto-Format/Indent All,).
+    const treeStFormatFolder = useStableEvent(handleFormatTreeFolder);
     const treeStRunFile = useStableEvent(handleRunFileFromTree);
     const treeStRunAllInFolder = useStableEvent(handleRunAllFromTree);
     const treeStGenerateTestsForFile = useStableEvent(treeGenerateTestsForFile);
@@ -10086,30 +10895,6 @@ Rapid clicking coalesces into one tree update too. */
     const menuUploadZip = useStableEvent(
         () => document.getElementById("zip-upload-input")?.click()
     );
-    // Save routing — the Python CodeViewer owns its own save path, but
-    // non-Python files render in the FileViewer, which flushes its edit /
-    // studio buffer on the praxis:file-viewer-save request (it only
-    // writes when the buffer is dirty, then confirms with
-    // praxis:file-viewer-saved). ⌘S / File ▸ Save now reach BOTH editors.
-    const saveActiveFile = useStableEvent(() => {
-        /* Phase 2 — the ROUTING decision is the pure routeSaveIntent rule
-     * (lib/tab-lifecycle.ts): an untitled draft opens the Save As
-     * picker (it has no disk file and no mounted editor); real files
-     * route by kind — FileViewer event for non-Python, CodeViewer
-     * ref for Python (a no-op when nothing is mounted). */
-        const active = openTabs.find((t) => t.id === activeTabId) ?? null;
-        const route = routeSaveIntent(active, selectedFileKindRef.current);
-        if (route === "open-save-as" && active) {
-            // Seed the picker through the lifecycle hook (folder + default name).
-            openSaveAsPicker(active, selectedFolderSlug);
-            return;
-        }
-        if (route === "file-viewer") {
-            window.dispatchEvent(new Event("praxis:file-viewer-save"));
-            return;
-        }
-        void codeViewerRef.current?.save();
-    });
     const menuSave = useStableEvent(() => saveActiveFile());
     const menuSaveAll = useStableEvent(handleSaveAll);
     const menuCloseAllEditors = useStableEvent(handleCloseAllEditors);
@@ -10135,8 +10920,100 @@ Rapid clicking coalesces into one tree update too. */
     const menuCreateProject = useStableEvent(
         () => window.dispatchEvent(new CustomEvent("praxis:create-project", {detail: {nonce: nextMenuEventNonce()}}))
     );
-    const menuUndo = useStableEvent(() => codeViewerRef.current?.undo());
-    const menuRedo = useStableEvent(() => codeViewerRef.current?.redo());
+    // ── Edit ▸ Undo / Redo — routed by kind : the Python
+    //    editor's imperative handle for .py files, the FileViewer's
+    //    sequenced engine for EVERY other kind (the menu items used to
+    //    be hard-gated to Python, so the multi-language editor had no
+    //    menu undo at all). The file-viewer listener no-ops when its
+    //    editor is closed or the history is empty.
+    const menuUndo = useStableEvent(() => {
+        if (selectedFileKind === "python") {
+            codeViewerRef.current?.undo();
+            return;
+        }
+        window.dispatchEvent(new Event("praxis:file-viewer-undo"));
+    });
+    const menuRedo = useStableEvent(() => {
+        if (selectedFileKind === "python") {
+            codeViewerRef.current?.redo();
+            return;
+        }
+        window.dispatchEvent(new Event("praxis:file-viewer-redo"));
+    });
+    // ── Edit ▸ "Undo History…" : opens the visual undo timeline
+    //    modal — every recorded state of the ACTIVE editor (the registry
+    //    knows which one), one click jumps to any of them. Also opened
+    //    from Settings → History → Undo history → "Open timeline…" through
+    //    the praxis:open-undo-history event.
+    const menuOpenUndoHistory = useStableEvent(() => setUndoHistoryOpen(true));
+    React.useEffect(() => {
+        const openFromSettings = () => setUndoHistoryOpen(true);
+        window.addEventListener("praxis:open-undo-history", openFromSettings);
+        return () => window.removeEventListener("praxis:open-undo-history", openFromSettings);
+    }, []);
+    // ── Edit ▸ "Clipboard History…" : the Win+V-style palette —
+    //    every text copied in the app; one click pastes a past entry at
+    //    the caret (the ACTIVE editor listens on
+    //    praxis:clipboard-insert).
+    const menuOpenClipboardHistory = useStableEvent(() => setClipboardHistoryOpen(true));
+    // ── The clipboard-history panel's own "Settings…" footer link
+    //    (History tab round): opens the settings dialog directly
+    //    on the new History tab, where every capture rule lives.
+    React.useEffect(() => {
+        const openHistorySettings = () => {
+            setSettingsTab("history");
+            setSettingsOpen(true);
+        };
+        window.addEventListener("praxis:open-settings-history", openHistorySettings);
+        return () => window.removeEventListener("praxis:open-settings-history", openHistorySettings);
+    }, []);
+    // ── Settings → History → Clipboard → "Open panel…" : the
+    //    settings dialog cannot own the panel's open state, so it fires
+    //    this event and the page opens the floating panel here.
+    React.useEffect(() => {
+        const openClipboardPanel = () => setClipboardHistoryOpen(true);
+        window.addEventListener("praxis:open-clipboard-history", openClipboardPanel);
+        return () => window.removeEventListener("praxis:open-clipboard-history", openClipboardPanel);
+    }, []);
+    // ── Edit ▸ "Praxis-Managed Undo History"  — the IDE's own
+    //    sequenced history as an explicit option. ON (default): the
+    //    shared EditorUndoHistory engine owns Ctrl+Z in both editors
+    //    and the browser's native textarea undo queue is sealed. OFF:
+    //    every interception stands down and the browser's default undo
+    //    behavior runs. The write broadcasts praxis:settings-saved so
+    //    both editors re-read the mode on the spot (no reload).
+    const [undoHistoryManaged, setUndoHistoryManaged] = React.useState(true);
+    React.useEffect(() => {
+        const readUndoMode = () => {
+            try {
+                setUndoHistoryManaged((loadSettings().editorUndoHistory ?? "managed") === "managed");
+            } catch {
+                setUndoHistoryManaged(true);
+            }
+        };
+        readUndoMode();
+        window.addEventListener("praxis:settings-saved", readUndoMode);
+        return () => window.removeEventListener("praxis:settings-saved", readUndoMode);
+    }, []);
+    const toggleUndoHistoryMode = useStableEvent(() => {
+        const nextMode: "managed" | "native" =
+            (loadSettings().editorUndoHistory ?? "managed") === "managed" ? "native" : "managed";
+        setSettings((prev) => {
+            const nextSettings = {...prev, editorUndoHistory: nextMode};
+            saveSettings(nextSettings);
+            return nextSettings;
+        });
+        setUndoHistoryManaged(nextMode === "managed");
+        window.dispatchEvent(new Event("praxis:settings-saved"));
+        window.dispatchEvent(new CustomEvent("praxis:announce", {
+            detail: {
+                title: nextMode === "managed" ? "Praxis-managed undo history on" : "Browser-native undo on",
+                description: nextMode === "managed"
+                    ? "Ctrl+Z walks the IDE's own sequenced history — every edit group (typing bursts, Enter, paste, format, AI edits) in exact order."
+                    : "The browser's default textarea undo is restored. Structured edits (Enter indent, Tab, auto-pair, Format) may clear its history.",
+            },
+        }));
+    });
     const menuCut = useStableEvent(() => codeViewerRef.current?.cut());
     const menuCopy = useStableEvent(() => codeViewerRef.current?.copy());
     const menuPaste = useStableEvent(() => void codeViewerRef.current?.paste());
@@ -10215,7 +11092,6 @@ Rapid clicking coalesces into one tree update too. */
     const menuOpenAstExplorer = useStableEvent(() => setAstExplorerOpen(true));
     const menuOpenBytecodeInspector = useStableEvent(() => setBytecodeOpen(true));
     const menuOpenDocstringStudio = useStableEvent(() => setDocstringStudioOpen(true));
-    const menuOpenRefactorPalette = useStableEvent(() => setRefactorPaletteOpen(true));
 
     // Run modes that render in the bottom panel.
     const menuRunTutorView = useStableEvent(() => {
@@ -10229,11 +11105,41 @@ Rapid clicking coalesces into one tree update too. */
     const menuRunMultiPython = useStableEvent(() => setMultiPythonOpen(true));
     // Run ▸ Line & Memory Profile… — records per-line timings (+ optional
     // tracemalloc per-function deltas) and paints the heat gutter.
+    // UX rework: the OUTPUT DIALOG opens the instant the command fires
+    // (skeleton + "profiling <file>" — the fetch used to be a silent
+    // several-second void) and becomes the persistent output: the
+    // slowest-lines table (rows jump to the editor), the tracemalloc
+    // table, and the gutter hint. One compact toast points at it.
     const menuRunLineProfile = useStableEvent(() => {
         if (!selectedFolderSlug || !selectedFileSlug) {
             toast({title: "Open a Python file first", description: "The line profiler runs the current script."});
             return;
         }
+        // round 2: open the PROFILE TAB the same way Record &
+        // Replay opens the replay tab — the click lands on a persistent
+        // surface, never a from-scratch dialog.
+        setBottomPanelOpen(true);
+        setBottomTab("profile");
+        const mode = (settings.profilerMode || "both") as LineProfileMode;
+        const fileName = selectedFile?.name ?? "";
+        const runId = `lpr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const startedAt = Date.now();
+        // Newest-first history, capped at 20 runs.
+        const newRun: LineProfileRun = {
+            id: runId,
+            fileName,
+            folderSlug: selectedFolderSlug,
+            fileSlug: selectedFileSlug,
+            mode,
+            startedAt,
+            durationMs: null,
+            phase: "running",
+            result: null,
+        };
+        setLineProfileRuns((prev) => [newRun, ...prev].slice(0, 20));
+        setLineProfileSelectedId(runId);
+        // Fresh run — drop the previous heat until this one lands.
+        setLineProfileHeat(undefined);
         void (async () => {
             try {
                 const res = await fetch("/api/line-profile", {
@@ -10243,53 +11149,46 @@ Rapid clicking coalesces into one tree update too. */
                         folder: selectedFolderSlug,
                         file: selectedFileSlug,
                         code: codeViewerRef.current?.getBuffer(),
-                        mode: settings.profilerMode || "both",
+                        mode,
                     }),
                 });
-                const data = await res.json() as {
-                    ok?: boolean;
-                    error?: string;
-                    lines?: Record<string, number>;
-                    slowest?: Array<{ line: number; us: number; text: string }>;
-                    totalUs?: number;
-                    memory?: Array<{ func: string; bytes: number; count: number }>;
-                };
+                const data = await res.json() as LineProfileResult;
                 if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+                setLineProfileRuns((prev) => prev.map((r) => (
+                    r.id === runId ? {...r, phase: "done", durationMs: Date.now() - startedAt, result: data} : r
+                )));
+                // The heat gutter stays: per-line amber heat in the editor.
                 setLineProfileHeat(data.lines ?? undefined);
-                const top = (data.slowest ?? []).slice(0, 3);
+                // One compact pointer toast — the tab carries the output.
+                const top = (data.slowest ?? []).slice(0, 1);
                 toast({
                     title: "Line profile ready",
                     description: top.length > 0
-                        ? `Slowest: ${top.map((t) => `L${t.line} (${(t.us / 1000).toFixed(2)} ms)`).join(" · ")} — the heat gutter marks them in the editor.`
-                        : "No per-line timings were recorded.",
+                        ? `Slowest: L${top[0].line} (${(top[0].us / 1000).toFixed(2)} ms) — the full breakdown and the run history are in the Profile tab.`
+                        : "No per-line timings recorded — see the Profile tab.",
                 });
-                // tracemalloc deltas per function — computed by the API since
-                // the beginning but never surfaced: now the top functions by
-                // retained bytes ride their own toast so "memory" mode has a
-                // real UI.
-                const mem = (data.memory ?? []).filter((m) => m.bytes > 0).slice(0, 4);
-                if (mem.length > 0) {
-                    const fmtBytes = (b: number) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`;
-                    toast({
-                        title: "Memory deltas (tracemalloc)",
-                        description: `${mem.map((m) => `${m.func} +${fmtBytes(m.bytes)}`).join(" · ")} — grouped per function.`,
-                    });
-                }
             } catch (err) {
-                toast({title: "Line profile failed", description: (err as Error).message, variant: "destructive"});
+                setLineProfileRuns((prev) => prev.map((r) => (
+                    r.id === runId
+                        ? {...r, phase: "done", durationMs: Date.now() - startedAt, result: {ok: false, error: (err as Error).message}}
+                        : r
+                )));
             }
         })();
     });
 
     // Workbenches + platform panels.
     const menuOpenDuckdbWorkbench = useStableEvent(() => {
-        const kind = selectedFile?.kind;
+        /* an analytical file active → the workbench targets it;
+         * anything else — a .py file, a markdown file, nothing at all —
+         * opens the workbench into its no-file PICKER card (it lists
+         * every .parquet/.csv/.feather of the project). The old early
+         * return for .py files was a silent no-op. */
         const name = selectedFile?.name ?? "";
-        if (kind && ["python"].includes(kind)) return; // .py never reaches here
         if (/\.(parquet|csv|feather)$/i.test(name) && selectedFolderSlug && selectedFileSlug) {
-            setDuckdbTarget({fileSlug: selectedFileSlug, fileName: name});
+            setDuckdbTarget({folderSlug: selectedFolderSlug, fileSlug: selectedFileSlug, fileName: name});
         } else {
-            setDuckdbTarget(null); // the workbench explains + lets you pick nothing
+            setDuckdbTarget(null);
         }
         setDuckdbTargetOpen(true);
     });
@@ -10347,7 +11246,7 @@ Rapid clicking coalesces into one tree update too. */
                 return;
             }
             const files: SnapshotFile[] = [];
-            let failed: string | null = null;
+            const failed: string | null = null;
             const cap = Math.min(folder.files.length, 120);
             for (let i = 0; i < cap && !failed; i++) {
                 const f = folder.files[i];
@@ -10767,7 +11666,7 @@ Rapid clicking coalesces into one tree update too. */
         };
         window.addEventListener("praxis:open-merge-editor", onOpenMerge);
         return () => window.removeEventListener("praxis:open-merge-editor", onOpenMerge);
-    }, []);
+    }, [toast]);
 
     // ── DuckDB auto-offer — the .parquet/.feather banner in the
     //    FileViewer dispatches praxis:open-duckdb with the file target.
@@ -10791,6 +11690,49 @@ Rapid clicking coalesces into one tree update too. */
         window.addEventListener("praxis:extension-insert-text", onInsert);
         return () => window.removeEventListener("praxis:extension-insert-text", onInsert);
     }, []);
+
+    // ── "Save Selection As Snippet…"  — the editor context
+    //    menus (edit + view mode) dispatch praxis:save-snippet with the
+    //    selected code; name it, persist it to the machine-wide
+    //    library, and confirm. Insert everywhere with Ctrl+/. */
+    React.useEffect(() => {
+        const onSaveSnippet = (e: Event) => {
+            const d = (e as CustomEvent).detail as { code?: string; fileName?: string } | undefined;
+            const code = typeof d?.code === "string" ? d.code : "";
+            if (!code.trim()) return;
+            // Default name from the source file: QuickSort.py → "quicksort snippet".
+            const stem = (d?.fileName ?? "").replace(/\.[^.]+$/, "").trim();
+            const suggested = stem ? `${stem.toLowerCase().replace(/\s+/g, "-")} snippet` : "";
+            const name = window.prompt("Snippet name (type its prefix in the Ctrl+/ palette to insert):", suggested);
+            if (!name || !name.trim()) return;
+            const tagsRaw = window.prompt("Tags (comma-separated, or blank):", "") ?? "";
+            const tags = tagsRaw.split(/[,\s]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+            void (async () => {
+                try {
+                    const res = await fetch("/api/snippets", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            name: name.trim(),
+                            content: code,
+                            tags: tags.length > 0 ? tags : undefined,
+                        }),
+                    });
+                    const json = await res.json() as { ok?: boolean; error?: string };
+                    if (!res.ok || !json.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+                    toast({
+                        title: `Snippet saved: ${name.trim()}`,
+                        description: "Insert it anywhere with Ctrl+/ — manage it in Tools ▸ Snippet Manager.",
+                        variant: "success",
+                    });
+                } catch (err) {
+                    toast({title: "Snippet save failed", description: (err as Error).message, variant: "destructive"});
+                }
+            })();
+        };
+        window.addEventListener("praxis:save-snippet", onSaveSnippet);
+        return () => window.removeEventListener("praxis:save-snippet", onSaveSnippet);
+    }, [toast]);
     // Run ▸ Notify on finish — cycles the browser-
     // notification mode and requests Notification permission while
     // turning it ON (a menu click is a valid user gesture).
@@ -11114,30 +12056,42 @@ Rapid clicking coalesces into one tree update too. */
         toast({title: "No SQLite database in the project", description: "Add a .db file to the project first."});
     }, [selectedFile, selectedFolderSlug, selectedFileSlug, folders, openWorkbenchFor, toast]);
 
-    /** True when the CURRENT file is a CSV/TSV (chart + pipeline work on
-     *  text tables; xlsx is edited through the grid). */
-    const dataFileOpen =
-        !!selectedFile &&
-        (selectedFile.kind === "csv" ||
-            selectedFile.kind === "spreadsheet" ||
-            // databases count as data files for the Data menu.
-            selectedFile.kind === "sqlite");
+    /** context-aware tools: the CHART preview and the TRANSFORM
+     *  pipeline operate on TEXT CSV / TSV tables ONLY — this precise
+     *  flag drives their menu + navbar enablement (the old broader flag
+     *  kept them enabled for xlsx / .db files, whose clicks then
+     *  fired the "needs a CSV or TSV file open" warning — an irrelevant
+     *  warning while the user was working on a spreadsheet). */
+    const csvTableOpen = !!selectedFile && selectedFile.kind === "csv";
+
+    /** context-aware tools: the PROFILE stats band applies to the
+     *  TABLE viewers (CSV / TSV / spreadsheet) — SQLite opens the SQL
+     *  workbench, which has no stats band to flip on. */
+    const tableFileOpen =
+        !!selectedFile && (selectedFile.kind === "csv" || selectedFile.kind === "spreadsheet");
 
     const openChartForCurrent = React.useCallback(() => {
+        // Context-aware suppression : when the active file is not a
+        // text CSV / TSV table the tool is disabled everywhere in the UI —
+        // a stale-context invocation (keyboard remnant, programmatic call)
+        // now exits SILENTLY instead of firing the irrelevant
+        // "needs a CSV or TSV file open" warning toast.
         if (!selectedFile || selectedFile.kind !== "csv" || !selectedFolderSlug || !selectedFileSlug) {
-            toast({title: "Chart preview needs a CSV or TSV file open", variant: "destructive"});
             return;
         }
         setChartOpen(true);
-    }, [selectedFile, selectedFolderSlug, selectedFileSlug, toast]);
+    }, [selectedFile, selectedFolderSlug, selectedFileSlug]);
 
     const openPipelineForCurrent = React.useCallback(() => {
+        // Context-aware suppression : same contract as the chart
+        // preview above — no irrelevant warning when the active file is
+        // not a text CSV / TSV table (the menu / navbar entries are
+        // disabled in those contexts, so this is the defensive branch).
         if (!selectedFile || selectedFile.kind !== "csv" || !selectedFolderSlug || !selectedFileSlug) {
-            toast({title: "The transform pipeline needs a CSV or TSV file open", variant: "destructive"});
             return;
         }
         setPipelineOpen(true);
-    }, [selectedFile, selectedFolderSlug, selectedFileSlug, toast]);
+    }, [selectedFile, selectedFolderSlug, selectedFileSlug]);
 
     /** Every OTHER csv/tsv in the same folder (the pipeline's join step). */
     const siblingCsvs = React.useMemo(() => {
@@ -11158,7 +12112,6 @@ Rapid clicking coalesces into one tree update too. */
                 fileName: f.name,
                 src: fileUrlFor(selectedFolderSlug, f.slug),
             }));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedFolder, selectedFolderSlug, selectedFileSlug, selectedFile?.kind]);
 
     /** Data ▸ Profile this file — flips the stats-band setting ON (and
@@ -11302,7 +12255,6 @@ Rapid clicking coalesces into one tree update too. */
             });
         }
         return entries;
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [favorites, bookmarks, folders, treeSelectFile]);
 
     const addLineBookmark = React.useCallback(() => {
@@ -11438,6 +12390,10 @@ Rapid clicking coalesces into one tree update too. */
                 onCreateProject={menuCreateProject}
                 onUndo={menuUndo}
                 onRedo={menuRedo}
+                onOpenUndoHistory={menuOpenUndoHistory}
+                onOpenClipboardHistory={menuOpenClipboardHistory}
+                undoHistoryManaged={undoHistoryManaged}
+                onToggleUndoHistory={toggleUndoHistoryMode}
                 onCut={menuCut}
                 onCopy={menuCopy}
                 onPaste={menuPaste}
@@ -11470,7 +12426,7 @@ Rapid clicking coalesces into one tree update too. */
                 onOpenProjectSymbols={menuOpenProjectSymbols}
                 onRun={menuRun}
                 onStop={menuStop}
-                onRunAll={menuRunAll}
+                onRunAll={() => void menuRunAll()}
                 onRunWithCoverage={menuRunWithCoverage}
                 onRunTutorView={menuRunTutorView}
                 onRunTimeTravel={menuRunTimeTravel}
@@ -11624,7 +12580,8 @@ Rapid clicking coalesces into one tree update too. */
                 onTerminalClear={menuTerminalClear}
                 // ─── Data / Window / Terminal / Bookmarks menus ─────
                 onProfileCurrentFile={profileCurrentFile}
-                dataFileOpen={dataFileOpen}
+                csvTableOpen={csvTableOpen}
+                tableFileOpen={tableFileOpen}
                 onOpenChartPreview={openChartForCurrent}
                 onOpenTransformPipeline={openPipelineForCurrent}
                 onOpenSqlWorkbench={openWorkbenchPicker}
@@ -11668,7 +12625,6 @@ Rapid clicking coalesces into one tree update too. */
             bottomTab,
             distractionFree,
             // the new menus' value props.
-            dataFileOpen,
             layoutPresetId,
             splitPaneOpen,
             bookmarkEntries,
@@ -11710,6 +12666,53 @@ Rapid clicking coalesces into one tree update too. */
             settings.wrapTabNavigation,
             settings.showWhitespace,
             settings.highlightCurrentLine,
+            // ── stable menu/event handler props + remaining value props
+            //    (lint-debt cleanup: the accelerator table's full
+            //    dep list — the memo holds references to these, so any
+            //    identity change re-computing the element is correct) ──
+            addLineBookmark, applyLayoutPreset, collabPeers.length, collabRoom,
+            compareClipboard, compareFilesOpen, cycleLayoutPreset, folderCompareOpen,
+            handleSetUiTheme, menuAiExplain, menuAiGenerateTests, menuAiImprove,
+            menuAutoIndent, menuBrowseProjectFolder, menuCloseAllEditors, menuCollabCopyInvite,
+            menuCollabEndSession, menuCollabShareWorkspace, menuCompressFile, menuCompressFolder,
+            menuCopy, menuCopyAsMarkdown, menuCreateExample, menuCreateProject,
+            menuCut, menuCycleRunNotify, menuDebug, menuDecreaseFontSize,
+            menuDecreaseFontSizeA11y, menuDownload, menuEditorAction, menuExportGithubRepo,
+            menuExportHtml, menuExportIpynb, menuExportJson, menuExportLatex,
+            menuExportMd, menuExportPdf, menuExportRst, menuExportSessionReport,
+            menuExportTxt, menuFind, menuFindInFiles, menuFormat,
+            menuGoToFile, menuGoToLine, menuIncreaseFontSize, menuIncreaseFontSizeA11y,
+            menuInstallApp, menuNavBack, menuNavForward, menuNewFile,
+            menuNewFolder, menuOpenAgentMode, menuOpenAiChat, menuOpenAiReview,
+            menuOpenApiClient, menuOpenAstExplorer, menuOpenBookmarks, menuOpenBranchPicker,
+            menuOpenBytecodeInspector, menuOpenCommandPalette, menuOpenCommit, menuOpenCompareFiles,
+            menuOpenDependencyManager, menuOpenDocstringStudio, menuOpenDuckdbWorkbench, menuOpenExtensions,
+            menuOpenFromUrl, menuOpenGitDiff, menuOpenGitLog, menuOpenHexEditor,
+            menuOpenHistory, menuOpenJumpList, menuOpenLocalHistory, menuOpenMergeEditor,
+            menuOpenProjectDictionary, menuOpenProjectSymbols, menuOpenRunQueue, menuOpenScheduler,
+            menuOpenSearch, menuOpenSettings, menuOpenShortcutTrainer, menuOpenSnippetManager,
+            menuOpenSnippets, menuOpenSymbolPalette, menuOpenTaskRunner, menuOpenTutorial,
+            menuOrganizeImports, menuPaste, menuPublishSnapshot, menuRecentFiles,
+            menuRedo, menuRefresh, menuReplace, menuResetFontSize,
+            menuRun, menuRunAll, menuRunAllTests, menuRunInConsole,
+            menuRunLineProfile, menuRunMultiPython, menuRunTimeTravel, menuRunTutorView,
+            menuRunWithCoverage, menuSave, menuSaveAll, menuScreenshot,
+            menuSelectProject, menuShowShortcuts, menuStop, menuTerminalClear,
+            menuTerminalCommand, menuToggleAiChat, menuToggleAlwaysShowShortcuts, menuToggleBottomPanel,
+            menuToggleBottomTabsPosition, menuToggleCodeFolding, menuToggleCodeWordWrap, menuToggleColorBlind,
+            menuToggleDistractionFree, menuToggleDyslexiaFriendly, menuToggleEnhancedFocus, menuToggleFullscreen,
+            toggleUndoHistoryMode, undoHistoryManaged,
+            menuToggleHighContrast, menuToggleHighlightCurrentLine, menuToggleIndentGuides, menuToggleLargeText,
+            menuToggleLineNumbers, menuToggleMinimap, menuToggleReduceMotion, menuToggleScreenReader,
+            menuToggleShowWhitespace, menuToggleSidebar, menuToggleSpellCheck, menuToggleSplitPane,
+            menuToggleStickyCursor, menuToggleStickyScroll, menuToggleTerminalPanel, menuToggleTypewriter,
+            menuToggleWrapTab, menuUndo, menuUploadZip, navbarRun,
+            openChartForCurrent, openDevToolbox, openPipelineForCurrent, openWorkbenchPicker,
+            profileCurrentFile, pwaCanInstall, resetLayout, runResult?.isStreaming,
+            selectedFile?.kind, selectedFileKind, selectedFileRunning,
+            // undo/clipboard round: the context flags the Data menu
+            // gates on + the two new modal openers the menu holds.
+            csvTableOpen, tableFileOpen, menuOpenUndoHistory, menuOpenClipboardHistory
         ]
     );
     const [renderedMenuBar, setRenderedMenuBar] = React.useState<React.ReactNode>(menuBarElement);
@@ -11906,6 +12909,8 @@ width is user-resizable via a drag handle. */}
                                     pythonInterpreter={settings.pythonInterpreter}
                                     // Explorer right-click → Auto-indent.
                                     onFormatFile={treeStFormatFile}
+                                    // Explorer right-click FOLDER → Format ▸ (, dynamic).
+                                    onFormatFolder={treeStFormatFolder}
                                     sortMode={sortMode}
                                     showHidden={settings.explorerShowHidden}
                                     onToggleSort={treeToggleSort}
@@ -11918,6 +12923,10 @@ width is user-resizable via a drag handle. */}
                                     lastRunStatus={lastRunStatusMap}
                                     projects={projects}
                                     activeProject={activeProject}
+                                    // "start unloaded": the Explorer's
+                                    // no-project landing state until a project loads.
+                                    noProjectLoaded={!projectLoaded}
+                                    onOpenDefaultProject={() => void handleSelectProject("")}
                                     onSelectProject={treeStSelectProject}
                                     onUploadZip={treeUploadZip}
                                     uploadingZip={uploadingZip}
@@ -12584,7 +13593,10 @@ Opening any file (sidebar click, ⌘K, Recent Files, ⌃⇧T,
 Back/Forward…) flips editorBlank back to false and
 restores the full layout. */}
                     {workspaceBlank ? (
-                        <WorkspaceWelcome onShowExplorer={() => setSidebarVisible(true)}/>
+                        <WorkspaceWelcome
+                            onShowExplorer={() => setSidebarVisible(true)}
+                            noProjectLoaded={!projectLoaded}
+                        />
                     ) : (
                         <div className="flex-1 flex flex-col min-h-0" data-screenshot-root>
                             {/* Code viewer pane — overflow-hidden (NOT overflow-auto)
@@ -12624,21 +13636,11 @@ overflow-auto) + footer (shrink-0). */}
                   render here was REMOVED — README.md is a normal file in
                   the folder tree now and opens in the FileViewer like
                   any other .md file. */}
-                                {/* ── Symbol-path breadcrumbs (module > class > function)
-                  above the editor. The pane container is flex-col, so the
-                  24px bar sits above the split row and the editor keeps
-                  the rest. The caret feed comes from the external footer
-                  store (see EditorBreadcrumbs at the file bottom) — the
-                  page itself never re-renders on caret moves. */}
-                                <EditorBreadcrumbs
-                                    symbols={codeViewerRef.current?.getSymbols() ?? []}
-                                    /* Round 3 — an untitled draft has no selectedFile, but the
-                   breadcrumb should still name the active draft pane. */
-                                    fileName={selectedFile?.name ?? activeUntitledTab?.fileName}
-                                    fileId={selectedFileSlug ?? null}
-                                    visible={settings.showBreadcrumbs !== false}
-                                    onGotoLine={(line) => codeViewerRef.current?.jumpToLine(line)}
-                                />
+                                {/* ── The symbol-path breadcrumbs bar (module > class >
+                  function, whose first crumb repeated the file name) was
+                  REMOVED in an earlier round — the file name was already shown by
+                  the tab strip and the footer, so the 24px bar was pure
+                  redundancy above the editor container. */}
                                 {/* Split-editor row (F3): when the second pane is open the
                   main content and a read-only reference view sit side by
                   side with a draggable vertical divider; otherwise the
@@ -12916,7 +13918,7 @@ overflow-auto) + footer (shrink-0). */}
                                                     // The cursor reporter is wired UNCONDITIONALLY now —
                                                     // it only writes the external footer store (no page
                                                     // setState, so no page re-render per keystroke), and
-                                                    // the breadcrumbs bar + footer chip both consume it
+                                                    // the footer chip consumes it
                                                     // through useSyncExternalStore. The selection reporter
                                                     // stays gated on the footer setting (only the footer
                                                     // consumes it today).
@@ -13313,10 +14315,16 @@ and DiagnosticsPanel's onError callback below). */}
                                                 // only; auto-x is equally harmless there, so it is
                                                 // unconditional too. bottomTabsOverflow now only
                                                 // drives the fade masks.
+                                                // VERTICAL RAIL SCROLLBAR : the
+                                                // hidden-scrollbar utility also erased the rail's
+                                                // gutter — you could scroll but nothing showed it.
+                                                // The rail now keeps a THIN STYLED scrollbar (6px,
+                                                // border thumb) that appears only when the list
+                                                // overflows; the horizontal top row keeps the
+                                                // hidden-gutter + edge-fade treatment as before.
                                                 settings.bottomTabsPosition === "left"
-                                                    ? "overflow-y-auto justify-start"
-                                                    : "overflow-x-auto",
-                                                "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
+                                                    ? "overflow-y-auto justify-start [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/50"
+                                                    : "overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
                                                 settings.bottomTabsPosition === "left" && "flex-col w-full items-stretch",
                                                 // in the vertical rail the stretched
                                                 // triggers CENTER their icon+label (the shadcn
@@ -13355,7 +14363,9 @@ Settings → Editor → Bottom panel tab labels. */}
                                                     <Terminal className="size-3.5 shrink-0"/>
                                                     {/* translated label (i18n: tabOutput) — English fallback. */}
                                                     {!settings.bottomTabsIconOnly && <span>{t("tabOutput")}</span>}
-                                                    {isRunning && (
+                                                    {/* the pulsing dot now also covers a background
+                                              Run-All batch (the footer chip tracks it too). */}
+                                                    {(isRunning || batchRunning) && (
                                                         <span
                                                             className="size-1.5 rounded-full bg-emerald-500 animate-pulse"/>
                                                     )}
@@ -13633,6 +14643,21 @@ kind (java / c / js / ts / shell / ruby …). */}
                                                 >
                                                     <BookOpen className="size-3.5 shrink-0"/>
                                                     {!settings.bottomTabsIconOnly && <span>Tutor</span>}
+                                                </TabsTrigger>
+                                            )}
+                                            {/* ── Profile — the Line & Memory Profiler (Python). */}
+                                            {isPythonFile && (
+                                                <TabsTrigger
+                                                    value="profile"
+                                                    className={cn(
+                                                        "text-xs data-[state=active]:bg-background data-[state=active]:shadow-sm",
+                                                        settings.bottomTabsIconOnly ? "h-7 w-7 px-0 justify-center flex-none" : "h-7 px-2.5 gap-1.5 flex-none"
+                                                    )}
+                                                    aria-label="Line and Memory Profile"
+                                                    title={settings.bottomTabsIconOnly ? "Line & Memory profile — per-line timing heat, tracemalloc deltas and the accumulated run history" : undefined}
+                                                >
+                                                    <Gauge className="size-3.5 shrink-0"/>
+                                                    {!settings.bottomTabsIconOnly && <span>Profile</span>}
                                                 </TabsTrigger>
                                             )}
                                             {/* ── Preview — the live web preview (any folder). */}
@@ -13985,7 +15010,6 @@ sending would just 409, so the row stays hidden. */
                                             <PanelErrorBoundary label="Plots">
                                                 <PlotsPanel
                                                     plots={plotGallery}
-                                                    active={bottomTab === "plots"}
                                                     onRemove={removePlot}
                                                     onClear={clearPlots}
                                                 />
@@ -14060,6 +15084,7 @@ sending would just 409, so the row stays hidden. */
                                                     fileName={selectedFile?.name ?? ""}
                                                     code={codeViewerRef.current?.getBuffer() ?? code?.content}
                                                     onGoToLine={(line) => codeViewerRef.current?.jumpToLine(line)}
+                                                    onTraceRecorded={handleReplayTraceRecorded}
                                                 />
                                             </div>
                                         ) : null}
@@ -14077,9 +15102,49 @@ sending would just 409, so the row stays hidden. */
                                                     fileName={selectedFile?.name ?? ""}
                                                     code={codeViewerRef.current?.getBuffer() ?? code?.content}
                                                     onGoToLine={(line) => codeViewerRef.current?.jumpToLine(line)}
+                                                    onTraceRecorded={handleTutorTraceRecorded}
                                                 />
                                             </div>
                                         ) : null}
+                                    </TabsContent>
+                                    {/* ── Line & Memory Profile (persistent, accumulating). */}
+                                    <TabsContent value="profile"
+                                                 className="flex-1 min-h-0 mt-0 data-[state=inactive]:hidden"
+                                                 forceMount>
+                                        <div className="h-full min-h-0 flex flex-col overflow-hidden">
+                                            <LineProfilePanel
+                                                active={bottomTab === "profile"}
+                                                runs={lineProfileRuns}
+                                                selectedId={lineProfileSelectedId}
+                                                onSelect={(id) => {
+                                                    setLineProfileSelectedId(id);
+                                                    // Selecting a finished run repaints its heat.
+                                                    const run = lineProfileRuns.find((r) => r.id === id);
+                                                    setLineProfileHeat(run?.result?.ok ? (run.result.lines ?? undefined) : undefined);
+                                                }}
+                                                onRemove={(id) => {
+                                                    setLineProfileRuns((prev) => prev.filter((r) => r.id !== id));
+                                                    if (lineProfileSelectedId === id) setLineProfileSelectedId(null);
+                                                }}
+                                                onClear={() => {
+                                                    setLineProfileRuns([]);
+                                                    setLineProfileSelectedId(null);
+                                                }}
+                                                onRun={menuRunLineProfile}
+                                                canRun={Boolean(isPythonFile && selectedFolderSlug && selectedFileSlug)}
+                                                onGoToLine={(line) => codeViewerRef.current?.jumpToLine(line)}
+                                                heatActive={lineProfileHeat !== undefined}
+                                                onClearHeat={() => setLineProfileHeat(undefined)}
+                                                mode={(settings.profilerMode || "both") as LineProfileMode}
+                                                onModeChange={(m) => {
+                                                    setSettings((prev) => {
+                                                        const next = {...prev, profilerMode: m};
+                                                        saveSettings(next);
+                                                        return next;
+                                                    });
+                                                }}
+                                            />
+                                        </div>
                                     </TabsContent>
                                     {/* ── Live web preview ── */}
                                     <TabsContent value="preview"
@@ -14166,6 +15231,8 @@ bring the panel back. */}
                                 favHighlightSeconds={settings.favHighlightSeconds}
                                 pythonInterpreter={settings.pythonInterpreter}
                                 onFormatFile={treeStFormatFile}
+                                // Explorer right-click FOLDER → Format ▸ (, dynamic).
+                                onFormatFolder={treeStFormatFolder}
                                 sortMode={sortMode}
                                 showHidden={settings.explorerShowHidden}
                                 onToggleSort={() => setSortMode((m) => (m === "alpha" ? "mtime" : "alpha"))}
@@ -14178,6 +15245,10 @@ bring the panel back. */}
                                 lastRunStatus={lastRunStatusMap}
                                 projects={projects}
                                 activeProject={activeProject}
+                                // "start unloaded": the mobile Explorer
+                                // shares the no-project landing state.
+                                noProjectLoaded={!projectLoaded}
+                                onOpenDefaultProject={() => void handleSelectProject("")}
                                 onSelectProject={treeStSelectProject}
                                 onUploadZip={() => document.getElementById("zip-upload-input")?.click()}
                                 uploadingZip={uploadingZip}
@@ -14287,11 +15358,17 @@ bring the panel back. */}
                 onPinnedInterpreter={handlePinnedInterpreter}
                 onOpenDependencyManager={() => setDepManagerOpen(true)}
                 projectName={
-                    activeProject
-                        ? projects.find((p) => p.path === activeProject)?.name ?? "Custom"
-                        : "Default"
+                    !projectLoaded
+                        ? "No project"
+                        : activeProject
+                            ? projects.find((p) => p.path === activeProject)?.name ?? "Custom"
+                            : "Default"
                 }
                 running={isRunning}
+                batchRunning={batchRunning}
+                batchDone={batchResults?.length ?? 0}
+                batchTotal={batchTotal}
+                onOpenBatchDialog={() => setBatchOpen(true)}
                 dirty={activeTabId ? (openTabs.find((t) => t.id === activeTabId)?.dirty ?? false) : false}
                 onBranchChanged={() => {
                     // a branch switch can change the files on disk —
@@ -14478,13 +15555,58 @@ bring the panel back. */}
                 }}
             />
 
-            {/* Run-all batch dialog */}
+            {/* Run-all CONFIRMATION (final) — the browser-default
+                window.confirm("Run all 88 runnable files in …") is replaced by
+                this app-styled AlertDialog, matching the design of every
+                other modal (e.g. "Unsaved changes in …"): same overlay,
+                typography, button family and animation. */}
+            <AlertDialog
+                open={!!runAllConfirm}
+                onOpenChange={(open) => {
+                    if (!open) setRunAllConfirm(null);
+                }}
+            >
+                <AlertDialogContent className="sm:max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2">
+                            <Play className="size-4 text-emerald-500 shrink-0"/>
+                            Run all {runAllConfirm?.count ?? 0} runnable
+                            file{(runAllConfirm?.count ?? 0) === 1 ? "" : "s"}
+                            in &ldquo;{runAllConfirm?.scopeLabel}&rdquo;?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Python scripts run their full pipeline; other languages run through
+                            their own runtimes. Each result lands in the run history, and the
+                            batch dialog streams live progress while it works.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                const target = runAllConfirm;
+                                setRunAllConfirm(null);
+                                if (target) void startRunAllBatch(target.sub);
+                            }}
+                            className="bg-emerald-500 hover:bg-emerald-600 text-white"
+                        >
+                            <Play className="size-3.5"/>
+                            Run all {runAllConfirm?.count ?? 0} file{(runAllConfirm?.count ?? 0) === 1 ? "" : "s"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Run-all batch dialog — `total`/`current` feed the live
+                progress bar + per-file log . */}
             <BatchDialog
                 open={batchOpen}
                 onOpenChange={setBatchOpen}
                 running={batchRunning}
                 results={batchResults}
                 folderName={selectedFolder?.name}
+                total={batchTotal}
+                current={batchCurrent}
                 onJumpToFile={(fileName) => {
                     const file = selectedFolder?.files.find(
                         (f) => f.name === fileName
@@ -14509,14 +15631,31 @@ bring the panel back. */}
                 runtimeRefreshBusy={runtimeRefreshBusy}
                 onRefreshRuntimes={() => refreshRuntimeStatuses({fresh: true})}
                 /*
-           the dialog's plain Save mirrors the draft into
-           .praxis/settings.json — secrets stripped, best-effort, and
-           the local override state + the source badge follow so the
-           file is instantly the live source. */
+           The dialog's plain Save mirrors the draft into
+           .praxis/settings.json — secrets stripped, best-effort, the
+           local override state + source badge follow.
+           settings-live fix: the dialog's save broadcast fires BEFORE
+           this write lands, so the page merged the STALE project
+           overrides over the just-saved values — toggles appeared dead
+           on open files. When the write settles, land the FINAL merged
+           settings + broadcast again so every settings-reactive reader
+           (viewer themes, spell gates, the root's ligature style)
+           refreshes with the just-saved values. */
                 mirrorProjectSettings={async (settings) => {
                     const seed: Partial<Settings> = {...settings};
                     delete seed.aiChatProviders;
                     delete seed.aiChatProviderId;
+                    const landLive = () => {
+                        setSettings((prev) => {
+                            const effective = mergeProjectSettings(loadSettings(), projectOverridesRef.current);
+                            return JSON.stringify(effective) === JSON.stringify(prev) ? prev : effective;
+                        });
+                        try {
+                            window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+                        } catch {
+                            /* non-DOM env — ignore */
+                        }
+                    };
                     try {
                         const res = await fetch("/api/project-settings", {
                             method: "POST",
@@ -14524,14 +15663,26 @@ bring the panel back. */}
                             body: JSON.stringify({settings: seed}),
                         });
                         const data = await res.json().catch(() => null);
-                        if (!res.ok || !data?.ok) return false;
+                        if (!res.ok || !data?.ok) {
+                            // Write failed — the toast promises "still
+                            // saved in this browser": apply the draft
+                            // live (session-scoped overrides); the file
+                            // resumes authority on the next mount.
+                            projectOverridesRef.current = seed;
+                            landLive();
+                            return false;
+                        }
                         setProjectOverrides(seed as Partial<Settings>);
+                        projectOverridesRef.current = seed;
                         setSettingsSource("project");
                         // A mirrored save is not a deliberate CLEAR — future
                         // mounts may re-seed if the file ever disappears again.
                         clearedProjectSettingsRef.current.delete(activeProject || "<default>");
+                        landLive();
                         return true;
                     } catch {
+                        projectOverridesRef.current = seed;
+                        landLive();
                         return false;
                     }
                 }}
@@ -14551,6 +15702,7 @@ bring the panel back. */}
                     // Mirror the saved object into local state so the override
                     // badges appear immediately without a re-fetch.
                     setProjectOverrides(settings as Partial<Settings>);
+                    projectOverridesRef.current = settings as Partial<Settings>;
                 }}
                 onResetProjectKey={async (key) => {
                     const next = {...projectOverrides};
@@ -14568,6 +15720,7 @@ bring the panel back. */}
                         );
                     }
                     setProjectOverrides(next);
+                    projectOverridesRef.current = next;
                 }}
                 onClearProjectSettings={async () => {
                     const res = await fetch("/api/project-settings", {method: "DELETE"});
@@ -14575,6 +15728,7 @@ bring the panel back. */}
                         throw new Error(`Failed to clear project settings (HTTP ${res.status})`);
                     }
                     setProjectOverrides({});
+                    projectOverridesRef.current = {};
                     // remember the deliberate clear so the auto-seed on
                     // the next mount / project switch does not resurrect the file.
                     clearedProjectSettingsRef.current.add(activeProject || "<default>");
@@ -14842,12 +15996,16 @@ bring the panel back. */}
 
             {/* The dependency manager (Tools ▸ Dependency
           manager…): installed packages, outdated check, upgrade /
-          uninstall dev-tools, pin-to-requirements.txt. */}
+          uninstall dev-tools, pin-to-requirements.txt. the
+          Environment row can list any discovered env and "Make Current
+          Working Env" persists it through the same handler the footer
+          pill's auto-pin uses. */}
             <DependencyManagerDialog
                 open={depManagerOpen}
                 onOpenChange={setDepManagerOpen}
                 interpreter={settings.pythonInterpreter || undefined}
                 folderSlug={selectedFolderSlug ?? undefined}
+                onApplyInterpreter={handlePinnedInterpreter}
             />
 
             {/* The project dictionary manager (Tools ▸ Project dictionary…):
@@ -15034,16 +16192,20 @@ bring the panel back. */}
                 />
             )}
 
-            {/* DuckDB Workbench — Tools menu + the .parquet auto-offer. */}
+            {/* DuckDB Workbench — Tools menu + the .parquet auto-offer.
+          opened without an analytical file it shows the
+          project-wide picker card; onPickFile retargets the page's
+          target so the schema round-trip fires for the chosen file. */}
             <DuckDBWorkbench
                 open={!!duckdbTargetOpen || !!duckdbTarget}
                 onOpenChange={(o) => {
                     setDuckdbTargetOpen(o);
                     if (!o) setDuckdbTarget(null);
                 }}
-                folderSlug={selectedFolderSlug ?? ""}
+                folderSlug={duckdbTarget?.folderSlug ?? selectedFolderSlug ?? ""}
                 fileSlug={duckdbTarget?.fileSlug ?? ""}
                 fileName={duckdbTarget?.fileName ?? ""}
+                onPickFile={(folderSlug, fileSlug, fileName) => setDuckdbTarget({folderSlug, fileSlug, fileName})}
             />
 
             {/* Hex Editor — Tools ▸ Hex Editor (any file; binaries also get
@@ -15479,7 +16641,13 @@ is on. */}
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={confirmCloseTab}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            /* (same fix as "Discard & switch"): the
+                           destructive red read as an alarming error state
+                           ("red with black text"). A muted outline now —
+                           still clearly the cautious choice, without the
+                           red glare, and identical to the switch guard's
+                           discard action. */
+                            className="bg-muted text-foreground hover:bg-muted/70 border border-border"
                         >
                             Close Anyway
                         </AlertDialogAction>
@@ -15511,7 +16679,7 @@ is on. */}
                             onClick={() => {
                                 const target = pendingSwitchTab;
                                 setPendingSwitchTab(null);
-                                if (target) performPendingSwitch(target);
+                                if (target) discardAndSwitchTab(target);
                             }}
                             //
                             // switch as it hurts eyes"): the destructive red read as
@@ -15554,6 +16722,13 @@ is on. */}
                 onStop={(runId) => handleStop(runId)}
             />
 
+            {/* Line & Memory Profile output dialog  — the
+          persistent output surface of Run ▸ Line & Memory Profile. */}
+            {/* (The Line & Memory Profile dialog is gone — the output
+                surface is the persistent Profile bottom-panel tab, opened
+                automatically by the Run menu exactly like Record &
+                Replay. See line-profile-panel.tsx.) */}
+
             {/* scheduled runs manager. */}
             <SchedulerDialog
                 open={schedulerOpen}
@@ -15569,7 +16744,18 @@ is on. */}
                         }
                         : null
                 }
-                onRunNow={(s) => handleRunFileFromTreeRef.current(s.folderSlug, s.fileSlug)}
+                onRunNow={(s) => {
+                    // a manual "Run now" counts toward the run cap
+                    // (the tooltip says so) and resets the waiting counter.
+                    const runCount = (s.runCount ?? 0) + 1;
+                    updateSchedules(schedulesRef.current.map((x) =>
+                        x.id === s.id
+                            ? {...x, lastRunAt: Date.now(), runCount, waitingCount: 0,
+                                enabled: typeof x.maxRuns === "number" && runCount >= x.maxRuns ? false : x.enabled}
+                            : x
+                    ));
+                    handleRunFileFromTreeRef.current(s.folderSlug, s.fileSlug);
+                }}
             />
 
             {/* keyboard-shortcut trainer (browse + practice). */}
@@ -15605,6 +16791,15 @@ is on. */}
                     fileName={selectedFile.name}
                 />
             )}
+
+            {/* the visual undo TIMELINE — every recorded state of the
+                ACTIVE editor, one click jumps to any of them (the registry
+                bridges to whichever editor owns the buffer). */}
+            <UndoHistoryDialog open={undoHistoryOpen} onOpenChange={setUndoHistoryOpen}/>
+
+            {/* the Win+V-style clipboard history — every text copied
+                in the app; one click pastes a past entry at the caret. */}
+            <ClipboardHistoryDialog open={clipboardHistoryOpen} onOpenChange={setClipboardHistoryOpen}/>
 
             {/* Transform pipeline for the current CSV. */}
             {selectedFile && selectedFolderSlug && selectedFileSlug && (
@@ -15761,336 +16956,6 @@ function ScriptNotes({
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Footer / Status bar                                                */
-/* ------------------------------------------------------------------ */
-/**
- * the live "Ln / Col" + "Sel N" footer indicators.
- *
- * This tiny component subscribes to the `footerStore` external store via
- * useSyncExternalStore. Every caret move (i.e. every keystroke) updates
- * the store — with the old page-level state that re-rendered the ENTIRE
- * IDE page per keystroke ("editing in the editor is very slow like
- * lagging"); now only this ~10-element chip re-renders.
- */
-
-/**
- * Vim mode indicator — the status-bar chip showing NORMAL / INSERT /
- * VISUAL (+ pending keys + macro recording) while vim mode is on. The
- * CodeViewer pushes praxis:vim-state events; this chip re-renders on
- * them alone (never the page).
- */
-/**
- * Extension status-bar items — the contributions registered by the
- * enabled sandboxed extensions (word count, clocks, ...). Reads the
- * extensions registry's external store directly so the page never
- * re-renders for it.
- */
-function ExtensionStatusChip() {
-    const state = React.useSyncExternalStore(subscribeExtensions, getExtensionState, getExtensionState);
-    if (state.statusBar.length === 0) return null;
-    return (
-        <>
-            {state.statusBar.slice(0, 4).map((item) => (
-                <span
-                    key={`${item.extId}:${item.id}`}
-                    className="hidden md:inline shrink-0 rounded border bg-muted/40 px-1.5 text-[10px] text-muted-foreground"
-                    title={item.tooltip ?? `Extension status item (${item.extId})`}
-                >
-          {item.text}
-        </span>
-            ))}
-        </>
-    );
-}
-
-function VimModeChip() {
-    // Self-sufficient: the CodeViewer pushes praxis:vim-state events
-    // only while vim mode is ON (payload null when it goes off), so the
-    // chip needs no settings prop.
-    const [state, setState] = React.useState<{
-        mode: string;
-        pending?: string;
-        message?: string | null;
-        recording?: string | null
-    } | null>(null);
-    React.useEffect(() => {
-        const onState = (e: Event) => {
-            const d = (e as CustomEvent).detail as {
-                mode: string;
-                pending?: string;
-                message?: string | null;
-                recording?: string | null
-            } | null;
-            setState(d);
-        };
-        window.addEventListener("praxis:vim-state", onState);
-        return () => window.removeEventListener("praxis:vim-state", onState);
-    }, []);
-    if (!state) return null;
-    const mode = state?.mode ?? "normal";
-    return (
-        <span
-            className="hidden md:inline shrink-0 rounded border px-1.5 font-mono text-[10px] uppercase tracking-wide"
-            style={{
-                borderColor: mode === "insert" ? "rgba(16,185,129,0.4)" : mode === "visual" ? "rgba(59,130,246,0.4)" : "rgba(245,158,11,0.4)",
-                color: mode === "insert" ? "#059669" : mode === "visual" ? "#2563eb" : "#b45309",
-            }}
-            title={`Vim mode — ${mode}${state?.recording ? ` · recording @${state.recording}` : ""}${state?.pending ? ` · pending: ${state.pending}` : ""}`}
-        >
-      {mode}
-            {state?.pending ? ` ${state.pending}` : ""}
-            {state?.recording ? " @rec" : ""}
-    </span>
-    );
-}
-
-function FooterCursorChip({show}: { show: boolean }) {
-    const cursorPos = React.useSyncExternalStore(
-        footerStore.subscribe,
-        footerStore.getCursor,
-        footerStore.getCursor
-    );
-    const selectionInfo = React.useSyncExternalStore(
-        footerStore.subscribe,
-        footerStore.getSelection,
-        footerStore.getSelection
-    );
-    if (!show) return null;
-    return (
-        <>
-            {cursorPos && (
-                <span className="hidden md:inline font-mono tabular-nums shrink-0" title="Cursor position">
-          Ln {cursorPos.line}, Col {cursorPos.col}
-        </span>
-            )}
-            {selectionInfo && selectionInfo.chars > 0 && (
-                <span
-                    className="hidden lg:inline font-mono tabular-nums shrink-0 text-foreground/80"
-                    title={`${selectionInfo.chars} characters selected across ${selectionInfo.lines} line${selectionInfo.lines === 1 ? "" : "s"}`}
-                >
-          Sel {selectionInfo.chars}
-        </span>
-            )}
-        </>
-    );
-}
-
-/**
- * the live "N words · M chars" footer chip — reads the
- * counts from the same external store, so content changes never
- * re-render the page either.
- */
-function FooterCountsChip({show}: { show: boolean }) {
-    const counts = React.useSyncExternalStore(
-        footerStore.subscribe,
-        footerStore.getCounts,
-        footerStore.getCounts
-    );
-    if (!show || !counts) return null;
-    return (
-        <span
-            className="hidden lg:inline font-mono tabular-nums shrink-0"
-            title={`${counts.words.toLocaleString()} words · ${counts.chars.toLocaleString()} characters · ~${counts.readingMinutes} min read`}
-        >
-      {counts.words.toLocaleString()} words · {counts.chars.toLocaleString()} chars
-    </span>
-    );
-}
-
-/**
- * A VSCode-style status bar at the bottom of the screen.
- *
- * Always visible (regardless of `showCursorPositionInFooter` setting)
- * and shows a rich set of contextual information:
- *
- *   Left side:
- *     - Active project name (or "Default")
- *     - Active file path: "folder › file.py"
- *     - File size (e.g., "0.4 KB")
- *     - Cursor position: "Ln 1, Col 1"
- *     - Selection info: "2 chars selected" (when there is one)
- *
- *   Right side:
- *     - Line ending: "LF"
- *     - Encoding: "UTF-8"
- *     - Language mode: "Python"
- *     - Indentation: "Spaces: 4"
- *     - Git branch + dirty file count (when git is available)
- *     - Keyboard shortcuts hint
- *
- * The live cursor position + selection size are read from the
- * `footerStore` external store by the small `FooterCursorChip` below
- * ((U4)) — gated by `showCursorPositionInFooter` — so caret
- * moves no longer re-render the whole page.
- */
-function Footer({
-                    showCursor = false,
-                    showCounts = false,
-                    folderName,
-                    fileName,
-                    fileSize,
-                    isPythonFile,
-                    indentWidth,
-                    gitBranch,
-                    gitDirtyCount,
-                    projectName,
-                    running,
-                    dirty,
-                    folderSlug,
-                    pythonInterpreter,
-                    onPinnedInterpreter,
-                    onOpenDependencyManager,
-                    onBranchChanged,
-                }: {
-    showCursor?: boolean;
-    /** show the live word/char counts chip. */
-    showCounts?: boolean;
-    folderName?: string;
-    fileName?: string;
-    fileSize?: number;
-    isPythonFile?: boolean;
-    indentWidth?: number;
-    gitBranch?: string | null;
-    gitDirtyCount?: number;
-    projectName?: string;
-    running?: boolean;
-    dirty?: boolean;
-    /** The active folder slug + configured interpreter — feed the
-     *  EnvInterpreterPill (which also auto-applies the folder's pinned
-     *  interpreter, once per folder). */
-    folderSlug?: string | null;
-    pythonInterpreter?: string | null;
-    onPinnedInterpreter?: (pinnedPath: string) => void;
-    onOpenDependencyManager?: () => void;
-    /** fired after a branch switch/create — the page re-fetches
-     *  git status AND refreshes the file tree (a branch swap can change
-     *  the files on disk). */
-    onBranchChanged?: () => void;
-}) {
-    // Format the file size human-readably (B / KB / MB).
-    const sizeStr = (() => {
-        if (fileSize == null) return "";
-        if (fileSize < 1024) return `${fileSize} B`;
-        if (fileSize < 1024 * 1024) return `${(fileSize / 1024).toFixed(1)} KB`;
-        return `${(fileSize / 1024 / 1024).toFixed(1)} MB`;
-    })();
-
-    const langMode = isPythonFile ? "Python" : fileName ? "Plain Text" : "";
-
-    return (
-        <footer
-            className="shrink-0 border-t bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60"
-            role="contentinfo"
-            aria-label="Status bar"
-        >
-            <div
-                className="px-3 py-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground overflow-hidden">
-                {/* ─── Left side: project, file, size, cursor pos ─────── */}
-                <p className="flex items-center gap-2 min-w-0 truncate">
-                    {/* Active project chip */}
-                    <span
-                        className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted/60 text-foreground/80 font-medium shrink-0"
-                        title={`Active project: ${projectName ?? "Default (python_scripts/)"}`}
-                    >
-            <code className="font-mono text-[9px]">{projectName ?? "Default"}</code>
-          </span>
-
-                    {/* File path: folder › file */}
-                    {fileName && (
-                        <span
-                            className="hidden md:inline-flex items-center gap-1 min-w-0 truncate"
-                            title={folderName ? `${folderName}/${fileName}` : fileName}
-                        >
-              {folderName && (
-                  <>
-                      <span className="truncate text-foreground/70">{folderName}</span>
-                      <span className="text-muted-foreground/60">›</span>
-                  </>
-              )}
-                            <span className="truncate text-foreground/90 font-medium">{fileName}</span>
-                            {dirty && (
-                                <span className="text-amber-500 ml-0.5" title="Unsaved Changes">●</span>
-                            )}
-            </span>
-                    )}
-
-                    {/* File size */}
-                    {sizeStr && (
-                        <span className="hidden lg:inline tabular-nums shrink-0" title="File size">
-              {sizeStr}
-            </span>
-                    )}
-
-                    {/* Cursor position + selection info — rendered
-              by the tiny FooterCursorChip, which subscribes to the
-              footerStore external store directly. Typing updates the
-              chip WITHOUT re-rendering this page. */}
-                    <VimModeChip/>
-                    <ExtensionStatusChip/>
-                    <OfflineIndicator/>
-                    <TestStatusBadge/>
-                    <FooterCursorChip show={showCursor}/>
-
-                    {/* live word/char counts — same external-store
-              pattern as the cursor chip. */}
-                    <FooterCountsChip show={showCounts}/>
-
-                    {/* Running indicator */}
-                    {running && (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 shrink-0"
-                              title="A script is currently running">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse"/>
-              Running
-            </span>
-                    )}
-                </p>
-
-                {/* ─── Right side: interpreter pill, lang, indent, encoding, EOL, git ── */}
-                <p className="flex flex-wrap items-center gap-2 justify-end shrink-0">
-                    <EnvInterpreterPill
-                        folderSlug={folderSlug}
-                        pythonInterpreter={pythonInterpreter}
-                        onPinnedInterpreter={onPinnedInterpreter}
-                        onOpenDependencyManager={onOpenDependencyManager}
-                    />
-                    {langMode && (
-                        <span className="hidden sm:inline shrink-0" title="Language mode">
-              {langMode}
-            </span>
-                    )}
-                    {indentWidth != null && (
-                        <span className="hidden sm:inline shrink-0" title={`Indentation: ${indentWidth} spaces`}>
-              Spaces: {indentWidth}
-            </span>
-                    )}
-                    <span className="hidden md:inline shrink-0" title="Encoding">UTF-8</span>
-                    <span className="hidden md:inline shrink-0" title="Line ending">LF</span>
-
-                    {/* Git status chip — now a branch PICKER (click to
-              switch / create branches) instead of a static label. */}
-                    {gitBranch && (
-                        <GitBranchPicker
-                            current={gitBranch}
-                            dirtyCount={gitDirtyCount ?? 0}
-                            onBranchSwitched={onBranchChanged}
-                        />
-                    )}
-
-                    {/* Keyboard shortcut hints */}
-                    <span className="flex items-center gap-1 shrink-0">
-            <kbd className="px-1 py-0.5 rounded bg-muted text-foreground/80 font-mono text-[9px]">⌘K</kbd>
-            <span className="hidden sm:inline">search</span>
-          </span>
-                    <span className="hidden sm:flex items-center gap-1 shrink-0">
-            <kbd className="px-1 py-0.5 rounded bg-muted text-foreground/80 font-mono text-[9px]">⌘↵</kbd>
-            <span>run</span>
-          </span>
-                </p>
-            </div>
-        </footer>
-    );
-}
 
 /* ------------------------------------------------------------------ */
 /*  Run-all batch dialog                                         */
@@ -16102,6 +16967,8 @@ function BatchDialog({
                          running,
                          results,
                          folderName,
+                         total,
+                         current,
                          onJumpToFile,
                          onOpenResult,
                      }: {
@@ -16110,11 +16977,30 @@ function BatchDialog({
     running: boolean;
     results: BatchResult[] | null;
     folderName?: string;
+    /** Total runnable files in this batch — from the `start` SSE event. */
+    total: number;
+    /** The file currently executing + its 0-based index — from `file-start`. */
+    current: {index: number; file: string} | null;
     onJumpToFile: (fileName: string) => void;
     onOpenResult?: (r: BatchResult) => void;
 }) {
     const passCount = results?.filter((r) => r.ok).length ?? 0;
     const failCount = results ? results.length - passCount : 0;
+    const doneCount = results?.length ?? 0;
+    // Progress bar: FINISHED files over the batch total (falls back to the
+    // completed count before the `start` event arrives).
+    const denom = total > 0 ? total : Math.max(doneCount, 1);
+    const pct = Math.min(100, Math.round((doneCount / denom) * 100));
+
+    // Live log: while the batch runs, keep the newest finished row in view
+    // (one-by-one progress, not only-at-the-end).
+    const listRef = React.useRef<HTMLUListElement | null>(null);
+    React.useEffect(() => {
+        if (!running) return;
+        const el = listRef.current;
+        if (!el) return;
+        el.scrollTop = el.scrollHeight;
+    }, [running, doneCount]);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -16141,19 +17027,55 @@ function BatchDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                {running ? (
-                    <div className="py-10 flex flex-col items-center gap-3">
-                        <RefreshCw className="size-6 animate-spin text-emerald-500"/>
-                        <p className="text-sm text-muted-foreground">
-                            Running all scripts in {folderName}…
-                        </p>
+                {/* ── Live progress : a progress bar + the file
+                        currently executing, fed by the `start` /
+                        `file-start` SSE events — the dialog used to show
+                        nothing but a spinner until the very last file. */}
+                {running && (
+                    <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="flex items-center gap-1.5 font-medium">
+                                <RefreshCw className="size-3.5 animate-spin text-emerald-500"/>
+                                {current
+                                    ? `Running file ${current.index + 1} of ${total > 0 ? total : "…"}`
+                                    : `Starting the batch${total > 0 ? ` (${total} files)` : ""}…`}
+                            </span>
+                            <span className="text-muted-foreground tabular-nums">
+                                {doneCount} done{passCount > 0 && ` · ${passCount} passed`}{failCount > 0 && ` · ${failCount} failed`}
+                            </span>
+                        </div>
+                        {/* Plain div-based bar (role=progressbar) — no extra
+                            dependency for one visual. */}
+                        <div
+                            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={pct}
+                            aria-label={`Batch progress: ${doneCount} of ${total} files finished`}
+                        >
+                            <div
+                                className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+                                style={{width: `${pct}%`}}
+                            />
+                        </div>
+                        {/* The path of the file currently running — WRAPPED
+                            (break-all), never truncated and never
+                            horizontally scrollable. */}
+                        {current && (
+                            <p className="font-mono text-[11px] leading-snug text-muted-foreground break-all">
+                                {current.file}
+                            </p>
+                        )}
                     </div>
-                ) : results ? (
+                )}
+
+                {results && results.length > 0 ? (
                     <div className="space-y-3">
                         <div className="flex items-center gap-3 text-sm">
                             <Badge variant="secondary" className="gap-1.5">
                                 <FileCode2 className="size-3"/>
-                                {results.length} total
+                                {total > 0 && running ? total : results.length} total
                             </Badge>
                             <Badge
                                 className="gap-1.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20">
@@ -16168,6 +17090,8 @@ function BatchDialog({
                                 variant="ghost"
                                 size="sm"
                                 className="h-7 gap-1 text-xs ml-auto"
+                                disabled={running}
+                                title={running ? "Export becomes available when the batch finishes" : "Export results as CSV"}
                                 onClick={() => {
                                     const csv = [
                                         "file,ok,exitCode,durationMs,stdoutBytes",
@@ -16182,13 +17106,16 @@ function BatchDialog({
                                     a.click();
                                     URL.revokeObjectURL(a.href);
                                 }}
-                                title="Export results as CSV"
                             >
                                 <Download className="size-3"/>
                                 CSV
                             </Button>
                         </div>
-                        <ul className="max-h-[50vh] overflow-auto divide-y rounded-lg border">
+                        {/* The per-file log — rows appear ONE BY ONE as each
+                            file finishes (file-end events), long paths WRAP
+                            (break-all) instead of truncating or scrolling
+                            horizontally. */}
+                        <ul ref={listRef} className="max-h-[46vh] overflow-y-auto divide-y rounded-lg border">
                             {results.map((r) => (
                                 <li key={r.file} className="flex items-stretch">
                                     <button
@@ -16201,11 +17128,11 @@ function BatchDialog({
                                             <span className="size-2 rounded-full bg-red-500 shrink-0"/>
                                         )}
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-sm font-medium truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                                            <p className="text-sm font-medium break-all group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
                                                 {r.file}
                                             </p>
                                             {!r.ok && r.stderr && (
-                                                <p className="text-xs text-red-500 dark:text-red-400 truncate font-mono">
+                                                <p className="text-xs text-red-500 dark:text-red-400 break-all font-mono">
                                                     {r.stderr.split("\n").filter(Boolean).slice(-1)[0]}
                                                 </p>
                                             )}
@@ -16224,48 +17151,16 @@ function BatchDialog({
                             ))}
                         </ul>
                     </div>
-                ) : (
+                ) : !running ? (
                     <p className="py-6 text-sm text-muted-foreground text-center">
                         Preparing to run all scripts…
+                    </p>
+                ) : (
+                    <p className="py-4 text-sm text-muted-foreground text-center">
+                        Waiting for the first file to finish…
                     </p>
                 )}
             </DialogContent>
         </Dialog>
-    );
-}
-
-/* ─── EditorBreadcrumbs ────────────────────────────────────────────
- * The slim symbol-path bar above the editor. It lives OUTSIDE Home so
- * the caret feed can subscribe to the external footer store directly
- * (useSyncExternalStore) — caret moves update this 24px bar and the
- * footer chip WITHOUT re-rendering the page tree (the same pattern
- * FooterCursorChip uses). */
-function EditorBreadcrumbs({
-                               symbols,
-                               fileName,
-                               fileId,
-                               visible,
-                               onGotoLine,
-                           }: {
-    symbols: PythonSymbol[];
-    fileName?: string;
-    fileId: string | null;
-    visible: boolean;
-    onGotoLine: (line: number) => void;
-}) {
-    const cursor = React.useSyncExternalStore(
-        footerStore.subscribe,
-        footerStore.getCursor,
-        footerStore.getCursor
-    );
-    return (
-        <BreadcrumbsBar
-            symbols={symbols}
-            caretLine={cursor?.line ?? null}
-            fileName={fileName}
-            fileId={fileId}
-            onGotoLine={onGotoLine}
-            visible={visible}
-        />
     );
 }

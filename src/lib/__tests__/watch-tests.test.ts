@@ -10,6 +10,7 @@
  * drive the debounce; no DOM / fetch is touched).
  */
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {advanceTimersByTimeAsync} from "./helpers/runner-compat";
 import {
     affectedTestFiles,
     clearWatchResult,
@@ -192,14 +193,14 @@ describe("WatchRunner", () => {
         // save the test file itself + a module imported by test_b
         runner.notifySave("test_a.py");
         runner.notifySave("test_a.py"); // dup — same pending entry
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).toHaveBeenCalledTimes(1);
         expect(runTests).toHaveBeenCalledWith(["test_a.py"]);
 
         runTests.mockClear();
         runner.notifySave("test_a.py");
         runner.notifySave("test_b.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).toHaveBeenCalledTimes(1);
         expect(runTests).toHaveBeenCalledWith(["test_a.py", "test_b.py"]);
         runner.stop();
@@ -209,7 +210,7 @@ describe("WatchRunner", () => {
         const runTests = vi.fn(async () => okRun());
         const runner = new WatchRunner().start({runTests});
         runner.notifySave("test_z.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).toHaveBeenCalledWith(["test_z.py"]);
         runner.stop();
     });
@@ -221,7 +222,7 @@ describe("WatchRunner", () => {
             affected: () => [],
         });
         runner.notifySave("whatever.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).not.toHaveBeenCalled();
         runner.stop();
     });
@@ -237,7 +238,7 @@ describe("WatchRunner", () => {
         expect(getWatchState().active).toBe(true);
 
         runner.notifySave("test_a.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
 
         expect(runTests).toHaveBeenCalledTimes(1);
         expect(seen.some((s) => s.running)).toBe(true);
@@ -267,16 +268,16 @@ describe("WatchRunner", () => {
         });
         const runner = new WatchRunner().start({runTests});
         runner.notifySave("test_a.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).toHaveBeenCalledTimes(1);
 
         // second save while the first run is still pending
         runner.notifySave("test_b.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
         expect(runTests).toHaveBeenCalledTimes(1); // still in flight
 
         resolveFirst(okRun());
-        await vi.advanceTimersByTimeAsync(10);
+        await advanceTimersByTimeAsync(10);
         expect(runTests).toHaveBeenCalledTimes(2);
         expect(runTests).toHaveBeenLastCalledWith(["test_b.py"]);
         runner.stop();
@@ -287,7 +288,7 @@ describe("WatchRunner", () => {
         const runner = new WatchRunner().start({runTests});
         runner.notifySave("test_a.py");
         runner.stop();
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS * 2);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS * 2);
         expect(runTests).not.toHaveBeenCalled();
         expect(getWatchState().active).toBe(false);
         expect(getWatchState().running).toBe(false);
@@ -300,11 +301,11 @@ describe("WatchRunner", () => {
         );
         const runner = new WatchRunner().start({runTests});
         runner.notifySave("test_a.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
 
         runner.stop();
         resolveRun(okRun({total: 9}));
-        await vi.advanceTimersByTimeAsync(10);
+        await advanceTimersByTimeAsync(10);
 
         expect(runner.getState().lastResult).toBeNull();
         expect(getWatchState().summary).toBeNull();
@@ -316,7 +317,7 @@ describe("WatchRunner", () => {
         });
         const runner = new WatchRunner().start({runTests});
         runner.notifySave("test_a.py");
-        await vi.advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
+        await advanceTimersByTimeAsync(WATCH_DEBOUNCE_MS);
 
         const st = runner.getState();
         expect(st.lastResult?.error).toBe("HTTP 500");

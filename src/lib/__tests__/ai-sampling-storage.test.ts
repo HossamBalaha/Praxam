@@ -16,10 +16,11 @@
  * - SSR (no window) → null (isomorphic-safe guard)
  *
  * The node vitest environment has no DOM, so window/localStorage are
- * installed per-test via vi.stubGlobal with an in-memory Storage
- * (the same pattern shortcuts.test.ts / scheduler.test.ts use).
+ * installed per-test via the runner-compat stubGlobal with an in-memory
+ * Storage (the same pattern scheduler.test.ts / fold-state.test.ts use).
  */
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {AI_SAMPLING_STORAGE_KEY, readPersistedSampling, SAMPLING_BOUNDS,} from "@/lib/ai-shared";
 import {STORAGE_PREFIX} from "@/lib/config";
 
@@ -46,11 +47,11 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
+    stubGlobal("window", {localStorage: storage});
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 /** Store a raw string under the sampling key (bypasses sanitization —
@@ -142,7 +143,7 @@ describe("readPersistedSampling", () => {
     it("returns null on SSR / non-browser (typeof window undefined)", () => {
         // Simulate the server: no window global at all (node vitest env
         // has none until the beforeEach stub installs one).
-        vi.unstubAllGlobals();
+        unstubAllGlobals();
         expect((globalThis as { window?: unknown }).window).toBeUndefined();
         expect(readPersistedSampling()).toBeNull();
     });
@@ -150,7 +151,7 @@ describe("readPersistedSampling", () => {
     it("returns null when window exists but localStorage does not", () => {
         // Some embedded webviews/privacy modes expose a window without a
         // usable localStorage — the optional chain must degrade, not throw.
-        vi.stubGlobal("window", {});
+        stubGlobal("window", {});
         expect(readPersistedSampling()).toBeNull();
     });
 
@@ -162,7 +163,7 @@ describe("readPersistedSampling", () => {
                 throw new Error("SecurityError: storage denied");
             },
         };
-        vi.stubGlobal("window", {localStorage: throwing});
+        stubGlobal("window", {localStorage: throwing});
         expect(readPersistedSampling()).toBeNull();
     });
 });

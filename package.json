@@ -1,6 +1,6 @@
 {
   "name": "praxis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The browser & desktop polyglot IDE — Python first, plus 29+ languages.",
   "author": "Hossam Magdy Balaha <h3ossam@gmail.com> (https://hossambalaha.github.io/)",
   "desktopName": "com.praxis.desktop",
@@ -11,7 +11,7 @@
   "scripts": {
     "desktop:build": "bun run build && bun scripts/dereference-standalone.js && bunx electron-builder",
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
-    "build": "next build && bun scripts/copy-standalone.mjs",
+    "build": "bun scripts/build-highlight-worker.mjs && next build && bun scripts/copy-standalone.mjs",
     "build:compiler": "PRAXIS_REACT_COMPILER=1 next build && bun scripts/copy-standalone.mjs",
     "start": "NODE_ENV=production bun .next/standalone/server.js",
     "desktop": "bun scripts/desktop.mjs",
@@ -25,7 +25,7 @@
     "test:e2e:headed": "playwright test --headed",
     "test": "bun run test:unit",
     "check:examples": "tsx scripts/check-examples.ts",
-    "check": "bun run lint && bun run typecheck && bun run test:unit",
+    "check": "bun scripts/build-highlight-worker.mjs && bun run lint && bun run typecheck && bun run test:unit",
     "db:push": "echo '[praxis] no prisma database in this app'",
     "db:generate": "echo '[praxis] no prisma database in this app'"
   },
@@ -60,7 +60,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     },
     "linux": {
       "target": [
@@ -104,7 +107,8 @@
         }
       ],
       "artifactName": "${productName}-${version}-mac-${arch}-Portable.${ext}",
-      "icon": "public/android-chrome-512x512.png"
+      "icon": "public/android-chrome-512x512.png",
+      "identity": "-"
     },
     "dmg": {
       "artifactName": "${productName}-${version}-mac-${arch}-Setup.${ext}"

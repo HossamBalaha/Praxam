@@ -347,9 +347,6 @@ export function formatHtml(
 const REINDENT_STRUCTURAL =
     /^(?:html|head|body|div|section|article|aside|header|footer|main|nav|table|thead|tbody|tfoot|tr|ul|ol|dl|form|fieldset|select|details|summary|figure|figcaption|blockquote|picture|video|audio|svg|g|defs|symbol|template)\b/i;
 
-/** Tags whose CONTENT is raw (never touched inside). */
-const REINDENT_RAW = /^(?:script|style|pre|textarea)\b/i;
-
 /** Void / never-nesting tags: emitted at the current depth. */
 const REINDENT_VOID =
     /^<(?:meta|link|br|hr|img|input|area|base|col|embed|source|track|wbr|!|\/?>)/i;
@@ -360,7 +357,6 @@ export function reindentHtml(src: string, indentUnit = "  "): string {
     let depth = 0;
     let rawTag: string | null = null;
     const out: string[] = [];
-    const isClose = (l: string) => /^<\//.test(l);
     const closesRaw = (l: string, tag: string) =>
         new RegExp(`</${tag}\\s*>`, "i").test(l);
 

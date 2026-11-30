@@ -1,0 +1,23 @@
+### The REST API workbench file — .http opens in the request builder.
+### Pick an environment, fire a request, inspect the response.
+
+@baseUrl = https://api.example.com
+@token = demo-token
+
+### Health check — plain GET.
+GET {{baseUrl}}/health
+
+### Forecast for one city — query params + JSON accept header.
+GET {{baseUrl}}/forecast?city=Cairo&days=3
+Accept: application/json
+
+### Submit a reading — JSON body POST.
+POST {{baseUrl}}/readings
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "city": "Cairo",
+  "temperature": 21.5,
+  "humidity": 0.48
+}

@@ -448,7 +448,7 @@ export function buildContextFilesBlock(files: readonly ContextFileInput[]): stri
 // and marks the cut so the model knows there was more.
 
 import type {ProviderMessage, SamplingParams} from "@/lib/ai-shared";
-import {SAMPLING_BOUNDS, samplingBodyKeys, sanitizeSampling,} from "@/lib/ai-shared";
+import {samplingBodyKeys, sanitizeSampling,} from "@/lib/ai-shared";
 
 // ── client-safe pure helpers — moved to lib/ai-shared.ts so client
 // components can import them without pulling the Node-only SDK into

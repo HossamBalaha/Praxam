@@ -136,6 +136,16 @@ export default function RootLayout({
             <meta name="msapplication-TileColor" content="#059669"/>
             <meta name="msapplication-config" content="/browserconfig.xml"/>
             <meta name="theme-color" content="#059669"/>
+            {/* — badge-host preconnects: README badge rows
+            (img.shields.io and friends) load on FIRST paint of any
+            markdown file. Pre-resolving DNS + TLS for the two dominant
+            badge hosts removes the multi-hundred-ms cold handshake that
+            made badges "take time and sometimes not show". Harmless when
+            no markdown is open (an unused preconnection simply idles). */}
+            <link rel="preconnect" href="https://img.shields.io" crossOrigin=""/>
+            <link rel="dns-prefetch" href="https://img.shields.io"/>
+            <link rel="preconnect" href="https://badgen.net" crossOrigin=""/>
+            <link rel="dns-prefetch" href="https://badgen.net"/>
             {/* LEGACY-BROWSER GATE — runs BEFORE hydration, written in
             deliberately ES5-only syntax so even pre-2017 engines can
             parse it. If the browser is legacy or too old (missing the

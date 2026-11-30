@@ -5,7 +5,8 @@ import {readSourceText} from "@/lib/export-guard";
 /**
  * POST /api/export/md
  *
- * Body: { folder, file, runId?, figures?, stdout?, stderr?, source? }
+ * Body: { folder, file, runId?, figures?, stdout?, stderr?, source?,
+ *         sections?: { source?: boolean; output?: boolean; figures?: boolean } }
  *
  * Bundles the script's source code + (optional) last-run output + figures
  * into a single Markdown document that can be pasted into Notion / a
@@ -14,6 +15,11 @@ import {readSourceText} from "@/lib/export-guard";
  * `source` (optional, ≤ 2 MB): the client's LIVE editor buffer — when
  * present it replaces the disk read, so unsaved edits land in the
  * exported report (same source of truth as the .txt/.json exports).
+ *
+ * `sections` ("export EVERYTHING"): which base report parts the
+ * client wants — Settings ▸ Export gates source / output / figures the
+ * same way it gates the tab sections. `false` OMITS the part entirely;
+ * a missing key means included (the default-checked contract).
  *
  * Response: { ok, markdown }
  */
@@ -31,13 +37,14 @@ export async function POST(request: Request) {
         stderr?: string;
         figures?: string[]; // figure file names
         source?: string; // live editor buffer (client-supplied)
+        sections?: { source?: boolean; output?: boolean; figures?: boolean }; // Settings ▸ Export gates
     };
     try {
         body = await request.json();
     } catch {
         return NextResponse.json({error: "Invalid JSON body."}, {status: 400});
     }
-    const {folder, file, runId, stdout, stderr, figures, source: inlineSource} = body;
+    const {folder, file, runId, stdout, stderr, figures, source: inlineSource, sections} = body;
     if (!folder || !file) {
         return NextResponse.json(
             {error: "Body must include 'folder' and 'file' slugs."},
@@ -50,20 +57,27 @@ export async function POST(request: Request) {
     if (!resolved) {
         return NextResponse.json({error: "File not found."}, {status: 404});
     }
+    const includeSource = sections?.source !== false;
+    const includeOutput = sections?.output !== false;
+    const includeFigures = sections?.figures !== false;
     // Live buffer wins (≤ 2 MB); otherwise read from disk. Binary
     // sources (sheets / parquet / images / databases…) are refused —
     // piping them through utf-8 produced a mojibake fence in the report.
+    // With the Source section itself disabled the read is SKIPPED — a
+    // binary file with "Source" unticked still exports its tabs.
     let source: string | null = null;
-    if (typeof inlineSource === "string" && inlineSource.length > 0 && inlineSource.length <= MAX_INLINE_SOURCE) {
-        source = inlineSource;
-    } else {
-        source = await readSourceText(resolved.absPath, resolved.fileName);
-    }
-    if (source === null) {
-        return NextResponse.json(
-            {error: `${resolved.fileName} is a binary file — the Markdown report needs a text source. Use Download instead.`},
-            {status: 415}
-        );
+    if (includeSource) {
+        if (typeof inlineSource === "string" && inlineSource.length > 0 && inlineSource.length <= MAX_INLINE_SOURCE) {
+            source = inlineSource;
+        } else {
+            source = await readSourceText(resolved.absPath, resolved.fileName);
+        }
+        if (source === null) {
+            return NextResponse.json(
+                {error: `${resolved.fileName} is a binary file — the Markdown report needs a text source. Use Download instead.`},
+                {status: 415}
+            );
+        }
     }
 
     const parts: string[] = [];
@@ -106,21 +120,23 @@ export async function POST(request: Request) {
     // grow the fence until it no longer occurs in the source. The SAME
     // growth applies to the stdout/stderr fences below: run output can
     // contain triple backticks too (a fixed ``` fence corrupted reports).
-    const fenceRuns = source.match(/`{3,}/g);
+    const fenceRuns = source?.match(/`{3,}/g);
     const fence = "`".repeat(fenceRuns ? Math.max(3, ...fenceRuns.map((f) => f.length + 1)) : 3);
-    parts.push(`## Source\n\n${fence}${fenceLang}\n${source}\n${fence}\n`);
+    if (includeSource && source !== null) {
+        parts.push(`## Source\n\n${fence}${fenceLang}\n${source}\n${fence}\n`);
+    }
 
     const outputFenceRuns = `${stdout ?? ""}\n${stderr ?? ""}`.match(/`{3,}/g);
     const outputFence = "`".repeat(
         outputFenceRuns ? Math.max(3, ...outputFenceRuns.map((f) => f.length + 1)) : 3
     );
-    if (stdout?.trim()) {
+    if (includeOutput && stdout?.trim()) {
         parts.push(`## Output\n\n${outputFence}\n${stdout.trimEnd()}\n${outputFence}\n`);
     }
-    if (stderr?.trim()) {
+    if (includeOutput && stderr?.trim()) {
         parts.push(`## stderr\n\n${outputFence}\n${stderr.trimEnd()}\n${outputFence}\n`);
     }
-    if (runId && figures && figures.length > 0) {
+    if (includeFigures && runId && figures && figures.length > 0) {
         parts.push(`## Figures\n\n`);
         for (const fig of figures) {
             // Absolute URL (via the request origin) so the markdown renders

@@ -168,8 +168,40 @@ let state: ExtensionState = {
 const listeners = new Set<() => void>();
 
 function setState(mutate: (current: ExtensionState) => ExtensionState): void {
-    state = mutate(state);
+    const next = mutate(state);
+    // No-op guard (flicker fix): when a mutation returns the
+    // SAME reference (an identical status-bar re-registration, for
+    // instance), skip the emit entirely — no listener runs, no
+    // re-render, no chip flicker.
+    if (next === state) return;
+    state = next;
     for (const listener of listeners) listener();
+}
+
+/** Status-bar merge that KEEPS THE POSITION of an existing chip
+ * (footer-flicker fix). The old merge filtered the item out
+ * and APPENDED it back, so the 1 s clock and the 2 s word-count kept
+ * swapping places on every poll. Now an existing (extId, id) row is
+ * updated IN PLACE; an identical text+tooltip update returns the
+ * SAME array reference so the store can skip the emit, and a NEW
+ * item appends at the end (first registration order wins). Pure +
+ * exported for the unit tests. */
+export function mergeStatusBarItem(
+    current: Array<{extId: string; id: string; text: string; tooltip?: string}>,
+    extId: string,
+    id: string,
+    text: string,
+    tooltip?: string
+): typeof current {
+    const idx = current.findIndex((b) => b.extId === extId && b.id === id);
+    if (idx === -1) {
+        return [...current, {extId, id, text, tooltip}];
+    }
+    const existing = current[idx];
+    if (existing.text === text && existing.tooltip === tooltip) return current;
+    const next = current.slice();
+    next[idx] = {...existing, text, tooltip};
+    return next;
 }
 
 /** Current snapshot (referentially stable between mutations). */
@@ -614,11 +646,9 @@ function implementCall(ext: ExtensionManifest, fn: RpcFn, args: unknown[]): unkn
             const tip = typeof tooltip === "string" ? tooltip : undefined;
             setState((s) => ({
                 ...s,
-                // Merge by (extId, id) — re-registration updates the live text.
-                statusBar: [
-                    ...s.statusBar.filter((b) => !(b.extId === ext.id && b.id === id)),
-                    {extId: ext.id, id, text, tooltip: tip},
-                ],
+                // Merge by (extId, id) IN PLACE (flicker fix) — the
+                // chip keeps its slot; an identical update is a no-op.
+                statusBar: mergeStatusBarItem(s.statusBar, ext.id, id, text, tip),
             }));
             return null;
         }

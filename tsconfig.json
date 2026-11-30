@@ -40,5 +40,7 @@
     "node_modules",
     "skills",
     "python_scripts",
+    "Backup*/**",
+    "backup*/**"
   ]
 }

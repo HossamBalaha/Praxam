@@ -4,13 +4,23 @@ Back to the [feature index](./README-FEATURES.md).
 
 ## 📚 Core browsing
 
-- **The explorer** (`folder-tree.tsx`, 10,520 lines): the project tree with expand/collapse (persisted), per-file kind
+- **The explorer** (`folder-tree.tsx`): the project tree with expand/collapse (persisted), per-file kind
   icons, size/mtime, `# tags:` chips, git status badges, a fuzzy
   filter, favorites (starred files with a fresh-favorite highlight), a Recent Files section,
   and multi-select power operations. Context menus are built from the canonical
   `menuGroupsForKind` spec (`lib/context-menu-spec.ts`) — every language derives its menu by
   removing groups, never reordering, and the same renderer (`context-menu-groups.tsx`)
   serves the explorer, the Python editor, and the FileViewer so the menus cannot drift.
+  Folders and subfolders also carry a **dynamic Format ▸** menu (right-click → Format —
+  Auto-Format/Auto-Indent every suitable file; hidden entirely when nothing in scope is
+  formattable). Scrolling is rAF-coalesced with precomputed row stats and cached example
+  menus so flick-scrolling the tree stays smooth.
+- **Extensionless + CFF files**: `CITATION.cff` and any `*.cff` open as YAML-family text (edit, spell-check, validate,
+  re-indent, full right-click menus, `text/yaml` downloads);
+  well-known extensionless text names (`LICENSE`, `AUTHORS`, `NOTICE`, `CONTRIBUTING`,
+  `CHANGELOG`, `Makefile`, `Dockerfile`, `Jenkinsfile`, `Caddyfile`, 30+ more) open as
+  editable text, and unknown extensionless files are content-sniffed (first 8 KB: NUL-byte
+  / control-char heuristics — text opens as text, binaries stay in the hex viewer).
 - **File operations**: create/rename/delete/move/copy/paste/duplicate files and folders (a dozen routes), drag-drop
   moves and subfolder drags, multi-select batch zip / export /
   delete, Upload ZIP as project, files-import drag-drop (base64 for binaries), templates,
@@ -39,10 +49,30 @@ Back to the [feature index](./README-FEATURES.md).
   C++ (compile-first with streamed diagnostics), Ruby, PHP, Go, Lua, Perl, Rust, Julia,
   Kotlin, Swift, PowerShell, Batch, Zig, Dart, Groovy, Scala, Elixir, Haskell, Erlang,
   Clojure, OCaml, F# — with runtime-status badges in Settings and "install X" hints.
-- **Run All** (batch, 50-file cap), **Run Queue** (live registry view with per-run Stop), **Run Configs** (named
+- **Run All** (batch, 50-file cap) — **live progress since**: the batch dialog shows a
+  progress bar (finished/total), the file currently executing (index + wrapped path) and a
+  per-file log that fills in one by one as each `file-end` SSE event lands (no more
+  spinner-until-the-end); dismissing the dialog keeps the batch running and triggering Run
+  All again **reopens the live dialog** for that batch instead of refusing. final: the
+  "Run all N runnable files in …" confirmation is the **app-styled AlertDialog** (same family
+  as every other modal — the browser-default OK/Cancel box is gone), an empty scope answers
+  with a "Nothing to run" toast, and each finished file's result is pushed straight into the
+  output panel when that file is open in the editor (no more switching away and back).
+  while a batch runs in the background the **status bar carries a clickable
+  `Run All 3/12` chip** (Layers glyph + pulsing dot + live counter — click to reopen the
+  dismissed dialog; the Output tab trigger pulses too), every per-file result is **cached the
+  moment its file finishes** (opening a finished file mid-batch auto-loads its fresh output
+  immediately — the cache write used to wait for the whole stream to end), and at batch
+  completion the open file's latest result is pushed into the panel one final time. **Run Queue**
+  (live registry view with per-run Stop), **Run Configs** (named
   args/env/stdin/interpreter presets per script, starred configs
   travel with the project), **Scheduled Runs** (browser-side interval scheduler — fires
-  only while a tab is open, said plainly), **Multi-Python matrix** (one script across
+  only while a tab is open, said plainly — with advanced options: a custom interval, a
+  daily firing window, a run cap, a ready pattern the previous output must match,
+  weekday-only firing (Mon/Wed/Fri sets — a due schedule outside its days waits and fires
+  when the day arrives), a per-schedule recent-runs popover (last 10 outcomes + durations),
+  duplicate, JSON import/export, a filter box for long lists, Pause-all / Resume-all, and
+  the absolute clock time next to the "in 12m" estimate), **Multi-Python matrix** (one script across
   several interpreters with auto-diffed outputs and feature-compatibility verdicts), and
   a client-side **duration estimator** (median of the last 5 runs, else static analysis of
   heavy imports/sleeps/loops/reads) that warns before long runs.
@@ -71,7 +101,14 @@ The Python editor (`code-viewer.tsx`, 8,596 lines) — view and edit modes over 
   that format/lint, spell check of comments and strings with a click-to-fix popover, and
   refactor flows (the refactor palette + right-click extract function/variable).
 - **Editing**: auto-pair and skip-over brackets/quotes, Enter auto-indent (colon-aware,
-  quantized to the configured indent unit), Tab priority chain (snippet tabstops → AI
+  quantized to the configured indent unit), **comment continuation on Enter (round
+  2)** — pressing Enter inside a line comment starts the next line with the SAME comment
+  token at the SAME indentation (`# Define the function to compute ⏎` →
+  `# descriptive summary statistics.`; the author's `#comment`/`# comment` style is
+  preserved, a comment line never takes the colon extra-indent, and Enter on an EMPTY
+  comment line exits the run; works in the Python editor and every other language editor
+  via the shared `commentTokenFor` table and the unit-tested
+  `commentContinuationPrefix` helper in `lib/editor-block-ops.ts`), Tab priority chain (snippet tabstops → AI
   ghost-text accept → snippet expansion → Smart Tab block indent → indent unit),
   multi-caret editing (⌘D next-occurrence stacking + Alt+click carets; every gesture works
   at every caret), the 30-action Lines & Case menu (comment toggle, duplicate, move,
@@ -94,10 +131,30 @@ The Python editor (`code-viewer.tsx`, 8,596 lines) — view and edit modes over 
 - **Time-travel debugger**: one recorded trace (`sys.settrace`, file-filtered, 3,000-event
   default) replayed as a scrubbable timeline with per-kind event ticks, locals-at-point
   with per-step diff badges, watchpoint histories, time breakpoints, backward jumps, and
-  stdout aligned to events.
+  stdout aligned to events. round 2: a 75–150% **zoom ladder** (out / % / reset / in —
+  the body scales with width/height compensation, in the panel and the large-area view) and **export options**: a
+  Markdown report (event log + watchpoints + breakpoints + stdout),
+  a CSV event table and the lossless JSON trace (`lib/trace-export.ts`).
 - **Tutor view**: the same trace rendered as a memory-model diagram (SVG call STACK
   column, HEAP of objects, reference arrows) with a rule-based plain-language narrator and
-  play/step/rewind controls.
+  play/step/rewind controls. round 2: the same **zoom ladder** (the SVG diagram,
+  narration and terminal all scale together) and **export options**: a Markdown
+  step-by-step walkthrough (with the narration), a CSV step table and the full JSON trace.
+  round 4 **"export the figure"**: the DIAGRAM itself ships with every visual
+  export — the styled HTML pins the memory-model figure at the current scrub position
+  at the top plus a collapsible per-step "Memory model by step" gallery (current step
+  pre-opened), the PNG rasterizes that document, the PDF embeds the current-step figure
+  as a captioned image page, and the Markdown inlines the light-palette SVG; the
+  page-level export-everything carries the final-state figure in its Tutor section.
+  The pure diagram pipeline lives in `lib/tutor-diagram.ts` (deriveFrames →
+  buildDiagram → diagramToSvg) and is shared by the panel AND the exporters.
+- **Line & Memory Profile**: `POST /api/line-profile` (sys.settrace line timing +
+  tracemalloc per-function deltas) rendered in the persistent **Profile** bottom-panel
+  tab — opened automatically by Run ▸ Line & Memory Profile exactly like Record & Replay
+  opens the replay tab. Runs ACCUMULATE in a session history (newest first, 20 kept);
+  the selected run shows summary chips, the slowest-lines table (share bars, click to
+  jump, Δ-vs-previous-run per line), the tracemalloc table, repaints the editor's amber
+  gutter heat, and exports as Markdown / CSV / JSON.
 - **Coverage**: run-with-coverage paints executed/unexecuted line gutters (statement
   percent + a fail-under verdict), and branch coverage lists unexecuted branch decisions
   as clickable lines.

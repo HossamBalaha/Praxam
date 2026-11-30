@@ -56,7 +56,7 @@ export const ProgressiveCodeBody = React.memo(function ProgressiveCodeBody({
     React.useEffect(() => {
         setMounted(0);
         onFrontier(startRows[1] ?? Number.POSITIVE_INFINITY);
-    }, [chunks]);
+    }, [chunks, onFrontier, startRows]);
     // Drive the progressive mount: one chunk per animation frame until
     // the whole file is on screen. Frame 0 paints the loader first, so
     // the very first (heaviest) tokenize never blocks a blank tab.

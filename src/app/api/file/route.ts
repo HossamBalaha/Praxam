@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {deslugify, getScriptsRoot} from "@/lib/scripts";
+import {deslugify, getScriptsRoot, isKnownExtensionlessTextName, pseudoExtForFileName} from "@/lib/scripts";
 
 /**
  * GET /api/file?folder=<slug>&file=<slug>
@@ -56,6 +56,9 @@ const MIME_TYPES: Record<string, string> = {
     ".jsonl": "application/x-ndjson; charset=utf-8",
     ".yaml": "text/yaml; charset=utf-8",
     ".yml": "text/yaml; charset=utf-8",
+    // Citation File Format (CITATION.cff) — YAML-based text, same treatment
+    // as .yaml (the viewer opens it as an editable YAML document).
+    ".cff": "text/yaml; charset=utf-8",
     ".toml": "text/plain; charset=utf-8",
     ".sql": "text/x-sql; charset=utf-8",
     ".r": "text/x-r; charset=utf-8",
@@ -175,8 +178,17 @@ export async function GET(request: Request) {
         );
     }
 
+    // Extension resolution mirrors the walk's classification: dotfiles AND
+    // extensionless names (LICENSE, Makefile…) classify by whole name, so
+    // the MIME lookup uses the same pseudo-extension. Extensionless text
+    // names fall back to text/plain instead of application/octet-stream;
+    // truly unknown ones keep octet-stream (the hex viewer's territory).
     const ext = path.extname(fileName).toLowerCase();
-    const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+    const contentType =
+        MIME_TYPES[ext] ??
+        (ext === "" && isKnownExtensionlessTextName(fileName)
+            ? "text/plain; charset=utf-8"
+            : MIME_TYPES[pseudoExtForFileName(fileName)] ?? "application/octet-stream");
 
     const data = await fs.readFile(abs);
     return new NextResponse(data, {

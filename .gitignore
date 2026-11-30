@@ -2,7 +2,11 @@
 .next/
 out/
 dist/
-build/
+# build/ is ignored EXCEPT the NSIS installer include the Windows
+# setup build references (package.json → build.nsis.include) — the
+# file must live in version control.
+build/*
+!build/installer.nsh
 *.tsbuildinfo
 
 # ─── Dependencies ─────────────────────────────────────────────
@@ -59,6 +63,17 @@ python_scripts/.praxis/
 .env
 .env.*
 !.env.example
+
+# ─── Local snapshot/backup folders (never commit) ─────────────
+# Local pre-release snapshots of the tree (Backup1/, Backup2/, any
+# Backup*/ case variant) are personal safety copies, not project
+# content: they drift from the current Settings/module surface (the
+# very drift that broke `tsc` when the include set still walked them)
+# and must never reach the remote. tsconfig.json (exclude) and
+# eslint.config.mjs (ignores) skip the same pattern for the local
+# gates.
+Backup*/
+backup*/
 
 # ─── Test & coverage artifacts ─────────────────────────────────
 coverage/

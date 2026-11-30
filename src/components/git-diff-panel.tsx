@@ -1166,8 +1166,6 @@ function DiffRows({
     const openDiffInEditor = () => {
         const leftLines: string[] = [];
         const rightLines: string[] = [];
-        let lastOld = 0;
-        let lastNew = 0;
         for (const r of rows) {
             // Fill any gap since the last hunk row with blanks (the unified
             // diff omits unchanged regions — the editor view shows the
@@ -1175,11 +1173,9 @@ function DiffRows({
             // surface should show).
             if (r.oldNumber !== null) {
                 leftLines.push(r.oldText ?? "");
-                lastOld = r.oldNumber;
             }
             if (r.newNumber !== null) {
                 rightLines.push(r.newText ?? "");
-                lastNew = r.newNumber;
             }
         }
         window.dispatchEvent(new CustomEvent("praxis:open-diff", {

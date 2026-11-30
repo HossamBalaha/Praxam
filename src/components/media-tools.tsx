@@ -165,13 +165,6 @@ export function MediaTools({src, fileName, folderSlug, fileSlug, onLoaded, onErr
         if (mediaRef.current) mediaRef.current.playbackRate = rate;
     };
 
-    const seekTo = (fraction: number) => {
-        const el = mediaRef.current;
-        if (!el) return;
-        const total = el.duration || duration;
-        if (total > 0) el.currentTime = fraction * total;
-    };
-
     const skip = (sec: number) => {
         const el = mediaRef.current;
         if (!el) return;

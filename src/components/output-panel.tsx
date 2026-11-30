@@ -458,7 +458,10 @@ const THEMES: OutputTheme[] = [
     },
 ];
 
-const DEFAULT_THEME_ID = "midnight";
+// Daylight is the fresh-install default : the setting's
+// defaultOutputTheme seeds "daylight" too, and an explicit per-panel
+// pick (localStorage) keeps winning over both.
+const DEFAULT_THEME_ID = "daylight";
 const STORAGE_KEY = `${STORAGE_PREFIX}.output-theme`;
 
 function loadSavedThemeId(): string {

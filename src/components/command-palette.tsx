@@ -10,7 +10,7 @@ import {
     CommandList,
     CommandSeparator,
 } from "@/components/ui/command";
-import {Clock, FileCode2, PanelLeft, Play, Sparkles, Terminal,} from "lucide-react";
+import {Clock} from "lucide-react";
 import {STORAGE_PREFIX} from "@/lib/config";
 
 export interface CommandAction {
@@ -103,14 +103,6 @@ export function CommandPalette({open, onOpenChange, actions}: CommandPaletteProp
     }, [recentIds, actions]);
 
     const groupOrder: CommandAction["group"][] = ["Run", "File", "View", "Tools", "AI"];
-    const groupIcons: Record<string, React.ReactNode> = {
-        Run: <Play className="size-3.5"/>,
-        File: <FileCode2 className="size-3.5"/>,
-        View: <PanelLeft className="size-3.5"/>,
-        Tools: <Terminal className="size-3.5"/>,
-        AI: <Sparkles className="size-3.5"/>,
-    };
-
     /** Track an invocation + close the palette. */
     const handleSelect = (a: CommandAction) => {
         pushRecentCommand(a.id);

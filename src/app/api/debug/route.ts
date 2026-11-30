@@ -428,7 +428,6 @@ export async function POST(request: NextRequest) {
             // everything printed since the last prompt.
             let pendingOutput = "";
             let currentWaiter: ((text: string) => void) | null = null;
-            let currentWaiterReject: ((err: Error) => void) | null = null;
             let processExited = false;
             let killed = false;
             let finalized = false;
@@ -466,7 +465,6 @@ export async function POST(request: NextRequest) {
                         return;
                     }
                     currentWaiter = resolve;
-                    currentWaiterReject = reject;
                 });
             };
 
@@ -489,7 +487,6 @@ export async function POST(request: NextRequest) {
                 pendingOutput = "";
                 const w = currentWaiter;
                 currentWaiter = null;
-                currentWaiterReject = null;
                 w(response);
             };
 
@@ -501,7 +498,6 @@ export async function POST(request: NextRequest) {
                 if (currentWaiter) {
                     const w = currentWaiter;
                     currentWaiter = null;
-                    currentWaiterReject = null;
                     w(pendingOutput);
                     pendingOutput = "";
                 }

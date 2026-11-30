@@ -17,10 +17,11 @@
  *   - matchesShortcut end-to-end with a rebound shortcut
  *
  * NOTE: Node (and Bun) do not provide a global KeyboardEvent, so the tests
- * install a minimal stand-in via vi.stubGlobal with exactly the fields the
- * module reads (key, metaKey, ctrlKey, altKey, shiftKey).
+ * install a minimal stand-in via the runner-compat stubGlobal with exactly
+ * the fields the module reads (key, metaKey, ctrlKey, altKey, shiftKey).
  */
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     defaultShortcutKeys,
     getEffectiveShortcut,
@@ -91,12 +92,12 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
-    vi.stubGlobal("KeyboardEvent", KeyboardEventStub);
+    stubGlobal("window", {localStorage: storage});
+    stubGlobal("KeyboardEvent", KeyboardEventStub);
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 /* ─── SHORTCUT_GROUPS integrity ────────────────────────────────────── */

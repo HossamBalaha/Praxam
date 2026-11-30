@@ -30,7 +30,11 @@ const securityHeaders = [
             "default-src 'self'",
             "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
+            // ANY https image source renders in Markdown previews — READMEs
+            // carry shields.io badge rows ("[![Amazon Kindle](https://img.shields.io/badge/…)](…)")
+            // and other hosted images; blocking them (the old 'self' data: blob:)
+            // rendered every badge as a broken image. http:// stays blocked.
+            "img-src 'self' data: blob: https:",
             "media-src 'self' data: blob:",
             "font-src 'self' data:",
             "connect-src 'self'",

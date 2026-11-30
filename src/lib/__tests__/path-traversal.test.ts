@@ -30,7 +30,11 @@
  * ENV NOTE: SCRIPTS_ROOT is read at CALL time by scripts.ts, but
  * RUN_TMP_ROOT is captured at MODULE LOAD time — therefore this file sets
  * both env vars BEFORE dynamically importing the module (a static import
- * would be hoisted and evaluated first).
+ * would be hoisted and evaluated first). Under `bun test` every file
+ * shares ONE module registry, so the module may ALREADY be loaded (its
+ * RUN_TMP_ROOT captured from the default env) by an earlier suite — the
+ * SetRunTmpRootForTests override below re-pins the root for this suite
+ * regardless of file order, and afterAll clears it again.
  *
  * UNTESTED INTERNALS (not exported, exercised only via the API routes):
  * listFilesAndDataFiles, parseScriptMetadata, scanPythonFiles,
@@ -60,6 +64,12 @@ process.env.SCRIPTS_ROOT = SCRIPTS_ROOT;
 process.env.RUN_TMP_ROOT = RUN_TMP;
 
 const scripts = await import("@/lib/scripts");
+
+// Re-pin the run-tmp root on the (possibly cached) module instance — see
+// the ENV NOTE above. The env var alone only works when this file's import
+// is the FIRST one (vitest's per-file isolation; a bun run where this
+// suite loads first). The override covers every other order.
+scripts.SetRunTmpRootForTests(RUN_TMP);
 const {
     slugify,
     deslugify,
@@ -96,6 +106,8 @@ beforeAll(() => {
 
 afterAll(() => {
     fs.rmSync(TMP_BASE, {recursive: true, force: true});
+    // Clear the run-tmp override so later suites see the default root.
+    scripts.SetRunTmpRootForTests(null);
     delete process.env.SCRIPTS_ROOT;
     delete process.env.RUN_TMP_ROOT;
 });

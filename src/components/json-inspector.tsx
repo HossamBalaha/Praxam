@@ -4,9 +4,9 @@ import * as React from "react";
 import {AlertTriangle, Braces, ChevronDown, ChevronRight, Code2, Search} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {toast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {JsonPathError, jsonTypeOf, queryJsonPath} from "@/lib/jsonpath";
+import {parseJsonOrRecords} from "@/lib/json-records";
 
 /**
  * the JSON inspector — a collapsible TREE of the parsed
@@ -71,70 +71,32 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
     const [mode, setMode] = React.useState<"tree" | "text">("tree");
     const [query, setQuery] = React.useState("");
     const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set());
-    const [editPath, setEditPath] = React.useState<string | null>(null);
-    const [editDraft, setEditDraft] = React.useState<string>("");
     const [edits, setEdits] = React.useState<Map<string, unknown>>(new Map());
-    const [undoStack, setUndoStack] = React.useState<Array<{ path: string; before: unknown }>>([]);
-    const editInputRef = React.useRef<HTMLInputElement | null>(null);
 
-    const parse = React.useMemo(() => {
-        try {
-            return {value: JSON.parse(content) as unknown, error: null as string | null, ndjson: false};
-        } catch (err) {
-            // NDJSON / JSON Lines files (one JSON record per
-            // line — e.g. Records.jsonl). Whole-document JSON.parse fails
-            // with "unexpected non-whitespace character after JSON data at
-            // line 2"; instead, parse every line into an array so the tree,
-            // JSONPath search and previews all work.
-            const lines = content
-                .split("\n")
-                .map((l) => l.trim())
-                .filter(Boolean);
-            if (lines.length >= 2) {
-                const records: unknown[] = [];
-                let allOk = true;
-                for (const line of lines) {
-                    try {
-                        records.push(JSON.parse(line));
-                    } catch {
-                        // Python's json.dumps emits bare NaN / Infinity — invalid
-                        // strict JSON but common in .jsonl exports. Retry with
-                        // them coerced to null (the tree shows null).
-                        const lenient = line
-                            .replace(/(:\s*)NaN\b/g, "$1null")
-                            .replace(/(:\s*)-?Infinity\b/g, "$1null");
-                        try {
-                            records.push(JSON.parse(lenient));
-                        } catch {
-                            allOk = false;
-                            break;
-                        }
-                    }
-                }
-                if (allOk) {
-                    return {value: records as unknown, error: null as string | null, ndjson: true};
-                }
-            }
-            const msg = (err as Error).message;
-            return {value: null, error: msg, ndjson: false};
-        }
-    }, [content]);
+    const parse = React.useMemo(() => parseJsonOrRecords(content), [content]);
+    // Normalized read-outs the toolbar / body branch on.
+    const parseError = parse.kind === "error" ? parse.message : null;
+    // Record streams (either layout) render as an array tree but must
+    // NEVER be rewritten through Format / Minify — JSON.stringify of the
+    // parsed ARRAY would corrupt the file's record-sequence shape.
+    const parseValue = parse.kind === "error" ? null : parse.value;
+    const isRecordStream = parse.kind === "ndjson" || parse.kind === "records";
 
     const matches = React.useMemo(() => {
-        if (!query.trim() || parse.error) return null;
+        if (!query.trim() || parseError) return null;
         try {
-            return {list: queryJsonPath(parse.value, query), error: null as string | null};
+            return {list: queryJsonPath(parseValue, query), error: null as string | null};
         } catch (err) {
             if (err instanceof JsonPathError) return {list: [], error: err.message};
             return {list: [], error: (err as Error).message};
         }
-    }, [query, parse]);
+    }, [query, parseValue, parseError]);
 
     const errorPos = React.useMemo(() => {
-        if (!parse.error) return null;
-        const m = /position (\d+)/.exec(parse.error);
+        if (!parseError) return null;
+        const m = /position (\d+)/.exec(parseError);
         return m ? parseInt(m[1], 10) : null;
-    }, [parse.error]);
+    }, [parseError]);
 
     const errorLine = React.useMemo(() => {
         if (errorPos === null) return null;
@@ -151,8 +113,8 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
     };
 
     const format = (indent: boolean) => {
-        if (parse.error || parse.ndjson || !onRewrite) return;
-        onRewrite(JSON.stringify(parse.value, null, indent ? 2 : undefined));
+        if (parseError || isRecordStream || !onRewrite) return;
+        onRewrite(JSON.stringify(parseValue, null, indent ? 2 : undefined));
     };
 
     /* A FRESH document (file switch / external rewrite) resets the
@@ -160,96 +122,15 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
       * different document. */
     React.useEffect(() => {
         setEdits(new Map());
-        setUndoStack([]);
-        setEditPath(null);
-        setEditDraft("");
     }, [content]);
 
     /** The document ACTUALLY rendered — the parsed tree with every
      * committed leaf edit applied (clone-on-write; structure never
      * changes). Same path grammar as the tree walk below. */
     const doc = React.useMemo(
-        () => applyLeafEdits(parse.value, edits, "$"),
-        [parse.value, edits]
+        () => (parseValue === null ? null : applyLeafEdits(parseValue, edits, "$")),
+        [parseValue, edits]
     );
-
-    const canEditLeaves = !parse.error && !parse.ndjson && !!onRewrite;
-
-    /** Open the inline editor on a leaf node (double-click). */
-    const beginLeafEdit = (node: JsonNode) => {
-        if (!canEditLeaves) return;
-        if (node.value === null || typeof node.value === "object") return; // leaves only
-        setEditPath(node.path);
-        setEditDraft(String(node.value));
-        // Focus the freshly-mounted input on the next paint.
-        requestAnimationFrame(() => {
-            editInputRef.current?.select();
-        });
-    };
-
-    /** Commit the inline edit: type-checked against the leaf's CURRENT
-     * type, applied through the edits map, rewritten via onRewrite,
-     * and snapshotted for Undo. */
-    const commitLeafEdit = (path: string, current: unknown) => {
-        const text = editDraft;
-        let next: unknown;
-        if (typeof current === "number") {
-            const n = Number(text.trim());
-            if (!Number.isFinite(n)) {
-                toast({
-                    title: `${path}: “${text.trim()}” is not a number`,
-                    description: "Edit reverted — leaves keep their JSON type.",
-                    variant: "destructive"
-                });
-                setEditPath(null);
-                return;
-            }
-            next = n;
-        } else if (typeof current === "boolean") {
-            const t = text.trim().toLowerCase();
-            if (t !== "true" && t !== "false") {
-                toast({
-                    title: `${path}: use true or false`,
-                    description: "Edit reverted — boolean leaves accept only true/false.",
-                    variant: "destructive"
-                });
-                setEditPath(null);
-                return;
-            }
-            next = t === "true";
-        } else {
-            next = text; // string leaf — the text IS the value
-        }
-        setEditPath(null);
-        if (next === current) return; // no-op edit
-        const before = current;
-        setEdits((prev) => {
-            const m = new Map(prev);
-            m.set(path, next);
-            return m;
-        });
-        setUndoStack((prev) => [...prev, {path, before}]);
-        // Rewrite the whole document with the edit applied (the same
-        // pipe Format/Minify use; edits stay in the map so the tree keeps
-        // showing them until the parent's content round-trips).
-        onRewrite?.(JSON.stringify(applyLeafEdits(parse.value, new Map([[path, next]]), "$"), null, 2));
-    };
-
-    /** Undo the last committed leaf edit (restore `before`). */
-    const undoLeafEdit = () => {
-        const snap = undoStack[undoStack.length - 1];
-        if (!snap) return;
-        setUndoStack((prev) => prev.slice(0, -1));
-        setEdits((prev) => {
-            const m = new Map(prev);
-            // Restoring the ORIGINAL value makes the edit a no-op again —
-            // drop it from the map so the raw parse shows through.
-            m.delete(snap.path);
-            const docNow = applyLeafEdits(parse.value, m, "$");
-            onRewrite?.(JSON.stringify(docNow, null, 2));
-            return m;
-        });
-    };
 
     const highlightPaths = new Set((matches?.list ?? []).map((m) => m.path));
 
@@ -268,7 +149,7 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
             }
         }
     };
-    walk(doc, "$", 0, "$");
+    walk(doc ?? null, "$", 0, "$");
 
     return (
         <div className="flex flex-col h-full">
@@ -294,20 +175,22 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                 </Button>
                 <div className="w-px h-5 bg-border mx-1"/>
                 <Button variant="ghost" size="sm" className="h-7 text-xs"
-                        disabled={!!parse.error || parse.ndjson || !onRewrite} onClick={() => format(true)}
-                        title={parse.ndjson ? "NDJSON files stay line-delimited (formatting would corrupt the layout)" : "Pretty-print with 2-space indent"}>
+                        disabled={!!parseError || isRecordStream || !onRewrite} onClick={() => format(true)}
+                        title={isRecordStream ? "Record-stream files keep their layout (formatting would corrupt the record sequence)" : "Pretty-print with 2-space indent"}>
                     Format
                 </Button>
                 <Button variant="ghost" size="sm" className="h-7 text-xs"
-                        disabled={!!parse.error || parse.ndjson || !onRewrite} onClick={() => format(false)}
-                        title={parse.ndjson ? "NDJSON files stay line-delimited" : "Collapse to one line"}>
+                        disabled={!!parseError || isRecordStream || !onRewrite} onClick={() => format(false)}
+                        title={isRecordStream ? "Record-stream files keep their layout" : "Collapse to one line"}>
                     Minify
                 </Button>
-                {parse.ndjson && !parse.error && (
+                {isRecordStream && !parseError && parseValue !== null && Array.isArray(parseValue) && (
                     <span
                         className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium"
-                        title="Newline-delimited JSON — each line is one record; the tree shows them as an array">
-            NDJSON · {Array.isArray(parse.value) ? parse.value.length : 0} records
+                        title={parse.kind === "ndjson"
+                            ? "Newline-delimited JSON — each line is one record; the tree shows them as an array"
+                            : "A stream of JSON records (multi-line / pretty-printed) — the tree shows them as an array"}>
+            {parse.kind === "ndjson" ? "NDJSON" : "Record stream"} · {parseValue.length} record{parseValue.length === 1 ? "" : "s"}
           </span>
                 )}
                 <div className="flex-1"/>
@@ -324,11 +207,11 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
             </div>
 
             {/* Validation banner */}
-            {parse.error && (
+            {parseError && (
                 <div
                     className="flex items-center gap-2 px-3 py-1.5 bg-red-500/10 text-xs text-red-600 dark:text-red-400">
                     <AlertTriangle className="size-3.5 shrink-0"/>
-                    <span className="truncate flex-1">{parse.error}</span>
+                    <span className="truncate flex-1">{parseError}</span>
                     {errorLine !== null && (
                         <Button
                             variant="ghost"
@@ -379,7 +262,7 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                 <div className="flex-1 min-h-0 overflow-auto" id="json-raw-error-target">
                     {rawView}
                 </div>
-            ) : parse.error ? (
+            ) : parseError || doc === null ? (
                 <div className="flex-1 min-h-0 overflow-auto">
                     <p className="p-4 text-xs text-muted-foreground">
                         The document is not valid JSON — the text view is shown with the error above.

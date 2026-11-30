@@ -802,7 +802,7 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
             `xIndex, yIndices = ${xCol}, [${yIdx.join(", ")}]`,
             "",
         ];
-        const readY = (col: string) =>
+        const readY = (_col: string) =>
             [
                 "def col(idx):",
                 "    out = []",
@@ -820,7 +820,7 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
             `if len(set(${xsVar})) == len(${xsVar}):`,
             `    step = max(1, len(${xsVar}) // 10)`,
             "    ax.set_xticks(range(0, len(xs), step))",
-            `    ax.set_xticklabels([str(x) for x in ${xsVar}[::step]], rotation=30, ha=\"right\")`,
+            `    ax.set_xticklabels([str(x) for x in ${xsVar}[::step]], rotation=30, ha="right")`,
         ];
         switch (kind) {
             case "line":
@@ -2136,7 +2136,6 @@ function SvgChart({
             );
         }
         // ECDF
-        const k = numericSeries.length;
         const slot = iw;
         const all = numericSeries.flatMap((s) => s.values);
         const lo = Math.min(...all);
@@ -2500,7 +2499,6 @@ function SvgChart({
         }
         // 100% stacked bar — per-category shares of the first few X rows
         const cats = categoryAgg.slice(0, 8);
-        const rowsCount = Math.min(cats.length, series.length ? series[0].points.length : 0, 8) || Math.min(cats.length, 8);
         const catTotals = cats.map((c) => c.value);
         const sumTot = catTotals.reduce((s, v) => s + v, 0) || 1;
         let acc = 0;
@@ -2668,8 +2666,6 @@ function SvgChart({
                     {shown.map((p, i) => {
                         const v = (p.y as number) || 0;
                         const x2 = zero + scale(v) * (max > 0 && Math.min(...vals) < 0 ? 1 : 1);
-                        const len = Math.abs(scale(v));
-                        const x = v >= 0 ? zero : zero - len;
                         return (
                             <g key={i}>
                                 <line x1={zero} x2={x2} y1={pad.t + i * rh + rh / 2} y2={pad.t + i * rh + rh / 2}
@@ -2813,7 +2809,6 @@ function SvgChart({
                 const a = [-3.969687327, 218.5241237, -1595.058578, 3661.450578, -4209.028559, 1656.506482];
                 const b = [27.43336342, -174.9040265, 1013.255622, -3901.895663, 24519.48219, -34433.05377];
                 const c = [-7.784894002, -3.224969928, -2.445376576, -1.63706581, -0.947890915, -0.321049937, 0.564189584];
-                const d = [0.841768103, 0.297873054, -0.117750207, -0.573436571, -1.76075445, 0.1];
                 const pl = 0.02425;
                 if (p < pl) {
                     const q = Math.sqrt(-2 * Math.log(p));

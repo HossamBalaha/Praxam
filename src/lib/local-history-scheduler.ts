@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import {type FileKind, fileKindFromExt, getScriptsRoot, restoreActiveProjectRoot, slugify,} from "@/lib/scripts";
+import {type FileKind, fileKindFromExt, pseudoExtForFileName, getScriptsRoot, restoreActiveProjectRoot, slugify,} from "@/lib/scripts";
 import {nextCronRun, parseCron, type ParsedCron} from "@/lib/cron";
 import {projectHistoryDir, saveLocalHistorySnapshot, snapshotDirs,} from "@/app/api/local-history/list/route-helpers";
 
@@ -39,7 +39,8 @@ import {projectHistoryDir, saveLocalHistorySnapshot, snapshotDirs,} from "@/app/
  * LAZY START: nothing happens at import time. The first local-history
  * API call (list/save/diff/restore) arms the loop via
  * ensureSnapshotScheduler(); a session that never opens Local History
- * pays zero cost. And the loop NEVER runs under vitest (guard below).
+ * pays zero cost. And the loop NEVER runs under a test runner (guard
+ * below — vitest exports VITEST, `bun test` runs with NODE_ENV=test).
  */
 
 /** Every five minutes, on the 5-minute grid (see the header comment
@@ -169,13 +170,12 @@ export function selectSnapshotCandidates(
     return out;
 }
 
-/** Pure: extension → FileKind wrapper (re-exported shape for tests). */
+/** Pure: extension → FileKind wrapper (re-exported shape for tests).
+ *  Uses the ONE shared pseudo-extension derivation (dotfiles AND
+ *  extensionless names like LICENSE classify by whole name) so the
+ *  scheduler agrees with the explorer walk exactly. */
 export function kindForFileName(name: string): FileKind {
-    const ext =
-        name.startsWith(".") && !path.extname(name)
-            ? name.toLowerCase()
-            : path.extname(name).toLowerCase();
-    return fileKindFromExt(ext);
+    return fileKindFromExt(pseudoExtForFileName(name));
 }
 
 /* ──────────────────────────────────────────────────────────────────── */
@@ -467,10 +467,11 @@ let lastResult: PassResult | null = null;
 let lastError: string | null = null;
 
 /**
- * True under the vitest runner (it exports VITEST) or any "test" NODE
- * environment — the loop must NEVER arm there (a 5-minute timer would
- * hold a vitest worker or fire mid-suite and write snapshots into the
- * REAL tmp history root from a test run).
+ * True under a test runner — vitest exports VITEST, `bun test` runs
+ * with NODE_ENV=test (and any "test" NODE environment counts) — the
+ * loop must NEVER arm there (a 5-minute timer would hold a vitest
+ * worker or fire mid-suite and write snapshots into the REAL tmp
+ * history root from a test run).
  */
 function isTestEnvironment(): boolean {
     return Boolean(
@@ -550,12 +551,12 @@ async function tick(): Promise<void> {
 /**
  * Lazily arm the periodic snapshot loop — called by every
  * local-history route so the FIRST local-history API call of a server
- * session starts it. Idempotent, and a NO-OP under vitest / test
- * environments.
+ * session starts it. Idempotent, and a NO-OP under test runners
+ * (vitest / bun test / NODE_ENV=test).
  */
 export function ensureSnapshotScheduler(): void {
     if (armed) return;
-    if (isTestEnvironment()) return; // never during vitest
+    if (isTestEnvironment()) return; // never during a test run
     armed = true;
     armNext();
 }

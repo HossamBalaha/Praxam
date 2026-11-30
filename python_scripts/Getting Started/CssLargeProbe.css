@@ -1,0 +1,1103 @@
+/* praxis probe head region — stays identical across every edit in this file */
+/* section 0 */
+@media (min-width: 300px) {
+  .component-0, .component-0__inner#app-0 > li:not(:last-child) {
+    color: rgb(0, 0, 0);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 1 */
+@media (min-width: 304px) {
+  .component-1, .component-1__inner#app-1 > li:not(:last-child) {
+    color: rgb(1, 7, 13);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 2 */
+@media (min-width: 308px) {
+  .component-2, .component-2__inner#app-2 > li:not(:last-child) {
+    color: rgb(2, 14, 26);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 3 */
+@media (min-width: 312px) {
+  .component-3, .component-3__inner#app-3 > li:not(:last-child) {
+    color: rgb(3, 21, 39);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 4 */
+@media (min-width: 316px) {
+  .component-4, .component-4__inner#app-4 > li:not(:last-child) {
+    color: rgb(4, 28, 52);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 5 */
+@media (min-width: 320px) {
+  .component-5, .component-5__inner#app-5 > li:not(:last-child) {
+    color: rgb(5, 35, 65);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 6 */
+@media (min-width: 324px) {
+  .component-6, .component-6__inner#app-6 > li:not(:last-child) {
+    color: rgb(6, 42, 78);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 7 */
+@media (min-width: 328px) {
+  .component-7, .component-7__inner#app-7 > li:not(:last-child) {
+    color: rgb(7, 49, 91);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 8 */
+@media (min-width: 332px) {
+  .component-8, .component-8__inner#app-8 > li:not(:last-child) {
+    color: rgb(8, 56, 104);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 9 */
+@media (min-width: 336px) {
+  .component-9, .component-9__inner#app-9 > li:not(:last-child) {
+    color: rgb(9, 63, 117);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 10 */
+@media (min-width: 340px) {
+  .component-10, .component-10__inner#app-10 > li:not(:last-child) {
+    color: rgb(10, 70, 130);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 11 */
+@media (min-width: 344px) {
+  .component-11, .component-11__inner#app-11 > li:not(:last-child) {
+    color: rgb(11, 77, 143);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 12 */
+@media (min-width: 348px) {
+  .component-12, .component-12__inner#app-12 > li:not(:last-child) {
+    color: rgb(12, 84, 156);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 13 */
+@media (min-width: 352px) {
+  .component-13, .component-13__inner#app-13 > li:not(:last-child) {
+    color: rgb(13, 91, 169);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 14 */
+@media (min-width: 356px) {
+  .component-14, .component-14__inner#app-14 > li:not(:last-child) {
+    color: rgb(14, 98, 182);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 15 */
+@media (min-width: 360px) {
+  .component-15, .component-15__inner#app-15 > li:not(:last-child) {
+    color: rgb(15, 105, 195);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 16 */
+@media (min-width: 364px) {
+  .component-16, .component-16__inner#app-16 > li:not(:last-child) {
+    color: rgb(16, 112, 208);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 17 */
+@media (min-width: 368px) {
+  .component-17, .component-17__inner#app-17 > li:not(:last-child) {
+    color: rgb(17, 119, 221);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 18 */
+@media (min-width: 372px) {
+  .component-18, .component-18__inner#app-18 > li:not(:last-child) {
+    color: rgb(18, 126, 234);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 19 */
+@media (min-width: 376px) {
+  .component-19, .component-19__inner#app-19 > li:not(:last-child) {
+    color: rgb(19, 133, 247);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 20 */
+@media (min-width: 380px) {
+  .component-20, .component-20__inner#app-20 > li:not(:last-child) {
+    color: rgb(20, 140, 5);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 21 */
+@media (min-width: 384px) {
+  .component-21, .component-21__inner#app-21 > li:not(:last-child) {
+    color: rgb(21, 147, 18);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 22 */
+@media (min-width: 388px) {
+  .component-22, .component-22__inner#app-22 > li:not(:last-child) {
+    color: rgb(22, 154, 31);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 23 */
+@media (min-width: 392px) {
+  .component-23, .component-23__inner#app-23 > li:not(:last-child) {
+    color: rgb(23, 161, 44);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 24 */
+@media (min-width: 396px) {
+  .component-24, .component-24__inner#app-24 > li:not(:last-child) {
+    color: rgb(24, 168, 57);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 25 */
+@media (min-width: 400px) {
+  .component-25, .component-25__inner#app-25 > li:not(:last-child) {
+    color: rgb(25, 175, 70);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 26 */
+@media (min-width: 404px) {
+  .component-26, .component-26__inner#app-26 > li:not(:last-child) {
+    color: rgb(26, 182, 83);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 27 */
+@media (min-width: 408px) {
+  .component-27, .component-27__inner#app-27 > li:not(:last-child) {
+    color: rgb(27, 189, 96);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 28 */
+@media (min-width: 412px) {
+  .component-28, .component-28__inner#app-28 > li:not(:last-child) {
+    color: rgb(28, 196, 109);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 29 */
+@media (min-width: 416px) {
+  .component-29, .component-29__inner#app-29 > li:not(:last-child) {
+    color: rgb(29, 203, 122);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 30 */
+@media (min-width: 420px) {
+  .component-30, .component-30__inner#app-30 > li:not(:last-child) {
+    color: rgb(30, 210, 135);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 31 */
+@media (min-width: 424px) {
+  .component-31, .component-31__inner#app-31 > li:not(:last-child) {
+    color: rgb(31, 217, 148);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 32 */
+@media (min-width: 428px) {
+  .component-32, .component-32__inner#app-32 > li:not(:last-child) {
+    color: rgb(32, 224, 161);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 33 */
+@media (min-width: 432px) {
+  .component-33, .component-33__inner#app-33 > li:not(:last-child) {
+    color: rgb(33, 231, 174);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 34 */
+@media (min-width: 436px) {
+  .component-34, .component-34__inner#app-34 > li:not(:last-child) {
+    color: rgb(34, 238, 187);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 35 */
+@media (min-width: 440px) {
+  .component-35, .component-35__inner#app-35 > li:not(:last-child) {
+    color: rgb(35, 245, 200);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 36 */
+@media (min-width: 444px) {
+  .component-36, .component-36__inner#app-36 > li:not(:last-child) {
+    color: rgb(36, 252, 213);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 37 */
+@media (min-width: 448px) {
+  .component-37, .component-37__inner#app-37 > li:not(:last-child) {
+    color: rgb(37, 4, 226);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 38 */
+@media (min-width: 452px) {
+  .component-38, .component-38__inner#app-38 > li:not(:last-child) {
+    color: rgb(38, 11, 239);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 39 */
+@media (min-width: 456px) {
+  .component-39, .component-39__inner#app-39 > li:not(:last-child) {
+    color: rgb(39, 18, 252);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 40 */
+@media (min-width: 460px) {
+  .component-40, .component-40__inner#app-40 > li:not(:last-child) {
+    color: rgb(40, 25, 10);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 41 */
+@media (min-width: 464px) {
+  .component-41, .component-41__inner#app-41 > li:not(:last-child) {
+    color: rgb(41, 32, 23);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 42 */
+@media (min-width: 468px) {
+  .component-42, .component-42__inner#app-42 > li:not(:last-child) {
+    color: rgb(42, 39, 36);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 43 */
+@media (min-width: 472px) {
+  .component-43, .component-43__inner#app-43 > li:not(:last-child) {
+    color: rgb(43, 46, 49);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 44 */
+@media (min-width: 476px) {
+  .component-44, .component-44__inner#app-44 > li:not(:last-child) {
+    color: rgb(44, 53, 62);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 45 */
+@media (min-width: 480px) {
+  .component-45, .component-45__inner#app-45 > li:not(:last-child) {
+    color: rgb(45, 60, 75);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 46 */
+@media (min-width: 484px) {
+  .component-46, .component-46__inner#app-46 > li:not(:last-child) {
+    color: rgb(46, 67, 88);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 47 */
+@media (min-width: 488px) {
+  .component-47, .component-47__inner#app-47 > li:not(:last-child) {
+    color: rgb(47, 74, 101);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 48 */
+@media (min-width: 492px) {
+  .component-48, .component-48__inner#app-48 > li:not(:last-child) {
+    color: rgb(48, 81, 114);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 49 */
+@media (min-width: 496px) {
+  .component-49, .component-49__inner#app-49 > li:not(:last-child) {
+    color: rgb(49, 88, 127);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 50 */
+@media (min-width: 500px) {
+  .component-50, .component-50__inner#app-50 > li:not(:last-child) {
+    color: rgb(50, 95, 140);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 51 */
+@media (min-width: 504px) {
+  .component-51, .component-51__inner#app-51 > li:not(:last-child) {
+    color: rgb(51, 102, 153);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 52 */
+@media (min-width: 508px) {
+  .component-52, .component-52__inner#app-52 > li:not(:last-child) {
+    color: rgb(52, 109, 166);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 53 */
+@media (min-width: 512px) {
+  .component-53, .component-53__inner#app-53 > li:not(:last-child) {
+    color: rgb(53, 116, 179);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 54 */
+@media (min-width: 516px) {
+  .component-54, .component-54__inner#app-54 > li:not(:last-child) {
+    color: rgb(54, 123, 192);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 55 */
+@media (min-width: 520px) {
+  .component-55, .component-55__inner#app-55 > li:not(:last-child) {
+    color: rgb(55, 130, 205);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 56 */
+@media (min-width: 524px) {
+  .component-56, .component-56__inner#app-56 > li:not(:last-child) {
+    color: rgb(56, 137, 218);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 57 */
+@media (min-width: 528px) {
+  .component-57, .component-57__inner#app-57 > li:not(:last-child) {
+    color: rgb(57, 144, 231);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 58 */
+@media (min-width: 532px) {
+  .component-58, .component-58__inner#app-58 > li:not(:last-child) {
+    color: rgb(58, 151, 244);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 59 */
+@media (min-width: 536px) {
+  .component-59, .component-59__inner#app-59 > li:not(:last-child) {
+    color: rgb(59, 158, 2);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 60 */
+@media (min-width: 540px) {
+  .component-60, .component-60__inner#app-60 > li:not(:last-child) {
+    color: rgb(60, 165, 15);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 61 */
+@media (min-width: 544px) {
+  .component-61, .component-61__inner#app-61 > li:not(:last-child) {
+    color: rgb(61, 172, 28);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 62 */
+@media (min-width: 548px) {
+  .component-62, .component-62__inner#app-62 > li:not(:last-child) {
+    color: rgb(62, 179, 41);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 63 */
+@media (min-width: 552px) {
+  .component-63, .component-63__inner#app-63 > li:not(:last-child) {
+    color: rgb(63, 186, 54);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 64 */
+@media (min-width: 556px) {
+  .component-64, .component-64__inner#app-64 > li:not(:last-child) {
+    color: rgb(64, 193, 67);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 65 */
+@media (min-width: 560px) {
+  .component-65, .component-65__inner#app-65 > li:not(:last-child) {
+    color: rgb(65, 200, 80);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 66 */
+@media (min-width: 564px) {
+  .component-66, .component-66__inner#app-66 > li:not(:last-child) {
+    color: rgb(66, 207, 93);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 67 */
+@media (min-width: 568px) {
+  .component-67, .component-67__inner#app-67 > li:not(:last-child) {
+    color: rgb(67, 214, 106);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 68 */
+@media (min-width: 572px) {
+  .component-68, .component-68__inner#app-68 > li:not(:last-child) {
+    color: rgb(68, 221, 119);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 69 */
+@media (min-width: 576px) {
+  .component-69, .component-69__inner#app-69 > li:not(:last-child) {
+    color: rgb(69, 228, 132);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 70 */
+@media (min-width: 580px) {
+  .component-70, .component-70__inner#app-70 > li:not(:last-child) {
+    color: rgb(70, 235, 145);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 71 */
+@media (min-width: 584px) {
+  .component-71, .component-71__inner#app-71 > li:not(:last-child) {
+    color: rgb(71, 242, 158);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 72 */
+@media (min-width: 588px) {
+  .component-72, .component-72__inner#app-72 > li:not(:last-child) {
+    color: rgb(72, 249, 171);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 73 */
+@media (min-width: 592px) {
+  .component-73, .component-73__inner#app-73 > li:not(:last-child) {
+    color: rgb(73, 1, 184);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 74 */
+@media (min-width: 596px) {
+  .component-74, .component-74__inner#app-74 > li:not(:last-child) {
+    color: rgb(74, 8, 197);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 75 */
+@media (min-width: 600px) {
+  .component-75, .component-75__inner#app-75 > li:not(:last-child) {
+    color: rgb(75, 15, 210);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 76 */
+@media (min-width: 604px) {
+  .component-76, .component-76__inner#app-76 > li:not(:last-child) {
+    color: rgb(76, 22, 223);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 77 */
+@media (min-width: 608px) {
+  .component-77, .component-77__inner#app-77 > li:not(:last-child) {
+    color: rgb(77, 29, 236);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 78 */
+@media (min-width: 612px) {
+  .component-78, .component-78__inner#app-78 > li:not(:last-child) {
+    color: rgb(78, 36, 249);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 79 */
+@media (min-width: 616px) {
+  .component-79, .component-79__inner#app-79 > li:not(:last-child) {
+    color: rgb(79, 43, 7);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 80 */
+@media (min-width: 620px) {
+  .component-80, .component-80__inner#app-80 > li:not(:last-child) {
+    color: rgb(80, 50, 20);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 81 */
+@media (min-width: 624px) {
+  .component-81, .component-81__inner#app-81 > li:not(:last-child) {
+    color: rgb(81, 57, 33);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 82 */
+@media (min-width: 628px) {
+  .component-82, .component-82__inner#app-82 > li:not(:last-child) {
+    color: rgb(82, 64, 46);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 83 */
+@media (min-width: 632px) {
+  .component-83, .component-83__inner#app-83 > li:not(:last-child) {
+    color: rgb(83, 71, 59);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 84 */
+@media (min-width: 636px) {
+  .component-84, .component-84__inner#app-84 > li:not(:last-child) {
+    color: rgb(84, 78, 72);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 85 */
+@media (min-width: 640px) {
+  .component-85, .component-85__inner#app-85 > li:not(:last-child) {
+    color: rgb(85, 85, 85);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 86 */
+@media (min-width: 644px) {
+  .component-86, .component-86__inner#app-86 > li:not(:last-child) {
+    color: rgb(86, 92, 98);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 87 */
+@media (min-width: 648px) {
+  .component-87, .component-87__inner#app-87 > li:not(:last-child) {
+    color: rgb(87, 99, 111);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 88 */
+@media (min-width: 652px) {
+  .component-88, .component-88__inner#app-88 > li:not(:last-child) {
+    color: rgb(88, 106, 124);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 89 */
+@media (min-width: 656px) {
+  .component-89, .component-89__inner#app-89 > li:not(:last-child) {
+    color: rgb(89, 113, 137);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 90 */
+@media (min-width: 660px) {
+  .component-90, .component-90__inner#app-90 > li:not(:last-child) {
+    color: rgb(90, 120, 150);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 91 */
+@media (min-width: 664px) {
+  .component-91, .component-91__inner#app-91 > li:not(:last-child) {
+    color: rgb(91, 127, 163);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 92 */
+@media (min-width: 668px) {
+  .component-92, .component-92__inner#app-92 > li:not(:last-child) {
+    color: rgb(92, 134, 176);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 93 */
+@media (min-width: 672px) {
+  .component-93, .component-93__inner#app-93 > li:not(:last-child) {
+    color: rgb(93, 141, 189);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 94 */
+@media (min-width: 676px) {
+  .component-94, .component-94__inner#app-94 > li:not(:last-child) {
+    color: rgb(94, 148, 202);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 95 */
+@media (min-width: 680px) {
+  .component-95, .component-95__inner#app-95 > li:not(:last-child) {
+    color: rgb(95, 155, 215);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 96 */
+@media (min-width: 684px) {
+  .component-96, .component-96__inner#app-96 > li:not(:last-child) {
+    color: rgb(96, 162, 228);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 97 */
+@media (min-width: 688px) {
+  .component-97, .component-97__inner#app-97 > li:not(:last-child) {
+    color: rgb(97, 169, 241);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 98 */
+@media (min-width: 692px) {
+  .component-98, .component-98__inner#app-98 > li:not(:last-child) {
+    color: rgb(98, 176, 254);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 99 */
+@media (min-width: 696px) {
+  .component-99, .component-99__inner#app-99 > li:not(:last-child) {
+    color: rgb(99, 183, 12);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 100 */
+@media (min-width: 700px) {
+  .component-100, .component-100__inner#app-100 > li:not(:last-child) {
+    color: rgb(100, 190, 25);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 101 */
+@media (min-width: 704px) {
+  .component-101, .component-101__inner#app-101 > li:not(:last-child) {
+    color: rgb(101, 197, 38);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 102 */
+@media (min-width: 708px) {
+  .component-102, .component-102__inner#app-102 > li:not(:last-child) {
+    color: rgb(102, 204, 51);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 103 */
+@media (min-width: 712px) {
+  .component-103, .component-103__inner#app-103 > li:not(:last-child) {
+    color: rgb(103, 211, 64);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 104 */
+@media (min-width: 716px) {
+  .component-104, .component-104__inner#app-104 > li:not(:last-child) {
+    color: rgb(104, 218, 77);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 105 */
+@media (min-width: 720px) {
+  .component-105, .component-105__inner#app-105 > li:not(:last-child) {
+    color: rgb(105, 225, 90);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 106 */
+@media (min-width: 724px) {
+  .component-106, .component-106__inner#app-106 > li:not(:last-child) {
+    color: rgb(106, 232, 103);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(2rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 107 */
+@media (min-width: 728px) {
+  .component-107, .component-107__inner#app-107 > li:not(:last-child) {
+    color: rgb(107, 239, 116);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(3rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 108 */
+@media (min-width: 732px) {
+  .component-108, .component-108__inner#app-108 > li:not(:last-child) {
+    color: rgb(108, 246, 129);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(0rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+/* section 109 */
+@media (min-width: 736px) {
+  .component-109, .component-109__inner#app-109 > li:not(:last-child) {
+    color: rgb(109, 253, 142);
+    background: linear-gradient(90deg, rgba(0,0,0,.2), transparent);
+    margin: 0 auto;
+    padding: calc(1rem + 2px);
+    transition: color .2s ease-in-out, background .3s linear;
+  }
+}
+
+/* praxis probe tail region — stays identical across every edit in this file */

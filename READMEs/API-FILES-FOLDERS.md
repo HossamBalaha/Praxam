@@ -30,7 +30,9 @@ Every route here imports from `@/lib/scripts`. The essentials:
 
 Raw bytes of any file in the project. Query `folder`*, `file`* (slugs; the file slug may
 encode a nested relative path). Success: raw bytes with `Content-Type` from the per-ext
-MIME map (fallback `application/octet-stream`), `Content-Disposition: inline;
+MIME map (fallback `application/octet-stream`; `.cff` serves `text/yaml` and well-known
+extensionless text names — `LICENSE`, `Makefile`, `Dockerfile`, … — serve
+`text/plain; charset=utf-8`), `Content-Disposition: inline;
 filename="<urlencoded>"`, and `Cache-Control: public, max-age=3600` for media extensions
 (png/jpg/jpeg/gif/webp/svg/bmp/ico/avif/mp4/webm/ogg/ogv/mov/mkv/mp3/wav/flac/m4a/aac/opus/
 pdf/woff/woff2/ttf/otf/eot) else `no-store`. This is the endpoint behind the viewer's
@@ -125,6 +127,13 @@ dot-files. Awaits `restoreActiveProjectRoot()`, then serves from the 5 s cache. 
 The first entry is the synthetic project-root entry (`slug = slugify(".")`, `isRoot: true`).
 `DATA_FILE_EXTS` gates `dataFiles` (csv, tsv, json, jsonl, parquet, feather, xlsx, xls, db,
 sqlite, h5, hdf5, png, jpg, jpeg, gif, webp, svg, txt, md, yaml, yml, toml, pkl, npz, npy).
+Kind classification (since): `.cff` → the `yaml` kind (CITATION.cff opens/edits/
+formats like YAML), well-known extensionless names (`LICENSE`, `AUTHORS`, `NOTICE`,
+`CONTRIBUTING`, `CHANGELOG`, `Makefile`, `Dockerfile`, `Jenkinsfile`, `Caddyfile`, 30+
+more) → the `text` kind, and unknown extensionless files are content-sniffed (first
+8 KB, NUL-byte / control-char heuristics) — openable text gets the `text` kind, binaries
+stay `other` (hex viewer). The same derivation (`pseudoExtForFileName`) backs the local-
+history scheduler, the TODO scan and the AI-planning manifest.
 
 ## Folder CRUD
 

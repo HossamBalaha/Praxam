@@ -7,6 +7,25 @@
  * the client bundle (~670 KB of JS on first load). PrismLight starts
  * empty and only the languages registered below are bundled.
  *
+ * remaining-issues round — the import is now the DEEP
+ * `dist/esm/prism-light` entry, not the package root. The root's ESM
+ * index re-exports `./prism`, which imports the FULL `refractor` index
+ * (~270 grammars — js-extras, css mutations, …) that register on the
+ * SAME refractor/core singleton PrismLight uses. Those extra grammars
+ * MUTATE ours (js-extras unshifts a `control-flow` alias onto
+ * javascript's keyword list; the css selector grammar gained nested
+ * runs), so the MAIN-THREAD trees silently diverged from the highlight
+ * WORKER's (which registers exactly the 42 grammars below, in
+ * dependency order). View mode and the edit-mode backdrop then painted
+ * DIFFERENT trees for the same text — the worker's 150 ms pause
+ * refresh flipped colors the keystroke-frame sync tokenizer had just
+ * painted ("coloring is not persistent during writing the code"). The
+ * deep entry imports refractor/core ONLY; the singleton now carries
+ * exactly the grammars below + refractor/core's four bundled bases
+ * (markup, css, clike, javascript — in that order, which is why the
+ * registrations below only need yaml-before-markup beyond dependency
+ * parity with the worker's registry).
+ *
  * Additions: javascript / typescript / jsx / tsx / matlab /
  * java / c / cpp / css — the web-dev + engineering file kinds the
  * viewer renders.
@@ -21,12 +40,22 @@
  * Use `language={undefined}` (not "text") for plain, unhighlighted
  * content — PrismLight has no "text" grammar registered.
  */
-import {PrismLight as SyntaxHighlighter} from "react-syntax-highlighter";
+// DEEP PrismLight entry (default export — the file exports the
+// highlighter instance, no named exports): importing the package ROOT
+// would pull the full-refractor grammar set onto the shared singleton
+// (see the module header). The alias keeps every
+// `SyntaxHighlighter.registerLanguage(...)` call below unchanged.
+import PrismLight from "react-syntax-highlighter/dist/esm/prism-light";
+const SyntaxHighlighter = PrismLight;
 import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
 import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
 import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
-import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
+// yaml BEFORE markdown (below): the markdown grammar's front-matter
+// block embeds Prism.languages.yaml AT REGISTRATION TIME — registering
+// markdown first left that embed undefined (and diverged from the
+// highlight worker's dependency-ordered registry).
 import yaml from "react-syntax-highlighter/dist/esm/languages/prism/yaml";
+import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
 import toml from "react-syntax-highlighter/dist/esm/languages/prism/toml";
 import sql from "react-syntax-highlighter/dist/esm/languages/prism/sql";
 import r from "react-syntax-highlighter/dist/esm/languages/prism/r";
@@ -81,8 +110,9 @@ import diff from "react-syntax-highlighter/dist/esm/languages/prism/diff";
 SyntaxHighlighter.registerLanguage("python", python);
 SyntaxHighlighter.registerLanguage("bash", bash);
 SyntaxHighlighter.registerLanguage("json", json);
-SyntaxHighlighter.registerLanguage("markdown", markdown);
+// yaml FIRST — markdown's front-matter embed reads it at registration.
 SyntaxHighlighter.registerLanguage("yaml", yaml);
+SyntaxHighlighter.registerLanguage("markdown", markdown);
 SyntaxHighlighter.registerLanguage("toml", toml);
 SyntaxHighlighter.registerLanguage("sql", sql);
 SyntaxHighlighter.registerLanguage("r", r);

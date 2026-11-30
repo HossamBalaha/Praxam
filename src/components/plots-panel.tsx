@@ -371,13 +371,10 @@ const PlotCard = React.memo(function PlotCard({
 /* ------------------------------------------------------------------ */
 export function PlotsPanel({
                                plots,
-                               active,
                                onRemove,
                                onClear,
                            }: {
     plots: PlotEntry[];
-    /** True when the bottom panel tab is selected (gates eager rendering). */
-    active: boolean;
     onRemove: (id: string) => void;
     onClear: () => void;
 }) {

@@ -2,7 +2,7 @@
 
 Back to the [settings index](./SETTINGS-REFERENCE.md).
 
-## Tab 14 — Project
+## Tab 15 — Project
 
 **Project settings** targets `<project-root>/.praxis/settings.json`, which overrides
 browser-local settings while that project is active (PyCharm-`.idea`-style):
@@ -30,7 +30,7 @@ menu's project submenu, the Projects API, and the Tools ▸ Project Dictionary d
 respectively. `appearance.json` and `spell-ignore.json` appear in the Backup tab's zip
 description.)*
 
-## Tab 15 — Shortcuts
+## Tab 16 — Shortcuts (dynamic)
 
 The dynamic rebind table — it renders `SHORTCUT_GROUPS` from `src/lib/shortcuts.ts`: **7
 groups, 52 rebindable shortcuts**. Full tables, per-surface keymaps, and the rebinding

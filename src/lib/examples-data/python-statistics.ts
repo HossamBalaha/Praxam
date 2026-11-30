@@ -80,7 +80,7 @@ plt.show()
 `),
     py("py-ex-five-number", "Five-number summary", "min/Q1/median/Q3/max plus the IQR fence rule for outliers.", "Descriptive", "five_number_summary",
         (s) => {
-            const f = fn(s), v = vr(s);
+            const v = vr(s);
             return `# -*- coding: utf-8 -*-
 """The five-number summary and Tukey's 1.5*IQR fences."""
 import statistics as st
@@ -259,7 +259,7 @@ plt.show()
         }),
     py("py-ex-clt", "Central Limit Theorem (figure)", "Means of uniform samples converge to a Gaussian — the CLT live.", "Distributions", "clt_demo",
         (s) => {
-            const f = fn(s), v = vr(s);
+            const v = vr(s);
             return `# -*- coding: utf-8 -*-
 """The Central Limit Theorem: averages of ANY noise become normal."""
 import random
@@ -531,7 +531,7 @@ print(f"loaded-die example: chi2 = {${v("chi2_loaded")}:.3f} -> unfair? {${v("ch
         }),
     py("py-ex-ci-figure", "Confidence intervals (figure)", "20 samples, their 95% CIs, and how many miss the true mean.", "Inference", "confidence_intervals",
         (s) => {
-            const f = fn(s), v = vr(s);
+            const v = vr(s);
             return `# -*- coding: utf-8 -*-
 """Visualizing what '95% confidence' actually means."""
 import random

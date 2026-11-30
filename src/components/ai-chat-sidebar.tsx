@@ -1373,7 +1373,6 @@ export function AiChatSidebar({
             return;
         }
         void probeModel(getActiveChatProvider(loadSettings()));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, activeProviderId, probeModel]);
 
     return (

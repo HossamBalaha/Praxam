@@ -27,13 +27,13 @@ import {type SerializedToken, tokenizeHighlight} from "@/lib/highlight-client";
 /** One flattened text run: the accumulated token-class chain plus the
  * literal text. Mirrors react-syntax-highlighter's flattenCodeTree
  * (classes accumulate as the tree descends; one run per deepest text
- * node). */
-interface FlatRun {
+ * node). Shared with the edit-mode keep-color backdrop. */
+export interface FlatRun {
     classes: string[];
     text: string;
 }
 
-function flattenRuns(tokens: SerializedToken[], acc: string[], out: FlatRun[]): void {
+export function flattenRuns(tokens: SerializedToken[], acc: string[], out: FlatRun[]): void {
     for (const t of tokens) {
         const classes = t.types.length ? [...acc, ...t.types] : acc;
         if (t.value !== undefined) {
@@ -48,8 +48,8 @@ function flattenRuns(tokens: SerializedToken[], acc: string[], out: FlatRun[]): 
  * newline stays attached to the end of its segment (exactly how
  * react-syntax-highlighter emits line text) so `white-space: pre`
  * renders row breaks. A trailing newline does NOT create a phantom
- * final row. */
-function runsToLines(runs: FlatRun[]): FlatRun[][] {
+ * final row. Shared with the edit-mode keep-color backdrop. */
+export function runsToLines(runs: FlatRun[]): FlatRun[][] {
     const lines: FlatRun[][] = [[]];
     for (const run of runs) {
         if (!run.text.includes("\n")) {
@@ -113,6 +113,21 @@ export interface WorkerHighlightBlockProps {
      *  makes the "text and overlays share ONE clip, zero nested
      *  scrollers" guarantee literal for this render path too. */
     clipOverflow?: boolean;
+    /** mode-switch fix: the FULL outer <pre> style override for
+     *  the FileViewer's source view (its exact SyntaxHighlighter
+     *  customStyle — margin / background / fontSize / lineHeight /
+     *  letterSpacing / padding / fontFamily). When provided it replaces
+     *  the computed default pre style wholesale (the wrap /
+     *  content-visibility / clip extras still apply), so the worker
+     *  render is pixel-identical to the main-thread block it replaces
+     *  and the CodeViewSurface metrics measure identically. */
+    customStyle?: React.CSSProperties;
+    /** mode-switch fix: the line-number chip style override —
+     *  the FileViewer's fancy gutter (minWidth / paddings / border /
+     *  margin / background / color). Replaces the default chip base
+     *  wholesale, so the skeleton chips and the token chips render with
+     *  the caller's exact gutter metrics. */
+    lineNumberStyle?: React.CSSProperties;
 }
 
 export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
@@ -136,6 +151,8 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
                                                                                  lineHeightPx,
                                                                                  fillHeight = true,
                                                                                  clipOverflow,
+                                                                                 customStyle,
+                                                                                 lineNumberStyle,
                                                                              }: WorkerHighlightBlockProps) {
     const [tokens, setTokens] = React.useState<SerializedToken[] | null>(null);
     const [failed, setFailed] = React.useState(false);
@@ -154,9 +171,8 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
         };
     }, [code, language]);
 
-    // The classes present in the theme — token spans only carry the
-    // `token` prefix plus classes NOT in the stylesheet (identical to
-    // createElement's filter), and the theme lookup styles the rest.
+    // The classes present in the theme (identical computation to the
+    // view-mode worker pipeline).
     const themeClasses = React.useMemo(() => {
         const set = new Set<string>();
         for (const selector of Object.keys(rsStyle)) {
@@ -164,6 +180,21 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
         }
         return set;
     }, [rsStyle]);
+
+    // view↔edit PLAIN-COLOR PARITY: the theme's plain text color
+    // (the code[class*="language-"] entry every react-syntax-highlighter
+    // preset carries) now paints the <pre> itself. The main-thread
+    // SyntaxHighlighter this block replaces always applied it to its
+    // <code> element, and the edit-mode backdrop (EditHighlightBackdrop)
+    // paints it on its own <pre> — the worker path previously inherited
+    // the APP foreground instead, so unthemed runs (CSS values, plain
+    // prose, whitespace) rendered at DIFFERENT colors in view mode vs
+    // edit mode (near-black vs the theme plain in light themes). Setting
+    // it here makes the worker render pixel-identical to BOTH.
+    const plainColor = React.useMemo(() => {
+        const codeStyle = (rsStyle as Record<string, { color?: string }>)['code[class*="language-"]'];
+        return codeStyle?.color ?? (isDark ? "#abb2bf" : "#383a42");
+    }, [rsStyle, isDark]);
 
     // The per-line render — memoized on the token tree + geometry.
     const lines = React.useMemo(() => {
@@ -173,10 +204,52 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
         return runsToLines(runs);
     }, [tokens]);
 
-    const largestNumber = startingLineNumber + Math.max(0, (lines?.length ?? 1) - 1);
+    // The outer <pre> style — the caller's customStyle (the FileViewer's
+    // exact SyntaxHighlighter customStyle) when provided, else the
+    // computed default (unchanged behavior for the Python view). The
+    // theme's plain color is ALWAYS merged in (see plainColor above) so
+    // the worker render matches the main-thread output pixel-for-pixel.
+    const resolvedPreStyle = React.useMemo(
+        () =>
+            ({
+                ...(customStyle ?? {
+                    background: codeBg,
+                    fontSize: `${fontSize / 16}rem`,
+                    lineHeight: String(lineHeight),
+                    letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
+                    padding: `${padTop ? "1rem" : "0"} 1rem ${padBottom ? (bottomPadPx !== undefined ? `${bottomPadPx}px` : "1rem") : "0"} 0`,
+                    minHeight: fillHeight ? "100%" : undefined,
+                }),
+                margin: 0,
+                color: plainColor,
+                fontFamily: "var(--font-jb-mono), monospace",
+            }) as React.CSSProperties,
+        [customStyle, plainColor, codeBg, fontSize, lineHeight, letterSpacing, padTop, padBottom, bottomPadPx, fillHeight]
+    );
+
+    // The line-number chip base style — the ASSEMBLED style exactly as
+    // react-syntax-highlighter's assembleLineNumberStyles builds it:
+    // the default chip base with the caller's lineNumberStyle spread
+    // over it, so the FileViewer's fancy gutter (minWidth / paddings /
+    // border / margin / background) overrides the defaults one-to-one
+    // while unset keys keep the default chip metrics. createStyleObject
+    // then spreads the theme's classes over BOTH paths identically.
     const numberMinWidth = gutterDigits
         ? `max(2.5em, ${gutterDigits}ch + 1.2em)`
         : "2.5em";
+    const resolvedLineNumberBase = React.useMemo(
+        () =>
+            ({
+                display: "inline-block" as const,
+                minWidth: numberMinWidth,
+                paddingRight: "1em",
+                color: isDark ? "#4b5563" : "#9ca3af",
+                textAlign: "right" as const,
+                userSelect: "none" as const,
+                ...(lineNumberStyle ?? {}),
+            }) as React.CSSProperties,
+        [lineNumberStyle, isDark, numberMinWidth]
+    );
 
     if (failed) {
         // Worker unavailable → the caller renders its own fallback; this
@@ -184,22 +257,21 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
         return null;
     }
 
-    // Skeleton while the worker round-trip is in flight — same metrics
-    // as the final render so nothing shifts.
+    // Skeleton while the worker round-trip is in flight — a REAL <pre>
+    // (not a div) so the host's `querySelector("pre")` metrics probing
+    // (the FileViewer's CodeViewSurface measures the pre's computed
+    // font / line-height / padding and the FIRST pure-number span's
+    // gutter width) succeeds on the SKELETON frame exactly as on the
+    // token frame. The gutter chips render with the SAME resolved
+    // style as the token render's chips, and the shimmer rows are
+    // line-height tall, so nothing shifts when the colors land.
     if (!lines) {
         const rows = Math.min(60, Math.max(4, code.split("\n").length));
         return (
-            <div
+            <pre
                 aria-busy="true"
                 style={{
-                    margin: 0,
-                    background: codeBg,
-                    fontSize: `${fontSize / 16}rem`,
-                    lineHeight: String(lineHeight),
-                    letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
-                    padding: `${padTop ? "1rem" : "0"} 1rem ${padBottom ? (bottomPadPx !== undefined ? `${bottomPadPx}px` : "1rem") : "0"} 0`,
-                    fontFamily: "var(--font-jb-mono), monospace",
-                    minHeight: fillHeight ? "100%" : undefined,
+                    ...resolvedPreStyle,
                     ...(contentVisibilityAuto && chunkLineCount
                         ? {
                             contentVisibility: "auto" as React.CSSProperties["contentVisibility"],
@@ -208,20 +280,37 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
                         : null),
                 }}
             >
-                {Array.from({length: rows}).map((_, i) => (
-                    <div
-                        key={i}
-                        className="animate-pulse praxis-shimmer"
-                        style={{
-                            height: `${(lineHeightPx || fontSize * lineHeight)}px`,
-                            width: `${38 + ((i * 53) % 55)}%`,
-                            background: "hsl(var(--muted)/0.55)",
-                            borderRadius: 3,
-                            marginBottom: 0,
-                        }}
-                    />
-                ))}
-            </div>
+              <code style={{fontFamily: "var(--font-jb-mono), monospace"}}>
+                  {Array.from({length: rows}).map((_, i) => (
+                      <span key={`sk-${i}`} style={wordWrap ? {display: "flex"} : undefined}>
+                          {showLineNumbers && (
+                              <span
+                                  aria-hidden="true"
+                                  className={LINE_NUMBER_CLASSES.join(" ")}
+                                  style={createStyleObject(
+                                      LINE_NUMBER_CLASSES,
+                                      resolvedLineNumberBase,
+                                      rsStyle as Record<string, React.CSSProperties>
+                                  )}
+                              >
+                                  {i + 1}
+                              </span>
+                          )}
+                          <div
+                              className="animate-pulse praxis-shimmer"
+                              style={{
+                                  height: `${(lineHeightPx || fontSize * lineHeight)}px`,
+                                  width: `${38 + ((i * 53) % 55)}%`,
+                                  background: "hsl(var(--muted)/0.55)",
+                                  borderRadius: 3,
+                                  marginBottom: 0,
+                                  flex: wordWrap ? "1 1 auto" : undefined,
+                              }}
+                          />
+                      </span>
+                  ))}
+              </code>
+            </pre>
         );
     }
 
@@ -229,14 +318,7 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
         <pre
             aria-hidden="false"
             style={{
-                margin: 0,
-                background: codeBg,
-                fontSize: `${fontSize / 16}rem`,
-                lineHeight: String(lineHeight),
-                letterSpacing: letterSpacing ? `${letterSpacing}px` : undefined,
-                padding: `${padTop ? "1rem" : "0"} 1rem ${padBottom ? (bottomPadPx !== undefined ? `${bottomPadPx}px` : "1rem") : "0"} 0`,
-                fontFamily: "var(--font-jb-mono), monospace",
-                minHeight: fillHeight ? "100%" : undefined,
+                ...resolvedPreStyle,
                 /* Show-less mode clip: no nested scroll container may exist —
                    the shared wrapper clips text AND overlays together. */
                 ...(clipOverflow ? {overflow: "hidden" as React.CSSProperties["overflow"]} : null),
@@ -259,14 +341,7 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
                       className={LINE_NUMBER_CLASSES.join(" ")}
                       style={createStyleObject(
                           LINE_NUMBER_CLASSES,
-                          {
-                              display: "inline-block",
-                              minWidth: numberMinWidth,
-                              paddingRight: "1em",
-                              color: isDark ? "#4b5563" : "#9ca3af",
-                              textAlign: "right",
-                              userSelect: "none",
-                          },
+                          resolvedLineNumberBase,
                           rsStyle as Record<string, React.CSSProperties>
                       )}
                   >

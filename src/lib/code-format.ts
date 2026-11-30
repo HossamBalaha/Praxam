@@ -144,7 +144,7 @@ export function tokenizeCurly(
         }
         // Block comments.
         if (blockComment && src.startsWith("/*", i)) {
-            let j = src.indexOf("*/", i + 2);
+            const j = src.indexOf("*/", i + 2);
             const stop = j < 0 ? src.length : j + 2;
             const text = src.slice(i, stop);
             const startLine = line;
@@ -397,9 +397,6 @@ const SPACED = new Set([
     "<<", ">>>", "**", "+=", "-=", "*=", "/=", "%=", "&&=", "||=",
     "??=", "!", "?",
 ]);
-
-/** Punctuation that never carries spaces around it (tight). */
-const TIGHT = new Set([".", "?.", "::", "++", "--", ",", ";", "(", ")", "[", "]"]);
 
 /** Multi-character operators that may be BUILT by merging.
  * `++`/`--` joined the set — without them `i++` stayed as
@@ -1508,7 +1505,6 @@ export function reindentGraphql(src: string, opts: CodeFormatOptions = {}): stri
 function scanClojureLine(bare: string): { leadClosers: number; net: number } {
     let run = 0; // openers still unmatched ON THIS LINE
     let leadClosers = 0;
-    let foreignTrail = 0;
     let openerSeen = false;
     let opens = 0;
     let closes = 0;
@@ -1528,10 +1524,9 @@ function scanClojureLine(bare: string): { leadClosers: number; net: number } {
         } else if (ch === ")" || ch === "]" || ch === "}") {
             closes++;
             if (run === 0) {
-                // unmatched on this line — foreign: leading (before any
-                // opener) dedents THIS line, trailing just closes parents.
-                if (openerSeen) foreignTrail++;
-                else leadClosers++;
+                // unmatched on this line — a closer BEFORE any opener
+                // dedents THIS line; trailing ones just close parents.
+                if (!openerSeen) leadClosers++;
             } else run--;
         }
         i++;

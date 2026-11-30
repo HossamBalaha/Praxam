@@ -273,7 +273,7 @@ val json = """
 """.trimIndent()
 println(json.lines().size, " lines of json")
 
-val money = "costs \\\$5"                // escaped dollar when needed
+val money = "costs \\$5"                // escaped dollar when needed
 println(money)
 
 println("pad".padStart(8, '='))

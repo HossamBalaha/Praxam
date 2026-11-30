@@ -152,6 +152,9 @@ export function capabilitiesForKind(kind: FileKind | undefined | null): FileCapa
                 canGotoLine: false,
                 canBookmark: false,
             };
+        // the registry-run kinds — node/tsx/matlab/java/gcc first, then
+        // the newer batches (ruby/php/go, then lua…swift, then the
+        // powershell…fsharp tail) all joined the runnable set.
         case "javascript":
         case "typescript":
         case "matlab":
@@ -161,7 +164,6 @@ export function capabilitiesForKind(kind: FileKind | undefined | null): FileCapa
         case "ruby":
         case "php":
         case "go":
-        // the six new registry kinds joined the runnable set.
         case "lua":
         case "perl":
         case "rust":
@@ -180,10 +182,10 @@ export function capabilitiesForKind(kind: FileKind | undefined | null): FileCapa
         case "clojure":
         case "ocaml":
         case "fsharp":
-        // GraphQL is a QUERY language — highlight / edit / format only
-        // (there is no interpreter to run); its "runtime" is the
-        // offline formatter pass + the viewer's grammar.
         case "graphql":
+            // GraphQL is a QUERY language — highlight / edit / format only
+            // (there is no interpreter to run); its "runtime" is the
+            // offline formatter pass + the viewer's grammar.
             return {
                 // the language runtime kinds — runnable through the
                 // registry (node / tsx / matlab / octave / java / gcc / g++)
@@ -272,89 +274,94 @@ export function capabilitiesForKind(kind: FileKind | undefined | null): FileCapa
 
 /** Why an item is disabled — shown as the tooltip suffix. */
 export function capabilityHint(kind: FileKind | undefined | null): string {
+    // tooltip round: every hint names the concrete FILE TYPES
+    // that enable the action (extensions where the kind maps 1:1), so a
+    // disabled item's tooltip answers "which files does this need?" —
+    // the "show the tooltip including if these files are only for
+    // specific types/extensions/files" request.
     if (!kind) return "no file is open";
     switch (kind) {
         case "python":
             return "";
         // the runtime kinds carry their own (runnable) story.
         case "javascript":
-            return "JavaScript runs through Node.js";
+            return "JavaScript (.js / .mjs / .cjs / .jsx) runs through Node.js";
         case "typescript":
-            return "TypeScript runs through tsx / Node ≥ 22.6 / deno";
+            return "TypeScript (.ts / .mts / .tsx) runs through tsx / Node ≥ 22.6 / deno";
         case "matlab":
-            return "MATLAB files run through matlab -batch or GNU Octave";
+            return "MATLAB (.m) files run through matlab -batch or GNU Octave";
         case "java":
-            return "Java single-file programs run through java";
+            return "Java (.java) single-file programs run through java";
         case "c":
-            return "C compiles with gcc, then runs";
+            return "C (.c / .h) compiles with gcc, then runs";
         case "cpp":
-            return "C++ compiles with g++, then runs";
+            return "C++ (.cpp / .cc / .cxx / .hpp) compiles with g++, then runs";
         case "ruby":
-            return "Ruby scripts run through ruby";
+            return "Ruby (.rb / .gemspec) scripts run through ruby";
         case "php":
-            return "PHP scripts run through php";
+            return "PHP (.php) scripts run through php";
         case "go":
-            return "Go files run through `go run`";
+            return "Go (.go) files run through `go run`";
         // the new registry languages carry their own hints.
         case "lua":
-            return "Lua scripts run through lua";
+            return "Lua (.lua) scripts run through lua";
         case "perl":
-            return "Perl scripts run through perl";
+            return "Perl (.pl / .pm) scripts run through perl";
         case "rust":
-            return "Rust compiles with rustc, then runs";
+            return "Rust (.rs) compiles with rustc, then runs";
         case "julia":
-            return "Julia scripts run through julia";
+            return "Julia (.jl) scripts run through julia";
         case "kotlin":
-            return "Kotlin scripts run through kotlin script mode";
+            return "Kotlin (.kt / .kts) scripts run through kotlin script mode";
         case "swift":
-            return "Swift scripts run through swift";
+            return "Swift (.swift) scripts run through swift";
         // the Windows-native scripting pair.
         case "powershell":
-            return "PowerShell scripts run through pwsh / powershell.exe";
+            return "PowerShell (.ps1 / .psm1 / .psd1) scripts run through pwsh / powershell.exe";
         case "batch":
-            return "Batch files run through cmd.exe";
+            return "Batch (.bat / .cmd) files run through cmd.exe";
         case "zig":
-            return "Zig files compile and run through `zig run`";
+            return "Zig (.zig) files compile and run through `zig run`";
         case "dart":
-            return "Dart scripts run through `dart run`";
+            return "Dart (.dart) scripts run through `dart run`";
         case "groovy":
-            return "Groovy scripts run through groovy";
+            return "Groovy (.groovy / .gy) scripts run through groovy";
         case "scala":
-            return "Scala scripts run through scala (a JDK is needed too)";
+            return "Scala (.scala / .sc) scripts run through scala (a JDK is needed too)";
         case "elixir":
-            return "Elixir scripts run through elixir";
+            return "Elixir (.ex / .exs) scripts run through elixir";
         case "haskell":
-            return "Haskell scripts run through runghc (the GHC Haskell platform)";
+            return "Haskell (.hs / .lhs) scripts run through runghc (the GHC Haskell platform)";
         case "erlang":
-            return "Erlang scripts run through escript (an Erlang/OTP install)";
+            return "Erlang (.erl / .es) scripts run through escript (an Erlang/OTP install)";
         case "clojure":
-            return "Clojure code runs through babashka (bb) or the clojure CLI";
+            return "Clojure (.clj / .cljs / .edn) code runs through babashka (bb) or the clojure CLI";
         case "ocaml":
-            return "OCaml scripts run through the ocaml interpreter";
+            return "OCaml (.ml / .mli) scripts run through the ocaml interpreter";
         case "fsharp":
-            return "F# scripts run through dotnet fsi (the .NET SDK)";
+            return "F# (.fsx / .fs) scripts run through dotnet fsi (the .NET SDK)";
         case "graphql":
-            return "GraphQL is a query language — it highlights, edits and formats, but there is no interpreter to run";
+            return "GraphQL (.graphql / .gql / .schema) is a query language — it highlights, edits and formats, but there is no interpreter to run";
         case "r":
-            return "R scripts run through Rscript";
+            return "R (.r / .rmd) scripts run through Rscript";
         case "shell":
-            return "shell scripts run through bash";
+            return "shell (.sh / .bash / .zsh) scripts run through bash";
         case "csv":
         case "spreadsheet":
-            return "data files can't run as Python — the Data menu has the tools";
+            return "data files (.csv / .tsv / .xlsx / .xls / .parquet / .feather) can't run as Python — the Data menu has the tools";
         case "sqlite":
-            return "databases are queried in the SQL workbench, not run";
+            return "databases (.db / .sqlite / .sqlite3) are queried in the SQL workbench, not run";
         case "image":
-            return "images open in the image toolbox";
+            return "images (.png / .jpg / .gif / .webp / .svg…) open in the image toolbox";
         case "video":
-            return "videos open in the media tools";
+            return "videos (.mp4 / .webm / .mov…) open in the media tools";
         case "audio":
-            return "audio opens in the media tools";
+            return "audio (.mp3 / .wav / .ogg / .flac…) opens in the media tools";
         case "pdf":
-            return "PDFs open in the PDF toolkit";
+            return "PDFs (.pdf) open in the PDF toolkit";
         case "ipynb":
-            return "notebooks run their cells in the notebook view";
+            return "notebooks (.ipynb) run their cells in the notebook view";
         default:
-            return "this action targets Python files";
+            return "this action targets Python (.py) files";
     }
 }

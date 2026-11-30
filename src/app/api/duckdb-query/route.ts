@@ -32,7 +32,6 @@ import {lastJsonLine} from "@/lib/py-exec";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_ROWS = 1000;
 const TIMEOUT_MS = 60_000; // analytical files are big — give duckdb room
 
 const DATA_EXTS = new Set([".parquet", ".csv", ".feather"]);
@@ -215,8 +214,16 @@ type PyPayload =
 
 async function resolveDataFile(params: { folder?: string; file?: string }) {
     const {folder, file} = params;
-    if (!folder || !file) {
-        return {error: NextResponse.json({error: "Missing 'folder' and 'file'."}, {status: 400})};
+    // name the ACTUALLY-missing parameter (was a blanket
+    // "Missing 'folder' and 'file'." even when only one was absent).
+    if (!folder && !file) {
+        return {error: NextResponse.json({error: "Missing 'folder' and 'file' parameters."}, {status: 400})};
+    }
+    if (!folder) {
+        return {error: NextResponse.json({error: "Missing 'folder' parameter."}, {status: 400})};
+    }
+    if (!file) {
+        return {error: NextResponse.json({error: "Missing 'file' parameter."}, {status: 400})};
     }
     const folderName = deslugify(folder);
     if (!folderName) {

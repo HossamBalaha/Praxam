@@ -693,6 +693,28 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <Braces className="size-3.5 text-muted-foreground shrink-0"/>
                                             <span className="flex-1">Copy As Markdown Block</span>
                                         </ContextMenuItem>
+                                        {/* Selection → the machine-wide snippet library :
+                                            asks for a name, saves via /api/snippets, insertable
+                                            everywhere with Ctrl+/. */}
+                                        <ContextMenuItem
+                                            onClick={() => {
+                                                const range = menuSelection ?? savedSelectionRef.current;
+                                                const text = range ? editContent.slice(range.start, range.end).trim() : "";
+                                                if (text) {
+                                                    window.dispatchEvent(
+                                                        new CustomEvent("praxis:save-snippet", {
+                                                            detail: {code: text, fileName},
+                                                        })
+                                                    );
+                                                }
+                                            }}
+                                            disabled={!editHasSelection}
+                                            className="gap-2 cursor-pointer"
+                                            title={editHasSelection ? "Save the selected code into the machine-wide snippet library (Ctrl+/ inserts it anywhere)" : "Select some text first"}
+                                        >
+                                            <Scissors className="size-3.5 text-emerald-500 shrink-0"/>
+                                            <span className="flex-1">Save Selection As Snippet…</span>
+                                        </ContextMenuItem>
                                         <ContextMenuItem onClick={() => void editContextPaste()}
                                                          className="gap-2 cursor-pointer"
                                                          title="Paste from the clipboard at the caret">

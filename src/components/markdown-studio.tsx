@@ -6,7 +6,7 @@ import {Columns2, Eye, FilePen, ListTree} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {parseMarkdownOutline} from "@/lib/markdown-outline";
 import {SpellTextOverlay} from "@/components/spell-text-overlay";
-import {SyntaxHighlighter} from "@/lib/highlighter";
+import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 import {oneDark, oneLight} from "react-syntax-highlighter/dist/esm/styles/prism";
 import {getIndentSettings} from "@/lib/indent";
 import {loadSettings} from "@/lib/settings";
@@ -114,17 +114,11 @@ export function MarkdownStudio({
         }
     }, [mode]);
 
-    // While the user is typing the Prism backdrop is swapped for a plain
-    // <pre> with identical metrics (re-tokenizing per keystroke is the
-    // perf trap the other editors avoid); the colors return shortly
-    // after the typing pause.
-    const [highlightHot, setHighlightHot] = React.useState(true);
-    React.useEffect(() => {
-        setHighlightHot(false);
-        const t = setTimeout(() => setHighlightHot(true), 160);
-        return () => clearTimeout(t);
-    }, [content]);
-    const backdropPlain = !highlightHot || content.length > 40_000;
+    // (flicker fix) the typing hot-window swap is GONE — the
+    // EditHighlightBackdrop keeps every unchanged line COLORED while
+    // typing (worker tokens refresh on the typing pause) instead of
+    // flashing the whole buffer monochrome between keystrokes.
+    const backdropPlain = content.length > 40_000;
 
     const lineCount = React.useMemo(() => (content ? content.split("\n").length : 1), [content]);
 
@@ -232,24 +226,24 @@ export function MarkdownStudio({
         const ta = e.currentTarget;
         const mod = e.ctrlKey || e.metaKey;
         if (mod && !e.altKey && (e.key === "z" || e.key === "Z")) {
-            // Programmatic rewrites (a format pass) killed the native undo
-            // stack — the FileViewer's snapshot stack serves Ctrl+Z first;
-            // once empty the event falls through to the native typing undo.
+            // The FileViewer's snapshot stack serves Ctrl+Z; when it runs
+            // empty the keystroke is a NO-OP — it must NEVER fall through
+            // to the browser's native undo. The native stack remembers
+            // states from BEFORE the snapshot stack was reset (file switch,
+            // entering edit mode, a format pass), so letting it fire
+            // "restored" ancient content and pushed ghost snapshots onto
+            // our stack — the "multiple Ctrl+Z hallucinates" report.
+            e.preventDefault();
             if (e.shiftKey) {
-                if (onRedo && onRedo()) {
-                    e.preventDefault();
-                    return;
-                }
+                onRedo?.();
                 return;
             }
-            if (onUndo && onUndo()) {
-                e.preventDefault();
-                return;
-            }
+            onUndo?.();
             return;
         }
         if (mod && !e.altKey && (e.key === "y" || e.key === "Y")) {
-            if (onRedo && onRedo()) e.preventDefault();
+            e.preventDefault();
+            onRedo?.();
             return;
         }
         if (mod && e.shiftKey && (e.key === "f" || e.key === "F")) {
@@ -269,7 +263,7 @@ export function MarkdownStudio({
             const lineStart = before.lastIndexOf("\n") + 1;
             const currentLine = content.slice(lineStart, start);
             const indentMatch = currentLine.match(/^[ \t]*/);
-            let indent = indentMatch ? indentMatch[0] : "";
+            const indent = indentMatch ? indentMatch[0] : "";
             // List continuation: "- item" / "* item" / "1. item" repeats the
             // marker on the next line (an empty item breaks the list).
             const listMatch = currentLine.match(/^([ \t]*)([-*+]|\d+\.)([ \t]+)(.*)$/);
@@ -471,20 +465,20 @@ export function MarkdownStudio({
                                                 }}
                                             >{content}</pre>
                                         ) : (
-                                            <SyntaxHighlighter
+                                            <EditHighlightBackdrop
+                                                code={content}
                                                 language="markdown"
-                                                style={isDark ? oneDark : oneLight}
-                                                showLineNumbers={false}
-                                                wrapLongLines
-                                                customStyle={{
+                                                rsStyle={(isDark ? oneDark : oneLight) as Record<string, unknown>}
+                                                isDark={isDark}
+                                                wordWrap
+                                                preStyle={{
                                                     margin: 0,
                                                     background: "transparent",
                                                     padding: "0.75rem",
                                                     minHeight: "100%",
                                                     ...editorFontStyle,
                                                 }}
-                                                codeTagProps={{style: {fontFamily: "var(--font-jb-mono), monospace"}}}
-                                            >{content}</SyntaxHighlighter>
+                                            />
                                         )}
                                     </div>
                                     <textarea
@@ -492,6 +486,19 @@ export function MarkdownStudio({
                                         value={content}
                                         onChange={(e) => onChange(e.target.value)}
                                         onKeyDown={onEditorKeyDown}
+                                        onBeforeInput={(e) => {
+                                            // NATIVE-UNDO SEAL — OS-level undo services reach the
+                                            // textarea as beforeinput inputType historyUndo /
+                                            // historyRedo, bypassing the keydown handler; route
+                                            // them to the FileViewer's snapshot stacks instead
+                                            // (same guard both Praxis editors carry).
+                                            const it = (e.nativeEvent as InputEvent).inputType;
+                                            if (it === "historyUndo" || it === "historyRedo") {
+                                                e.preventDefault();
+                                                if (it === "historyUndo") onUndo?.();
+                                                else onRedo?.();
+                                            }
+                                        }}
                                         onScroll={onEditorScroll}
                                         spellCheck={false}
                                         className="relative h-full w-full resize-none bg-transparent p-3 font-mono text-transparent focus:outline-none"

@@ -279,20 +279,26 @@ export function FolderPickerDialog({
                     </div>
                 )}
 
-                {/* Folder list */}
+                {/* Folder list — the empty / loading / error states use the
+                    ScrollArea's OWN fixed height (h-56) instead of h-full:
+                    Radix's viewport wrapper is content-sized, so h-full
+                    resolved to the CONTENT height and the "No subfolders
+                    here." card sat at the TOP instead of vertically
+                    centered. A fixed h-56 makes the state fill the whole
+                    viewport, so justify-center actually centers it. */}
                 <ScrollArea className="h-56 rounded-md border">
                     {loading && !current ? (
-                        <div className="flex items-center justify-center h-full text-xs text-muted-foreground gap-2">
+                        <div className="flex items-center justify-center h-56 text-xs text-muted-foreground gap-2">
                             <Loader2 className="size-3.5 animate-spin"/> Loading…
                         </div>
                     ) : error ? (
                         <div
-                            className="flex items-center justify-center h-full text-xs text-red-600 dark:text-red-400 px-4 text-center">
+                            className="flex items-center justify-center h-56 text-xs text-red-600 dark:text-red-400 px-4 text-center">
                             {error}
                         </div>
                     ) : current && current.dirs.length === 0 ? (
                         <div
-                            className="flex flex-col items-center justify-center h-full text-xs text-muted-foreground gap-1.5 px-4 text-center">
+                            className="flex flex-col items-center justify-center h-56 text-xs text-muted-foreground gap-1.5 px-4 text-center">
                             <Folder className="size-4 opacity-50"/>
                             No subfolders here.
                         </div>

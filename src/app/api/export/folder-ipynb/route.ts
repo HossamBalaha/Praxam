@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     if (!folderSlug) {
         return NextResponse.json({error: "Missing 'folder'."}, {status: 400});
     }
-    const subPath = (sub ?? "").replace(/^[\/\\]+|[\/\\]+$/g, "");
+    const subPath = (sub ?? "").replace(/^[/\\]+|[/\\]+$/g, "");
 
     const folders = await listFolders();
     const folder = folders.find(
@@ -77,7 +77,6 @@ export async function POST(request: Request) {
     }
 
     for (const file of scoped) {
-        const fs = await import("node:fs/promises");
         const path = await import("node:path");
         const {getScriptsRoot} = await import("@/lib/scripts");
         const {readSourceText} = await import("@/lib/export-guard");

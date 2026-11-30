@@ -219,3 +219,13 @@ export function reorderLines(
 export function trimTrailingWhitespaceAll(text: string): string {
     return text.replace(/[ \t]+(?=\r?\n)/g, "").replace(/[ \t]+$/, "");
 }
+
+/* ────────────────────────────────────────────────────────────────
+ * The Enter-key comment-continuation prefix . The canonical
+ * implementation lives in editor-block-ops.ts (it sits with the other
+ * Python-editor block transforms); BOTH editors consume it and the
+ * unit tests pin its behavior through THIS module (the shared
+ * all-language line-ops surface), so it is re-exported here.
+ * Re-export keeps one implementation — no drift between the editors.
+ * ──────────────────────────────────────────────────────────────── */
+export {commentContinuationPrefix} from "@/lib/editor-block-ops";

@@ -14,6 +14,7 @@
  * (line, message).
  */
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     fetchLspDefinition,
     fetchLspDiagnostics,
@@ -31,13 +32,13 @@ const ARGS = {folder: "proj", file: "app.py", content: "x = 1\n", line: 1, col: 
 /** Stub global fetch to answer `body` for the next call (JSON-wrapped). */
 function stubFetchBody(body: unknown, ok = true): void {
     // A resolved Response stand-in with just the fields the client reads.
-    vi.stubGlobal("fetch", vi.fn(async () => ({ok, json: async () => body})));
+    stubGlobal("fetch", vi.fn(async () => ({ok, json: async () => body})));
 }
 
 /** Stub global fetch to REJECT (the network-failure path). */
 function stubFetchFailure(): void {
     // A fetch that never answers.
-    vi.stubGlobal("fetch", vi.fn(async () => {
+    stubGlobal("fetch", vi.fn(async () => {
         // Simulate the network layer dying mid-request.
         throw new Error("network down");
     }));
@@ -46,7 +47,7 @@ function stubFetchFailure(): void {
 // Restore the real globals between tests (isolation).
 afterEach(() => {
     // Drop every stub.
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 describe("mergeLspDiagnostics (the squiggle merge)", () => {

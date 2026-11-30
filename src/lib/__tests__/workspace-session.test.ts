@@ -15,7 +15,8 @@
  * Pure localStorage logic — plain node vitest environment with a
  * stubbed window.localStorage (same pattern as fold-state.test.ts).
  */
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     clearWorkspaceSession,
     emptyWorkspaceSession,
@@ -47,11 +48,11 @@ let storage: Storage;
 
 beforeEach(() => {
     storage = makeLocalStorage();
-    vi.stubGlobal("window", {localStorage: storage});
+    stubGlobal("window", {localStorage: storage});
 });
 
 afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
 });
 
 const base = (): WorkspaceSession => emptyWorkspaceSession();

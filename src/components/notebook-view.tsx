@@ -98,6 +98,7 @@ import {
 import {cn} from "@/lib/utils";
 import {useTheme} from "next-themes";
 import {SyntaxHighlighter} from "@/lib/highlighter";
+import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 import {oneDark, oneLight} from "react-syntax-highlighter/dist/esm/styles/prism";
 import {MarkdownGithub} from "@/components/markdown-github";
 import {useLazyKatexPlugin} from "@/lib/lazy-katex";
@@ -438,16 +439,11 @@ export function NotebookView({
     // open draft, so nothing is ever lost implicitly.
     const [editIds, setEditIds] = React.useState<string[]>([]);
     const [drafts, setDrafts] = React.useState<Record<string, string>>({});
-    // While the user is typing, the edit-mode Prism backdrop swaps for a
-    // plain <pre> with identical metrics (re-tokenizing per keystroke is
-    // a perf trap); the colors return ~160 ms after the typing pause.
-    const [cellDraftHot, setCellDraftHot] = React.useState(true);
-    React.useEffect(() => {
-        if (editIds.length === 0) return;
-        setCellDraftHot(false);
-        const t = setTimeout(() => setCellDraftHot(true), 160);
-        return () => clearTimeout(t);
-    }, [editIds, drafts]);
+    // (flicker fix) the shared cell-draft hot-window is GONE —
+    // each editing cell's EditHighlightBackdrop keeps its UNCHANGED
+    // lines colored while typing (worker tokens refresh on the typing
+    // pause). Previously ONE hot flag flipped EVERY editing cell's
+    // backdrop monochrome on any keystroke anywhere.
     const [runs, setRuns] = React.useState<Record<string, CellRun>>({});
     const [execCounts, setExecCounts] = React.useState<Record<string, number>>({});
     const [saving, setSaving] = React.useState(false);
@@ -1707,7 +1703,7 @@ instead of a 16-button strip. */}
                                         {editing ? (
                                             (() => {
                                                 const editLang = isCode ? "python" : cell.cell_type === "markdown" ? "markdown" : undefined;
-                                                const editPlain = !cellDraftHot || draft.length > 40_000 || editLang === undefined;
+                                                const editPlain = draft.length > 40_000 || editLang === undefined;
                                                 return (
                                                     <div
                                                         className="relative w-full rounded-md border border-input bg-background overflow-hidden focus-within:ring-2 focus-within:ring-ring">
@@ -1729,11 +1725,13 @@ instead of a 16-button strip. */}
                                                                         } as React.CSSProperties}
                                                                     >{draft}</pre>
                                                                 ) : (
-                                                                    <SyntaxHighlighter
+                                                                    <EditHighlightBackdrop
+                                                                        code={draft}
                                                                         language={editLang}
-                                                                        style={isDark ? oneDark : oneLight}
-                                                                        wrapLongLines
-                                                                        customStyle={{
+                                                                        rsStyle={(isDark ? oneDark : oneLight) as Record<string, unknown>}
+                                                                        isDark={isDark}
+                                                                        wordWrap
+                                                                        preStyle={{
                                                                             margin: 0,
                                                                             background: "transparent",
                                                                             padding: "0.5rem 0.75rem",
@@ -1741,8 +1739,7 @@ instead of a 16-button strip. */}
                                                                             lineHeight: 1.5,
                                                                             fontFamily: "var(--font-jb-mono), monospace",
                                                                         }}
-                                                                        codeTagProps={{style: {fontFamily: "var(--font-jb-mono), monospace"}}}
-                                                                    >{draft}</SyntaxHighlighter>
+                                                                    />
                                                                 )}
                                                             </div>
                                                         )}

@@ -4,7 +4,7 @@ on:
   workflow_dispatch: # Manual trigger in the GitHub Actions tab
   push:
     tags:
-      - "v*" # Automatic trigger on release tags (e.g., v0.1.0)
+      - "v*" # Automatic trigger on release tags (e.g. v0.2.0)
 
 permissions:
   contents: write
@@ -56,24 +56,111 @@ jobs:
       - name: Package portable & installable desktop apps
         run: bunx electron-builder --${{ matrix.platform }} --publish never
 
+      # ── SHA-256 checksums (v0.2.0) ──────────────────────────────────────
+      # The desktop binaries are NOT code-signed (no purchasing certificate
+      # in this pipeline), so Windows SmartScreen / macOS Gatekeeper show an
+      # "unknown source / unidentified developer" confirmation on first
+      # launch. That OS prompt cannot be removed without signing, but every
+      # artifact now ships with a verifiable SHA-256 checksum file so users
+      # can (a) confirm their download is bit-identical to what CI produced
+      # and (b) make an informed decision on the "unknown source" dialog.
+      # Generated with Bun itself so the same code runs on all three OSes.
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          bun -e '
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const crypto = require("node:crypto");
+          const dir = "dist-desktop";
+          const names = fs.readdirSync(dir)
+            .filter((n) => /\.(exe|AppImage|deb|zip|dmg)$/i.test(n))
+            .sort();
+          const lines = names.map((n) => {
+            const h = crypto.createHash("sha256");
+            h.update(fs.readFileSync(path.join(dir, n)));
+            return h.digest("hex") + "  " + n;
+          });
+          const out = path.join(dir, "checksums-${{ matrix.platform }}.txt");
+          fs.writeFileSync(out, lines.join("\n") + "\n", "utf8");
+          console.log(fs.readFileSync(out, "utf8"));
+          '
+
+      # The release body: what the binaries are, why the "unknown source"
+      # warning appears, how to verify against the checksums, how to
+      # bypass the OS prompt on each platform, and what happens to older
+      # installed versions when you run a newer Setup (v0.2.0 round 2 —
+      # the installer-replacement contract, mirrored from the README's
+      # Desktop installation & upgrades section). Written to a file so every
+      # matrix job submits byte-identical body content (idempotent updates).
+      - name: Write release body
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          mkdir -p dist-desktop
+          cat > dist-desktop/release-body.md << 'EOF'
+          ## Praxis ${{ steps.pkg.outputs.version }} — desktop builds
+
+          Portable executables and system installers for **Windows**, **Linux** and **macOS**, built by GitHub Actions from this exact tag. Also available as workflow artifacts on the [Actions page](../../actions).
+
+          ### Why you may see an "unknown source" warning
+
+          These binaries are **not code-signed** (Praxis has no purchased signing certificate), so on first launch the operating system shows its standard caution prompt:
+
+          - **Windows** — SmartScreen: *"Windows protected your PC / Unknown publisher."*
+          - **macOS** — Gatekeeper: *"...can't be opened because it is from an unidentified developer."*
+          - **Linux** — no OS prompt, but `AppImage`/`deb` are unsigned.
+
+          The warning is expected for unsigned builds — it does **not** mean the download is corrupted. (macOS builds are ad-hoc signed, so Apple Silicon Macs get the normal "unidentified developer" prompt instead of a misleading "damaged" error.)
+
+          ### Verify your download (recommended)
+
+          Every release ships `checksums-<platform>.txt` with SHA-256 hashes of the artifacts exactly as CI produced them:
+
+          - **Windows (PowerShell):** `Get-FileHash .\Praxis-*-win-x64-*.exe`
+          - **macOS:** `shasum -a 256 Praxis-*-mac-*.dmg`
+          - **Linux:** `sha256sum Praxis-*-linux-*.AppImage`
+
+          Compare the output to the matching line in the checksums file — a match proves your copy is bit-identical to the CI build.
+
+          ### Upgrades — what happens to older versions
+
+          - **Windows Setup (NSIS, assisted installer):** installing a new version **replaces** the previous one automatically — it uninstalls the old build before laying down the new files, at the same location, with an explicit notice when an existing installation is detected. Choose the install directory, desktop/start-menu shortcuts, and "run after install" along the way. Your projects, settings and run history (stored under your user profile, not the install directory) are preserved.
+          - **Windows Portable:** a single `.exe` — replace the old file with the new one, nothing is installed.
+          - **macOS DMG:** drag onto `/Applications` and **Replace** when Finder asks; the portable `.zip` just unzips wherever you want.
+          - **Linux `.deb`:** `sudo apt install ./Praxis-…-Setup.deb` upgrades the installed package in place; the `.AppImage` is a portable file — replace it.
+
+          ### Opening the app past the prompt
+
+          - **Windows SmartScreen:** click **More info** → **Run anyway** (portable) or **Yes** (installer).
+          - **macOS Gatekeeper:** right-click the app → **Open** → **Open**, or *System Settings → Privacy & Security → Open Anyway*.
+          - Prefer the web version? Run the repo locally with `bun install && bun run dev`.
+          EOF
+
       - name: Upload Portable build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Praxis-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Portable
-          path: ${{ matrix.portable_pattern }}
+          path: |
+            ${{ matrix.portable_pattern }}
+            dist-desktop/checksums-${{ matrix.platform }}.txt
           if-no-files-found: error
 
       - name: Upload Setup build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Praxis-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Setup
-          path: ${{ matrix.setup_pattern }}
+          path: |
+            ${{ matrix.setup_pattern }}
+            dist-desktop/checksums-${{ matrix.platform }}.txt
           if-no-files-found: error
 
-      - name: Attach binaries to GitHub Release
+      - name: Attach binaries + checksums to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: dist-desktop/release-body.md
           files: |
             ${{ matrix.portable_pattern }}
             ${{ matrix.setup_pattern }}
+            dist-desktop/checksums-${{ matrix.platform }}.txt

@@ -121,7 +121,7 @@ export async function fetchReferences(
 export function wordAt(line: string, col: number): string {
     if (!line || col < 1) return "";
     const wordChars = /[\w$]/;
-    let i = Math.min(col - 1, line.length - 1);
+    const i = Math.min(col - 1, line.length - 1);
     if (i < 0 || !wordChars.test(line[i]!)) return "";
     let s = i;
     while (s > 0 && wordChars.test(line[s - 1]!)) s--;

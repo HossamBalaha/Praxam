@@ -20,6 +20,7 @@ import {Skeleton} from "@/components/ui/skeleton";
 import {Textarea} from "@/components/ui/textarea";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {useToast} from "@/hooks/use-toast";
+import {PipInstallButton} from "@/components/pip-install-button";
 
 /**
  * HypothesisWorkbench — scaffold + run + shrink-analysis for
@@ -741,6 +742,16 @@ export function HypothesisWorkbench({
                                         >
                                             <ClipboardCopy className="size-3.5"/> Copy
                                         </Button>
+                                        {/* — one-click install next to the copy command
+                                            (same treatment as the DuckDB workbench's card):
+                                            a successful pip install clears the failure so
+                                            the property test can be re-run immediately. */}
+                                        <PipInstallButton
+                                            module={runResult.missing}
+                                            label={`Install ${runResult.missing}`}
+                                            className="h-7 shrink-0 text-xs"
+                                            onInstalled={() => setRunResult(null)}
+                                        />
                                     </div>
                                 </div>
                             ) : (

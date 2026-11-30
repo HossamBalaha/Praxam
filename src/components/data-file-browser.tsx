@@ -90,17 +90,6 @@ interface PreviewResult {
     path?: string;
 }
 
-const TEXT_EXTS = new Set([
-    ".csv",
-    ".tsv",
-    ".json",
-    ".jsonl",
-    ".txt",
-    ".md",
-    ".yaml",
-    ".yml",
-    ".toml",
-]);
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]);
 
 const CSV_PAGE_SIZE = 50;
@@ -538,6 +527,11 @@ export function SheetDataView({
         });
     }, [data, tableStyle]);
 
+    // TanStack Table's useReactTable() returns instance functions that
+    // cannot be memoized without staleness (react-hooks/incompatible-library) —
+    // the React Compiler skips optimizing this hook by design; the disable
+    // documents that skip instead of fighting the table API.
+    // eslint-disable-next-line react-hooks/incompatible-library
     const table = useReactTable<unknown[]>({
         data:
             data && missingFilter !== null
@@ -838,6 +832,11 @@ export function CsvTableView({
         });
     }, [parsed, missingFilter]);
 
+    // TanStack Table's useReactTable() returns instance functions that
+    // cannot be memoized without staleness (react-hooks/incompatible-library) —
+    // the React Compiler skips optimizing this hook by design; the disable
+    // documents that skip instead of fighting the table API.
+    // eslint-disable-next-line react-hooks/incompatible-library
     const table = useReactTable<string[]>({
         data: rawData,
         columns,

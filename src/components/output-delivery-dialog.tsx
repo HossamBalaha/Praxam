@@ -260,7 +260,6 @@ export function OutputDeliveryDialog({
                     {/* Preview */}
                     <div className="rounded-md border bg-muted/20 p-3 max-h-56 overflow-auto grid place-items-center">
                         {objectUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img src={objectUrl} alt="Output preview"
                                  className="max-h-44 max-w-full object-contain rounded"/>
                         ) : text != null ? (

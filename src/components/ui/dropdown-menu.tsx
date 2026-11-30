@@ -5,6 +5,40 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 import {CheckIcon, ChevronRightIcon, CircleIcon} from "lucide-react"
 
 import {cn} from "@/lib/utils"
+import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip"
+
+/** Styled tooltip bridge for dropdown/context-menu items — the same
+ * behavior the menubar ships: an item's `title` renders as a fast
+ * app-styled tooltip that ALSO appears on DISABLED items (Radix turns
+ * pointer events off on data-disabled items, so native title tooltips
+ * never fire there). See ui/menubar.tsx for the full rationale. */
+function DropdownTip({
+    tip,
+    children,
+}: {
+    tip: string
+    children: React.ReactElement
+}) {
+    return (
+        <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>
+                <span data-slot="dropdown-tip" className="pointer-events-auto block">
+                    {children}
+                </span>
+            </TooltipTrigger>
+            <TooltipContent side="right" sideOffset={6} className="max-w-[300px] text-xs leading-relaxed">
+                {tip}
+            </TooltipContent>
+        </Tooltip>
+    )
+}
+
+/** Render `node` untouched unless a `title` was supplied (shared by the
+ * item shapes below). */
+function withDropdownTip(title: string | undefined, node: React.ReactElement) {
+    if (!title) return node
+    return <DropdownTip tip={title}>{node}</DropdownTip>
+}
 
 function DropdownMenu({
                           ...props
@@ -63,12 +97,17 @@ function DropdownMenuItem({
                               className,
                               inset,
                               variant = "default",
+                              title,
                               ...props
                           }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
     inset?: boolean
     variant?: "default" | "destructive"
+    title?: string
 }) {
-    return (
+    // `title` is intercepted and bridged into the styled tooltip — see
+    // DropdownTip above for the disabled-item rationale.
+    return withDropdownTip(
+        title,
         <DropdownMenuPrimitive.Item
             data-slot="dropdown-menu-item"
             data-inset={inset}
@@ -86,9 +125,14 @@ function DropdownMenuCheckboxItem({
                                       className,
                                       children,
                                       checked,
+                                      title,
                                       ...props
-                                  }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
-    return (
+                                  }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
+    title?: string
+}) {
+    // `title` bridged into the styled tooltip (see DropdownTip).
+    return withDropdownTip(
+        title,
         <DropdownMenuPrimitive.CheckboxItem
             data-slot="dropdown-menu-checkbox-item"
             className={cn(
@@ -202,11 +246,15 @@ function DropdownMenuSubTrigger({
                                     className,
                                     inset,
                                     children,
+                                    title,
                                     ...props
                                 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
     inset?: boolean
+    title?: string
 }) {
-    return (
+    // `title` bridged into the styled tooltip (see DropdownTip).
+    return withDropdownTip(
+        title,
         <DropdownMenuPrimitive.SubTrigger
             data-slot="dropdown-menu-sub-trigger"
             data-inset={inset}

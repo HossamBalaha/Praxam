@@ -304,6 +304,15 @@ export interface CodeViewerHandle {
     /** the live selection text (or the caret's line)
      *  — feeds Send-selection-to-terminal. */
     getSelectionText: () => string;
+    /** DROP the unsaved edit buffer immediately — the page-level
+     *  “Unsaved changes” dialog's Discard & switch action calls this
+     *  BEFORE the selection moves, so the viewer's own fileName-change
+     *  guard never fires a SECOND confirm for the same choice (the
+     *  double-dialog “it still shows the modal for other files” bug) and
+     *  the stale dirty mirror dies with the buffer. Exits edit mode,
+     *  clears the buffer + undo history + autosave timer, and reports
+     *  dirty=false to the parent. */
+    discardEdits: () => void;
     /** Sort the selected lines alphabetically (edit mode). */
     sortLines: () => void;
     /** Remove duplicate lines from the selection (edit mode). */

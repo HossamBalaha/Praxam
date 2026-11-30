@@ -208,6 +208,92 @@ const PRESETS: AmbientPreset[] = [
         hint: "Nebula drone under an Om chant and singing bowl",
         vols: {"nebula-drone": 40, "om-drone": 30, "singing-bowl": 20},
     },
+    /* ── fourteen more one-click REAL blends (every track id verified
+       against the 105-channel catalog) ── */
+    {
+        id: "rainy-study",
+        label: "Rainy study",
+        hint: "Rain on the window of a quiet library, clock softly ticking",
+        vols: {rain: 45, library: 40, "clock-ticking": 20},
+    },
+    {
+        id: "beach-house",
+        label: "Beach house",
+        hint: "Rolling waves, gulls and a light breeze through the porch",
+        vols: {"ocean-waves": 50, seagulls: 30, wind: 15},
+    },
+    {
+        id: "tropical-night",
+        label: "Tropical night",
+        hint: "Dense jungle hum with frogs and crickets after dark",
+        vols: {jungle: 45, frogs: 25, crickets: 20},
+    },
+    {
+        id: "cabin-retreat",
+        label: "Cabin retreat",
+        hint: "A fireplace deep in the woods beside a stream",
+        vols: {fireplace: 50, forest: 30, stream: 25},
+    },
+    {
+        id: "desert-dusk",
+        label: "Desert dusk",
+        hint: "Warm desert wind as crickets and an owl take over the night",
+        vols: {"desert-wind": 45, crickets: 25, "owl-hoots": 15},
+    },
+    {
+        id: "arctic-outpost",
+        label: "Arctic outpost",
+        hint: "Blizzard against the walls, wind and distant wolf howls",
+        vols: {blizzard: 50, wind: 30, "wolf-howls": 20},
+    },
+    {
+        id: "temple-garden",
+        label: "Temple garden",
+        hint: "A monastery courtyard with bells and morning birdsong",
+        vols: {"monastery-courtyard": 40, "temple-bells": 25, birds: 20},
+    },
+    {
+        id: "late-night-diner",
+        label: "Late-night diner",
+        hint: "Kitchen clatter over the hum of a city that never sleeps",
+        vols: {"restaurant-kitchen": 40, "city-night": 30, "traffic-hum": 20},
+    },
+    {
+        id: "deep-sea-station",
+        label: "Deep-sea station",
+        hint: "Underwater pressure hum with a slow sonar heartbeat",
+        vols: {underwater: 45, "electrical-hum": 20, heartbeat: 10},
+    },
+    {
+        id: "starship-bridge",
+        label: "Starship bridge",
+        hint: "Warp idle, shuttle-cabin rumble and comms chatter",
+        vols: {"warp-idle": 40, "shuttle-cabin": 30, "comms-beeps": 25},
+    },
+    {
+        id: "morning-jungle",
+        label: "Morning jungle",
+        hint: "Waking birds over the jungle and a distant waterfall",
+        vols: {birds: 35, jungle: 40, waterfall: 25},
+    },
+    {
+        id: "balcony-rain",
+        label: "City balcony rain",
+        hint: "Rain drifting over a wet street far below",
+        vols: {rain: 45, "city-rain-street": 35, "traffic-hum": 20},
+    },
+    {
+        id: "lofi-study-room",
+        label: "Lo-fi study room",
+        hint: "A slow lo-fi beat with vinyl crackle in a quiet library",
+        vols: {"lo-fi-beat": 45, library: 30, "vinyl-crackle": 25},
+    },
+    {
+        id: "fireflies-field",
+        label: "Fireflies field",
+        hint: "A night field of crickets under gentle wind chimes",
+        vols: {"night-field": 40, crickets: 25, "wind-chimes": 20},
+    },
 ];
 
 const CATEGORY_ICONS: Record<AmbientCategoryId, React.ReactNode> = {
@@ -545,24 +631,39 @@ export function AmbientMixerDialog() {
             </div>
 
             {/* ── One-click presets ───────────────────────────────── */}
-            <div className="shrink-0 px-3 pt-2.5">
+            {/* The blend list grew to 38 scenes — fixed wrapping rows
+                (the old flex-wrap block) pushed the track mixer off the
+                panel and made the whole thing too long. The chips now
+                live in their OWN inner vertical scroller (roughly three
+                rows visible, the rest scroll) so the presets never eat
+                more than a fixed slice of the panel height. */}
+            <div className="shrink-0 px-3 pt-2.5 pb-2">
                 <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <Wand2 className="size-3"/>
                     One-click blends
+                    <span className="font-normal normal-case tracking-normal">
+                        {PRESETS.length} ready scenes
+                    </span>
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                    {PRESETS.map((p) => (
-                        <Button
-                            key={p.id}
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2.5 text-xs"
-                            onClick={() => applyPreset(p)}
-                            title={p.hint}
-                        >
-                            {p.label}
-                        </Button>
-                    ))}
+                <div
+                    className="max-h-[7.25rem] overflow-y-auto overscroll-contain pr-0.5"
+                    role="group"
+                    aria-label="One-click ambient blends (scroll for more)"
+                >
+                    <div className="flex flex-wrap gap-1.5">
+                        {PRESETS.map((p) => (
+                            <Button
+                                key={p.id}
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => applyPreset(p)}
+                                title={p.hint}
+                            >
+                                {p.label}
+                            </Button>
+                        ))}
+                    </div>
                 </div>
             </div>
 

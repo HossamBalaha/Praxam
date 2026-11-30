@@ -68,8 +68,14 @@ Enforced by `eslint.config.mjs` + `tsc --noEmit` and checked by `bun run lint` /
   file. The 14 grandfathered monoliths are pinned at their 2026-11-21 sizes in the
   budget ledger ([ARCHITECTURE.md](ARCHITECTURE.md) §8) — a budget may only move
   DOWN: extract a module, then lower the number in the same change.
-- **Warning budget**: `.lint-warning-budget` = 358 and ratchets down only. Fix
-  warnings via `bun run lint:raw`, then lower the number to match. Never raise it.
+- **Warning budget**: `.lint-warning-budget` = 0 and stays there — zero warnings
+  standing, none may be added. Fix warnings via `bun run lint:raw`. Never raise it.
+- **Local snapshot folders are outside every gate**: a personal pre-release copy
+  of the tree (`Backup1/`, any `Backup*/`) is NOT project content — `tsconfig.json`
+  excludes it from typecheck, `eslint.config.mjs` ignores it in lint, and
+  `.gitignore` keeps it out of git entirely, so a stale snapshot can never fail
+  the gates and can never be pushed. Keep snapshots wherever you like; the gates
+  will not see them.
 - **Purity discipline**: browser-facing logic goes in `src/lib` as pure functions with
   a paired `src/lib/__tests__/<name>.test.ts` (jsdom is deliberately avoided — mock
   `window` with `vi.stubGlobal`). Components render; lib modules compute.
@@ -188,8 +194,13 @@ whose size is stable across two polls.
 ## Running the tests
 
 ```bash
-# The unit suite (Vitest, node environment, 99 files / 1,789 tests).
+# The unit suite (Vitest, node environment, 105 files / 1,911 tests).
 bun run test:unit
+
+# The SAME suite under Bun's own runner — the files are runner-agnostic
+# (src/lib/__tests__/helpers/runner-compat.ts shims the vitest-only
+# primitives; bunfig.toml keeps `bun test` off the Playwright specs).
+bun test
 
 # Watch mode for the module you are editing.
 bun run test:unit:watch
@@ -208,10 +219,20 @@ The e2e suite boots `bun run dev` locally or `bun run start` when
 `PRAXIS_E2E_SERVER=prod`. Flakiness is fixed, not retried — the config has zero retries
 by design.
 
+Writing tests? Keep them runner-agnostic so `bun run test:unit` (vitest) and
+`bun test` stay interchangeable: use `vi.fn` / `vi.spyOn` / fake timers freely (both
+runners implement them), but stub globals through
+`src/lib/__tests__/helpers/runner-compat.ts` (`stubGlobal` /
+`unstubAllGlobals` / `advanceTimersByTimeAsync`) instead of the vitest-only `vi.*`
+variants, and if a suite pins `process.env.*` to a temp root, save the previous value
+and restore it in `afterAll` — `bun test` runs every file in one shared process, so a
+leaked override poisons the files after you (vitest would never show it).
+
 ## Submitting a pull request
 
 1. One concern per PR; describe the user-visible change first.
-2. `bun run check` green (lint budget not raised, typecheck clean, unit tests pass).
+2. `bun run check` green (lint budget not raised, typecheck clean, unit tests pass) —
+   and `bun test` green too; the suite is runner-agnostic by contract.
 3. New logic in a pure lib module → ship its test file in the same PR.
 4. User-visible feature → update the matching reference; route change →
    update [API-CONTRACTS.md](READMEs/API-CONTRACTS.md) (and the group file it

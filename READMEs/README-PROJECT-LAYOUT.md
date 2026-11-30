@@ -13,9 +13,10 @@ praxis/
 ├── READMEs/  # Every detailed reference document (menus, settings, shortcuts, API, features, catalogs, policies).
 ├── package.json  # Bun-first scripts: dev/build/start/desktop/lint/typecheck/test/check.
 ├── bun.lock  # The single lockfile (Bun is the canonical package manager).
+├── bunfig.toml  # [test] pathIgnorePatterns — keeps `bun test` off the Playwright e2e specs.
 ├── tsconfig.json  # strict: true, noImplicitAny: false, @/* → src/*.
 ├── eslint.config.mjs  # The max-lines budget ledger (2,000 default; 14 grandfathered monoliths).
-├── .lint-warning-budget  # 358 — the warning ratchet (down only).
+├── .lint-warning-budget  # 0 — the warning ratchet (down only; zero-warning policy since).
 ├── next.config.ts  # standalone output, security headers, serverExternalPackages.
 ├── playwright.config.ts  # serial, single-chromium, 120 s, 0 retries, dev|prod webServer.
 ├── tailwind.config.ts / postcss.config.mjs / components.json
@@ -53,19 +54,20 @@ praxis/
 │   │       ├── media-trim, screenshot-save, pdf-info, bytes, convert, validate-config, audit
 │   │       ├── collab, stats, health  # platform.
 │   │       └── local-history/list/route-helpers.ts  # the one non-route helper.
-│   ├── components/  # 150 app components (134 direct + 15 toolbox/ + 1 settings/).
+│   ├── components/  # 157 app components (141 direct + 15 toolbox/ + 1 settings/ — DiffFileView joined in the diff round).
 │   │   ├── code-viewer*.tsx  # the Python editor family (monolith + 8 extracted siblings).
-│   │   ├── file-viewer.tsx  # the every-other-language viewer (7,729 lines).
+│   │   ├── file-viewer.tsx  # the every-other-language viewer (8,259 lines — mode-switch round: every grammar-kind source view renders through the worker pipeline; CodeViewSurface.tsx extracted).
+│   │   ├── CodeViewSurface.tsx  # the shared VIEW-mode overlay host (ruler + spell zigzags; extracted from file-viewer.tsx).
 │   │   ├── folder-tree.tsx  # the explorer monolith (10,520 lines).
 │   │   ├── menu-bar.tsx  # the 15 menus + right-side quick actions (4,151 lines).
-│   │   ├── settings-dialog.tsx  # the 15-tab settings dialog (6,413 lines).
+│   │   ├── settings-dialog.tsx  # the 16-tab settings dialog (7,464 lines — round 3 added the Export tab).
 │   │   ├── output-panel.tsx, diagnostics-panel.tsx, tests-panel.tsx, ...  # the bottom dock.
 │   │   ├── toolbox/  # 15 files — the Developer Toolbox tabs + studios.
 │   │   ├── settings/  # extracted tab modules (focus-tab.tsx).
 │   │   └── ui/  # 32 shadcn/Radix primitives (incl. the custom floating/resizable dialogs).
-│   ├── lib/  # 153 pure modules + the content corpora.
+│   ├── lib/  # 167 pure modules + the content corpora.
 │   │   ├── examples-data/  # 91 content modules — the 3,700-example library.
-│   │   ├── __tests__/  # 97 test files + fixtures/mock-langserver.mjs.
+│   │   ├── __tests__/  # 109 test files + helpers/runner-compat.ts (the vitest↔bun shim) + fixtures/mock-langserver.mjs (the 2 layout-engine tests live in src/layout/__tests__).
 │   │   └── *.ts  # the pure logic (see the lib references).
 │   ├── layout/  # split-pane-engine.ts + code-overlay-engine.ts (+ 2 test files).
 │   ├── hooks/  # 7 React hooks.
@@ -95,4 +97,6 @@ deep structures).
 There is no `middleware.ts` (Next 16 uses `src/proxy.ts`), no `.github/` (the CI workflow
 was retired — `bun run check` is the canonical gate), no `prisma/` or database (the echo
 scripts in package.json confirm), and no `tests/` folder (unit tests live beside their
-modules in `src/lib/__tests__/` and `src/layout/__tests__/`; e2e lives in `e2e/`).
+modules in `src/lib/__tests__/` and `src/layout/__tests__/`; e2e lives in `e2e/`). The
+unit suite runs green under BOTH runners — `bun run test:unit` (vitest, the check gate)
+and `bun test` — thanks to the runner-compat shim in `__tests__/helpers/`.

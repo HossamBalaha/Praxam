@@ -134,7 +134,6 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         restoredRef.current = true;
         const stored = loadWorkspaceSession()?.terminalSessions ?? [];
         if (stored.length === 0) return;
-        let alive = false;
         (async () => {
             try {
                 const res = await fetch("/api/term", {
@@ -158,14 +157,10 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 setSessions(stillLive.map((s) => ({id: s.id, kind: s.kind, cwd: s.cwd, shell: s.shell})));
                 setActiveId(stillLive[0].id);
                 activeIdRef.current = stillLive[0].id;
-                alive = true;
             } catch {
                 /* offline / server down — start clean like before */
             }
         })();
-        return () => {
-            alive = false;
-        };
     }, []);
     // ── Persist the live session list (debounced) for the next reload.
     React.useEffect(() => {
@@ -410,6 +405,8 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     }, [activeId]);
 
     /** — kill + remove one session chip; activates a sibling. */
+    // eslint's memoization check requires the setters this closes over to be
+    // listed even though React guarantees their identity — see the dep array.
     const closeSession = React.useCallback(async (id: string) => {
         await fetch("/api/term", {
             method: "POST",
@@ -427,7 +424,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 setExited(null);
             }
         }
-    }, []);
+    }, [setActiveId, setExited, setSessions]);
 
     const sendInput = React.useCallback(
         async (text: string) => {
@@ -482,12 +479,18 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         findMatches.length > 0
             ? findMatches[Math.min(find.i, findMatches.length - 1)]
             : null;
-    const currentHit = currentFindMatch
-        ? {
-            start: currentFindMatch.bufOffset + currentFindMatch.rawStart,
-            end: currentFindMatch.bufOffset + currentFindMatch.rawEnd,
-        }
-        : null;
+    // Memoized so the find-overlay effect below sees a stable hit identity
+    // (the element out of findMatches is referentially stable per flush).
+    const currentHit = React.useMemo(
+        () =>
+            currentFindMatch
+                ? {
+                    start: currentFindMatch.bufOffset + currentFindMatch.rawStart,
+                    end: currentFindMatch.bufOffset + currentFindMatch.rawEnd,
+                }
+                : null,
+        [currentFindMatch]
+    );
     // URL segmentation of the raw buffer — memoized per flush.
     const linkSegments = React.useMemo(() => splitTerminalLinks(lines), [lines]);
 

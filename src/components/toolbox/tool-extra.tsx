@@ -1041,7 +1041,7 @@ function ascii85Encode(bytes: Uint8Array): string {
 }
 
 function ascii85Decode(text: string): Uint8Array {
-    const clean = text.replace(/<\~|\~>/g, "").replace(/\s/g, "");
+    const clean = text.replace(/<~|~>/g, "").replace(/\s/g, "");
     // "z" is the shorthand for four zero bytes.
     const expanded = clean.replace(/z/g, "!!!!!");
     const out: number[] = [];
@@ -1882,7 +1882,7 @@ export const EXTRA_TEXT_TOOLS = [
             const keep = "\n".repeat(Math.max(1, max));
             const out = input
                 .replace(/\r\n/g, "\n")
-                .replace(/([ \t]*\n){3,}/g, (m) => "\n" + keep) // runs of blank lines
+                .replace(/([ \t]*\n){3,}/g, () => "\n" + keep) // runs of blank lines
                 .replace(/\n{2,}/g, (m) => (m === "\n" ? m : keep + "\n"));
             return out.replace(/^\n+/, "").replace(/\n+$/, "\n");
         },
@@ -3452,7 +3452,7 @@ export const EXTRA_HASH_TOOLS = [
         label: "bcrypt Salt Format Builder",
         description: "A valid bcrypt salt string (2b, cost, 22 base64 chars) — the format token for your own hasher.",
         sample: "12",
-        transform: (input, opts) => {
+        transform: (input, _opts) => {
             const cost = Math.min(15, Math.max(4, Number(input.trim()) || 12));
             const alphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
             const bytes = new Uint8Array(22);
@@ -3650,7 +3650,7 @@ export const EXTRA_COLOR_TOOLS = [
         label: "Color Harmonies",
         description: "Complement, split-complement, triadic, tetradic and analogous neighbors of one color.",
         sample: "#3498db",
-        transform: (input, opts) => {
+        transform: (input, _opts) => {
             const rgb = parseHexColor(input);
             if (!rgb) return "Paste a hex color.";
             const [h, s, l] = rgbToHsl(...rgb);
@@ -3835,7 +3835,7 @@ export const EXTRA_COLOR_TOOLS = [
         label: "OKLCH ⇄ RGB",
         description: "The perceptually-uniform OKLCH space ⇄ sRGB — CSS Color 4's new best friend.",
         sample: "oklch(70% 0.1 250)",
-        transform: (input, opts) => {
+        transform: (input, _opts) => {
             const t = input.trim();
             if (t.startsWith("#")) {
                 const rgb = parseHexColor(t);
@@ -5669,18 +5669,12 @@ export const EXTRA_TIME_TOOLS = [
             if (!a || !b) return "Two date-times, one per line.";
             const ms = Math.abs(b.getTime() - a.getTime());
             const totalSec = ms / 1000;
-            let y: number;
-            let mo: number;
-            let d: number;
-            let h: number;
-            let mi: number;
-            let s: number;
-            y = Math.floor(totalSec / 31557600);
-            mo = Math.floor((totalSec - y * 31557600) / 2629800);
-            d = Math.floor((totalSec - y * 31557600 - mo * 2629800) / 86400);
-            h = Math.floor((totalSec - y * 31557600 - mo * 2629800 - d * 86400) / 3600);
-            mi = Math.floor((totalSec - y * 31557600 - mo * 2629800 - d * 86400 - h * 3600) / 60);
-            s = Math.floor(totalSec % 60);
+            const y = Math.floor(totalSec / 31557600);
+            const mo = Math.floor((totalSec - y * 31557600) / 2629800);
+            const d = Math.floor((totalSec - y * 31557600 - mo * 2629800) / 86400);
+            const h = Math.floor((totalSec - y * 31557600 - mo * 2629800 - d * 86400) / 3600);
+            const mi = Math.floor((totalSec - y * 31557600 - mo * 2629800 - d * 86400 - h * 3600) / 60);
+            const s = Math.floor(totalSec % 60);
             return [
                 `human  : ${y}y ${mo}mo ${d}d ${h}h ${mi}m ${s}s`,
                 `years  : ${roundTo(totalSec / 31557600, 4)}`,
@@ -5934,7 +5928,7 @@ export const EXTRA_TIME_TOOLS = [
             }
             const m24 = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t);
             if (m24) {
-                let h = Number(m24[1]);
+                const h = Number(m24[1]);
                 const mi = Number(m24[2]);
                 const s = m24[3] ? Number(m24[3]) : null;
                 const ampm = h >= 12 ? "PM" : "AM";
@@ -7379,7 +7373,7 @@ export const EXTRA_TEXTANALYSIS_TOOLS = [
             const words = input.toLowerCase().match(/[a-z]+/g) ?? [];
             if (words.length === 0) return "—";
             const syllable = (w: string): number => {
-                let s = w.replace(/(?:[^laeiouy]es|[^laeiouy]e)$/, "").replace(/^y/, "");
+                const s = w.replace(/(?:[^laeiouy]es|[^laeiouy]e)$/, "").replace(/^y/, "");
                 const m = s.match(/[aeiouy]{1,2}/g);
                 return Math.max(1, m ? m.length : 1);
             };

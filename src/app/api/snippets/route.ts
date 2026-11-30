@@ -2,6 +2,7 @@ import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {STORAGE_PREFIX} from "@/lib/config";
+import {buildStarterSnippets} from "@/lib/snippet-seed";
 
 /**
  * Snippets API — CRUD over a small library of reusable code snippets
@@ -46,7 +47,19 @@ async function loadAll(): Promise<Snippet[]> {
         const text = await fs.readFile(SNIPPETS_FILE, "utf-8");
         return JSON.parse(text) as Snippet[];
     } catch {
-        return [];
+        /* the file does not exist (fresh machine) — seed the
+         * starter pack instead of returning an empty library. A user
+         * who deleted every snippet HAS the file (empty array), so a
+         * deliberate zero stays zero; only the never-initialized state
+         * seeds. The seeded rows are ordinary snippets (edit/delete/
+         * export) — no special-casing downstream. */
+        try {
+            const seeded = buildStarterSnippets();
+            await saveAll(seeded);
+            return seeded;
+        } catch {
+            return [];
+        }
     }
 }
 

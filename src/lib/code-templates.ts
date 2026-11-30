@@ -418,7 +418,7 @@ export const MARKDOWN_BLOCKS: CodeBlockTemplate[] = [
         description: "License + version + build badges.",
         category: "Media",
         template:
-            "[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)\n[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)\n[![Version](https://img.shields.io/badge/version-0.1.0-green.svg)]()\n\n$0\n",
+            "[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)\n[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)\n[![Version](https://img.shields.io/badge/version-0.2.0-green.svg)]()\n\n$0\n",
     },
     {
         id: "md-quote",

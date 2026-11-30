@@ -12,6 +12,58 @@ import {type IndentStyleName} from "@/lib/indent";
 
 const SETTINGS_KEY = `${STORAGE_PREFIX}.settings`;
 
+/* ── "export EVERYTHING" section registry ─────────────────────
+ * The Tools ▸ Export family bundles one section per tab surface. The
+ * registry lives HERE (next to the setting that gates it) so settings
+ * UI, the page's collector and the docs all read ONE list. A missing
+ * key in Settings.exportSections means INCLUDED — the default is
+ * every section checked, exactly as the user asked ("by default all
+ * are exported; it is like selecting which to be exported (default
+ * checked)"). */
+
+/** Stable ids of the exportable report sections. */
+export const EXPORT_SECTION_IDS = [
+    "source",
+    "output",
+    "figures",
+    "notes",
+    "todos",
+    "tasks",
+    "variables",
+    "async",
+    "replay",
+    "tutor",
+    "profile",
+] as const;
+
+export type ExportSectionId = (typeof EXPORT_SECTION_IDS)[number];
+
+/** Human labels for the Settings ▸ Export checkboxes. */
+export const EXPORT_SECTION_LABELS: Record<ExportSectionId, string> = {
+    source: "Source code",
+    output: "Run output (stdout / stderr)",
+    figures: "Figures",
+    notes: "Notes",
+    todos: "TODOs / FIXMEs",
+    tasks: "Tasks (task runner)",
+    variables: "Variables (kernel namespace)",
+    async: "Async tasks",
+    replay: "Replay (time-travel trace)",
+    tutor: "Tutor (step-through walkthrough)",
+    profile: "Line & Memory Profile runs",
+};
+
+/** Is a section included under the given settings? Missing key =
+ *  included (default-checked contract). Accepts any settings-shaped
+ *  object that carries exportSections — the full Settings type or the
+ *  minimal Pick the full-export collector takes. */
+export function isExportSectionEnabled(
+    settings: Pick<Settings, "exportSections">,
+    id: ExportSectionId
+): boolean {
+    return settings.exportSections?.[id] !== false;
+}
+
 /** Spell-check dictionary language. "auto" (default) lets /api/spell
  * detect the file's language from its prose and pick the matching
  * public/dict/<language>.txt; each explicit value pins that
@@ -78,16 +130,91 @@ export interface Settings {
      *  hidden. Configure in Settings → Nav → "Top-right quick
      *  actions". */
     topRightQuickActions?: Record<string, boolean>;
+    /** "export EVERYTHING at once": which report sections the
+     *  Tools ▸ Export family (HTML / Markdown / PDF / TXT / JSON /
+     *  LaTeX / RST) bundles. Keys are EXPORT_SECTION_IDS values
+     *  (source / output / figures / notes / todos / tasks / variables /
+     *  async / replay / tutor / profile). Missing key = INCLUDED (the
+     *  default is all-checked, per the user's ask); false = skipped.
+     *  Configure in Settings → Export. */
+    exportSections?: Record<string, boolean>;
     /** Code font ligatures — JetBrains Mono's contextual programming
      * ligatures render `!=` as `≠`, `<=` as `≤`, `>=` as `≥`, `->` as `→`
      *. The glyphs occupy exactly the component sequence's
-     * width, so editor pixel-math is unaffected. Default on; users who
-     * prefer plain ASCII operators can turn it off. */
+     * width, so editor pixel-math is unaffected. editing round:
+     * the default is now OFF (plain ASCII operators); users who want
+     * the merged glyphs can turn it on in Settings → Editor →
+     * "Font ligatures". Returning installs are migrated once via
+     * settingsSchemaVersion 3. */
     codeLigatures: boolean;
-    /** Code viewer collapsed by default. */
+    /** Code viewer collapsed by default (the default is now
+     *  FALSE — "show full code" is the default. Files open EXPANDED;
+     *  the Settings → Editor "Collapsed by default" switch still opts
+     *  back into the 8-row preview, and the per-file "Show full code"
+     *  toggle keeps working exactly as before). */
     codeCollapsedByDefault: boolean;
+    /** Schema stamp for one-time settings migrations. Absent on every
+     *  pre-0.2.0 blob → the migration in loadSettings() runs once. */
+    settingsSchemaVersion?: number;
     /** Word wrap in code viewer. */
     codeWordWrap: boolean;
+    /** UNDO-HISTORY MODE ("multiple CTRL+Z hallucinates" round,
+     *  Edit ▸ "Praxis-Managed Undo History"):
+     *  ▸ "managed" (default) — the shared sequenced EditorUndoHistory
+     *    engine (lib/editor-undo.ts) owns Ctrl+Z / Ctrl+Shift+Z in BOTH
+     *    editors, and the browser's native textarea undo queue is
+     *    SEALED (it dies on the first programmatic value write — Enter
+     *    auto-indent, Tab, auto-pair, Format… — and its stale states
+     *    were the "restores very old content" hallucination);
+     *  ▸ "native" — the user explicitly wants the browser's default
+     *    undo behavior: every interception and seal stands down.
+     *  Missing key = "managed" (returning installs keep the engine). */
+    editorUndoHistory?: "managed" | "native";
+    /** UNDO GROUPING TIMEOUT in milliseconds (undo settings —
+     *  Settings ▸ History): consecutive keystrokes closer than this merge
+     *  into ONE undo group (type "xxx" then "yyy" within the window and
+     *  a single Ctrl+Z reverts both; past it, they are separate groups
+     *  so Ctrl+Z reverts just "yyy"). Range 100–5000, default 1500
+     *  (the engine's historic EDITOR_UNDO_COALESCE_MS). */
+    undoGroupingMs: number;
+    /** UNDO HISTORY SIZE — the maximum number of undo states kept per
+     *  buffer in memory (undo settings — Settings ▸ History).
+     *  Oldest groups are evicted beyond the limit. Range 10–5000,
+     *  default 300 (the engine's historic EDITOR_UNDO_STACK_MAX). */
+    undoHistoryMax: number;
+    /** CLIPBOARD HISTORY enable switch (— Settings ▸ History ▸
+     *  Clipboard, the Win+V-style copy history): while true every text
+     *  copy in the app is recorded (localStorage, text only); flipping
+     *  it off stops recording immediately and the Clear button wipes
+     *  the stored entries. Default true. */
+    clipboardHistoryEnabled: boolean;
+    /** CLIPBOARD HISTORY size — how many entries are kept (oldest fall
+     *  off). Range 1–500, default 50. */
+    clipboardHistoryMax: number;
+    /** CLIPBOARD HISTORY minimum entry size in characters (full
+     *  settings round): copies shorter than this are NOT recorded —
+     *  raise it to keep single-character copies (a stray "a" picked
+     *  with Ctrl+C) out of the history. Range 1–100, default 1
+     *  (record everything, the previous behavior). */
+    clipboardHistoryMinChars: number;
+    /** CLIPBOARD HISTORY duplicate policy (full settings round):
+     *  ▸ "top" (default, the Windows Win+V behavior) — re-copying a
+     *    text that is already stored moves its entry back to the TOP
+     *    with a fresh timestamp;
+     *  ▸ "keep" — the entry keeps its original position (only its
+     *    timestamp refreshes), so the list order stays stable while
+     *    you re-paste the same snippets. */
+    clipboardHistoryDedupe: "top" | "keep";
+    /** CLIPBOARD HISTORY row preview length in characters (full
+     *  settings round) — the one-line preview each dialog row shows
+     *  before the "…" ellipsis. Range 40–400, default 160. */
+    clipboardHistoryPreview: number;
+    /** CLIPBOARD HISTORY app-copy capture (full settings round):
+     *  while true (default) EVERY copy is recorded — user selections
+     *  (Ctrl+C) AND the programmatic copy buttons (copy path, copy
+     *  output, copy as Markdown…). False records ONLY user
+     *  selections, so tool-button copies never clutter the history. */
+    clipboardRecordAppCopies: boolean;
     /** Max history entries (10-100). */
     historyMaxEntries: number;
     /** Confirm before Run All. */
@@ -519,9 +646,6 @@ export interface Settings {
     /** Sticky scroll — the innermost def/class header stays pinned at
      *  the top of the code pane while scrolling (VS Code behavior). */
     stickyScroll: boolean;
-    /** Symbol-path breadcrumbs — the slim module > class > function bar
-     *  above the editor (tracks the caret through the symbol index). */
-    showBreadcrumbs: boolean;
     /** Indent guides — thin vertical lines at each indent level. */
     indentGuides: boolean;
     /** Code Lens chips (Run / Usages / Rename / Tests)
@@ -558,8 +682,11 @@ export interface Settings {
      *  (english / spanish / french / german / italian / portuguese /
      *  russian). Sent to /api/spell as `dict`. */
     spellLanguage: SpellLanguage;
-    /** Session restore — reload/restart reopens the tabs, active file
-     *  and caret lines from the previous session. */
+    /** Session restore (re-scoped): the launch is ALWAYS clean
+     *  (welcome screen, nothing auto-opened); when this is on, the
+     *  welcome card offers the one-click "Reopen last session" button
+     *  (tabs + active file + caret lines from the previous session).
+     *  The session itself is always SAVED. */
     sessionRestore: boolean;
     /** Word count — the footer shows live words / characters for the
      *  open file (selection counts when text is selected). */
@@ -740,7 +867,10 @@ export const DEFAULT_SETTINGS: Settings = {
     runTimeoutSeconds: 60,
     interactiveStdin: true,
     maxOutputBytes: 2_000_000,
-    defaultOutputTheme: "midnight",
+    // Daylight is the default OUTPUT theme (the user-facing default;
+    // a light paper surface for run output instead of Midnight). Users who
+    // picked a theme keep theirs — this only seeds fresh installs.
+    defaultOutputTheme: "daylight",
     showLineNumbers: true,
     codeFontSize: 13,
     codeLineHeight: 1.6,
@@ -753,13 +883,27 @@ export const DEFAULT_SETTINGS: Settings = {
         {name: "Claude", url: "https://claude.ai/new", enabled: true},
         {name: "ChatGPT", url: "https://chat.openai.com/", enabled: true},
     ],
-    codeSyntaxTheme: "follow",
+    // One Light is the default EDITOR code theme  — "follow"
+    // used to resolve by the app's light/dark family; the fresh default
+    // now lands on Atom's One Light explicitly. Previously-picked themes
+    // keep winning (explicit local pick > this setting).
+    codeSyntaxTheme: "one-light",
     showPerRunFlags: true, // the per-run Capture picker is ON by default — direct, next-run-only
     /** every top-right quick action is on by default; the Nav tab's
      *  switches write false into this map to hide one. */
     topRightQuickActions: {},
-    codeLigatures: true,
-    codeCollapsedByDefault: true,
+    // "Export EVERYTHING" by default : the export-section map
+    // starts EMPTY — a missing key means INCLUDED, so every section
+    // ships in every export until the user explicitly unticks one in
+    // Settings → Export.
+    exportSections: {},
+    codeLigatures: false,
+    // "Show full code" BY DEFAULT : long files open EXPANDED
+    // instead of the 8-row collapsed preview. Fresh installs land here;
+    // pre-0.2.0 browsers are migrated once in loadSettings() so they get
+    // the new default too — anyone who flips the Settings → Editor
+    // switch afterwards keeps their explicit choice (schema v2+).
+    codeCollapsedByDefault: false,
     codeWordWrap: false,
     historyMaxEntries: 25,
     confirmRunAll: true,
@@ -932,12 +1076,10 @@ export const DEFAULT_SETTINGS: Settings = {
     outputWordWrap: true,
     outputBufferLimit: 10_000,
     // ─── navigation, editor polish & workspace defaults ──
-    // The OLD toolbar breadcrumb (folder ▸ file above the editor) was
-    //  removed as redundant — the NEW showBreadcrumbs key governs the
-    //  symbol-path breadcrumbs bar (module > class > function, caret
-    //  tracking), a different surface. On by default like VS Code.
+    // the symbol-path breadcrumbs bar (and its showBreadcrumbs
+    //  key) was removed — the file name it led with was redundant above
+    //  the editor container (the tab strip + footer already show it).
     stickyScroll: true,
-    showBreadcrumbs: true,
     indentGuides: true,
     codeLens: true,
     language: "en",
@@ -953,6 +1095,21 @@ export const DEFAULT_SETTINGS: Settings = {
     spellLanguage: "auto",
     sessionRestore: true,
     showWordCountInFooter: true,
+    // ─── editor undo-history default ────────────────────
+    // "managed" — the sequenced EditorUndoHistory engine owns undo in
+    // both editors (see the interface docs above); the Edit ▸
+    // "Praxis-Managed Undo History" checkbox flips it to "native".
+    editorUndoHistory: "managed",
+    undoGroupingMs: 1500,
+    undoHistoryMax: 300,
+    clipboardHistoryEnabled: true,
+    clipboardHistoryMax: 50,
+    // ─── clipboard history capture defaults (— the full
+    // Windows-style settings set; see the interface docs above).
+    clipboardHistoryMinChars: 1,
+    clipboardHistoryDedupe: "top",
+    clipboardHistoryPreview: 160,
+    clipboardRecordAppCopies: true,
     // ─── defaults ─────────────────────────────────────────
     formatPostIfParentheses: true, // ON by default
     formatPostFinalNewline: true,
@@ -1008,6 +1165,35 @@ export const DEFAULT_SETTINGS: Settings = {
 
 let cached: Settings | null = null;
 
+/* ── One-time settings schema migrations ───────────────────────
+ * The CURRENT stamp is 3. Migration v2 (pre-0.2.0 blobs carry no
+ * `settingsSchemaVersion` at all) flips the stored
+ * `codeCollapsedByDefault` to the new default (false = "show full
+ * code"): the old default (true, the 8-row collapsed preview) was
+ * persisted into every pre-0.2.0 save, so merely changing
+ * DEFAULT_SETTINGS would never reach returning users. Migration v3
+ * (editing round) flips `codeLigatures` to the new default
+ * (false — plain ASCII operators): the old default (true) was
+ * persisted into every earlier save and would keep overriding the new
+ * default forever. Each migration runs EXACTLY ONCE (the stamp is
+ * written back with the migrated settings); every later toggle in
+ * Settings → Editor is an explicit user choice that sticks.
+ *
+ * Pure on purpose (mutates the PARSED blob only) so the test suite
+ * pins the flips under BOTH vitest and `bun test` without any module
+ * cache / localStorage gymnastics. */
+export function migrateSettingsBlob(parsed: Partial<Settings>): void {
+    const SCHEMA_VERSION = 3;
+    if (parsed.settingsSchemaVersion === undefined) {
+        parsed.settingsSchemaVersion = SCHEMA_VERSION;
+        parsed.codeCollapsedByDefault = false;
+        parsed.codeLigatures = false;
+    } else if (parsed.settingsSchemaVersion < 3) {
+        parsed.settingsSchemaVersion = 3;
+        parsed.codeLigatures = false;
+    }
+}
+
 /** Load settings from localStorage, merged with defaults. */
 export function loadSettings(): Settings {
     if (cached) return cached;
@@ -1035,6 +1221,10 @@ export function loadSettings(): Settings {
                 parsed.aiChatProviderId = "";
             }
         }
+        /* ── One-time schema migrations ──────────────────────
+         * The pure decision lives in migrateSettingsBlob (unit-tested
+         * under BOTH vitest and `bun test`); loadSettings applies it. */
+        migrateSettingsBlob(parsed);
         cached = {...DEFAULT_SETTINGS, ...parsed} as Settings;
         // Persist the cleaned settings so the cleanup settles.
         try {
@@ -1069,6 +1259,11 @@ const MAP_SETTINGS_KEYS = [
     "topRightQuickActions",
     "formatLangIndent",
     "formatLangAutoSave",
+    // "export EVERYTHING": the export-section map merges per key
+    // like its siblings — a project file that pins ONE section off (or
+    // was merely seeded with the default EMPTY map by a Save) must never
+    // wipe the browser-local unticks for every other section.
+    "exportSections",
 ] as const;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

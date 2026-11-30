@@ -837,7 +837,7 @@ struct Check {
 }
 struct EquatableBox: Equatable { let value: Any }
 func == (a: EquatableBox, b: EquatableBox) -> Bool {
-    "\(a.value)" == "\(b.value)"
+    "\\(a.value)" == "\\(b.value)"
 }
 
 let cases: [(String, Int, Int)] = [

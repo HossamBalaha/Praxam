@@ -48,10 +48,19 @@ Back to the [feature index](./README-FEATURES.md).
   text previews (200,000-char cap) with binary dataURLs for images, tabular previews for
   xlsx/xls/parquet/feather (1,000 rows × 200 cols, sheet selection, install cards for
   missing readers), editable CSV grids with formulas, and save-back for text and binary
-  sheet formats (with pre-save local-history snapshots).
+  sheet formats (with pre-save local-history snapshots). The JSON inspector parses
+  `.json` / `.jsonl` / `.ndjson` — including PRETTY-PRINTED multi-line record streams (each record spanning several
+  lines) through `lib/json-records.ts`'s bracket-depth
+  scanner — into a collapsible tree with a "NDJSON · N records" / "Record stream · N
+  records" badge, a JSONPath query box, and Python-style bare `NaN`/`Infinity`
+  leniency.
 - **SQL**: the SQLite workbench (schema, ER diagram, saved queries, ORM export,
   read-only-by-default with a write toggle, 15 s query cap) and the DuckDB workbench (analytical files, schema
-  inference, 60 s cap, history of 8).
+  inference, 60 s cap, history of 8) — both missing-package
+  cards (duckdb / the analytical readers) carry a one-click **Install** button next to
+  the copy command that pip-installs into the SELECTED Python environment and
+  re-loads the schema on success (the hypothesis workbench's property-runner card has
+  the same treatment).
 - **Charts & transforms**: chart preview with 39 SVG chart types + matplotlib snippet
   generation, the column-stats band (min/max/mean/unique/missing with a filter click),
   and the 7-step transform pipeline (filter/sort/select/rename/group/pivot/join) with a
@@ -82,6 +91,6 @@ Back to the [feature index](./README-FEATURES.md).
   `bun run desktop:build` for Windows, Linux, and macOS portable executables & installers — see
   [DESKTOP.md](./ELECTROBUN-GUIDE.md)).
 - **Quality platform**: strict TypeScript (gated by `bun run typecheck`), the ESLint
-  warning-budget ratchet, the file-size budget ledger, 99 unit-test files / 1,789 tests,
+  warning-budget ratchet, the file-size budget ledger, 99 unit-test files / 1,818 tests,
   19 serial E2E tests, and the examples corpus contract — see
   [ARCHITECTURE.md](../ARCHITECTURE.md).

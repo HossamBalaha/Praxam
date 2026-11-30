@@ -59,12 +59,16 @@ on/off switch (on = volume 45) + a 0–100 slider + a percent readout and a per-
 
 - **Categories**: Rain & Water (14 tracks), Fire & Air (12), Nature (14), Places (17),
   Urban & Machines (10), Noise & Tones (12), Space & Sci-Fi (8), Rhythmic & Tonal (15).
-- **24 one-click quick-blends** (clicking replaces the whole mix): Rainy café · Deep
-  forest · Night storm · Cozy fire · Airplane focus · Zen drone · Midnight train · Study
-  room · Laundromat Sunday · Monsoon market · Snowed-in cabin · Library hush · Harbor
-  morning · Deep space bridge · Iron workshop · Ocean temple · Lo-fi desk · Night savanna ·
-  Metro commute · Server basement · Rainy rooftop · Cave of pools · Alpine dawn ·
-  Mothership meditation.
+- **38 one-click quick-blends** (clicking replaces the whole mix — the chips scroll in
+  their own inner vertical list since so the panel never grows too long): Rainy
+  café · Deep forest · Night storm · Cozy fire · Airplane focus · Zen drone · Midnight
+  train · Study room · Laundromat Sunday · Monsoon market · Snowed-in cabin · Library
+  hush · Harbor morning · Deep space bridge · Iron workshop · Ocean temple · Lo-fi desk ·
+  Night savanna · Metro commute · Server basement · Rainy rooftop · Cave of pools ·
+  Alpine dawn · Mothership meditation · Rainy study · Beach house · Tropical night ·
+  Cabin retreat · Desert dusk · Arctic outpost · Temple garden · Late-night diner ·
+  Deep-sea station · Starship bridge · Morning jungle · City balcony rain · Lo-fi study
+  room · Fireflies field.
 - **Engine** (`src/lib/ambient.ts`, 2,409 lines): a module-level WebAudio singleton, state
   in localStorage `praxis.ambient` (`{on, master 0–100, vols: Record<trackId, 0–100>}`),
   pub/sub + a `useAmbientState` React hook. All 105 tracks are fully synthesized — zero
@@ -135,14 +139,14 @@ the outcome, the output, the source, and the question.
 
 ### Navigation (6 rows)
 
-| Key                           | Label                                      | Default | Effect                                                 |
-|-------------------------------|--------------------------------------------|---------|--------------------------------------------------------|
-| `fullTextSearchByDefault`     | Full-text search by default in palette     | `false` | Include full-text search in the Ctrl+K search palette. |
-| `showGitStatus`               | Show git status badges (requires git repo) | `true`  | Git status badges in dropdowns.                        |
-| `showFileSizeInDropdown`      | Show file size in dropdown                 | `true`  | File size in the script dropdown.                      |
-| `showLastRunStatusInDropdown` | Show last-run status dot in dropdown       | `false` | Last-run status dot in the dropdown.                   |
-| `sessionRestore`              | Restore the session on reload              | `true`  | Reopen tabs + caret position after reload/restart.     |
-| `showWordCountInFooter`       | Word count in the footer                   | `true`  | Words · characters · reading time next to Ln/Col.      |
+| Key                           | Label                                             | Default | Effect                                                                                                                                                                                                                                                                                                                                                    |
+|-------------------------------|---------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `fullTextSearchByDefault`     | Full-text search by default in palette            | `false` | Include full-text search in the Ctrl+K search palette.                                                                                                                                                                                                                                                                                                    |
+| `showGitStatus`               | Show git status badges (requires git repo)        | `true`  | Git status badges in dropdowns.                                                                                                                                                                                                                                                                                                                           |
+| `showFileSizeInDropdown`      | Show file size in dropdown                        | `true`  | File size in the script dropdown.                                                                                                                                                                                                                                                                                                                         |
+| `showLastRunStatusInDropdown` | Show last-run status dot in dropdown              | `false` | Last-run status dot in the dropdown.                                                                                                                                                                                                                                                                                                                      |
+| `sessionRestore`              | Offer "Reopen last session" on the welcome screen | `true`  | every launch starts CLEAN and UNLOADED (welcome screen, nothing auto-opened, no project listed until one is opened; a plain reload also lands clean). The session still saves; when this is on, the welcome card offers the one-click "Reopen last session (N tabs)" button — it loads the project and restores tabs + active file + caret + split panes. |
+| `showWordCountInFooter`       | Word count in the footer                          | `true`  | Words · characters · reading time next to Ln/Col.                                                                                                                                                                                                                                                                                                         |
 
 ### 32 quick-action switches (map `topRightQuickActions`)
 

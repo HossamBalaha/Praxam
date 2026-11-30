@@ -362,7 +362,6 @@ function splitSqlStatements(src: string): string[] {
 export function reindentSql(text: string, options: MiscFormatOptions = {}): string {
     const width = Math.max(1, Math.min(8, options.indentWidth ?? DEFAULT_WIDTH));
     const finalNewline = options.finalNewline ?? true;
-    const hadFinalSemi = /;[\s]*$/.test(text.trim());
     const statements = splitSqlStatements(text.replace(/\r\n?/g, "\n"));
 
     const renderedStatements: string[] = [];

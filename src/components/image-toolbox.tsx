@@ -1132,7 +1132,6 @@ the empty option to hide the second image. */}
                             )}
                             title={g.fileName}
                         >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                                 src={g.src}
                                 alt={g.fileName}

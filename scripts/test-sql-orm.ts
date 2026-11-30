@@ -27,6 +27,8 @@ CREATE TABLE reviews (book_id INTEGER REFERENCES books(id), stars SMALLINT CHECK
 
 const schema = parseSqlSchema(ddl.replace("CREATE TABLE orders (", "CREATE TABLE orders_2 (").replace(/order_at DATETIME,/, ""));
 console.log("=== orders schema (fixed ddl) ===");
+console.log(relationsReportFromSchema(schema.tables));
+console.log(sqlalchemyModelsFromSchema(schema.tables));
 const fixed = `
 CREATE TABLE users (id INTEGER PRIMARY KEY, name VARCHAR(80) NOT NULL, email VARCHAR(120), created_at DATETIME);
 CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), total NUMERIC(10,2), note TEXT, placed TIMESTAMP);

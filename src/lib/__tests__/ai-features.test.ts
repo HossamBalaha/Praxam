@@ -12,6 +12,7 @@
  * guidance error" contract plus the OpenAI-compatible body.
  */
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     buildCompletionMessages,
     buildCompletionUserMessage,
@@ -145,11 +146,11 @@ describe("createChatCompletion sampling forwarding", () => {
         fetchMock.mockResolvedValue(
             new Response(JSON.stringify({ok: true}), {status: 200})
         );
-        vi.stubGlobal("fetch", fetchMock);
+        stubGlobal("fetch", fetchMock);
     });
 
     afterEach(() => {
-        vi.unstubAllGlobals();
+        unstubAllGlobals();
     });
 
     it("includes temperature / max_tokens / top_p in the endpoint body", async () => {

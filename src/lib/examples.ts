@@ -458,9 +458,19 @@ export function exampleMenuNodes(group: ExampleGroup): ExampleMenuNode[] {
  * language-level groups in the main list. Each keeps
  * its subcategory nesting; being single-category groups they list
  * their subcategories one level shallower (the flattening). */
+/** Module-level cache for the built group tree — exampleGroups() is PURE
+ *  over static example data, but it used to re-run the full categorize()
+ *  pass (every example, every language) on EVERY call. The explorer's
+ *  folder right-click menu calls it once per FOLDER + SUBFOLDER row on
+ *  every tree render, which re-categorized hundreds of examples dozens
+ *  of times per scroll-triggered re-render — a measurable chunk of the
+ *  explorer's scroll lag. Built once, cached forever. */
+let cachedExampleGroups: ExampleGroup[] | null = null;
+
 export function exampleGroups(): ExampleGroup[] {
+    if (cachedExampleGroups) return cachedExampleGroups;
     const OTHER_ALL = [...OTHER_EXAMPLES, ...OTHER_PROJECT_EXAMPLES, ...OTHER_2_EXAMPLES];
-    return [
+    cachedExampleGroups = [
         {label: "Python", categories: categorize(PY_EXAMPLES)},
         {label: "Markdown", categories: categorize([...MD_EXAMPLES, ...MD_2_EXAMPLES])},
         {label: "Text", categories: categorize([...TXT_EXAMPLES, ...TXT_2_EXAMPLES])},
@@ -500,4 +510,5 @@ export function exampleGroups(): ExampleGroup[] {
         {label: "PowerShell", categories: categorize(POWERSHELL_EXAMPLES)},
         {label: "Batch", categories: categorize(BATCH_EXAMPLES)},
     ];
+    return cachedExampleGroups;
 }

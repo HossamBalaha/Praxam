@@ -132,7 +132,6 @@ export function extractFunction(
     ].join("\n");
 
     const call = `${indent}${name}()`;
-    const before = source.slice(0, selection.start);
     const after = source.slice(selection.end);
 
     // The def is inserted at the START of the selection's first line,
@@ -180,7 +179,6 @@ export function extractVariable(
     const lineEnd = lineEndIdx === -1 ? source.length : lineEndIdx;
     const line = source.slice(lineStart, lineEnd);
     const indent = leadingWhitespace(line);
-    const unit = indent.includes("\t") ? "\t" : "    ";
 
     const before = source.slice(0, selection.start);
     const after = source.slice(selection.end);

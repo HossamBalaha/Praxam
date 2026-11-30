@@ -151,7 +151,7 @@ function parseTarVerboseLine(line: string): { name: string; size: number; isDir:
     if (!/^\d+$/.test(sizeTok)) return null;
     // The name starts after the date+time run: ISO date → 1 time token;
     // month form ("Nov 17 18:03") → day + time tokens.
-    let ni = MONTH.test(toks[di].t) ? di + 3 : di + 2;
+    const ni = MONTH.test(toks[di].t) ? di + 3 : di + 2;
     if (ni >= toks.length) return null;
     const name = line.slice(toks[ni].start).trim();
     if (!name) return null;
