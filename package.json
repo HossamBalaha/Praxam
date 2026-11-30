@@ -32,6 +32,8 @@
   "build": {
     "appId": "com.praxis.desktop",
     "productName": "Praxis",
+    "asar": true,
+    "asarUnpack": ".next/standalone/**/*",
     "directories": {
       "output": "dist-desktop"
     },
@@ -58,11 +60,15 @@
     "nsis": {
       "artifactName": "${productName}-${version}-win-${arch}-Setup.${ext}",
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "shortcutName": "Praxis",
+      "differentialPackage": false,
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
     },
     "linux": {
@@ -115,10 +121,10 @@
     },
     "files": [
       "electron-main.js",
-      ".next/standalone/**/*"
+      ".next/standalone/**/*",
+      "public/**/*"
     ],
-    "npmRebuild": false,
-    "asar": true
+    "npmRebuild": false
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.14",

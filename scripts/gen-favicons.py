@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Generate favicon PNGs, web favicon.ico, and desktop icon.ico from logo.svg using cairosvg + Pillow.
+"""Generate favicon PNGs, web favicon.ico, desktop icon.ico, and a
+transparent splash logo from logo.svg using cairosvg + Pillow.
 
 Usage:
     python3 scripts/gen-favicons.py
 
 Resolves `public/` relative to this script's location, so it runs
 from any clone / checkout / sandbox.
+
+The OS/desktop icons (android-chrome-*, icon.ico, mstile-*) are kept
+OPAQUE on purpose — Windows/macOS require solid-square app icons. The
+splash screen instead uses `splash-logo.png`, a transparent-background
+variant generated here so the logo "floats" with no gray box or black
+letterbox gutters.
 """
 import cairosvg
 import io
@@ -20,6 +27,30 @@ SVG = os.path.join(PUBLIC, "logo.svg")
 if not os.path.isfile(SVG):
   raise SystemExit(f"logo.svg not found at {SVG}")
 
+
+def make_background_transparent(img, tolerance=40):
+  """Strip a uniform opaque background to alpha, sampled from the corner.
+
+  If the corner pixel is already transparent (the SVG has no background
+  rect), the image is returned untouched. Otherwise every pixel within
+  `tolerance` of the corner color is made fully transparent, leaving the
+  logo glyph floating on alpha.
+  """
+  img = img.convert("RGBA")
+  px = img.load()
+  width, height = img.size
+  bg = px[0, 0]
+  # Already transparent at the corner -> nothing to strip.
+  if bg[3] != 255:
+    return img
+  for y in range(height):
+    for x in range(width):
+      r, g, b, a = px[x, y]
+      if abs(r - bg[0]) <= tolerance and abs(g - bg[1]) <= tolerance and abs(b - bg[2]) <= tolerance:
+        px[x, y] = (r, g, b, 0)
+  return img
+
+
 SIZES = {
   "favicon-16x16.png"         : 16,
   "favicon-32x32.png"         : 32,
@@ -30,9 +61,15 @@ SIZES = {
   "mstile-150x150.png"        : 150,
 }
 
+# Capture the 512px RGBA render so the transparent splash reuses it.
+logo_512_rgba = None
+
 for name, size in SIZES.items():
   png_bytes = cairosvg.svg2png(url=SVG, output_width=size, output_height=size)
   img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+  # Keep a copy of the largest render for the transparent splash variant.
+  if size == 512:
+    logo_512_rgba = img
   img.save(os.path.join(PUBLIC, name))
   print(f"  {name} ({size}x{size})")
 
@@ -63,5 +100,12 @@ desktop_ico_images[0].save(
   append_images=desktop_ico_images[1:],
 )
 print("  icon.ico (desktop multi-size: 16/32/48/64/128/256)")
+
+# splash-logo.png — transparent-background variant for the Electron splash.
+# The OS icons above stay opaque; only this file is alpha-stripped.
+if logo_512_rgba is not None:
+  splash_img = make_background_transparent(logo_512_rgba)
+  splash_img.save(os.path.join(PUBLIC, "splash-logo.png"))
+  print("  splash-logo.png (512x512, transparent background)")
 
 print("Done.")
