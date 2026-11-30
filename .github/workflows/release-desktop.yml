@@ -53,6 +53,14 @@ jobs:
           bun run build
           bun scripts/dereference-standalone.js
 
+      # Increase file descriptor limit for macOS to prevent EMFILE errors during signing
+      - name: Increase file descriptor limit (macOS)
+        if: matrix.platform == 'mac'
+        run: |
+          echo "Current ulimit: $(ulimit -n)"
+          ulimit -n 65536
+          echo "New ulimit: $(ulimit -n)"
+
       - name: Package portable & installable desktop apps
         run: bunx electron-builder --${{ matrix.platform }} --publish never
 
