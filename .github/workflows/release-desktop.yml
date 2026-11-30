@@ -53,7 +53,7 @@ jobs:
           bun run build
           bun scripts/dereference-standalone.js
 
-      - name: PackageDesktopApps
+      - name: Package Desktop App (ElectronBuilder)
         shell: bash # Explicitly use Bash to ensure cross-platform compatibility for ulimit and if-statements
         run: |
           # Check if the current platform is MacOs to adjust file limits.
