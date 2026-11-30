@@ -118,7 +118,7 @@
       ".next/standalone/**/*"
     ],
     "npmRebuild": false,
-    "asar": false
+    "asar": true
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.14",
