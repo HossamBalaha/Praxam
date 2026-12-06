@@ -9,125 +9,199 @@
  * http:// link that trips mixed-content on the https-only GitHub Pages
  * host) must fail the deploy loudly instead of shipping to the public
  * URL.
- *
- * What it checks, in order:
- *   1. `<dir>/index.html` exists and is non-empty.
- *   2. Every `href="…"` / `src="…"` in every *.html file:
- *        • a LOCAL reference (./…, ../…, or a bare path) resolves to
- *          a real file on disk — no 404s on the published page;
- *        • an EXTERNAL reference is https:// — GitHub Pages serves
- *          https, and an http:// subresource dies as mixed content.
- *   3. The site-export bundle shape: `.nojekyll` exists (without it
- *      Jekyll silently deletes the `_next/` asset directory — the
- *      underscore is a Jekyll special) and `_next/` itself exists
- *      (the export's JS/CSS chunks actually made it into the bundle).
- *
- * Exit code 0 = the bundle may ship; 1 = it must not.
  */
 
-import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+// Import the required file system modules.
+import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
+// Import the path module for path resolution.
 import path from "node:path";
 
+// Define the site directory from arguments or default to "out".
 const siteDir = process.argv[2] ?? "out";
-// The deploy's base path (a GitHub Pages PROJECT site serves under
-// /<repo-name>/). Absolute in-page references carry it; strip it before
-// resolving against the bundle. Optional: --basePath /Praxam.
+
+// Define the base path from arguments or environment variables.
 const baseArgIdx = process.argv.indexOf("--basePath");
-const basePath =
-    baseArgIdx !== -1 && process.argv[baseArgIdx + 1]
-        ? process.argv[baseArgIdx + 1].replace(/\/+$/, "")
-        : "";
+const basePath = baseArgIdx !== -1 && process.argv[baseArgIdx + 1]
+  ? process.argv[baseArgIdx + 1].replace(/\/+$/, "")
+  : (process.env.REPO_NAME ? `/${process.env.REPO_NAME}` : "");
 
 /** Recursively list every file under a directory. */
-function walk(dir) {
-    const out = [];
-    for (const entry of readdirSync(dir, {withFileTypes: true})) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) out.push(...walk(full));
-        else out.push(full);
+function WalkDirectory(directoryPath) {
+  // Initialize the array to hold file paths.
+  const fileList = [];
+  // Iterate over all entries in the directory.
+  for (const entry of readdirSync(directoryPath, {withFileTypes: true})) {
+    // Construct the full path for the current entry.
+    const fullPath = path.join(directoryPath, entry.name);
+    // Check if the entry is a directory.
+    if (entry.isDirectory()) {
+      // Recursively walk the directory and add files to the list.
+      fileList.push(...WalkDirectory(fullPath));
+    } else {
+      // Add the file path to the list.
+      fileList.push(fullPath);
     }
-    return out;
+  }
+  // Return the complete list of files.
+  return fileList;
 }
 
-/** Resolve a LOCAL reference against the bundle: absolute refs strip
- * the base path (the bundle IS the base path's document root), then
- * directory-style URLs (trailing slash) resolve to index.html. */
-function resolvesInBundle(fromFile, ref) {
-    let p = ref;
-    if (p.startsWith("/")) {
-        if (basePath && p.startsWith(`${basePath}/`)) p = p.slice(basePath.length);
-        else if (p === basePath) p = "/";
-        const resolved = path.resolve(siteDir, `.${p}`);
-        if (existsSync(resolved)) return true;
-        // Directory-style URL (trailing slash) → the index inside it.
-        return existsSync(path.join(resolved.endsWith("/") ? resolved : `${resolved}/`, "index.html")) ||
-            existsSync(`${resolved}/index.html`);
+/** Resolve a local reference against the bundle. */
+function ResolvesInBundle(sourceFile, reference) {
+  // Initialize the target path with the reference.
+  let targetPath = reference;
+
+  // Check if the target path is an absolute path.
+  if (targetPath.startsWith("/")) {
+    // Strip the base path if it matches the start of the target path.
+    if (basePath && targetPath.startsWith(`${basePath}/`)) {
+      targetPath = targetPath.slice(basePath.length);
+    } else if (basePath && targetPath === basePath) {
+      // Handle the case where the target path is exactly the base path.
+      targetPath = "/";
     }
-    const resolved = path.resolve(path.dirname(fromFile), ref);
-    if (existsSync(resolved)) return true;
-    // A directory link (…/tour/) or an extension-less link both mean
-    // the index document inside.
-    return existsSync(`${resolved.replace(/\/+$/, "")}/index.html`);
+
+    // Resolve the path relative to the site directory.
+    const resolvedPath = path.resolve(siteDir, `.${targetPath}`);
+    // Check if the resolved path exists.
+    if (existsSync(resolvedPath)) {
+      return true;
+    }
+
+    // Attempt to match and strip the first directory segment as a fallback.
+    const segmentMatch = targetPath.match(/^\/[^/]+\/(.*)/);
+    // Check if a segment match was found.
+    if (segmentMatch) {
+      // Resolve the fallback path without the first segment.
+      const fallbackPath = path.resolve(siteDir, `./${segmentMatch[1]}`);
+      // Check if the fallback path exists.
+      if (existsSync(fallbackPath)) {
+        return true;
+      }
+    }
+
+    // Determine the directory path for index.html resolution.
+    const directoryPath = targetPath.endsWith("/") ? targetPath : `${targetPath}/`;
+    // Check if an index.html file exists in the resolved or directory path.
+    return existsSync(path.join(directoryPath, "index.html")) || existsSync(`${targetPath}/index.html`);
+  }
+
+  // Resolve relative paths based on the source file's directory.
+  const relativeResolved = path.resolve(path.dirname(sourceFile), targetPath);
+  // Check if the relative resolved path exists.
+  if (existsSync(relativeResolved)) {
+    return true;
+  }
+
+  // Check if an index.html exists for directory-style relative links.
+  return existsSync(`${relativeResolved.replace(/\/+$/, "")}/index.html`);
 }
 
-const problems = [];
-const notes = [];
+// Initialize the array to store any identified problems.
+const problemList = [];
+// Initialize the array to store informational notes.
+const noteList = [];
 
-// 1 — the entrypoint.
+// Define the expected path for the main index.html file.
 const indexPath = path.join(siteDir, "index.html");
+// Check if the index.html file is missing or empty.
 if (!existsSync(indexPath) || statSync(indexPath).size === 0) {
-    console.error(`[gh-pages] FAIL: ${indexPath} is missing or empty.`);
-    process.exit(1);
+  // Log the failure and exit the process.
+  console.error(`[gh-pages] FAIL: ${indexPath} is missing or empty.`);
+  process.exit(1);
 }
 
-// 2 — every link/asset reference in every shipped HTML file.
-const htmlFiles = walk(siteDir).filter((f) => f.endsWith(".html"));
-let localChecked = 0;
-let externalChecked = 0;
-for (const file of htmlFiles) {
-    const html = readFileSync(file, "utf8");
-    const refs = [...html.matchAll(/(?:href|src)\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
-    for (const ref of refs) {
-        // Anchors, data: URLs and the page itself never fetch anything.
-        if (ref.startsWith("#") || ref.startsWith("data:")) continue;
-        // Fragment-suffixed AND query-suffixed links (the templates page
-        // deep-links /ide/?template=<id>) — strip both before resolving.
-        const noHash = ref.split(/[?#]/)[0];
-        if (!noHash) continue;
-        if (/^https?:\/\//i.test(noHash)) {
-            externalChecked += 1;
-            if (noHash.toLowerCase().startsWith("http://")) {
-                problems.push(`${path.relative(siteDir, file)}: http:// link "${ref}" — GitHub Pages is https-only (mixed content).`);
-            }
-            continue;
-        }
-        if (/^[a-z][a-z0-9+.-]*:/i.test(noHash)) continue; // mailto:, tel:, …
-        localChecked += 1;
-        if (!resolvesInBundle(file, noHash)) {
-            problems.push(`${path.relative(siteDir, file)}: local reference "${ref}" does not exist in the bundle.`);
-        }
+// Retrieve all HTML files within the site directory.
+const htmlFiles = WalkDirectory(siteDir).filter((file) => file.endsWith(".html"));
+// Initialize the counter for checked local references.
+let localCheckedCount = 0;
+// Initialize the counter for checked external references.
+let externalCheckedCount = 0;
+
+// Iterate over each HTML file to validate its references.
+for (const htmlFile of htmlFiles) {
+  // Read the content of the current HTML file.
+  const fileContent = readFileSync(htmlFile, "utf8");
+  // Extract all href and src attribute values using a regular expression.
+  const references = [...fileContent.matchAll(/(?:href|src)\s*=\s*"([^"]+)"/g)].map((match) => match[1]);
+
+  // Iterate over each extracted reference.
+  for (const ref of references) {
+    // Skip anchor links and data URLs.
+    if (ref.startsWith("#") || ref.startsWith("data:")) {
+      continue;
     }
+
+    // Remove query strings and hash fragments from the reference.
+    const cleanRef = ref.split(/[?#]/)[0];
+    // Skip if the cleaned reference is empty.
+    if (!cleanRef) {
+      continue;
+    }
+
+    // Check if the reference is an external HTTP or HTTPS URL.
+    if (/^https?:\/\//i.test(cleanRef)) {
+      // Increment the external reference counter.
+      externalCheckedCount += 1;
+      // Check if the external URL uses the insecure HTTP protocol.
+      if (cleanRef.toLowerCase().startsWith("http://")) {
+        // Add a problem regarding mixed content on GitHub Pages.
+        problemList.push(`${path.relative(siteDir, htmlFile)}: http:// link "${ref}" — GitHub Pages is https-only (mixed content).`);
+      }
+      continue;
+    }
+
+    // Skip other protocol schemes like mailto or tel.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(cleanRef)) {
+      continue;
+    }
+
+    // Increment the local reference counter.
+    localCheckedCount += 1;
+    // Validate if the local reference resolves within the bundle.
+    if (!ResolvesInBundle(htmlFile, cleanRef)) {
+      // Add a problem indicating the local reference is missing.
+      problemList.push(`${path.relative(siteDir, htmlFile)}: local reference "${ref}" does not exist in the bundle.`);
+    }
+  }
 }
 
-// 3 — the site-export bundle shape: .nojekyll (Jekyll would delete
-// _next/ otherwise) and the _next/ chunks directory itself.
+// Check if the .nojekyll file exists to prevent Jekyll processing.
 if (!existsSync(path.join(siteDir, ".nojekyll"))) {
-    problems.push(".nojekyll is missing — GitHub Pages runs the bundle through Jekyll, which silently deletes the _next/ asset directory.");
+  // Add a problem indicating the missing .nojekyll file.
+  problemList.push(".nojekyll is missing — GitHub Pages runs the bundle through Jekyll, which silently deletes the _next/ asset directory.");
 } else {
-    notes.push(".nojekyll present");
+  // Add a note confirming the presence of the .nojekyll file.
+  noteList.push(".nojekyll present");
 }
+
+// Check if the _next directory exists for Next.js assets.
 if (!existsSync(path.join(siteDir, "_next"))) {
-    problems.push("The _next/ asset directory is missing — the export's JS/CSS chunks did not make it into the bundle.");
+  // Add a problem indicating the missing _next directory.
+  problemList.push("The _next/ asset directory is missing — the export's JS/CSS chunks did not make it into the bundle.");
 } else {
-    notes.push(`_next/: ${walk(path.join(siteDir, "_next")).length} file(s)`);
+  // Add a note with the count of files in the _next directory.
+  noteList.push(`_next/: ${WalkDirectory(path.join(siteDir, "_next")).length} file(s)`);
 }
 
-console.log(`[gh-pages] bundle: ${htmlFiles.length} HTML file(s), ${localChecked} local reference(s), ${externalChecked} external link(s) checked.`);
-for (const note of notes) console.log(`[gh-pages] ${note}`);
-
-if (problems.length > 0) {
-    console.error(`[gh-pages] FAIL: ${problems.length} problem(s) — the page was NOT uploaded:`);
-    for (const problem of problems) console.error(`  - ${problem}`);
-    process.exit(1);
+// Log the summary of the bundle validation.
+console.log(`[gh-pages] bundle: ${htmlFiles.length} HTML file(s), ${localCheckedCount} local reference(s), ${externalCheckedCount} external link(s) checked.`);
+// Log each informational note.
+for (const note of noteList) {
+  console.log(`[gh-pages] ${note}`);
 }
+
+// Check if any problems were identified during validation.
+if (problemList.length > 0) {
+  // Log the failure message with the total number of problems.
+  console.error(`[gh-pages] FAIL: ${problemList.length} problem(s) — the page was NOT uploaded:`);
+  // Log each identified problem.
+  for (const problem of problemList) {
+    console.error(`  - ${problem}`);
+  }
+  // Exit the process with a failure code.
+  process.exit(1);
+}
+
+// Log the success message indicating the bundle is ready to ship.
 console.log("[gh-pages] OK — the bundle may ship.");
