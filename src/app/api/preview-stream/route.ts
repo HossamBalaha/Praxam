@@ -58,7 +58,7 @@ async function computeFolderDigest(folderDir: string): Promise<string> {
             return; // vanished mid-walk — the next tick re-hashes reality
         }
         for (const entry of entries) {
-            // Dot-entries (.praxis settings churn) and dependency trees only
+            // Dot-entries (.praxam settings churn) and dependency trees only
             // add stat noise — the preview never renders them.
             if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
             const entryPath = path.join(dir, entry.name);

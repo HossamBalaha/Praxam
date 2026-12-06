@@ -5,7 +5,7 @@
  *
  * Lists the browser-side schedules (see lib/scheduler.ts), lets the
  * user schedule the current script at a fixed interval, toggle/pause,
- * fire immediately, or delete. A note makes the "only while a Praxis
+ * fire immediately, or delete. A note makes the "only while a Praxam
  * tab is open" scope explicit.
  *
  *:
@@ -19,7 +19,7 @@
  *    ("how many times") and a READY PATTERN — a regex the previous
  *    run's output must match before the schedule fires again.
  *    Existing rows show them as badges and can be edited in place.
- *  • ROUND 2: fire only on chosen WEEKDAYS (the Days chip row),
+ *  • fire only on chosen WEEKDAYS (the Days chip row),
  *    a per-schedule RECENT-RUNS popover (outcome + duration, stamped
  *    from the run history), DUPLICATE, export/import the whole set
  *    as JSON, a filter box for long lists, bulk pause/resume, and
@@ -117,7 +117,7 @@ export function SchedulerDialog({
     const [windowEnd, setWindowEnd] = React.useState("");
     const [maxRuns, setMaxRuns] = React.useState("");
     const [readyPattern, setReadyPattern] = React.useState("");
-    // Round 2: the weekday set for the add row, the list filter, and the
+    // The weekday set for the add row, the list filter, and the
     // import feedback note.
     const [activeDays, setActiveDays] = React.useState<Set<number>>(new Set());
     const [filterText, setFilterText] = React.useState("");
@@ -241,12 +241,12 @@ export function SchedulerDialog({
                     </DialogTitle>
                     <DialogDescription>
                         Re-run scripts automatically on a fixed interval — with a daily window, a run cap and
-                        ready patterns. Schedules fire only while a Praxis tab is open — think of it as a
+                        ready patterns. Schedules fire only while a Praxam tab is open — think of it as a
                         convenient auto-refresh, not a system cron.
                     </DialogDescription>
                 </DialogHeader>
 
-                {/* Round 2 toolbar: export / import schedules as JSON. */}
+                {/* Toolbar: export / import schedules as JSON. */}
                 <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                         size="sm"
@@ -256,7 +256,7 @@ export function SchedulerDialog({
                         onClick={() => {
                             downloadTextFile(
                                 JSON.stringify(schedules, null, 2),
-                                `praxis-schedules-${new Date().toISOString().slice(0, 10)}.json`,
+                                `praxam-schedules-${new Date().toISOString().slice(0, 10)}.json`,
                                 "application/json"
                             );
                         }}
@@ -454,7 +454,7 @@ export function SchedulerDialog({
                                     </span>
                                 )}
                             </div>
-                            {/* Round 2: fire only on chosen weekdays. */}
+                            {/* Fire only on chosen weekdays. */}
                             <DaysPicker value={activeDays} onChange={setActiveDays}/>
                         </div>
                     )}
@@ -468,7 +468,7 @@ export function SchedulerDialog({
                     </p>
                 ) : (
                     <React.Fragment>
-                        {/* Round 2: filter + bulk pause/resume. */}
+                        {/* Filter + bulk pause/resume. */}
                         <div className="flex flex-wrap items-center gap-2 pb-1">
                             {schedules.length > 6 && (
                                 <Input
@@ -563,7 +563,7 @@ export function SchedulerDialog({
                                         >
                                             <Play className="size-3"/>
                                         </Button>
-                                        {/* Round 2: recent outcomes popover. */}
+                                        {/* Recent outcomes popover. */}
                                         {s.history && s.history.length > 0 && (
                                             <Popover>
                                                 <PopoverTrigger asChild>
@@ -608,7 +608,7 @@ export function SchedulerDialog({
                                                 </PopoverContent>
                                             </Popover>
                                         )}
-                                        {/* Round 2: duplicate (counters reset). */}
+                                        {/* Duplicate (counters reset). */}
                                         <Button
                                             size="sm"
                                             variant="ghost"

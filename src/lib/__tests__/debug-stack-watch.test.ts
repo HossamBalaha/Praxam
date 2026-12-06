@@ -144,15 +144,15 @@ describe("sanitizeWatchExpressions", () => {
 describe("canonifyPdbPath", () => {
     it("restores the true on-disk casing of a Windows-mangled pdb path", () => {
         // bdb's canonic() lowercases on Windows: pdb prints
-        // `d:\praxis\...\smokestack.py` even when the file is SmokeStack.py.
+        // `d:\praxam\...\smokestack.py` even when the file is SmokeStack.py.
         const real = canonifyPdbPath(
-            "d:\\praxis\\python_scripts\\debugger smoke test\\smokestack.py",
+            "d:\\praxam\\python_scripts\\debugger smoke test\\smokestack.py",
             () =>
-                "D:\\Praxis\\python_scripts\\Debugger Smoke Test\\SmokeStack.py",
+                "D:\\Praxam\\python_scripts\\Debugger Smoke Test\\SmokeStack.py",
             "win32"
         );
         expect(real).toBe(
-            "D:\\Praxis\\python_scripts\\Debugger Smoke Test\\SmokeStack.py"
+            "D:\\Praxam\\python_scripts\\Debugger Smoke Test\\SmokeStack.py"
         );
     });
 

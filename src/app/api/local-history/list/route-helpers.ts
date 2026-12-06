@@ -2,10 +2,109 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import {getScriptsRoot} from "@/lib/scripts";
+import {deslugify, getScriptsRoot} from "@/lib/scripts";
+
+/* ────────────────────────────────────────────────────────────────
+   Slug containment validators (audit H1 — path traversal).
+
+   Every local-history route takes the folder / file slugs straight
+   from the client and joins them into filesystem paths (the snapshot
+   dirs below are built from the RAW slugs, and the diff route joins
+   the DESLUGIFIED names under the scripts root). slugify is lossless
+   base64url, so a slug can encode ANY string — "..", "../..",
+   absolute paths, Windows drive forms, NUL bytes. These validators
+   pin exactly the two shapes the tree produces:
+     - folder slugs: slugify of ONE folder name — the synthetic
+       project-root entry uses the "." sentinel (see FolderInfo.isRoot
+       in lib/scripts.ts), which path.join resolves to the root itself;
+     - file slugs: slugify of a RELATIVE path inside the folder, which
+       may contain "/" separators (nested files) but must never be
+       absolute or contain ".." / backslash traversal.
+   ──────────────────────────────────────────────────────────────── */
+
+/** Windows drive-letter prefix ("C:…") — an absolute form on Windows. */
+const DRIVE_LETTER_RE = /^[A-Za-z]:/;
+
+/** True when the RAW slug text itself can never come from slugify:
+ *  the base64url alphabet carries no separators, no dots and no NUL
+ *  bytes, so any of those means the value is a raw path fragment
+ *  ("../../etc") and is rejected before it is even decoded. */
+function hasRawSlugHazards(slug: string): boolean {
+    return (
+        slug.length === 0 ||
+        slug.startsWith("/") ||
+        slug.startsWith(".") ||
+        slug.includes("/") ||
+        slug.includes("\\") ||
+        slug.includes("\u0000")
+    );
+}
+
+/**
+ * True when `slug` is a safe FOLDER slug: it deslugifies to exactly
+ * one folder segment — non-empty, no "/" or "\\" separators, no NUL
+ * byte, no "~" home prefix, no absolute form (leading "/" or a
+ * Windows drive letter) and not the ".." parent alias. The tree's
+ * documented "." project-root sentinel is the one allowed dot form —
+ * path.join(scriptsRoot, ".") resolves to the root itself, so it can
+ * never traverse. Raw slug text containing "/", "\\", NUL or a
+ * leading "." is rejected outright (defense in depth).
+ */
+export function isSafeFolderSlug(slug: string): boolean {
+    // Defense in depth: no slugify output ever carries separators, NUL
+    // bytes or a leading dot — such raw text is a path fragment.
+    if (hasRawSlugHazards(slug)) {
+        return false;
+    }
+    const decoded = deslugify(slug);
+    // One safe segment: non-empty, separator-free, NUL-free, not a
+    // home prefix and not an absolute (POSIX or Windows) form.
+    return (
+        decoded.length > 0 &&
+        !decoded.includes("/") &&
+        !decoded.includes("\\") &&
+        !decoded.includes("\u0000") &&
+        !decoded.startsWith("~") &&
+        !decoded.startsWith("/") &&
+        !DRIVE_LETTER_RE.test(decoded) &&
+        decoded !== ".."
+    );
+}
+
+/**
+ * True when `slug` is a safe FILE slug: the deslugified value may
+ * contain "/" separators (nested files ride slugify of their relative
+ * path), but it must stay a RELATIVE path inside its folder — no NUL
+ * byte, no "\\", not absolute (no leading "/", no drive-letter
+ * "C:…" form), and every "/"-separated segment a real name (non-
+ * empty, neither "." nor ".."). Raw slug text containing "\\", "/",
+ * NUL or a leading "." is rejected outright (defense in depth).
+ */
+export function isSafeFileSlug(slug: string): boolean {
+    // Defense in depth: base64url never contains separators, NUL bytes
+    // or a leading dot — such raw text is a path fragment, not a slug.
+    if (hasRawSlugHazards(slug)) {
+        return false;
+    }
+    const decoded = deslugify(slug);
+    // Relative-path guard: no NUL, no backslash, no absolute form.
+    if (
+        decoded.length === 0 ||
+        decoded.includes("\u0000") ||
+        decoded.includes("\\") ||
+        decoded.startsWith("/") ||
+        DRIVE_LETTER_RE.test(decoded)
+    ) {
+        return false;
+    }
+    // Every segment must be a real name — no empty, "." or ".." aliases.
+    return decoded.split("/").every((segment) => {
+        return segment.length > 0 && segment !== "." && segment !== "..";
+    });
+}
 
 export function historyRoot(): string {
-    return path.join(os.tmpdir(), "praxis-local-history");
+    return path.join(os.tmpdir(), "praxam-local-history");
 }
 
 /** The ACTIVE PROJECT's history dir — the 12-char-hash dir whose
@@ -25,6 +124,12 @@ export function projectHistoryDir(): string {
 /** Canonical (12-char) project-hash dir — what every route READS and
  *  what file-write now WRITES (via the shared snapshotDir helper). */
 export function snapshotDir(folderSlug: string, fileSlug: string): string {
+    // Containment guard (audit H1): never join a slug that could
+    // traverse outside the history root — callers validate first, but
+    // the builder itself stays unsafe-input-proof.
+    if (!isSafeFolderSlug(folderSlug) || !isSafeFileSlug(fileSlug)) {
+        throw new Error("Unsafe snapshot slug");
+    }
     const projectHash = crypto
         .createHash("sha1")
         .update(getScriptsRoot())
@@ -39,6 +144,11 @@ export function snapshotDir(folderSlug: string, fileSlug: string): string {
  *  the 12-char one everywhere; this returns the legacy 16-char sibling
  *  so existing on-disk snapshots stay readable. */
 export function legacySnapshotDir(folderSlug: string, fileSlug: string): string {
+    // Containment guard (audit H1): same traversal refusal as the
+    // canonical dir — no path may be built from an unsafe slug pair.
+    if (!isSafeFolderSlug(folderSlug) || !isSafeFileSlug(fileSlug)) {
+        throw new Error("Unsafe snapshot slug");
+    }
     const legacyHash = crypto
         .createHash("sha1")
         .update(getScriptsRoot())
@@ -86,7 +196,7 @@ export function validateSnapshotId(id: string): boolean {
    Both editing paths (the non-Python /api/file-write AND Python saves
    through /api/import-py) call this one helper so every edit gets a
    pre-write snapshot (same layout the list / diff / restore routes
-   already read: <tmp>/praxis-local-history/<hash>/<folderSlug>/
+   already read: <tmp>/praxam-local-history/<hash>/<folderSlug>/
    <fileSlug>/<ms>.txt) with the same 50-snapshot prune.
 
    The periodic scheduler (lib/local-history-scheduler.ts) and the

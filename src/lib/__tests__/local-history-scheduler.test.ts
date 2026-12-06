@@ -22,7 +22,7 @@
  *
  * ENV: SCRIPTS_ROOT is pinned to a temp dir (read at CALL time by
  * scripts.ts, so a static import is safe); snapshots land under
- * tmpdir()/praxis-local-history/<hash of that root> and the whole
+ * tmpdir()/praxam-local-history/<hash of that root> and the whole
  * project dir is removed in afterAll.
  */
 import fs from "node:fs/promises";
@@ -44,7 +44,7 @@ import {projectHistoryDir, snapshotDir, snapshotDirs,} from "@/app/api/local-his
 import type {FileKind} from "@/lib/scripts";
 import {slugify} from "@/lib/scripts";
 
-const TMP_BASE = path.join(os.tmpdir(), `praxis-lhsched-${process.pid}`);
+const TMP_BASE = path.join(os.tmpdir(), `praxam-lhsched-${process.pid}`);
 const SCRIPTS_ROOT = path.join(TMP_BASE, "root");
 // Pin the scripts root for THIS file only. vitest isolates every test
 // file in its own worker, but `bun test` runs the whole suite in ONE
@@ -62,7 +62,7 @@ async function seedProject(): Promise<void> {
     await fs.mkdir(SCRIPTS_ROOT, {recursive: true});
     await fs.mkdir(path.join(SCRIPTS_ROOT, "FolderA", "sub"), {recursive: true});
     await fs.mkdir(path.join(SCRIPTS_ROOT, "__pycache__"), {recursive: true});
-    await fs.mkdir(path.join(SCRIPTS_ROOT, ".praxis"), {recursive: true});
+    await fs.mkdir(path.join(SCRIPTS_ROOT, ".praxam"), {recursive: true});
     await fs.writeFile(
         path.join(SCRIPTS_ROOT, "rootfile.py"),
         'print("root")\n',
@@ -82,7 +82,7 @@ async function seedProject(): Promise<void> {
     await fs.writeFile(path.join(SCRIPTS_ROOT, "logo.png"), Buffer.from([0x89, 0x50]));
     // Hidden dir + hidden file — skipped like the explorer skips them.
     await fs.writeFile(
-        path.join(SCRIPTS_ROOT, ".praxis", "settings.json"),
+        path.join(SCRIPTS_ROOT, ".praxam", "settings.json"),
         "{}\n",
         "utf-8"
     );
@@ -208,7 +208,7 @@ describe("runPeriodicSnapshotPass (real fs, pinned scripts root)", () => {
     it("first pass snapshots every eligible text file with the periodic label", async () => {
         const result = await runPeriodicSnapshotPass();
         // rootfile.py + FolderA/helper.py + FolderA/sub/notes.md are the
-        // eligible files (logo.png binary-skipped; .praxis + __pycache__
+        // eligible files (logo.png binary-skipped; .praxam + __pycache__
         // never walked).
         expect(result.written).toBe(3);
 

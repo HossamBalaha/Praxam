@@ -129,13 +129,13 @@ describe("formatPdfInfo", () => {
             pageCount: 9,
             pageSizes: Array.from({length: 9}, () => ({width: 612, height: 792})),
             title: "Quarterly Report",
-            author: "Praxis",
+            author: "Praxam",
         });
         expect(t).toContain("report.pdf");
         expect(t).toContain("Pages            9");
         expect(t).toContain("612 × 792 pt (9 pages)");
         expect(t).toContain("Quarterly Report");
-        expect(t).toContain("Praxis");
+        expect(t).toContain("Praxam");
     });
     it("skips absent metadata instead of printing blanks", () => {
         const t = formatPdfInfo({fileName: "x.pdf", bytes: 10, pageCount: 1, pageSizes: [{width: 612, height: 792}]});

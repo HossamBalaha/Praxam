@@ -16,7 +16,7 @@ import {listFolders, restoreActiveProjectRoot} from "@/lib/scripts";
  */
 export async function GET(request: Request) {
     await restoreActiveProjectRoot();
-    // ?hidden=1 surfaces dot-directories (.praxis!) and dot-files —
+    // ?hidden=1 surfaces dot-directories (.praxam!) and dot-files —
     // the explorer's show-hidden toggle.
     const url = new URL(request.url);
     const includeHidden = url.searchParams.get("hidden") === "1";

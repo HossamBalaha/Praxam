@@ -74,11 +74,11 @@ function stashRelTime(unixSec: number): string {
  *     working tree so the host is notified (the footer's branch
  *     picker wires onWorktreeChanged to the page's branch-change
  *     refresh: git status + the file tree), and every mutation
- *     broadcasts praxis:git-refresh so the other git surfaces reload.
+ *     broadcasts praxam:git-refresh so the other git surfaces reload.
  *
  * Mounted by the footer's branch picker (it outlives the diff panel's
  * tab, which disappears once a push leaves the tree clean) and opened
- * from there or via the praxis:git-stash-open event.
+ * from there or via the praxam:git-stash-open event.
  */
 export function GitStashDialog({
                                    open,
@@ -182,13 +182,13 @@ function StashManager({
         void loadList();
     }, [loadList]);
 
-    // Other git surfaces broadcast praxis:git-refresh after every
+    // Other git surfaces broadcast praxam:git-refresh after every
     // mutation (branch deletes, the diff panel's sync commands) — reload
     // the list while this dialog is open so it never goes stale.
     React.useEffect(() => {
         const onRefresh = () => void loadList();
-        window.addEventListener("praxis:git-refresh", onRefresh);
-        return () => window.removeEventListener("praxis:git-refresh", onRefresh);
+        window.addEventListener("praxam:git-refresh", onRefresh);
+        return () => window.removeEventListener("praxam:git-refresh", onRefresh);
     }, [loadList]);
 
     /* ── preview loader ──────────────────────────────────
@@ -238,7 +238,7 @@ function StashManager({
 
     /* ── generic mutation runner ────────────────────────
      * POST /api/git-command, toast the result, reload the list, and
-     * broadcast praxis:git-refresh so the branch picker / log dialog /
+     * broadcast praxam:git-refresh so the branch picker / log dialog /
      * diff panel reload too. `clearSelection` covers the index-shifting
      * commands (push/pop/drop) where the old stash@{N} now names a
      * DIFFERENT stash — safest to drop the preview than guess the shift;
@@ -273,7 +273,7 @@ function StashManager({
                 });
                 if (opts.clearSelection) setSelected(null);
                 await loadList();
-                window.dispatchEvent(new Event("praxis:git-refresh"));
+                window.dispatchEvent(new Event("praxam:git-refresh"));
                 if (opts.worktree) onWorktreeChanged?.();
             } catch (err) {
                 toast({title, description: (err as Error).message, variant: "destructive"});

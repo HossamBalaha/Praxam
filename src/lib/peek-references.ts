@@ -16,7 +16,7 @@
  * - OPEN_REFERENCE_EVENT + dispatchOpenReference — the cross-file jump
  *   hand-off (see the wiring note below).
  *
- * ── Cross-file jumps: the praxis:open-reference event ──────────────
+ * ── Cross-file jumps: the praxam:open-reference event ──────────────
  *
  * In-file reference clicks are resolved INSIDE CodeViewer (it owns
  * jumpToLine). A click on a reference in ANOTHER file needs the page's
@@ -25,7 +25,7 @@
  * mirrors the existing `onOpenLocalHistory` pattern (see the wiring
  * instructions in the task report):
  *
- *   window.addEventListener("praxis:open-reference", (e) => {
+ *   window.addEventListener("praxam:open-reference", (e) => {
  *     const d = (e as CustomEvent).detail;
  *     if (!d?.folder || !d?.file) return;
  *     guardedSelectFile(d.folder, d.file, {
@@ -54,7 +54,7 @@ export interface ReferenceHit {
 }
 
 /** The window event a peek row dispatches for a CROSS-file jump. */
-export const OPEN_REFERENCE_EVENT = "praxis:open-reference";
+export const OPEN_REFERENCE_EVENT = "praxam:open-reference";
 
 /** Hard cap on rendered reference rows (the API limit matches). */
 export const REFERENCES_LIMIT = 50;
@@ -144,7 +144,7 @@ export function hitIsCurrentFile(
 }
 
 /**
- * Dispatch the cross-file jump hand-off (`praxis:open-reference`) for a
+ * Dispatch the cross-file jump hand-off (`praxam:open-reference`) for a
  * reference row click that targets ANOTHER file. page.tsx's listener
  * (see the module header) performs the guarded file switch + line jump;
  * without it this is a no-op event and the popup simply stays open.

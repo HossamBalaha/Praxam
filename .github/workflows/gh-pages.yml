@@ -1,0 +1,117 @@
+# Publish the Praxam site to GitHub Pages.
+#
+# WHAT HAPPENS (the whole flow, end to end):
+#
+#   1. TRIGGER — every push to `main` that touches the site (any app
+#      source under src/, the public assets, the site scripts, the
+#      config), or a manual run (Actions → "Publish the site to GitHub
+#      Pages" → Run workflow).
+#   2. BUILD — `scripts/build-site-export.mjs` exports the REAL
+#      Next.js site as static HTML (output: "export" via
+#      PRAXAM_SITE_EXPORT): the same landing page, tour, download hub,
+#      feature and statement pages visitors see at localhost — the
+#      SAME VIEW, not a separate hand-written page. The IDE is carved
+#      out (it needs the local server: every run/format/LSP feature is
+#      a localhost API call), replaced by a static /ide/ page that
+#      points at the released IDE. GitHub Pages serves a project site
+#      under /<repo-name>/, so the build passes that as the Next
+#      basePath and every asset URL follows it.
+#   3. FINISH — the script writes .nojekyll (otherwise Jekyll silently
+#      deletes the _next/ asset directory — the leading underscore) and
+#      regenerates robots.txt + sitemap.xml for the real Pages origin.
+#   4. VALIDATE — `scripts/check-gh-pages.mjs` gates the upload: the
+#      entrypoint exists, every local href/src resolves to a real file
+#      in the bundle, every external link is https:// (GitHub Pages is
+#      https-only), and the bundle shape (.nojekyll + _next/) is
+#      intact. A broken site fails the deploy loudly instead of
+#      shipping to the public URL.
+#   5. PUBLISH — the artifact uploads and deploys through the official
+#      Pages actions; the URL updates in about a minute.
+#
+# ONE-TIME SETUP — Settings → Pages → Build and deployment → Source:
+# "GitHub Actions" (the configure-pages step below tries to set this
+# automatically; restricted organizations may need the one manual flip).
+# No gh-pages branch is ever created.
+
+name: Publish the site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/app/**"
+      - "src/components/**"
+      - "src/lib/**"
+      - "public/**"
+      - "scripts/build-site-export.mjs"
+      - "scripts/check-gh-pages.mjs"
+      - "next.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/gh-pages.yml"
+  workflow_dispatch:
+
+# Pages deployment needs the artifact write + the OIDC identity; the
+# site itself only reads the repository.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer push supersedes the run in flight.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        # enablement tries to flip Settings → Pages → Source to
+        # "GitHub Actions" automatically — restricted organizations may
+        # need to set it once by hand; the step is not fatal on failure.
+        with:
+          enablement: true
+
+      - name: Build the site export (the real site, minus the IDE)
+        env:
+          # A GitHub Pages PROJECT site serves under /<repo-name>/ —
+          # the repo name becomes the Next basePath. The canonical
+          # public origin (lowercased owner subdomain) builds the
+          # sitemap + robots.txt.
+          REPO_NAME: ${{ github.event.repository.name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          owner_lower="${REPO_OWNER,,}"
+          bun scripts/build-site-export.mjs \
+            --basePath "/${REPO_NAME}" \
+            --origin "https://${owner_lower}.github.io/${REPO_NAME}"
+
+      - name: Upload the Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

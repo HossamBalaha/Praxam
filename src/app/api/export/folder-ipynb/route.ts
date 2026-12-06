@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     cells.push({
         cell_type: "markdown",
         source: [
-            `# ${folder.name}${subPath ? "/" + subPath : ""}\n\nExported from Praxis on ${new Date().toISOString()}.`,
+            `# ${folder.name}${subPath ? "/" + subPath : ""}\n\nExported from Praxam on ${new Date().toISOString()}.`,
         ],
         metadata: {},
     });

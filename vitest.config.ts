@@ -1,5 +1,5 @@
 /**
- * Vitest configuration for the Praxis unit-test suite.
+ * Vitest configuration for the Praxam unit-test suite.
  *
  * The modules under test (src/lib/*) are pure logic — string transforms,
  * small parsers, localStorage-backed stores and fs-backed server helpers —

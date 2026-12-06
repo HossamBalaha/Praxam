@@ -2220,7 +2220,7 @@ const UA_PRESETS: ReadonlyArray<readonly [string, string]> = [
     ["firefox-mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:125.0) Gecko/20100101 Firefox/125.0"],
     ["safari-mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"],
     ["edge-win", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0"],
-    ["bot", "Mozilla/5.0 (compatible; praxis-test/1.0; +https://example.com/bot)"],
+    ["bot", "Mozilla/5.0 (compatible; praxam-test/1.0; +https://example.com/bot)"],
 ];
 
 const WORDS_BANK = (

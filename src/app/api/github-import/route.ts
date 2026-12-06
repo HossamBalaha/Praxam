@@ -26,7 +26,7 @@ import {extractAll as extractAllJs, parseZipCentralDirectory} from "@/lib/unzip"
  *
  * The import lands in a new folder under the ACTIVE project root — the
  * same location /api/folder-create uses — with a small
- * `.praxis/source.json` { url, mode, ref, subpath, importedAt } persisted
+ * `.praxam/source.json` { url, mode, ref, subpath, importedAt } persisted
  * inside so the folder can be reloaded from its source later.
  *
  * Caps: 100 MB archive, 5000 files. Network-level failures (DNS,
@@ -36,7 +36,7 @@ import {extractAll as extractAllJs, parseZipCentralDirectory} from "@/lib/unzip"
  * Response: { ok, folder (slug), name, files, url, ref? }.
  *
  * GET /api/github-import?folder=<slug> — reads that folder's
- * .praxis/source.json: { ok, hasSource, source? { url, mode, ref,
+ * .praxam/source.json: { ok, hasSource, source? { url, mode, ref,
  * subpath, importedAt } }.
  */
 
@@ -50,7 +50,7 @@ const ARCHIVE_TIMEOUT_MS = 60_000;
 
 const GH_HEADERS: Record<string, string> = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "praxis-ide-import", // the GitHub API rejects UA-less clients
+    "User-Agent": "praxam-ide-import", // the GitHub API rejects UA-less clients
 };
 
 /* ── URL parsing (client mirror in open-from-url-dialog.tsx) ─────── */
@@ -286,7 +286,7 @@ async function uniqueFolderName(base: string): Promise<string> {
 
 /* ── post-unpack shaping ─────────────────────────────────────────── */
 
-/** Count files (dot-directories skipped; .praxis is written after the
+/** Count files (dot-directories skipped; .praxam is written after the
  *  count anyway). Early-exits past the cap — the caller errors out. */
 async function countFiles(dir: string, depth = 0): Promise<number> {
     if (depth > 8) return 0;
@@ -386,7 +386,7 @@ async function writeSourceJson(
         subpath: string;
     }
 ): Promise<void> {
-    const dir = path.join(folderDir, ".praxis");
+    const dir = path.join(folderDir, ".praxam");
     await fs.mkdir(dir, {recursive: true});
     await fs.writeFile(
         path.join(dir, "source.json"),
@@ -494,7 +494,7 @@ async function importRepo(
     for (const candidate of candidates) {
         try {
             const attempt = await fetch(candidate, {
-                headers: {"User-Agent": "praxis-ide-import"},
+                headers: {"User-Agent": "praxam-ide-import"},
                 signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS),
             });
             if (attempt.ok) {
@@ -768,7 +768,7 @@ export async function GET(request: Request) {
     const srcPath = path.join(
         getScriptsRoot(),
         folderName,
-        ".praxis",
+        ".praxam",
         "source.json"
     );
     try {

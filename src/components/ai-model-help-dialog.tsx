@@ -130,7 +130,7 @@ export function AiModelHelpDialog({
                             Any endpoint speaking <Cmd>/chat/completions</Cmd> works: Z.AI&apos;s HTTP API,
                             OpenRouter, OpenAI, vLLM, llama.cpp… add it the same way and paste the API key
                             (local servers need none). Keys can be stored on the server&apos;s keyring
-                            (~/.praxis/ai-keys.json) instead of the browser.
+                            (~/.praxam/ai-keys.json) instead of the browser.
                         </p>
                     </Step>
                 </div>

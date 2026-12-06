@@ -1058,7 +1058,7 @@ export function MorseTool() {
 }
 
 export function QrTool() {
-    const [text, setText] = React.useState("https://praxis.dev");
+    const [text, setText] = React.useState("https://praxam.dev");
     const [level, setLevel] = React.useState<EccLevel>("M");
     const [margin, setMargin] = React.useState(4);
     const [cell, setCell] = React.useState(4);

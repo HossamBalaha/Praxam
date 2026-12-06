@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     let textPages: string[] = [];
 
     if (hasPdftoppm) {
-        const tmpDir = await fs.mkdtemp("praxis-pdf-");
+        const tmpDir = await fs.mkdtemp("praxam-pdf-");
         try {
             const res = await run(
                 "pdftoppm",

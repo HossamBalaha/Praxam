@@ -11,7 +11,7 @@ let stdDev xs =
     |> Array.average
     |> sqrt
 
-printfn "Praxis F# demo"
+printfn "Praxam F# demo"
 printfn "count: %d" readings.Length
 printfn "mean : %.2f" (mean readings)
 printfn "sdev : %.2f" (stdDev readings)

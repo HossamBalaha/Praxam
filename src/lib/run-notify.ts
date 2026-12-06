@@ -17,7 +17,7 @@
  * case). Volume + on/off: Settings → Python.
  *
  * clicking the notification deep-links to the run —
- * a `praxis:focus-run` CustomEvent carries the run info and page.tsx
+ * a `praxam:focus-run` CustomEvent carries the run info and page.tsx
  * switches to the Output tab + scrolls to that run's entry.
  */
 import {loadSettings} from "@/lib/settings";
@@ -26,7 +26,7 @@ export type RunNotifyMode = "off" | "hidden" | "always";
 
 /** Custom event fired when a completion notification is clicked —
  *  page.tsx listens for it to deep-link to the run's output entry. */
-export const FOCUS_RUN_EVENT = "praxis:focus-run";
+export const FOCUS_RUN_EVENT = "praxam:focus-run";
 
 /** Request Notification permission (call from a click handler). */
 export async function requestRunNotifyPermission(): Promise<NotificationPermission | "unsupported"> {
@@ -77,7 +77,7 @@ export function notifyRunFinished(info: RunNotifyInfo): boolean {
         const n = new Notification(title, {
             body,
             // A subtle tag coalesces bursts (parallel background runs).
-            tag: `praxis-run-${info.fileName}`,
+            tag: `praxam-run-${info.fileName}`,
         });
         // deep-link — focusing the window is not enough;
         // dispatch an event so page.tsx can jump to THIS run's output

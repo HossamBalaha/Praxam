@@ -420,7 +420,7 @@ import logging
 import os
 import tempfile
 
-⟦vr:path⟧ = os.path.join(tempfile.gettempdir(), "praxis_file_handler.log")
+⟦vr:path⟧ = os.path.join(tempfile.gettempdir(), "praxam_file_handler.log")
 if os.path.exists(⟦vr:path⟧):
     os.remove(⟦vr:path⟧)
 
@@ -460,7 +460,7 @@ import logging.handlers
 import os
 import tempfile
 
-⟦vr:prefix⟧ = os.path.join(tempfile.gettempdir(), "praxis_rotating.log")
+⟦vr:prefix⟧ = os.path.join(tempfile.gettempdir(), "praxam_rotating.log")
 for ⟦vr:stale⟧ in glob.glob(⟦vr:prefix⟧ + "*"):
     os.remove(⟦vr:stale⟧)
 

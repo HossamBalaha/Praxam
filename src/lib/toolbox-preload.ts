@@ -8,7 +8,7 @@
  * edit/view UIs: opening an image/video/PDF and picking "Tools ▸ …"
  * now opens the toolbox with THAT file already loaded — no re-drop.
  *
- * Mechanism: page.tsx listens for the `praxis:open-toolbox` window
+ * Mechanism: page.tsx listens for the `praxam:open-toolbox` window
  * event ({ toolId, url, fileName, fileSlug, folderSlug }), opens the
  * DevToolbox dialog and stores the preload. The dialog wraps the
  * active tool in a ToolboxPreloadContext provider; the media suites

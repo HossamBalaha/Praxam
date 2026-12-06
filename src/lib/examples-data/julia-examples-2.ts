@@ -225,7 +225,7 @@ push!(a, 10)
 println(length(a))
 
 # Tuples: heterogeneous, fixed size, destructurable.
-t = ("praxis", 45, 3.5)
+t = ("praxam", 45, 3.5)
 name, round, score = t
 println("$name r$round score $score")
 println(t[1], " ", typeof(t))
@@ -250,7 +250,7 @@ M = [3 "c"; 1 "a"; 2 "b"]
 println(M[sortperm(M[:, 1]), :])
 `),
     ex("julia2-ex-013", "Strings in depth", "Interpolation, repeat, split, strip, search.", "Strings", "strings_deep",
-        `s = "Praxis IDE"
+        `s = "Praxam IDE"
 
 println("len: $(length(s)), chars: $(collect(s)[1:6])")
 println(repeat("=", 10))
@@ -366,7 +366,7 @@ to_json(v::String) = repr(v)
 to_json(v::Number) = string(v)
 
 data = Dict(
-    "app" => "praxis",
+    "app" => "praxam",
     "round" => 45,
     "langs" => ["julia", "powershell", "batch"],
 )
@@ -689,7 +689,7 @@ end
     @test 0.1 + 0.2 ≈ 0.3 atol=1e-12
 end
 
-# Inside Praxis: the runner reports the summary line.
+# Inside Praxam: the runner reports the summary line.
 println("test sets ran to completion")
 `),
     ex("julia2-ex-034", "Package environment awareness", "Pkg status without installing anything.", "Packaging", "pkg_env",
@@ -716,7 +716,7 @@ println("after using: ", Dates.today() isa Date)
     ("add", 2 + 2, 4),
     ("mul", 3 * 5, 15),
     ("float", 0.1 + 0.2, 0.3),
-    ("string", "prax" * "is", "praxis"),
+    ("string", "prax" * "is", "praxam"),
 ]
 
 passed = 0
@@ -832,7 +832,7 @@ function heading(level, text)
 end
 
 function generate(doc)
-    out = "# Praxis Report\\n\\n"
+    out = "# Praxam Report\\n\\n"
     for (name, lines) in doc
         out *= heading(2, name)
         for l in lines

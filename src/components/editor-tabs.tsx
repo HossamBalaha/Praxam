@@ -30,7 +30,7 @@ export interface EditorTab {
     dirty?: boolean;
     /** Whether this tab has a run result (ok/fail). */
     runOk?: boolean | null;
-    /** Round 3 — an UNTITLED in-memory draft (e.g. the API client's
+    /** An UNTITLED in-memory draft (e.g. the API client's
      *  Untitled-1.http). Its slugs are empty strings, its content lives
      *  in a page-level draft map (never on disk), and ⌘S opens a Save-As
      *  dialog instead of writing anywhere. Untitled tabs are excluded
@@ -78,10 +78,10 @@ const PINNED_TABS_KEY = `${STORAGE_PREFIX}-pinned-tabs`;
 /** Custom event dispatched when a split editor
  * (Ctrl+\ or the "Split" button). page.tsx listens and renders the
  * second pane — EditorTabs only fires the event. */
-export const SPLIT_EDITOR_EVENT = "praxis:split-editor";
+export const SPLIT_EDITOR_EVENT = "praxam:split-editor";
 /** split DOWN variant — the second pane stacks below
  *  instead of beside (editor-tabs button + View menu dispatch it). */
-export const SPLIT_EDITOR_DOWN_EVENT = "praxis:split-editor-down";
+export const SPLIT_EDITOR_DOWN_EVENT = "praxam:split-editor-down";
 
 function readStoredTabOrder(): string[] {
     if (typeof window === "undefined") return [];
@@ -200,7 +200,7 @@ export function EditorTabs({
             const t = byId.get(id);
             if (t && selectedIds.has(id)) ordered.push(t);
         }
-        /* Round 3 — untitled in-memory drafts carry no real slugs, so they
+        /* untitled in-memory drafts carry no real slugs, so they
          * can never back a split pane; filter them OUT of the dispatch
          * payload (page.tsx would otherwise silently fall back to another
          * file when ONLY untitled tabs were selected). */
@@ -232,10 +232,10 @@ export function EditorTabs({
     }, [activeTabId]);
 
     // ── Git-diff focus wiring ─────────────────────────────────────────
-    // The GitDiffPanel listens for `praxis:git-diff-active`
+    // The GitDiffPanel listens for `praxam:git-diff-active`
     // ({ folderSlug, fileSlug }) to focus the active file's diff, but
     // nothing ever dispatched it (only the explorer's
-    // `praxis:open-git-diff` fired). Every EditorTab carries its file's
+    // `praxam:open-git-diff` fired). Every EditorTab carries its file's
     // slugs, so the tab bar is the natural focus trigger: when the
     // ACTIVE tab changes, tell the diff panel which file is now in
     // focus. Skipped for non-file tabs (missing slugs) and the initial
@@ -255,7 +255,7 @@ export function EditorTabs({
         if (!tab || !tab.folderSlug || !tab.fileSlug) return; // non-file tab
         const timer = setTimeout(() => {
             window.dispatchEvent(
-                new CustomEvent("praxis:git-diff-active", {
+                new CustomEvent("praxam:git-diff-active", {
                     detail: {folderSlug: tab.folderSlug, fileSlug: tab.fileSlug},
                 })
             );
@@ -669,7 +669,7 @@ touch + keyboard users can reach it. */}
                                             </>
                                         ) : (
                                             <>
-                                                {/* Round 3 — an untitled draft has no disk file to
+                                                {/* an untitled draft has no disk file to
                           mirror into a pane, so the single-tab Split items
                           are hidden for it (the multi-selected branch above
                           already dropped untitled tabs from its payload). */}

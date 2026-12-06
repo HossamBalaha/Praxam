@@ -7,55 +7,55 @@ import {DEFAULT_SETTINGS} from "@/lib/settings";
 
 /**
  * Per-project settings — overrides stored on disk at
- * `<project-root>/.praxis/settings.json` rather than in localStorage.
+ * `<project-root>/.praxam/settings.json` rather than in localStorage.
  *
  * The "project root" is the active custom project directory when one
  * has been set via /api/projects POST, otherwise the app's working
- * directory (process.cwd). The .praxis/ folder is created on demand.
+ * directory (process.cwd). The .praxam/ folder is created on demand.
  *
  * The client merges the project settings over the global (localStorage)
  * settings on load: `{ ...globalSettings, ...projectSettings }`.
  *
- * GET    — reads `.praxis/settings.json`; returns `{ ok, settings }` if
+ * GET    — reads `.praxam/settings.json`; returns `{ ok, settings }` if
  *          present, `{ ok: false }` otherwise.
  * POST   — body `{ settings: {...} }`; writes the file (creates the
- *          .praxis/ directory if needed).
+ *          .praxam/ directory if needed).
  * DELETE — removes the file (no-op if it doesn't exist).
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** The per-project JSON config files that live in `.praxis/` — every
+/** The per-project JSON config files that live in `.praxam/` — every
  *  one is created (with its EMPTY default shape) when the project is
  *  opened and the file is missing, and left COMPLETELY alone when it
- *  already exists ("if the .praxis is found and the configs is
+ *  already exists ("if the .praxam is found and the configs is
  *  inside, no need to create it — just load it from there"):
  *    ▸ settings.json      — the per-project settings overrides;
  *    ▸ notes.json         — the per-script notes map ({});
  *    ▸ appearance.json   — explorer icon/color customization;
  *    ▸ spell-ignore.json — the project spell-check ignore list ([]).
  *  (active-project.json / projects.json are APP-level files in the
- *  DEFAULT root's .praxis — they are not per-project state and are
+ *  DEFAULT root's .praxam — they are not per-project state and are
  *  managed by lib/scripts.ts.) */
-const PRAXIS_PROJECT_CONFIGS: ReadonlyArray<{ name: string; default: string }> = [
+const PRAXAM_PROJECT_CONFIGS: ReadonlyArray<{ name: string; default: string }> = [
     {name: "notes.json", default: "{}\n"},
     {name: "appearance.json", default: '{\n  "folders": {},\n  "files": {}\n}\n'},
     {name: "spell-ignore.json", default: "[]\n"},
 ];
 
-/** Ensure the ACTIVE project's `.praxis/` folder carries every project
+/** Ensure the ACTIVE project's `.praxam/` folder carries every project
  * JSON config: missing files are created with their empty default,
  * existing ones are NEVER overwritten (their contents are the * data). Runs at startup (the first GET /api/project-settings on
  * mount) and on every project switch — when a project is loaded its
- *.praxis folder is completed on the spot; when.praxis already
+ *.praxam folder is completed on the spot; when.praxam already
  * holds the configs this is a no-op read pass. Skipped entirely for
  * deliberately-cleared projects (seed=0) so a "Clear project
  * settings" still leaves no husk behind. */
-async function ensurePraxisConfigs(): Promise<void> {
-    const dir = path.join(getScriptsRoot(), ".praxis");
+async function ensurePraxamConfigs(): Promise<void> {
+    const dir = path.join(getScriptsRoot(), ".praxam");
     try {
         await fs.mkdir(dir, {recursive: true});
-        for (const cfg of PRAXIS_PROJECT_CONFIGS) {
+        for (const cfg of PRAXAM_PROJECT_CONFIGS) {
             const file = path.join(dir, cfg.name);
             try {
                 await fs.access(file);
@@ -76,7 +76,7 @@ async function ensurePraxisConfigs(): Promise<void> {
             }
         }
     } catch {
-        /* the settings read below still works; .praxis stays absent */
+        /* the settings read below still works; .praxam stays absent */
     }
 }
 
@@ -86,20 +86,20 @@ async function ensurePraxisConfigs(): Promise<void> {
  * `getActiveProjectRoot ?? SCRIPTS_ROOT ?? process.cwd` — with
  * the DEFAULT project open that resolved to the APP root
  * (process.cwd, the folder that contains python_scripts/), so
- * `.praxis/settings.json` landed OUTSIDE python_scripts. The root is
+ * `.praxam/settings.json` landed OUTSIDE python_scripts. The root is
  * now `getScriptsRoot` — the ACTIVE project when one is open, else
  * `<cwd>/python_scripts` (or the SCRIPTS_ROOT pin in standalone /
  * Docker) — exactly the folder the explorer shows as the project
  * root, so the settings live where a user (and version control)
  * would look for them. */
 function settingsFilePath(): string {
-    return path.join(getScriptsRoot(), ".praxis", "settings.json");
+    return path.join(getScriptsRoot(), ".praxam", "settings.json");
 }
 
 /** Write the settings file ATOMICALLY (tmp + rename) with a DIRECT
  * writeFile fallback.: on Windows the rename can fail with EBUSY /
  * EPERM while an AV scanner or the search indexer holds the fresh tmp
- * file — the previous code gave up, leaving the.praxis/ directory
+ * file — the previous code gave up, leaving the.praxam/ directory
  * created and EMPTY (mkdir had already landed). The fallback now
  * writes the file in place directly: a crash mid-write is recoverable
  * (the JSON parse on the next GET rejects a torn file and re-seeds),
@@ -147,25 +147,25 @@ export async function GET(request: Request) {
     // create the file" never resurrects a file the user just deleted
     // (the guarantee).
     const wantsSeed = new URL(request.url).searchParams.get("seed") !== "0";
-    // The .praxis folder with its JSON configs is created in the
+    // The .praxam folder with its JSON configs is created in the
     // CURRENT project the moment it is opened (mount / project switch)
     // when missing, and loaded as-is when present — before the settings
-    // read so a brand-new project's .praxis exists from the first GET.
+    // read so a brand-new project's .praxam exists from the first GET.
     if (wantsSeed) {
-        await ensurePraxisConfigs();
+        await ensurePraxamConfigs();
     }
     const file = settingsFilePath();
     try {
         const text = await fs.readFile(file, "utf-8");
         const parsed = JSON.parse(text);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            return NextResponse.json({ok: true, settings: parsed, praxisDir: path.dirname(file)});
+            return NextResponse.json({ok: true, settings: parsed, praxamDir: path.dirname(file)});
         }
         // Unparseable / non-object file — fall through to the seed below.
     } catch {
         // Missing file (or torn write) — fall through to the seed below.
     }
-    // no readable.praxis/settings.json — the
+    // no readable.praxam/settings.json — the
     // SERVER seeds one NOW with the built-in defaults so the file is
     // guaranteed to exist from the very first GET, even when the browser's
     // follow-up POST (the client-side copy of the CURRENT
@@ -180,7 +180,7 @@ export async function GET(request: Request) {
                 ok: true,
                 settings: DEFAULT_SETTINGS,
                 seeded: true,
-                praxisDir: path.dirname(file)
+                praxamDir: path.dirname(file)
             });
         }
     }
@@ -219,13 +219,13 @@ export async function POST(request: Request) {
     const file = settingsFilePath();
     // →46: atomic write with a DIRECT-write fallback (see
     // writeSettingsFile) — "by all means", a settings.json lands in the
-    // project dir instead of an empty .praxis/ folder.
+    // project dir instead of an empty .praxam/ folder.
     const wrote = await writeSettingsFile(file, body.settings);
     if (wrote) {
-        return NextResponse.json({ok: true, praxisDir: path.dirname(file)});
+        return NextResponse.json({ok: true, praxamDir: path.dirname(file)});
     }
     return NextResponse.json(
-        {error: `Failed to write project settings: the .praxis folder is not writable (read-only project? AV lock?) — retry or check the folder permissions.`},
+        {error: `Failed to write project settings: the .praxam folder is not writable (read-only project? AV lock?) — retry or check the folder permissions.`},
         {status: 500}
     );
 }
@@ -239,9 +239,9 @@ export async function DELETE() {
         // settings" either way.
         return NextResponse.json({ok: true});
     }
-    // the file IS gone — prune the.praxis/ folder too when
+    // the file IS gone — prune the.praxam/ folder too when
     // this was its last content (the old code unlinked settings.json and
-    // left an EMPTY .praxis/ directory behind, which reads as "the folder
+    // left an EMPTY .praxam/ directory behind, which reads as "the folder
     // is created but nothing in it"). appearance.json / notes.json /
     // spell-ignore.json keep it alive; an empty folder disappears.
     try {

@@ -116,8 +116,8 @@ type TokenTree = SerializedToken[] | null;
  * edited line "lose its coloring" until typing ceased).
  */
 function buildCollisionPair(): { head: string; tail: string; a: string; b: string } {
-    const head = "/* praxis head region — stays identical across every edit in the middle of the buffer */\n";
-    const tail = "\n/* praxis tail region — stays identical across every edit in the middle of the buffer */";
+    const head = "/* praxam head region — stays identical across every edit in the middle of the buffer */\n";
+    const tail = "\n/* praxam tail region — stays identical across every edit in the middle of the buffer */";
     const middleA = "body { color: red; }";
     const middleB = "body { color: tan; }";
     if (middleA.length !== middleB.length) throw new Error("collision pair must be same-length");
@@ -147,7 +147,7 @@ describe("ContentHash64 — the collision-proof digest", () => {
 
     it("flips for a single-character change at every probed position", () => {
         // A one-character change anywhere must change the digest.
-        const base = "/* praxis */\nbody { color: red; }\ndiv { margin: 0 auto; }\n";
+        const base = "/* praxam */\nbody { color: red; }\ndiv { margin: 0 auto; }\n";
         for (let i = 0; i < base.length; i++) {
             // Build the variant with one character replaced.
             const variant = base.slice(0, i) + "#" + base.slice(i + 1);

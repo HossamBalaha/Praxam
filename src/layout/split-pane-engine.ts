@@ -11,7 +11,7 @@
  * component, so every rule below is unit-testable in isolation
  * (src/layout/__tests__/split-pane-engine.test.ts).
  *
- * THE GUTTER INVARIANT (the Round 3 bug this module exists to protect):
+ * THE GUTTER INVARIANT (the bug this module exists to protect):
  * a group of N panes has EXACTLY N − 1 gutters, one between every
  * ADJACENT pair — gutter g sits between pane g and pane g + 1. The old
  * bug rendered a decorative divider for panes 2..n with no pointer
@@ -54,7 +54,7 @@ export const SPLIT_GROUP_WIDTH_DEFAULT = 50;
  * The complete split layout — one immutable snapshot.
  *
  * Generic over the pane CONTENT (`T`): the engine only ever counts and
- * positions panes; what a pane SHOWS (file targets in Praxis) is the
+ * positions panes; what a pane SHOWS (file targets in Praxam) is the
  * caller's business. `groupWidthPercent` is the main-editor ↔ group
  * divider position, kept here so ALL resize math has one home.
  */
@@ -392,7 +392,7 @@ export function resizeSplitGutter<T>(
  * the cumulative delta onto the latest-applied frame instead
  * re-applied it on top of the previous frame EVERY frame — the shares
  * accelerated and slammed into the floor within one small drag (the
- * Round 3 acceleration bug, now structurally impossible to express).
+ * acceleration bug, now structurally impossible to express).
  */
 export function dragSplitGutterFrom<T>(
     state: SplitLayoutState<T>,

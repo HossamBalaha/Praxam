@@ -1,5 +1,5 @@
 /**
- * final-fixes.test.ts — unit tests for the final round:
+ * final-fixes.test.ts — unit tests for the final-fixes batch:
  *
  *  1. The snippet STARTER PACK (lib/snippet-seed.ts) — the library no
  *     longer opens empty: the seed builds the full starter set, every

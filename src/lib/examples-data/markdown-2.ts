@@ -3902,8 +3902,8 @@ sheet keeps only the ones you type every day.
 
 | Usage | Result |
 | --- | --- |
-| 'praxis'.upper() | 'PRAXIS' |
-| 'Praxis'.lower() | 'praxis' |
+| 'praxam'.upper() | 'PRAXAM' |
+| 'Praxam'.lower() | 'praxam' |
 | '  x  '.strip() | 'x' |
 | '  x  '.lstrip() | 'x  ' |
 | 'a,b'.split(',') | ['a', 'b'] |

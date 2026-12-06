@@ -10,7 +10,9 @@ import {lastJsonLine, runPyOnce} from "@/lib/py-exec";
  *
  * GET  /api/sqlite-query?folder=<slug>&file=<slug>  → schema (tables,
  *      columns, types, row counts + the per-table INDEX list) for the
- *      database file.
+ *      database file, PLUS the engine identity ("sqlite") and its
+ *      detected version (sqlite3.sqlite_version) so the editors can
+ *      offer engine- and version-accurate column-type lists.
  * POST /api/sqlite-query { folder, file, sql, write? }  → run one SQL
  *      statement. Read-only by default: the database opens in SQLite
  *      readonly URI mode so the workbench can never mutate the file
@@ -106,7 +108,15 @@ try:
                 except Exception:
                     pass
                 indexes.append(info)
-        emit({"ok": True, "tables": tables, "indexes": indexes})
+        emit({
+            "ok": True,
+            "tables": tables,
+            "indexes": indexes,
+            # ENGINE IDENTITY — the version drives the editor's type
+            # catalog (STRICT types need 3.37+) and the header badge.
+            "engine": "sqlite",
+            "engineVersion": sqlite3.sqlite_version,
+        })
     else:
         cur.execute(sql)
         if cur.description:
@@ -177,16 +187,27 @@ export async function GET(request: NextRequest) {
     if (!result.ok) {
         return NextResponse.json({error: `Failed to launch Python: ${result.stderr}`}, {status: 500});
     }
-    const json = lastJsonLine<{ ok: boolean; error?: string; tables?: unknown; indexes?: unknown }>(
-        result.stdout
-    );
+    const json = lastJsonLine<{
+        ok: boolean;
+        error?: string;
+        tables?: unknown;
+        indexes?: unknown;
+        engine?: string;
+        engineVersion?: string;
+    }>(result.stdout);
     if (!json) {
         return NextResponse.json({error: result.stderr || "No schema returned."}, {status: 500});
     }
     if (!json.ok) {
         return NextResponse.json({error: json.error ?? "Schema read failed."}, {status: 422});
     }
-    return NextResponse.json(json);
+    // Engine identity + version ride along so the editors' type
+    // dropdowns match what this exact database file accepts.
+    return NextResponse.json({
+        ...json,
+        engine: json.engine ?? "sqlite",
+        engineVersion: json.engineVersion ?? null,
+    });
 }
 
 export async function POST(request: NextRequest) {

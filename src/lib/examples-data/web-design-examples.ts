@@ -2,7 +2,7 @@
  * 50 WEB DESIGN templates (the "web design" half of the
  * user's examples request): semantic HTML pages, modern CSS
  * stylesheets and design-token systems. Created as .html / .css files
- * that open in Praxis' sandboxed live preview (View ▸ Preview).
+ * that open in Praxam' sandboxed live preview (View ▸ Preview).
  *
  * Bodies are literal (no naming tokens) — HTML/CSS have their own
  * naming conventions (classes, custom properties) that should not be

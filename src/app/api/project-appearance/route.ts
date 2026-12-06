@@ -5,7 +5,7 @@ import {getScriptsRoot} from "@/lib/scripts";
 
 /**
  * Per-project EXPLORER APPEARANCE (folder/file icons + colors) —
- * stored on disk at `<project-root>/.praxis/appearance.json` instead
+ * stored on disk at `<project-root>/.praxam/appearance.json` instead
  * of only in localStorage.
  *
  * Why: folder icons and coloring used to live ONLY in the browser's
@@ -23,10 +23,10 @@ import {getScriptsRoot} from "@/lib/scripts";
  *
  * The "project root" resolution mirrors /api/project-settings:
  * the active custom project when one is open, else SCRIPTS_ROOT, else
- * the working directory. The.praxis/ folder is hidden from the
+ * the working directory. The.praxam/ folder is hidden from the
  * explorer (dot-prefixed), so nothing extra shows up in the tree.
  *
- * GET — reads `.praxis/appearance.json`; `{ ok, appearance }` when
+ * GET — reads `.praxam/appearance.json`; `{ ok, appearance }` when
  * present and non-empty, `{ ok: false }` otherwise.
  * POST — body `{ appearance: {...} }`; writes the file.
  * DELETE — removes the file (no-op when missing).
@@ -40,14 +40,14 @@ export const dynamic = "force-dynamic";
  * `getActiveProjectRoot ?? SCRIPTS_ROOT ?? process.cwd` — with
  * the DEFAULT project open that resolved to the APP root
  * (process.cwd, the folder that contains python_scripts/), so
- * `.praxis/appearance.json` landed OUTSIDE python_scripts and the
+ * `.praxam/appearance.json` landed OUTSIDE python_scripts and the
  * user could never find it. The root is now `getScriptsRoot` — the
  * ACTIVE project when one is open, else `<cwd>/python_scripts` (or
  * the SCRIPTS_ROOT pin in standalone/Docker) — i.e. exactly the
  * folder the explorer shows as the project root, which is where a
  * user looks for per-project state. */
 function appearanceFilePath(): string {
-    return path.join(getScriptsRoot(), ".praxis", "appearance.json");
+    return path.join(getScriptsRoot(), ".praxam", "appearance.json");
 }
 
 /** True when the parsed object holds at least one customization —

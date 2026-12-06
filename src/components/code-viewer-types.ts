@@ -60,6 +60,21 @@ export interface CodeViewerProps {
     gitDiffLines?: { added: number[]; removed: number[]; modified: number[] };
     /** Settings → Editor → git blame gutter (author + age per group). */
     showBlameGutter?: boolean;
+    /** Live-collaboration remote cursors — the peers currently in THIS
+     *  file, rendered as colored carets + name flags (the remote-desktop-
+     *  style "see their mouse" view). Undefined/empty = none to draw. */
+    peerCursors?: Array<{
+        id: string;
+        name: string;
+        color: string;
+        line: number;
+        col: number;
+        selection?: { startLine: number; endLine: number };
+    }>;
+    /** Master visibility switch for the remote cursors above. Off keeps
+     *  the session running behind the scenes (presence chips only, no
+     *  in-editor flags) — Settings → Collaboration → Remote cursors. */
+    showPeerCursors?: boolean;
     /** Executed-line coverage from the finished run ("Run with coverage…":
      *  the prelude's sys.settrace hook), already filtered by page.tsx to
      *  THIS file's entry. Mapped to the gutter — a thin emerald marker
@@ -92,7 +107,7 @@ export interface CodeViewerProps {
      *  adopted (the parent won the round); when the parent passes a
      *  stable array, gutter toggles keep updating the internal set —
      *  they notify through onBreakpointsChange AND the
-     *  `praxis:breakpoints-changed` window event (detail: { folderSlug,
+     *  `praxam:breakpoints-changed` window event (detail: { folderSlug,
      *  fileSlug, breakpoints }), which the Diagnostics panel's debug tab
      *  consumes so gutter breakpoints feed debug runs with ZERO page
      *  wiring. Nothing is persisted by the viewer. */
@@ -101,7 +116,7 @@ export interface CodeViewerProps {
     onBreakpointsChange?: (lines: number[]) => void;
     /** The line the active pdb session is stopped at — rendered with a
      *  distinct "breakpoint hit" highlight (both modes). Also arrives
-     *  with zero wiring through the `praxis:debug-stopped-line` event
+     *  with zero wiring through the `praxam:debug-stopped-line` event
      *  the Diagnostics panel emits; this explicit prop wins over the
      *  event when both are provided. */
     debugStoppedLine?: number | null;
@@ -122,7 +137,7 @@ export interface CodeViewerProps {
      *  (Settings → Editor). OFF by default. */
     hoverSymbolTooltips?: boolean;
     /** mypy-revealed types (from /api/typecheck's symbolTypes, relayed
-     *  through praxis:type-symbols by the Diagnostics panel) — the view
+     *  through praxam:type-symbols by the Diagnostics panel) — the view
      *  hover card shows `name: type` on the matching line. Empty/undefined
      *  when the typecheck tool hasn't run. */
     typeSymbols?: Array<{ line: number; name: string; type: string }> | null;
@@ -259,7 +274,7 @@ export interface CodeViewerHandle {
     // ─── debugger gutter breakpoints ────────────────────
     /** The viewer's current breakpoint set (1-indexed, ascending). The
      *  page reads this when launching a debug run — or subscribes to
-     *  onBreakpointsChange / the praxis:breakpoints-changed event. */
+     *  onBreakpointsChange / the praxam:breakpoints-changed event. */
     getBreakpoints: () => number[];
     /** Toggle a breakpoint on a 1-indexed line (the imperative twin of
      *  the gutter click — used for a11y / programmatic control). */

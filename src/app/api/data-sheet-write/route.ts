@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Binary formats: DataFrame write via the fixed Python snippet.
-    const tmpDir = await fs.mkdtemp("praxis-sheet-write-");
+    const tmpDir = await fs.mkdtemp("praxam-sheet-write-");
     const payloadPath = path.join(tmpDir, "payload.json");
     try {
         await fs.writeFile(payloadPath, JSON.stringify({columns, rows}), "utf-8");

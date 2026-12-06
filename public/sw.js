@@ -1,4 +1,4 @@
-/* Praxis service worker — app-shell cache for same-origin static GETs.
+/* Praxam service worker — app-shell cache for same-origin static GETs.
  *
  * A naive cache-first handler would answer EVERY same-origin GET with
  * no TTL — including all /api GETs — so after the first visit the
@@ -12,7 +12,7 @@
  * narrow, deliberate exception (D16, offline file access):
  *
  *   GET /api/code and GET /api/file go NETWORK-FIRST with a
- *   runtime-cache fallback ("praxis-files-v1"). While a connection
+ *   runtime-cache fallback ("praxam-files-v1"). While a connection
  *   exists the live server response is returned untouched (so the
  *   watcher-driven auto-refresh and "saved edits re-read fresh"
  *   behavior are exactly as before); only when the network is
@@ -45,8 +45,13 @@
  * deletes any cache outside this version's expected set so stale
  * entries can never survive a strategy change.
  */
-const CACHE = "praxis-shell";
-const APP_SHELL = ["/", "/manifest.json", "/logo.svg"];
+const CACHE = "praxam-shell";
+/* The app shell: the IDE (the offline PWA experience) + the landing
+ * page + the manifest and the logo. Since v0.3.0 the IDE lives at
+ * /ide/ and the marketing landing page owns / — BOTH are cached so
+ * an offline launch lands on the IDE while an offline "/" visit
+ * still shows something meaningful. */
+const APP_SHELL = ["/ide", "/", "/manifest.json", "/logo.svg"];
 
 /* ── worker freshness ────────────────────────────────────────────────
  * The highlight worker is the ONE same-origin static asset whose NAME
@@ -65,7 +70,7 @@ const APP_SHELL = ["/", "/manifest.json", "/logo.svg"];
 const WORKER_URL_PATH = "/highlight-worker.js";
 
 /* ── D16: runtime cache for recently-opened file content ─────────── */
-const FILES_CACHE = "praxis-files-v1";
+const FILES_CACHE = "praxam-files-v1";
 const FILES_CACHE_MAX_ENTRIES = 120;
 /* Exact path prefixes served by the runtime strategy. Matched on full
  * segments ("/api/file" matches "/api/file" and "/api/file/…", never
@@ -92,7 +97,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         // Keep exactly this version's caches (shell + file runtime
-        // cache); anything else — older "praxis-files-vN" names
+        // cache); anything else — older "praxam-files-vN" names
         // included — is stale and gets deleted.
         keys.filter((k) => k !== CACHE && k !== FILES_CACHE).map((k) => caches.delete(k))
       )
@@ -149,17 +154,25 @@ self.addEventListener("fetch", (event) => {
 
   // Document navigations: network-first, offline falls back to the
   // cached app shell (a legitimate offline fallback for a PWA).
+  // The response is cached under its OWN path (so /ide/ and / each
+  // keep their copy), with the IDE as the offline fallback of last
+  // resort — the PWA's start_url is the IDE, and the landing page is
+  // useless offline anyway.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.status === 200 && response.type === "basic") {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put("/", copy));
+            caches
+              .open(CACHE)
+              .then((cache) => cache.put(new Request(url.pathname), copy));
           }
           return response;
         })
-        .catch(() => caches.match("/"))
+        .catch(() =>
+          caches.match(url.pathname).then((hit) => hit || caches.match("/ide"))
+        )
     );
     return;
   }

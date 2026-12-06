@@ -12,7 +12,7 @@
  *   1. A save that cannot reach the server is handed to
  *      `queueOfflineWrite({ url, method: "POST", body, label, fileKey })`,
  *      which persists the POST into localStorage under
- *      "praxis.offline-writes" (capped: 40 entries, each body < 400 KB).
+ *      "praxam.offline-writes" (capped: 40 entries, each body < 400 KB).
  *   2. When the browser reports it is back online (window "online"),
  *      `flushOfflineWrites()` replays the queue IN ORDER via fetch,
  *      removing each entry as its POST succeeds. Failures are kept
@@ -34,8 +34,8 @@
  *   - All mutations address entries BY ID on the current queue, so a
  *     flush awaiting the network never clobbers writes queued while
  *     it runs.
- *   - A tiny cross-tab lock ("praxis.offline-writes.lock") makes the
- *     reconnect flush single-flight ACROSS TABS — two Praxis tabs
+ *   - A tiny cross-tab lock ("praxam.offline-writes.lock") makes the
+ *     reconnect flush single-flight ACROSS TABS — two Praxam tabs
  *     both seeing "online" would otherwise replay the same queue
  *     twice. The lock auto-expires (30 s heartbeat) so a crashed
  *     tab can never wedge it.
@@ -93,7 +93,7 @@ export interface OfflineWritePayload {
     method: "POST";
     /** JSON-serializable request body of the original save. */
     body: unknown;
-    /** Human label for toasts/logs (e.g. "Save — HelloPraxis.py"). */
+    /** Human label for toasts/logs (e.g. "Save — HelloPraxam.py"). */
     label: string;
     /** File identity ("folderSlug/fileSlug") — for diagnostics/dedupe UI. */
     fileKey: string;
@@ -302,7 +302,7 @@ function bumpEntryAttempts(id: string): boolean {
 
 /* ------------------------------------------------------------------ */
 
-/** One Praxis tab flushes at a time. Take the lock unless a live
+/** One Praxam tab flushes at a time. Take the lock unless a live
  *  foreign tab holds it; a lock older than LOCK_TTL_MS is abandoned
  *  (crashed tab) and can be taken over. Degrades to "allow" when
  *  localStorage is unusable (single-tab / private mode). */

@@ -71,7 +71,7 @@ import {
  * a rule-based plain-language narrator and a terminal pane that
  * accumulates stdout up to the scrubbed step.
  *
- * "export the figure" round: the pure diagram pipeline
+ * the "export the figure" feature: the pure diagram pipeline
  * (deriveFrames / buildDiagram / diagramToSvg) lives in
  * src/lib/tutor-diagram.ts so the exports serialize the SAME
  * visualization the panel renders.
@@ -267,7 +267,7 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
      *  expanded large-area view can reach every one of them; the menu
      *  now layers ABOVE the z-[81] expanded panel).
      *
-     *  "export the figure" round: the memory-model DIAGRAM ships
+     *  the "export the figure" feature: the memory-model DIAGRAM ships
      *  with every visual format — the CURRENT step's figure up top plus
      *  a per-step figure section in the HTML (and through it the PNG),
      *  the current figure rasterized INTO the PDF, and inlined in the
@@ -498,7 +498,11 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
                 >
                     <svg
                         viewBox={`0 0 ${diagram.width} ${diagram.height}`}
-                        className="block h-auto w-full min-w-[600px]"
+                        /* AUTO-WIDTH: the diagram scales to the container's
+                           width (the SVG's viewBox keeps the layout proportional).
+                           The old min-w-[600px] forced a horizontal scrollbar on
+                           narrow panels; now the memory model always fits. */
+                        className="block h-auto w-full max-w-full"
                         role="img"
                         aria-label={`Memory model at step ${idx + 1}: call stack frames on the left, heap objects on the right, reference arrows between them`}
                     >
@@ -885,7 +889,7 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
                         <ZoomIn className="size-3.5"/>
                     </Button>
                     {/* - export options (Markdown / CSV / JSON +
-                        round 3: styled HTML "good view", PNG image, PDF).
+                        styled HTML "good view", PNG image, PDF).
                         The content layers at z-[90] so it opens ABOVE the
                         z-[81] large-area panel — the expanded view's
                         export menu used to render BEHIND it and read as

@@ -1,0 +1,20 @@
+# ReadTheDocs build configuration for the Praxam documentation.
+#
+# The docs are built with Sphinx and the Furo theme — see docs/conf.py for
+# the build configuration and docs/requirements.txt for the pinned toolchain.
+# Build locally with:
+#   pip install -r docs/requirements.txt
+#   sphinx-build -M html docs _build
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.12"
+
+sphinx:
+  configuration: docs/conf.py
+
+python:
+  install:
+    - requirements: docs/requirements.txt

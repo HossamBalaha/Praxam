@@ -24,7 +24,7 @@ use warnings;
 # Hello, Perl — print, say and the $ sigil.
 print "Hello from Perl!\\n";
 
-my $name = 'Praxis';
+my $name = 'Praxam';
 print "Hello, $name!\\n";            # double quotes interpolate
 print 'Single quotes keep $name literal', "\\n";
 
@@ -269,7 +269,7 @@ use strict;
 use warnings;
 use feature 'say';
 
-my $path = '/tmp/praxis_perl_demo.txt';
+my $path = '/tmp/praxam_perl_demo.txt';
 
 # Three-arg open + the lexical handle: the modern idiom.
 open(my $out, '>', $path) or die "cannot write '$path': $!";

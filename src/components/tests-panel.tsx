@@ -278,10 +278,14 @@ export function mergeScopedRows(
 /** Matches /api/test's own discovery cap — never fetch more sources. */
 const MAX_WATCH_TEST_FILES = 60;
 
+/** The collapsed height (px) of a failure message — the click-to-expand
+ *  affordance only reacts on messages taller than this. */
+const MAX_MESSAGE_COLLAPSED_PX = 96;
+
 /**
  * SAVE SIGNAL contract — how the panel learns a file was saved:
  *
- *  1. `praxis:file-saved` (PRIMARY, dispatched by the HOST): the page
+ *  1. `praxam:file-saved` (PRIMARY, dispatched by the HOST): the page
  *     / editor dispatches it after every successful write with
  *     `detail: { fileName?, file?, fileSlug?, folder? }`. The panel
  *     reads `fileName ?? file ?? fileSlug` and only reacts to
@@ -296,7 +300,7 @@ const MAX_WATCH_TEST_FILES = 60;
  *     mtime advanced (or that are new) trigger a watched rerun, so a
  *     .csv import or image write never fires the suite.
  *
- *  3. `praxis:refresh-folders` (post-mutation refreshes) is treated
+ *  3. `praxam:refresh-folders` (post-mutation refreshes) is treated
  *     exactly like (2): mtime-diff, then rerun the affected tests.
  *
  * Every signal funnels into `WatchRunner.notifySave(file)` which
@@ -421,7 +425,7 @@ const summaryFromReport = (
  * failure messages, one-click jump to the failing line.
  *
  * PRE-COLLECTION: on mount (and whenever the ACTIVE PROJECT changes —
- * folder-tree's `praxis:project-switched` event) the panel fires ONE
+ * folder-tree's `praxam:project-switched` event) the panel fires ONE
  * /api/test/collect pass (`pytest --collect-only -q` with the same
  * scope honoring as the real run) and renders the discovered tree
  * BEFORE anything has run, every node marked "not run". Real runs
@@ -457,7 +461,7 @@ export function TestsPanel({
 
     /* ── "Generate Property Tests…" from the editor's right-click Inspect
        ▸ menu — the page opens this panel (bottom tab "tests") and
-       dispatches praxis:open-hypothesis; here we expand the Property
+       dispatches praxam:open-hypothesis; here we expand the Property
        tests <details> and scroll it into view. */
     const hypothesisSectionRef = React.useRef<HTMLDetailsElement | null>(null);
     React.useEffect(() => {
@@ -467,8 +471,8 @@ export function TestsPanel({
             el.open = true;
             el.scrollIntoView({block: "nearest", behavior: "smooth"});
         };
-        window.addEventListener("praxis:open-hypothesis", onOpen);
-        return () => window.removeEventListener("praxis:open-hypothesis", onOpen);
+        window.addEventListener("praxam:open-hypothesis", onOpen);
+        return () => window.removeEventListener("praxam:open-hypothesis", onOpen);
     }, []);
 
     /* ── watch mode state ─────────────────────────────────────────── */
@@ -534,7 +538,7 @@ export function TestsPanel({
 
     /**
      * ONE pass on mount + a re-pass whenever the ACTIVE PROJECT
-     * switches (folder-tree dispatches `praxis:project-switched` after
+     * switches (folder-tree dispatches `praxam:project-switched` after
      * /api/projects lands the new root — the tree belongs to whichever
      * project is open). StrictMode's double-mount is handled by the
      * abort-and-replace above; no per-keystroke work ever happens here.
@@ -542,9 +546,9 @@ export function TestsPanel({
     React.useEffect(() => {
         const controller = runCollectPass();
         const onProjectSwitched = () => runCollectPass();
-        window.addEventListener("praxis:project-switched", onProjectSwitched);
+        window.addEventListener("praxam:project-switched", onProjectSwitched);
         return () => {
-            window.removeEventListener("praxis:project-switched", onProjectSwitched);
+            window.removeEventListener("praxam:project-switched", onProjectSwitched);
             controller.abort();
             collectAbortRef.current?.abort();
         };
@@ -699,8 +703,8 @@ export function TestsPanel({
     React.useEffect(() => {
         const read = () => setWatchOn(loadSettings().testWatchOnSave === true);
         read();
-        window.addEventListener("praxis:settings-saved", read);
-        return () => window.removeEventListener("praxis:settings-saved", read);
+        window.addEventListener("praxam:settings-saved", read);
+        return () => window.removeEventListener("praxam:settings-saved", read);
     }, []);
 
     /** Toggle handler — persist + broadcast so the Settings dialog's
@@ -710,7 +714,7 @@ export function TestsPanel({
         const s = loadSettings();
         if (s.testWatchOnSave !== v) {
             saveSettings({...s, testWatchOnSave: v});
-            window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+            window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
         }
     };
 
@@ -873,8 +877,8 @@ export function TestsPanel({
         };
         // 3. Post-mutation refresh signal → mtime-diff → affected rerun.
         const onRefreshFolders = () => void syncWatchData({notify: true, runner});
-        window.addEventListener("praxis:file-saved", onFileSaved);
-        window.addEventListener("praxis:refresh-folders", onRefreshFolders);
+        window.addEventListener("praxam:file-saved", onFileSaved);
+        window.addEventListener("praxam:refresh-folders", onRefreshFolders);
 
         // 2. FALLBACK — the panel's own /api/watch-dir SSE stream (the
         //    existing watcher path; server-debounced 800 ms, capped at
@@ -930,8 +934,8 @@ export function TestsPanel({
         })();
 
         return () => {
-            window.removeEventListener("praxis:file-saved", onFileSaved);
-            window.removeEventListener("praxis:refresh-folders", onRefreshFolders);
+            window.removeEventListener("praxam:file-saved", onFileSaved);
+            window.removeEventListener("praxam:refresh-folders", onRefreshFolders);
             controller.abort();
             runner.stop();
         };
@@ -1084,8 +1088,23 @@ export function TestsPanel({
                                             <div className="min-w-0 flex-1">
                                                 <div className="text-[11px] font-mono truncate">{t.name}</div>
                                                 {t.message && (
+                                                    /* The failure text from the run buffer — CAPPED with NO
+                                                     * inner scrollbar (the old max-h-24 overflow-y-auto put a
+                                                     * second vertical scrollbar INSIDE the already-scrolling
+                                                     * panel); clicking the capped block expands it in place. */
                                                     <pre
-                                                        className="mt-1 text-[10px] font-mono whitespace-pre-wrap break-words text-muted-foreground max-h-24 overflow-y-auto">
+                                                        onClick={(e) => {
+                                                            if (e.currentTarget.scrollHeight <= MAX_MESSAGE_COLLAPSED_PX) return;
+                                                            e.currentTarget.classList.toggle("max-h-none");
+                                                            e.currentTarget.setAttribute(
+                                                                "aria-expanded",
+                                                                e.currentTarget.classList.contains("max-h-none") ? "true" : "false"
+                                                            );
+                                                        }}
+                                                        className="mt-1 text-[10px] font-mono whitespace-pre-wrap break-words text-muted-foreground max-h-24 overflow-hidden cursor-zoom-in"
+                                                        title={t.message.length > 380 ? "Click to expand the full failure message" : undefined}
+                                                        aria-label={`Failure message of ${t.name}`}
+                                                    >
                             {t.message}
                           </pre>
                                                 )}

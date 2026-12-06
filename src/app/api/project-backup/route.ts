@@ -6,7 +6,7 @@ import {buildZip, type ZipInput} from "@/lib/zip";
 import {extractEntry, parseZipCentralDirectory, ZIP_LIMITS} from "@/lib/unzip";
 
 /**
- * Backup of the ACTIVE project's `.praxis/` folder as a ZIP.
+ * Backup of the ACTIVE project's `.praxam/` folder as a ZIP.
  *
  * The settings dialog's "Export settings" button downloads this — the
  * archive carries every per-project JSON config (settings.json,
@@ -14,9 +14,9 @@ import {extractEntry, parseZipCentralDirectory, ZIP_LIMITS} from "@/lib/unzip";
  * settings" restores a previously exported archive back into the
  * project (same folder, atomic writes, existing configs are replaced).
  *
- * GET → `praxis-settings-backup.zip` (the.praxis folder contents)
+ * GET → `praxam-settings-backup.zip` (the.praxam folder contents)
  * POST → multipart/form-data with `file` = such a zip; every JSON
- * entry lands back in `<project>/.praxis/`.
+ * entry lands back in `<project>/.praxam/`.
  *
  * App-level registry files (active-project.json / projects.json) are
  * NEVER exported or imported — they describe THIS installation's
@@ -26,11 +26,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** The app-level pointer/registry files that live in the DEFAULT
- *  root's .praxis but are NOT project settings — excluded both ways. */
+ *  root's .praxam but are NOT project settings — excluded both ways. */
 const APP_LEVEL_CONFIGS = new Set(["active-project.json", "projects.json"]);
 
-function praxisDir(): string {
-    return path.join(getScriptsRoot(), ".praxis");
+function praxamDir(): string {
+    return path.join(getScriptsRoot(), ".praxam");
 }
 
 /** Best-effort atomic write (tmp + rename with a direct fallback). */
@@ -58,7 +58,7 @@ export async function GET() {
     // (a server restart resets it) so the backup targets the project the
     // user actually has open.
     await restoreActiveProjectRoot();
-    const dir = praxisDir();
+    const dir = praxamDir();
     try {
         const names = await fs.readdir(dir);
         const entries: ZipInput[] = [];
@@ -69,14 +69,14 @@ export async function GET() {
             try {
                 const st = await fs.stat(abs);
                 if (!st.isFile() || st.size > 8 * 1024 * 1024) continue;
-                entries.push({name: `.praxis/${name}`, data: await fs.readFile(abs)});
+                entries.push({name: `.praxam/${name}`, data: await fs.readFile(abs)});
             } catch {
                 /* unreadable entry — skip */
             }
         }
         if (entries.length === 0) {
             return NextResponse.json(
-                {error: "No .praxis settings to export yet — nothing was saved into this project's .praxis folder."},
+                {error: "No .praxam settings to export yet — nothing was saved into this project's .praxam folder."},
                 {status: 404}
             );
         }
@@ -85,13 +85,13 @@ export async function GET() {
             status: 200,
             headers: {
                 "Content-Type": "application/zip",
-                "Content-Disposition": 'attachment; filename="praxis-settings-backup.zip"',
+                "Content-Disposition": 'attachment; filename="praxam-settings-backup.zip"',
                 "Content-Length": String(zip.length),
             },
         });
     } catch {
         return NextResponse.json(
-            {error: "Could not read this project's .praxis folder."},
+            {error: "Could not read this project's .praxam folder."},
             {status: 404}
         );
     }
@@ -124,11 +124,11 @@ export async function POST(request: Request) {
         return NextResponse.json({error: "Not a valid .zip archive."}, {status: 400});
     }
 
-    // Map every JSON-ish entry into .praxis/ — archives exported by THIS
-    // route carry `.praxis/<name>` paths; hand-made ones may store the
+    // Map every JSON-ish entry into .praxam/ — archives exported by THIS
+    // route carry `.praxam/<name>` paths; hand-made ones may store the
     // files at the zip root. Only known-shaped config names are accepted
     // so a stray archive can never drop arbitrary files into the project.
-    const dir = praxisDir();
+    const dir = praxamDir();
     const restored: string[] = [];
     const seen = new Set<string>();
     try {

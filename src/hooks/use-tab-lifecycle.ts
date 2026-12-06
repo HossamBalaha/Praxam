@@ -26,7 +26,9 @@ import {
     evictDeadDrafts,
     isHttpWorkbenchSurface,
     liveDraftIds,
+    nextDraftFileIdentity,
     nextUntitledDraft,
+    normalizeDraftSaveAsName,
     normalizeSaveAsName,
     realTabFor,
     swapDraftForRealTab,
@@ -75,18 +77,33 @@ export interface UseTabLifecycleResult {
     setDraftText: (tabId: string, text: string) => void;
     /** Tools ▸ API Client: gating + create the next untitled draft. */
     openApiClientDraft: () => void;
+    /** Open ANY file as an in-memory draft — the example-preview flow
+     *  (an example opened with NO project loaded becomes a preview tab
+     *  instead of a file on disk). The draft lives ONLY in memory until
+     *  Save As… (or ⌘S) writes it to a real folder. */
+    openDraftFile: (fileName: string, content: string) => void;
     /** Open the Save As picker seeded for an untitled draft (⌘S routing). */
     openSaveAsPicker: (tab: EditorTab, selectedFolderSlug: string) => void;
     /** Confirm the Save As picker: write to disk and swap in the real tab. */
     confirmUntitledSave: () => Promise<void>;
-    /** The Save As picker state (null = closed). */
-    untitledSaveDialog: { tabId: string; fileName: string } | null;
+    /** The Save As picker state (null = closed). fallbackExt rides
+     *  along for GENERAL drafts (an example preview keeps its own
+     *  extension when the typed name has none). */
+    untitledSaveDialog: { tabId: string; fileName: string; fallbackExt?: string } | null;
     /** Setter pair the picker fields bind to. */
-    setUntitledSaveDialog: React.Dispatch<React.SetStateAction<{ tabId: string; fileName: string } | null>>;
+    setUntitledSaveDialog: React.Dispatch<React.SetStateAction<{ tabId: string; fileName: string; fallbackExt?: string } | null>>;
     untitledSaveFolder: string;
     setUntitledSaveFolder: (slug: string) => void;
     untitledSaveName: string;
     setUntitledSaveName: (name: string) => void;
+    /** The Locate… browser's nested destination (relative path inside
+     *  the picked folder; "" = the folder root). */
+    untitledSaveSub: string;
+    setUntitledSaveSub: (sub: string) => void;
+    /** The ABSOLUTE destination chosen through Browse everywhere…
+     *  (null = the classic project-folder flow above). */
+    untitledSaveAbsoluteDir: string | null;
+    setUntitledSaveAbsoluteDir: (dir: string | null) => void;
 }
 
 /** The tab-lifecycle hook — see the module doc above for ownership. */
@@ -109,18 +126,28 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
     /* The draft counter — 0-based, incremented BEFORE use, so the first
      * draft is Untitled-1.http. */
     const untitledHttpCounterRef = React.useRef(0);
+    /* Counter for GENERAL file drafts (the example-preview flow). */
+    const draftFileCounterRef = React.useRef(0);
     /* Draft text per untitled tab id — a ref, not state: the workbench
      * pushes every serialized edit into it via setDraftText without a
      * re-render round trip, and the active pane reads it at render time. */
     const untitledHttpDraftsRef = React.useRef<Record<string, string>>({});
-    /* The Save As destination picker state (null = closed). */
+    /* The Save As destination picker state (null = closed). fallbackExt
+     * rides along: the HTTP flow forces .http/.rest, a general draft
+     * keeps its own extension (added only when the typed name has none). */
     const [untitledSaveDialog, setUntitledSaveDialog] = React.useState<{
         tabId: string;
-        fileName: string
+        fileName: string;
+        fallbackExt?: string;
     } | null>(null);
-    /* Destination fields of that picker — folder slug + file name. */
+    /* Destination fields of that picker — folder slug + file name (and
+     * the Locate… browser's nested `sub` path, "" = the folder root).
+     * untitledSaveAbsoluteDir holds the ABSOLUTE destination picked
+     * through Browse everywhere… (null = the project-folder flow). */
     const [untitledSaveFolder, setUntitledSaveFolder] = React.useState("");
     const [untitledSaveName, setUntitledSaveName] = React.useState("");
+    const [untitledSaveSub, setUntitledSaveSub] = React.useState("");
+    const [untitledSaveAbsoluteDir, setUntitledSaveAbsoluteDir] = React.useState<string | null>(null);
 
     /* The active untitled tab (null when a real file / no file is open) —
      * drives the render branch that mounts the draft workbench. */
@@ -157,6 +184,28 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
         // Ref write only — no re-render for every keystroke.
         untitledHttpDraftsRef.current[tabId] = text;
     }, []);
+
+    /** Open ANY file as an in-memory draft — the example-preview flow
+     *  (an example opened with NO project loaded becomes a preview tab
+     *  instead of a file on disk). Nothing touches disk: the content
+     *  rides the SAME draft map the API client uses, the tab carries the
+     *  example's own file name, and ⌘S / Save As… opens the general
+     *  picker (its own extension kept). Run presses are intercepted by
+     *  the page ("save it first"). */
+    const openDraftFile = React.useCallback(
+        (fileName: string, content: string) => {
+            draftFileCounterRef.current += 1;
+            const {tabId} = nextDraftFileIdentity(draftFileCounterRef.current, fileName);
+            untitledHttpDraftsRef.current[tabId] = content;
+            const newTab = draftTabFor(tabId, fileName, "Unsaved example");
+            setOpenTabs((prev) => [...prev, newTab]);
+            setActiveTabId(tabId);
+            setEditorBlank(false);
+            setSelectedFolderSlug("");
+            setSelectedFileSlug("");
+        },
+        [setOpenTabs, setActiveTabId, setEditorBlank, setSelectedFolderSlug, setSelectedFileSlug]
+    );
 
     /** Tools ▸ API Client: gating + create the next untitled draft. */
     const openApiClientDraft = React.useCallback(() => {
@@ -203,11 +252,21 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
     /** Open the Save As picker seeded for an untitled draft (⌘S routing). */
     const openSaveAsPicker = React.useCallback(
         (tab: EditorTab, selectedFolderSlug: string) => {
-            // Seed the picker: the current folder when one is open, else the
-            // first folder; the name starts from the historical default.
+            // HTTP drafts keep the classic seeding; a GENERAL draft seeds
+            // its own name and rides its extension as the fallback (the
+            // example-preview flow's .py / .md / … files keep their type).
+            const isHttp = isHttpWorkbenchSurface(tab.fileName);
             setUntitledSaveFolder(selectedFolderSlug || folders[0]?.slug || "");
-            setUntitledSaveName("requests.http");
-            setUntitledSaveDialog({tabId: tab.id, fileName: tab.fileName});
+            setUntitledSaveSub("");
+            // The DEFAULT destination is the current project (the classic
+            // dropdown) — Browse everywhere… can still relocate it.
+            setUntitledSaveAbsoluteDir(null);
+            setUntitledSaveName(isHttp ? "requests.http" : tab.fileName);
+            setUntitledSaveDialog({
+                tabId: tab.id,
+                fileName: tab.fileName,
+                fallbackExt: isHttp ? undefined : (tab.fileName.match(/\.[A-Za-z0-9]{1,12}$/)?.[0] ?? ".txt"),
+            });
         },
         [folders]
     );
@@ -218,30 +277,103 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
         if (!untitledSaveDialog) {
             return;
         }
-        // Normalize the file name: trim, force a .http/.rest suffix (pure rule).
-        const name = normalizeSaveAsName(untitledSaveName);
+        // Normalize the file name: an HTTP draft forces .http/.rest (the
+        // classic rule); a GENERAL draft keeps whatever extension was
+        // typed, with its own as the fallback when none was (pure rules).
+        const isHttp = isHttpWorkbenchSurface(untitledSaveDialog.fileName);
+        const name = isHttp
+            ? normalizeSaveAsName(untitledSaveName)
+            : normalizeDraftSaveAsName(untitledSaveName, untitledSaveDialog.fallbackExt ?? ".txt");
         // An empty name is a no-op — the dialog stays open for a retry.
         if (name === "") {
-            return;
-        }
-        // Resolve the destination folder (the picked one, else the first).
-        const folderSlug = untitledSaveFolder || folders[0]?.slug || "";
-        if (!folderSlug) {
-            toast({
-                title: "No folder to save into",
-                description: "Open a project folder first, then Save As again.",
-                variant: "destructive"
-            });
             return;
         }
         // The draft text as of RIGHT NOW (the workbench kept it synced live).
         const content = untitledHttpDraftsRef.current[untitledSaveDialog.tabId] ?? UNTITLED_HTTP_TEMPLATE;
         try {
+            // ── The ABSOLUTE-DESTINATION flow (Browse everywhere…): the
+            // file writes anywhere on the machine. When the target is
+            // inside the active project the route answers with the
+            // classic folder/slug shape (the draft tab swaps for a real
+            // one below); an EXTERNAL target keeps the draft tab open —
+            // nothing in the project tree changed — with a toast naming
+            // the written path.
+            if (untitledSaveAbsoluteDir) {
+                const res = await fetch("/api/file-create", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({
+                        absoluteDir: untitledSaveAbsoluteDir,
+                        fileName: name,
+                        content,
+                    }),
+                });
+                const data = await res.json() as {
+                    ok?: boolean;
+                    slug?: string;
+                    folder?: string;
+                    absolutePath?: string;
+                    external?: boolean;
+                    error?: string;
+                };
+                if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+                if (data.external !== false && !data.slug) {
+                    // Saved OUTSIDE the project — the draft stays open (the
+                    // file is not part of the project tree), the toast
+                    // names exactly where it landed.
+                    setUntitledSaveDialog(null);
+                    toast({
+                        title: "Saved outside the project",
+                        description: `${name} written to "${data.absolutePath ?? untitledSaveAbsoluteDir}" — the draft tab stays open (the file lives outside the current project).`,
+                        variant: "success",
+                    });
+                    return;
+                }
+                // The target turned out to be INSIDE the project — fall
+                // through to the classic tab swap with the route's
+                // folder/slug answer.
+                await refreshFolders();
+                const realTab = realTabFor(data.folder ?? "", data.slug ?? "", name, "");
+                setOpenTabs((prev) => swapDraftForRealTab(prev, untitledSaveDialog.tabId, realTab));
+                setActiveTabId(realTab.id);
+                setSelectedFolderSlug(data.folder ?? "");
+                setSelectedFileSlug(data.slug ?? "");
+                setEditorBlank(false);
+                delete untitledHttpDraftsRef.current[untitledSaveDialog.tabId];
+                setUntitledSaveDialog(null);
+                toast({
+                    title: "Draft saved",
+                    description: `${name} written to "${data.absolutePath ?? untitledSaveAbsoluteDir}".`,
+                    variant: "success",
+                });
+                return;
+            }
+            // Resolve the destination folder (the picked one, else the first).
+            // The Locate… browser may have picked a NESTED destination — that
+            // rides as `sub` (a relative path inside the folder) plus the
+            // possibly-new FOLDER name; the file-create route mkdirs it.
+            const folderSlug = untitledSaveFolder || folders[0]?.slug || "";
+            if (!folderSlug) {
+                toast({
+                    title: "No folder to save into",
+                    description: "Pick a destination with Browse everywhere… — or open a project folder first.",
+                    variant: "destructive"
+                });
+                return;
+            }
             // Create the file on disk — the ONLY write this flow ever performs.
+            // `sub` carries the Locate… picker's nested path ("" = the
+            // folder root); a NEW folder from the picker is just a `sub`
+            // that does not exist yet (the route mkdirs recursively).
             const res = await fetch("/api/file-create", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({folder: folderSlug, fileName: name, content}),
+                body: JSON.stringify({
+                    folder: folderSlug,
+                    fileName: name,
+                    content,
+                    ...(untitledSaveSub ? {sub: untitledSaveSub} : {}),
+                }),
             });
             const data = await res.json() as { ok?: boolean; slug?: string; error?: string };
             if (!res.ok || !data.ok || !data.slug) throw new Error(data.error ?? `HTTP ${res.status}`);
@@ -260,11 +392,15 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
             setEditorBlank(false);
             delete untitledHttpDraftsRef.current[untitledSaveDialog.tabId];
             setUntitledSaveDialog(null);
-            toast({title: "Draft saved", description: `${name} written to "${folderName}".`, variant: "success"});
+            toast({
+                title: "Draft saved",
+                description: `${name} written to "${folderName}${untitledSaveSub ? "/" + untitledSaveSub : ""}".`,
+                variant: "success",
+            });
         } catch (err) {
             toast({title: "Could not save the draft", description: (err as Error).message, variant: "destructive"});
         }
-    }, [untitledSaveDialog, untitledSaveFolder, untitledSaveName, folders, refreshFolders, setOpenTabs, setActiveTabId, setSelectedFolderSlug, setSelectedFileSlug, setEditorBlank, toast]);
+    }, [untitledSaveDialog, untitledSaveFolder, untitledSaveSub, untitledSaveAbsoluteDir, untitledSaveName, folders, refreshFolders, setOpenTabs, setActiveTabId, setSelectedFolderSlug, setSelectedFileSlug, setEditorBlank, toast]);
 
     // The full public surface of the hook.
     return {
@@ -272,6 +408,7 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
         draftTextFor,
         setDraftText,
         openApiClientDraft,
+        openDraftFile,
         openSaveAsPicker,
         confirmUntitledSave,
         untitledSaveDialog,
@@ -280,5 +417,9 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
         setUntitledSaveFolder,
         untitledSaveName,
         setUntitledSaveName,
+        untitledSaveSub,
+        setUntitledSaveSub,
+        untitledSaveAbsoluteDir,
+        setUntitledSaveAbsoluteDir,
     };
 }

@@ -1,19 +1,19 @@
 import {defineConfig, devices} from "@playwright/test";
 
 /**
- * Praxis — Playwright smoke-test config.
+ * Praxam — Playwright smoke-test config.
  *
  * The suite is a SERIAL smoke pass: one server, shared server-side
  * state (run registry, term sessions), tests that build on each other.
  * Hence fullyParallel: false and a single chromium project — Playwright
  * then runs everything in one worker, in file order.
  *
- * The `webServer` boots dev or prod — see the PRAXIS_E2E_SERVER switch
+ * The `webServer` boots dev or prod — see the PRAXAM_E2E_SERVER switch
  * documented just above the config object.
  */
 /**
  * The `webServer` boots either the dev server or the production
- * standalone build, selected by PRAXIS_E2E_SERVER:
+ * standalone build, selected by PRAXAM_E2E_SERVER:
  *   - unset / "dev"  → `bun run dev` (compile-on-demand; fine on roomy
  *     machines, but a cold dev server can transiently use ~2 GB RSS
  *     while compiling the 16k-line page, which OOMs constrained
@@ -23,7 +23,11 @@ import {defineConfig, devices} from "@playwright/test";
  *     exercises the exact artifact users run, and the build itself
  *     becomes part of the gate. CI uses prod for these reasons.
  */
-const serverCommand = process.env.PRAXIS_E2E_SERVER === "prod" ? "bun run start" : "bun run dev";
+// The standalone prod server defaults to port 3000 — pin it to the
+// same 3333 the config's baseURL/webServer url expect (the dev path
+// probes 3333 itself through scripts/dev.mjs).
+const serverCommand =
+    process.env.PRAXAM_E2E_SERVER === "prod" ? "PORT=3333 bun run start" : "bun run dev";
 
 export default defineConfig({
     testDir: "./e2e",
@@ -36,12 +40,12 @@ export default defineConfig({
     fullyParallel: false,
     retries: 0,
     use: {
-        baseURL: "http://localhost:3000",
+        baseURL: "http://localhost:3333",
         trace: "on-first-retry",
     },
     webServer: {
         command: serverCommand,
-        url: "http://localhost:3000",
+        url: "http://localhost:3333",
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
     },

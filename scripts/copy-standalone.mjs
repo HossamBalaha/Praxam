@@ -71,7 +71,7 @@ copyDir(
 
 // 1b) Mirror the assets into the NESTED standalone layout. When the
 //     build runs from a nested workspace (multiple lockfiles — the
-//     sandbox/praxis-work case), Next emits
+//     sandbox/praxam-work case), Next emits
 //     .next/standalone/<...>/server.js and serves static files
 //     relative to THAT server.js, so the flat copy above alone leaves
 //     the nested server without its chunks. Find every server.js

@@ -14,5 +14,5 @@ end
 
 # The demo entry point.
 greeter = Greeter.new("Hello")
-greetings = greeter.GreetAll(["Praxis", "Ruby", "World"])
+greetings = greeter.GreetAll(["Praxam", "Ruby", "World"])
 greetings.each { |greeting| puts greeting }

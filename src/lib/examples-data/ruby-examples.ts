@@ -19,7 +19,7 @@ const ex = (
 export const RUBY_EXAMPLES: FileExample[] = [
     ex("ruby-ex-001", "Hello, Ruby", "puts vs print, string interpolation and the everything-is-an-object rule.", "Basics", "hello_ruby",
         `# Hello, Ruby — puts, print and #{...} interpolation.
-name = "Praxis"
+name = "Praxam"
 
 puts "Hello from Ruby!"          # puts adds a newline
 print "Hello, ", name, "!"        # print does not
@@ -311,7 +311,7 @@ end
 
     ex("ruby-ex-010", "Files", "File.write/read, line iteration with each_line and the block auto-close idiom.", "Practical", "files_tour",
         `# Files — write, read, iterate lines, auto-close.
-path = "/tmp/praxis_ruby_demo.txt"
+path = "/tmp/praxam_ruby_demo.txt"
 
 File.write(path, "alpha 1\\nbeta 2\\ngamma 3\\n")
 

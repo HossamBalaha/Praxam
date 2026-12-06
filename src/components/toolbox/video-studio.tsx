@@ -123,7 +123,7 @@ interface VideoMeta {
 
 /** Picker → object URL → <video> element + metadata.
  * consumes the toolbox preload context — when the dialog
- *  was opened from a video's view UI (praxis:open-toolbox), that
+ *  was opened from a video's view UI (praxam:open-toolbox), that
  *  video is fetched and set as the loaded file automatically. */
 function useLoadedVideo() {
     const [file, setFile] = React.useState<File | null>(null);

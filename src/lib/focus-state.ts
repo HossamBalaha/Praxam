@@ -1,6 +1,6 @@
 /**
  * focus-state — a TINY shared store for the Focus timer's live state
- * (round 3, "everything here is dynamic").
+ * ("everything here is dynamic").
  *
  * The FocusSessions widget owns the timer, but the navbar's Focus menu
  * also needs to KNOW the state so its session-control items can show

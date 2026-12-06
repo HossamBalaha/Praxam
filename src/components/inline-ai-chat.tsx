@@ -425,7 +425,7 @@ export function InlineAiChat({
      * pointermove drives a `{x,y}` POSITION STATE (position: fixed
      * once moved, so the card stops riding the editor's scroll),
      * pointerup persists the drop position to localStorage
-     * (`praxis.inlineAiPos`) so the card REMEMBERS where the user
+     * (`praxam.inlineAiPos`) so the card REMEMBERS where the user
      * parked it across re-opens and reloads. The position is restored
      * on mount, clamped to today's viewport, exactly like the floating
      * Focus timer. The Crosshair button in the header re-docks the

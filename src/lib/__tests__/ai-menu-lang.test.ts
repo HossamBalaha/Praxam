@@ -13,7 +13,7 @@ import {aiPromptNounFor} from "../ai-menu-lang";
 
 describe("aiPromptNounFor — label + fence per file language", () => {
     it("python kind → Python script + python fence", () => {
-        expect(aiPromptNounFor("python", "HelloPraxis.py")).toEqual({
+        expect(aiPromptNounFor("python", "HelloPraxam.py")).toEqual({
             label: "Python script",
             fence: "python",
         });

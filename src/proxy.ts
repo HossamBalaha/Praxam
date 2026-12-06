@@ -4,26 +4,42 @@ import {NextRequest, NextResponse} from "next/server";
  * API guard — bearer-token auth + rate limiting for every /api/* route.
  *
  * ── Auth (opt-in) ──────────────────────────────────────────────────
- * Praxis is a localhost-first single-user tool, but /api/run,
+ * Praxam is a localhost-first single-user tool, but /api/run,
  * /api/term and friends are powerful. If you ever expose the port
  * (docker -p, Caddy, SSH tunnel, …), set:
  *
- * PRAXIS_ACCESS_TOKEN=<long-random-string>
+ * PRAXAM_ACCESS_TOKEN=<long-random-string>
  *
  * in the server environment. Every /api request must then carry
  *
  * Authorization: Bearer <token>
  *
+ * The one structural exception: the /api/collab subtree is EXEMPT from
+ * the token wall — the live-collaboration relay carries its OWN
+ * per-room door password (a sha256 verifier the route re-checks on
+ * every request), and its reachability / public-ip probes are the
+ * diagnostics that keep public collaboration links debuggable — which
+ * is what lets guests of PUBLIC collaboration links connect without
+ * the host's server-wide token (the reported "no access" wall).
+ *
  * The browser UI detects the 401 and asks for the token once (it is
  * kept in localStorage on the CLIENT only for the session; the server
  * never stores it). Unset / empty → auth is off (localhost default).
+ *
+ * ── Cross-site (CSRF) guard — active only when no token is set ────
+ * With auth off, any webpage open in ANY local browser can silently
+ * POST to the API (a no-cors fetch with a text/plain body is exactly
+ * that drive-by). Requests whose browser-set Origin / Sec-Fetch-Site
+ * headers name a foreign site get a 403; header-less non-browser
+ * clients (curl, the server itself, Electron's main process) always
+ * pass. See crossSiteBlocked() below for the full reasoning.
  *
  * ── Rate limiting (always on, per client IP) ───────────────────────
  * In-memory sliding-window counters. Classes:
  * exec — /api/run, /api/run-all, /api/console, /api/term*, … 60/min
  * ai — /api/ai-* 40/min
  * other — everything else (reads, file ops, git) 600/min
- * Override via PRAXIS_RATE_LIMIT_EXEC / _AI / _OTHER; set any to 0
+ * Override via PRAXAM_RATE_LIMIT_EXEC / _AI / _OTHER; set any to 0
  * to disable that class.
  *
  * Limitation (documented): the counters live in the proxy runtime's
@@ -56,16 +72,16 @@ const RATE_CLASSES: Array<{
             p.startsWith("/api/test") ||
             p.startsWith("/api/stop") ||
             p.startsWith("/api/watch"),
-        env: "PRAXIS_RATE_LIMIT_EXEC",
+        env: "PRAXAM_RATE_LIMIT_EXEC",
         default: 60,
     },
     {
         name: "ai",
         test: (p) => p.startsWith("/api/ai-"),
-        env: "PRAXIS_RATE_LIMIT_AI",
+        env: "PRAXAM_RATE_LIMIT_AI",
         default: 40,
     },
-    {name: "other", test: () => true, env: "PRAXIS_RATE_LIMIT_OTHER", default: 600},
+    {name: "other", test: () => true, env: "PRAXAM_RATE_LIMIT_OTHER", default: 600},
 ];
 
 type Bucket = { hits: number[] };
@@ -83,6 +99,131 @@ function tokensMatch(a: string, b: string): boolean {
     let diff = 0;
     for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
     return diff === 0;
+}
+
+/**
+ * Whether a raw Host header value carries an explicit ":port" suffix.
+ *
+ * IPv6 literals arrive bracketed ("[::1]:3333") — their colons belong
+ * to the address itself, so the port, when present, only ever follows
+ * the closing bracket.
+ */
+function hostCarriesPort(host: string): boolean {
+    // Bracketed (IPv6) hosts keep their port strictly after "]".
+    if (host.startsWith("[")) {
+        const close = host.indexOf("]");
+        return close !== -1 && host.charAt(close + 1) === ":";
+    }
+    // Every other host is "hostname" or "hostname:port" — one colon max.
+    return host.includes(":");
+}
+
+/**
+ * Whether an Origin header's host:port is the request's own host.
+ *
+ * The WHATWG URL parser lowercases the host and drops default ports
+ * ("http://example.com:80" serializes host as "example.com"), so:
+ *   1. a direct case-insensitive host comparison covers every
+ *      explicit-port case (Origin "http://127.0.0.1:3333" vs Host
+ *      "127.0.0.1:3333") and every both-sides-default case (Origin
+ *      "https://example.com" vs Host "example.com");
+ *   2. when the Origin port is the scheme default and the Host header
+ *      carries no port at all, the bare hostnames must match.
+ */
+function originMatchesHost(originHeader: string, hostHeader: string): boolean {
+    // Parse the Origin through the WHATWG URL parser; an unparseable
+    // value can never be proven same-origin, so treat it as foreign.
+    let originUrl: URL;
+    try {
+        originUrl = new URL(originHeader);
+    } catch {
+        return false;
+    }
+
+    // Normalize both sides case-insensitively (hostnames are
+    // case-insensitive; ports are digits and unaffected).
+    const originHost = originUrl.host.toLowerCase();
+    const host = hostHeader.trim().toLowerCase();
+
+    // Fast path: identical host(:port) strings.
+    if (originHost === host) {
+        return true;
+    }
+
+    // Default-port Origin against a portless Host header: fall back to
+    // comparing the bare hostnames ("https://example.com" +
+    // "example.com") only when the Host header carries no port.
+    if (originUrl.port === "" && !hostCarriesPort(host)) {
+        return originUrl.hostname.toLowerCase() === host;
+    }
+
+    // Any other combination — an explicit non-matching port, or a
+    // ported Host against a default-port Origin — is a different origin.
+    return false;
+}
+
+/**
+ * The cross-site (CSRF / drive-by) browser-initiation guard.
+ *
+ * THE THREAT: with no PRAXAM_ACCESS_TOKEN configured (the localhost
+ * default), any webpage open in any browser on this machine can
+ * silently drive the powerful /api routes — e.g.
+ *   fetch("http://localhost:3333/api/term", {method: "POST",
+ *         mode: "no-cors", body: '{"action":"exec","cmd":"rm -rf ~"}'})
+ * — because a no-cors request with a text/plain body sails past CORS
+ * and request.json() still parses it. Binding to loopback does not
+ * help: the hostile page runs on the SAME machine, which is precisely
+ * the scenario CSRF defenses exist for. Origin and Sec-Fetch-Site are
+ * set by the browser (never script-settable), which makes them the
+ * one reliable tell between "the Praxam UI asked for this" and "some
+ * other website asked for this".
+ *
+ * WHY "NO HEADERS = PASS": curl, the server itself, cron jobs and
+ * Electron's main-process fetches send NEITHER Origin NOR
+ * Sec-Fetch-Site. Denying those would break every non-browser client
+ * while adding zero security — only browsers can be drive-by victims,
+ * and browsers always send Sec-Fetch-Site.
+ *
+ * Returns the 403 response to send, or null when the request may pass.
+ */
+function crossSiteBlocked(request: NextRequest): NextResponse | null {
+    // Sec-Fetch-Site: "same-origin" (the Praxam UI itself), "same-site"
+    // (a trusted sibling tool on another port of this host, e.g. the
+    // Caddy companion on :81) and "none" (the user typed or bookmarked
+    // the URL) are all legitimate; any other value names the website
+    // that initiated the request, and it is not this one.
+    const secFetchSite = request.headers.get("sec-fetch-site");
+    const site = secFetchSite?.trim().toLowerCase();
+    if (site !== undefined && site !== "same-origin" && site !== "same-site" && site !== "none") {
+        return NextResponse.json(
+            {
+                error:
+                    "Blocked a cross-site browser request (Sec-Fetch-Site). Open Praxam directly instead of driving it from another website.",
+                crossSite: true,
+            },
+            {status: 403}
+        );
+    }
+
+    // Origin: browsers attach it to cross-site and CORS-mode requests.
+    // The literal "null" (sandboxed iframes, privacy-preserving
+    // contexts) names no foreign site to compare, so it passes; every
+    // real drive-by needs the attacker's own host here, which then
+    // fails the host comparison below.
+    const origin = request.headers.get("origin")?.trim();
+    if (origin !== undefined && origin !== "null" && !originMatchesHost(origin, request.headers.get("host") ?? "")) {
+        return NextResponse.json(
+            {
+                error:
+                    "Blocked a cross-site browser request (Origin). Open Praxam directly instead of driving it from another website.",
+                crossSite: true,
+            },
+            {status: 403}
+        );
+    }
+
+    // No browser-initiation signals at all, or all of them local.
+    return null;
 }
 
 function rateLimit(request: NextRequest, pathname: string): NextResponse | null {
@@ -132,22 +273,44 @@ export function proxy(request: NextRequest) {
     if (EXEMPT_PATHS.has(pathname)) return NextResponse.next();
 
     // ── Auth ──────────────────────────────────────────────────────────
-    const required = process.env.PRAXIS_ACCESS_TOKEN?.trim();
-    if (required) {
+    const required = process.env.PRAXAM_ACCESS_TOKEN?.trim();
+    // PUBLIC-LINK EXEMPTION: the whole /api/collab subtree — the relay
+    // itself (which authenticates with the room's own door password, a
+    // per-room sha256 verifier the route re-checks on every GET and
+    // POST) plus its helper probes (/api/collab/reachability,
+    // /api/collab/public-ip, used to diagnose a guest's "no access"
+    // report BEFORE it happens) — must never sit behind the token wall,
+    // or every guest of a public collaboration link hits a 401 they
+    // cannot pass without the host's server-wide token. Everything else
+    // keeps the wall.
+    if (required && !pathname.startsWith("/api/collab")) {
         const header = request.headers.get("authorization") ?? "";
-        const presented = header.startsWith("Bearer ")
-            ? header.slice(7).trim()
-            : "";
+        const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
         if (!presented || !tokensMatch(presented, required)) {
             return NextResponse.json(
                 {
                     error:
-                        "Praxis API requires an access token. Set the Authorization: Bearer header (the UI will prompt you once).",
+                        "Praxam API requires an access token. Set the Authorization: Bearer header (the UI will prompt you once).",
                     tokenRequired: true,
                 },
                 {status: 401, headers: {"WWW-Authenticate": "Bearer"}}
             );
         }
+    }
+
+    // ── Cross-site (CSRF) guard ───────────────────────────────────────
+    // Active ONLY when no token is configured: a request that presented
+    // the correct Bearer token already proved deliberate intent (a
+    // drive-by page cannot know the secret), so re-checking its origin
+    // would add nothing. The /api/collab subtree is exempt exactly like
+    // the token exemption above — its reachability / public-ip probes
+    // are cross-site by design — and /api/health already returned via
+    // EXEMPT_PATHS at the top.
+    if (!required && !pathname.startsWith("/api/collab")) {
+        const blocked = crossSiteBlocked(request);
+        // Return BEFORE the rate limiter: hostile requests must not eat
+        // into a legitimate client's quota.
+        if (blocked) return blocked;
     }
 
     // ── Rate limit ────────────────────────────────────────────────────

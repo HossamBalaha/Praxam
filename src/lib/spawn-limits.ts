@@ -5,7 +5,7 @@
  * C:\Users\...\anaconda3\envs\tf\python.exe: ENAMETOOLONG: name too long,
  * uv_spawn".
  *
- * Root cause: Praxis runs Python scripts through `python -c <wrapped>`
+ * Root cause: Praxam runs Python scripts through `python -c <wrapped>`
  * (prelude + user source). Linux caps a single argv element at 128 KiB
  * (MAX_ARG_STRLEN) — the old guard switched to a temp file at 100 KB,
  * which was tuned to that limit ONLY. Windows has a much smaller ceiling:

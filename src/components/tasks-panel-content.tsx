@@ -75,7 +75,7 @@ const SOURCE_META: Record<TaskSource, { label: string; dot: string; title: strin
     make: {label: "make", dot: "bg-amber-500", title: "Makefile target"},
     just: {label: "just", dot: "bg-teal-500", title: "justfile recipe"},
     package: {label: "pkg", dot: "bg-fuchsia-500", title: "pyproject [project.scripts] entry"},
-    pyproject: {label: "praxis", dot: "bg-violet-500", title: "pyproject [tool.praxis.tasks] entry"},
+    pyproject: {label: "praxam", dot: "bg-violet-500", title: "pyproject [tool.praxam.tasks] entry"},
 };
 // Unknown sources (server grew a new one) degrade gracefully.
 const FALLBACK_META = {label: "task", dot: "bg-muted-foreground", title: "task definition"};
@@ -245,7 +245,7 @@ export function TasksPanelContent({
     }, [load, folderSlug]);
 
     /* ── "Run Task…" from a task file's right-click menu ──────────────
-       * The Explorer dispatches praxis:open-tasks {file} on
+       * The Explorer dispatches praxam:open-tasks {file} on
        * package.json / Makefile / justfile / pyproject.toml; the page
        * opens this panel, and once the task list for the folder is
        * loaded the file's FIRST matching task auto-runs (one click from
@@ -257,8 +257,8 @@ export function TasksPanelContent({
             pendingTaskFileRef.current =
                 typeof d?.file === "string" ? d.file.toLowerCase() : null;
         };
-        window.addEventListener("praxis:open-tasks", onOpenTasks);
-        return () => window.removeEventListener("praxis:open-tasks", onOpenTasks);
+        window.addEventListener("praxam:open-tasks", onOpenTasks);
+        return () => window.removeEventListener("praxam:open-tasks", onOpenTasks);
     }, []);
     React.useEffect(() => {
         const want = pendingTaskFileRef.current;
@@ -710,12 +710,12 @@ export function TasksPanelContent({
                                 <p className="pt-2 font-medium text-foreground">
                                     No tasks detected in {folderName}
                                 </p>
-                                <p className="pt-1">Praxis looks for:</p>
+                                <p className="pt-1">Praxam looks for:</p>
                                 <ul className="list-inside list-disc space-y-0.5 pt-1 text-left">
                                     <li>package.json — the scripts table (npm run …)</li>
                                     <li>Makefile — targets (make …)</li>
                                     <li>justfile — recipes (just …)</li>
-                                    <li>pyproject.toml — [project.scripts] and [tool.praxis.tasks]</li>
+                                    <li>pyproject.toml — [project.scripts] and [tool.praxam.tasks]</li>
                                 </ul>
                                 <p className="pt-2">
                                     Create a package.json with a scripts block, or a Makefile, in

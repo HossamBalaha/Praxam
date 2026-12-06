@@ -157,7 +157,7 @@ interface RunHistoryProps {
     onClear: () => void;
     /** Re-run one entry with its recorded interpreter/args — the
      *  prop-based wiring for the rerun affordance (every entry row gets
-     *  a small play button). Called AFTER the PRAXIS_RERUN_RUN window
+     *  a small play button). Called AFTER the PRAXAM_RERUN_RUN window
      *  event has been dispatched, so EITHER wiring works on its own:
      *  pass the prop, or listen for the event, or both. Optional — the
      *  rows stay functional without it (the event still fires). */
@@ -168,7 +168,7 @@ interface RunHistoryProps {
  *  including the recorded folderSlug/fileSlug/interpreter/args when
  *  the launcher filled them). Page-level code can listen for it with
  *  a plain addEventListener — no prop plumbing required. */
-export const RERUN_EVENT_NAME = "PRAXIS_RERUN_RUN";
+export const RERUN_EVENT_NAME = "PRAXAM_RERUN_RUN";
 
 /**
  * Slide-in drawer showing the last N runs. Each entry is clickable to
@@ -192,8 +192,8 @@ export function RunHistory({
 
     /** Re-launch one history entry with its recorded run context. Two
      *  independent channels fire so either wiring works: the window
-     *  event (PRAXIS_RERUN_RUN — the same event-bus pattern the app's
-     *  praxis:export / praxis:file-saved dispatches use) and the onRerun
+     *  event (PRAXAM_RERUN_RUN — the same event-bus pattern the app's
+     *  praxam:export / praxam:file-saved dispatches use) and the onRerun
      *  prop. The drawer intentionally STAYS OPEN on a rerun — the run
      *  streams into the output panel and the user may want to fire
      *  several reruns in a row. */
@@ -239,7 +239,7 @@ export function RunHistory({
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `praxis-run-history-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `praxam-run-history-${new Date().toISOString().slice(0, 10)}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -373,7 +373,7 @@ export function RunHistory({
                                             <ChevronRight
                                                 className="size-4 text-muted-foreground/40 group-hover:text-emerald-500 shrink-0 mt-1"/>
                                         </button>
-                                        {/* RERUN affordance — dispatches PRAXIS_RERUN_RUN with
+                                        {/* RERUN affordance — dispatches PRAXAM_RERUN_RUN with
                    * the full entry and calls onRerun when provided.
                    * Entries recorded before the rerun context fields
                    * existed get an honest tooltip (the run context is

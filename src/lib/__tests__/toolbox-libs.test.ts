@@ -138,7 +138,7 @@ describe("md5", () => {
 
 describe("toolbox-utils", () => {
     it("base64 round-trips UTF-8", () => {
-        const text = "Praxis — naïve ∑ 42";
+        const text = "Praxam — naïve ∑ 42";
         expect(fromBase64Utf8(toBase64Utf8(text))).toBe(text);
     });
     it("parses and converts colors", () => {

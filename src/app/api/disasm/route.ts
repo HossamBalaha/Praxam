@@ -11,7 +11,7 @@ import {lastJsonLine, runPyOnce} from "@/lib/py-exec";
  *        [&code=<source override>][&compareCode=<second source>]
  *
  * Bytecode workbench: compiles the source (or the code override)
- * with compile(code, "<praxis>", "exec") and disassembles it via
+ * with compile(code, "<praxam>", "exec") and disassembles it via
  * dis.get_instructions. With `symbol`, only that function's code
  * object is disassembled (found by walking co_consts). With
  * `compareCode`, a second disassembly is produced and an
@@ -67,7 +67,7 @@ src_truncated = len(all_lines) > MAX_LINES
 
 def compile_source(src, what):
     try:
-        return compile(src, "<praxis>", "exec")
+        return compile(src, "<praxam>", "exec")
     except SyntaxError as e:
         fail("SyntaxError in %s: %s (line %s, col %s)" % (what, e.msg, e.lineno, e.offset))
     except Exception as e:
@@ -299,7 +299,7 @@ export async function GET(request: Request) {
     let cleanupDir: string | null = null;
     try {
         if (code !== null || compareCode !== null) {
-            cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxis-disasm-"));
+            cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxam-disasm-"));
             if (code !== null) {
                 srcPath = path.join(cleanupDir, "buffer.py");
                 await fs.writeFile(srcPath, code, "utf-8");

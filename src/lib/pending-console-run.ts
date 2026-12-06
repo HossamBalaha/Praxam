@@ -2,8 +2,8 @@
  * Durable delivery for "Run In Console" / "Debug with Pdb" — fixes the
  * first-run-empty bugs.
  *
- * The payloads used to travel as one-shot `praxis:console-run` /
- * `praxis:debug-run` window events whose only consumers are panel
+ * The payloads used to travel as one-shot `praxam:console-run` /
+ * `praxam:debug-run` window events whose only consumers are panel
  * listeners — registered when the panel MOUNTS. On the first
  * invocation the bottom panel is still closed (or the lazy dynamic
  * chunk is still loading), so the events fired into the void: an
@@ -62,7 +62,7 @@ export function queueConsoleRun(code: string, fileName?: string): void {
     pendingClaimedAt = 0;
     try {
         window.dispatchEvent(
-            new CustomEvent("praxis:console-run", {
+            new CustomEvent("praxam:console-run", {
                 detail: {code, fileName},
             })
         );
@@ -114,7 +114,7 @@ export function queueDebugRun(): void {
     pendingDebug = true;
     pendingDebugAt = Date.now();
     try {
-        window.dispatchEvent(new CustomEvent("praxis:debug-run"));
+        window.dispatchEvent(new CustomEvent("praxam:debug-run"));
     } catch {
         /* SSR — store alone */
     }
@@ -146,7 +146,7 @@ let pendingInlineAi = false;
 export function queueInlineAi(): void {
     pendingInlineAi = true;
     try {
-        window.dispatchEvent(new CustomEvent("praxis:open-inline-ai"));
+        window.dispatchEvent(new CustomEvent("praxam:open-inline-ai"));
     } catch {
         /* SSR — store alone */
     }

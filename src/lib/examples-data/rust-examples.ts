@@ -21,7 +21,7 @@ export const RUST_EXAMPLES: FileExample[] = [
 fn main() {
     println!("Hello from Rust!");
 
-    let name = "Praxis";                        // immutable by default
+    let name = "Praxam";                        // immutable by default
     println!("Hello, {name}!");                  // inline named args
 
     // {} is Display; {:?} is Debug (works on most collections).
@@ -151,7 +151,7 @@ fn main() {
     println!("{original} + {copy}");
 
     // Borrowing: many readers OR one writer, never both.
-    let owned = String::from("Praxis");
+    let owned = String::from("Praxam");
     let first = length(&owned);           // immutable borrow
     println!("{owned} has {first} chars");
 

@@ -78,7 +78,7 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
         label: "Readability Scores",
         description: "Flesch Reading Ease, Flesch–Kincaid grade, Gunning Fog + counts — the editor's-eye report.",
         sample:
-            "The quick brown fox jumps over the lazy dog. Praxis turns theory into daily practice, and practice into mastery that lasts.",
+            "The quick brown fox jumps over the lazy dog. Praxam turns theory into daily practice, and practice into mastery that lasts.",
         transform: (input) => {
             const text = input.trim();
             const words = WORDS(text);
@@ -180,7 +180,7 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
         id: "ta-ngrams",
         label: "N-Gram Counter",
         description: "Most common word pairs / triples / quadruples — phrase mining for SEO and style.",
-        sample: "praxis makes practice perfect practice makes praxis",
+        sample: "praxam makes practice perfect practice makes praxam",
         options: [{
             key: "n",
             label: "N",
@@ -208,7 +208,7 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
         id: "ta-char-count",
         label: "Character Census",
         description: "Chars, chars-no-spaces, letters, digits, punctuation, spaces, unicode-class shares.",
-        sample: "Praxis 2026 — practice daily!",
+        sample: "Praxam 2026 — practice daily!",
         transform: (input) => {
             const chars = [...input];
             const letters = (input.match(/\p{L}/gu) ?? []).length;
@@ -234,7 +234,7 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
         id: "ta-syllables",
         label: "Syllable Counter",
         description: "Per-word syllable estimates — haiku checks and poetry beats.",
-        sample: "praxis haiku poetry counts syllables",
+        sample: "praxam haiku poetry counts syllables",
         transform: (input) =>
             WORDS(input).map((w) => `${w}  ${"·".repeat(syllables(w))} ${syllables(w)}`).join("\n"),
     },
@@ -303,7 +303,7 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
         id: "ta-keyword-density",
         label: "Keyword Density",
         description: "Density of a target phrase in the text — the SEO sanity check.",
-        sample: "keyword: praxis\nPraxis is a practice platform. Practice makes Praxis.",
+        sample: "keyword: praxam\nPraxam is a practice platform. Practice makes Praxam.",
         transform: (input) => {
             const nl = input.indexOf("\n");
             const first = (nl > 0 ? input.slice(0, nl) : "").trim();

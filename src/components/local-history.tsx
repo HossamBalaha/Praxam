@@ -35,7 +35,12 @@ export function LocalHistoryPanel({
                                   }: LocalHistoryPanelProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-5xl h-[80vh] flex flex-col">
+            {/* AUTO-FIT height (was a fixed h-[80vh]): the dialog now sizes
+                to its content up to a 85vh ceiling — short snapshot lists open
+                compact, long ones cap to the viewport and the two inner
+                ScrollAreas scroll. Width follows the same viewport-fit rule
+                as every other modal. */}
+            <DialogContent className="sm:max-w-5xl max-h-[85vh] flex flex-col">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <History className="size-5"/>
@@ -349,7 +354,7 @@ function LocalHistoryBody({
                         <RefreshCw className={cn("size-3", loadingList && "animate-spin")}/>
                     </button>
                 </div>
-                <ScrollArea className="flex-1">
+                <ScrollArea className="flex-1 min-h-0">
                     {loadingList && snapshots.length === 0 ? (
                         <div className="p-3 text-xs text-muted-foreground flex items-center gap-2">
                             <Loader2 className="size-3 animate-spin"/> Loading…
@@ -507,7 +512,7 @@ function LocalHistoryBody({
             </Button>
           </span>
                 </div>
-                <ScrollArea className="flex-1">
+                <ScrollArea className="flex-1 min-h-0">
                     {comparePair.length === 2 ? (
                         /* ── snapshot-vs-snapshot side-by-side diff ── */
                         compareLoading ? (

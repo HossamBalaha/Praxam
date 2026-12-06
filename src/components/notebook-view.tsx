@@ -102,6 +102,7 @@ import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 import {oneDark, oneLight} from "react-syntax-highlighter/dist/esm/styles/prism";
 import {MarkdownGithub} from "@/components/markdown-github";
 import {useLazyKatexPlugin} from "@/lib/lazy-katex";
+import {tailCappedOutput} from "@/lib/output-caps";
 import {configuredInterpreter, formatRequestSettings, loadSettings} from "@/lib/settings";
 // per-cell Auto-format / Auto-indent — code cells get the
 // SAME engines as the .py editor (block re-indent + the save-time
@@ -379,12 +380,32 @@ function StoredOutputs({outputs}: { outputs: unknown[] }) {
                     />
                 );
             } else if (html) {
+                // SECURITY: a cell's text/html output is ATTACKER-CONTROLLED
+                // markup — any .ipynb pasted in from the web can carry
+                // <script> / onerror= payloads, so it must NEVER be
+                // injected into the app DOM (the old raw-inner-HTML sink
+                // executed notebook script in the app origin, with
+                // full access to every /api route). The sandboxed iframe
+                // renders it inside an OPAQUE origin instead: sandbox=""
+                // blocks scripts, forms, popups AND same-origin access, so
+                // the markup stays inert even when malicious. Scripts are
+                // intentionally blocked — no auto-height trick is worth
+                // reopening that hole — so the frame is a fixed height and
+                // simply scrolls inside.
+                const htmlText = Array.isArray(html) ? html.join("") : html;
                 parts.push(
-                    <div
-                        key={i}
-                        className="px-3 py-2 border-t border-border text-xs overflow-auto"
-                        dangerouslySetInnerHTML={{__html: Array.isArray(html) ? html.join("") : html}}
-                    />
+                    <div key={i} className="px-3 py-2 border-t border-border">
+                        <div className="mb-1 text-[10px] text-muted-foreground">
+                            HTML output (sandboxed)
+                        </div>
+                        <iframe
+                            srcDoc={htmlText}
+                            sandbox=""
+                            title="Notebook HTML output"
+                            className="w-full rounded border bg-white"
+                            style={{height: 240}}
+                        />
+                    </div>
                 );
             } else if (text.trim()) {
                 parts.push(
@@ -1087,9 +1108,9 @@ export function NotebookView({
     };
 
     // external save bridge — the page's dirty-switch guard
-    // asks the open viewer to flush (praxis:file-viewer-save), the
-    // FileViewer forwards it here as praxis:notebook-save, and we
-    // answer with praxis:notebook-saved once the cells are written.
+    // asks the open viewer to flush (praxam:file-viewer-save), the
+    // FileViewer forwards it here as praxam:notebook-save, and we
+    // answer with praxam:notebook-saved once the cells are written.
     React.useEffect(() => {
         if (!onSaveEdit) return;
         const onSaveRequest = () => {
@@ -1099,12 +1120,12 @@ export function NotebookView({
                         await save();
                     }
                 } finally {
-                    window.dispatchEvent(new Event("praxis:notebook-saved"));
+                    window.dispatchEvent(new Event("praxam:notebook-saved"));
                 }
             })();
         };
-        window.addEventListener("praxis:notebook-save", onSaveRequest);
-        return () => window.removeEventListener("praxis:notebook-save", onSaveRequest);
+        window.addEventListener("praxam:notebook-save", onSaveRequest);
+        return () => window.removeEventListener("praxam:notebook-save", onSaveRequest);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onSaveEdit, dirty, content, cells, folderSlug, fileSlug]);
 
@@ -1967,9 +1988,13 @@ instead of a 16-button strip. */}
                                                         {(run.stdout || run.stderr) && (
                                                             <pre
                                                                 className="px-3 py-2 text-[11px] font-mono whitespace-pre-wrap max-h-56 overflow-auto">
-                                {run.stdout}
+                                {/* Render-capped (the .ipynb EXPORT above still carries the
+                                    full text): a runaway cell output re-rendered megabytes
+                                    on every keystroke-level update — the shared tail cap
+                                    keeps the visible text bounded with a marker. */}
+                                {tailCappedOutput(run.stdout)}
                                                                 {run.stderr &&
-                                                                  <span className="text-red-500">{run.stderr}</span>}
+                                                                  <span className="text-red-500">{tailCappedOutput(run.stderr)}</span>}
                               </pre>
                                                         )}
                                                         {run.figures.map((url) => (

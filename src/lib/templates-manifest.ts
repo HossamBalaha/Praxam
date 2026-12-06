@@ -131,7 +131,7 @@ function byKind(kind: string): TemplateManifestEntry[] {
 /**
  * Render one manifest template's naming tokens against the app's
  * naming-style settings — re-exported from code-templates so a
- * PRAXIS_CREATE_FROM_TEMPLATE listener can turn the picked template into
+ * PRAXAM_CREATE_FROM_TEMPLATE listener can turn the picked template into
  * final file CONTENT with the user's own naming style (the manifest
  * ships the raw tokens, exactly like the TS source).
  *

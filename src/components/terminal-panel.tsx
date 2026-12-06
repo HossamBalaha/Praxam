@@ -26,6 +26,11 @@ import {STORAGE_PREFIX} from "@/lib/config";
 // it into clickable anchors below (TerminalScrollback).
 import {findScrollbackMatches, type TermLinkSegment,} from "@/lib/term-text";
 import {splitTerminalLinks, terminalLinkHref} from "@/lib/term-links";
+// term-sanitize — the shared terminal-output sanitizer (security):
+// scrollback is attacker-controlled text (any command can print
+// crafted bytes); only printable characters + SGR color codes may
+// reach the ANSI renderer, and React HTML-escapes the result.
+import {sanitizeTerminalText} from "@/lib/term-sanitize";
 import {loadWorkspaceSession, saveWorkspaceSession,} from "@/lib/workspace-session";
 // Perf HUD — counts every render of the terminal panel into the
 // per-panel registry (Settings → Editor → performance HUD).
@@ -356,7 +361,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      *  "Open in Terminal" context-menu action (folders, subfolders and
      *  files) resolves the target's absolute path and starts a shell
      *  session right there (or `cd`s an existing session — see the
-     *  praxis:term-cd listener below). */
+     *  praxam:term-cd listener below). */
     const startSession = React.useCallback(
         async (kind: "shell" | "python", cwdOverride?: string) => {
             setStarting(true);
@@ -587,7 +592,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
 
     // ─── "Open in Terminal" ──────────────────────────────────
     /** The Explorer's Open-in-Terminal action dispatches
-     *  praxis:term-cd { cwd } (the page switches to the Terminal tab).
+     *  praxam:term-cd { cwd } (the page switches to the Terminal tab).
      *  Here: with a live SHELL session, `cd` into the directory (quoted —
      *  paths may contain spaces); without one, start a fresh shell
      *  session rooted there. A python REPL session is left alone — cd is
@@ -629,8 +634,8 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 });
             }
         };
-        window.addEventListener("praxis:term-cd", onTermCd);
-        return () => window.removeEventListener("praxis:term-cd", onTermCd);
+        window.addEventListener("praxam:term-cd", onTermCd);
+        return () => window.removeEventListener("praxam:term-cd", onTermCd);
     }, [exited, submit, startSession]);
 
     /** — Ctrl+L: clear the client scrollback AND the server
@@ -651,8 +656,8 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      *  clearScreen as the panel's trash button / Ctrl+L. */
     React.useEffect(() => {
         const onClear = () => void clearScreen();
-        window.addEventListener("praxis:term-clear", onClear);
-        return () => window.removeEventListener("praxis:term-clear", onClear);
+        window.addEventListener("praxam:term-clear", onClear);
+        return () => window.removeEventListener("praxam:term-clear", onClear);
     }, [clearScreen]);
 
     /** the Terminal menu's commands — new sessions,
@@ -682,8 +687,8 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 if (active) requestAnimationFrame(() => inputRef.current?.focus());
             }
         };
-        window.addEventListener("praxis:terminal-command", onCommand);
-        return () => window.removeEventListener("praxis:terminal-command", onCommand);
+        window.addEventListener("praxam:terminal-command", onCommand);
+        return () => window.removeEventListener("praxam:terminal-command", onCommand);
     }, [startSession, clearScreen, closeSession, sendInput, active]);
 
     /** Reverse-i-search matches, newest-first. */
@@ -1211,7 +1216,11 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
  *
  *  • Plain pieces go through the shared Ansi pass exactly like the old
  *    single-block render; splitting into per-link pieces is free
- *    because URLs are rare.
+ *    because URLs are rare. ESCAPING HARDENING: every piece — URL text
+ *    included (the href itself is scheme-constrained by
+ *    terminalLinkHref) — is funneled through sanitizeTerminalText so
+ *    only printable characters + SGR color codes ever reach <Ansi>;
+ *    crafted output can no longer corrupt the surrounding DOM.
  *  • URLs render as anchors (target _blank, rel "noopener noreferrer")
  *    with the linkified styling; scheme-less www. links navigate via
  *    the https:// form (terminalLinkHref — a bare www… href would be
@@ -1248,13 +1257,13 @@ function TerminalScrollback({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-sky-400 underline decoration-dotted underline-offset-2 hover:text-sky-300"
-                            title={seg.text}
+                            title={sanitizeTerminalText(seg.text)}
                         >
-                            {seg.text}
+                            {sanitizeTerminalText(seg.text)}
                         </a>
                     ) : (
                         <Ansi key={i} useClasses={false}>
-                            {seg.text}
+                            {sanitizeTerminalText(seg.text)}
                         </Ansi>
                     );
                 }
@@ -1263,20 +1272,20 @@ function TerminalScrollback({
                 return (
                     <React.Fragment key={i}>
                         {s > 0 && (
-                            <Ansi useClasses={false}>{seg.text.slice(0, s)}</Ansi>
+                            <Ansi useClasses={false}>{sanitizeTerminalText(seg.text.slice(0, s))}</Ansi>
                         )}
                         <mark
                             data-term-find-hit
                             className="rounded-sm bg-amber-400/40 text-zinc-100 ring-1 ring-amber-400/60"
                         >
                             {seg.isUrl ? (
-                                seg.text.slice(s, e)
+                                sanitizeTerminalText(seg.text.slice(s, e))
                             ) : (
-                                <Ansi useClasses={false}>{seg.text.slice(s, e)}</Ansi>
+                                <Ansi useClasses={false}>{sanitizeTerminalText(seg.text.slice(s, e))}</Ansi>
                             )}
                         </mark>
                         {e < seg.text.length && (
-                            <Ansi useClasses={false}>{seg.text.slice(e)}</Ansi>
+                            <Ansi useClasses={false}>{sanitizeTerminalText(seg.text.slice(e))}</Ansi>
                         )}
                     </React.Fragment>
                 );

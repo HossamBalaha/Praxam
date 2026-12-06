@@ -56,9 +56,9 @@ htmlcov/
 *.egg-info/
 .eggs/
 
-# ─── Praxis per-machine runtime state (never share these) ─────
-.praxis/
-python_scripts/.praxis/
+# ─── Praxam per-machine runtime state (never share these) ─────
+.praxam/
+python_scripts/.praxam/
 
 # ─── Environment & secrets ────────────────────────────────────
 .env
@@ -76,9 +76,32 @@ python_scripts/.praxis/
 Backup*/
 backup*/
 
+# ─── Next.js agent files (auto-generated, never commit) ─────────
+# Next 16's `next dev` writes AGENTS.md (agent rules for the
+# installed Next.js version) into the repo root on every dev run —
+# the file is machine-local toolchain output, not project content.
+AGENTS.md
+
 # ─── Test & coverage artifacts ─────────────────────────────────
 coverage/
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# ─── MkDocs (ReadTheDocs) build output ─────────────────────────
+# Root-anchored on purpose: a bare `site/` pattern ALSO matched
+# src/components/site/ (the marketing-page components), and Tailwind
+# v4's automatic source detection skips git-ignored paths — which
+# silently dropped every utility class used ONLY by those components
+# (the footer divider/padding, the landing demo chrome…), rendering
+# the public pages half-styled. Anchoring to the repository root
+# keeps the MkDocs output ignored without touching real sources.
+/site/
+# Sphinx build output (docs/_build) — generated, never committed.
+docs/_build/
+
+# The GitHub Pages site export (scripts/build-site-export.mjs) — build
+# output and the route stash it restores after every run.
+out/
+.site-export-stash/

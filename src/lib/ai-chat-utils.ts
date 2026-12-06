@@ -88,7 +88,7 @@ export function buildConversationMarkdown(
         meta.exportedAt instanceof Date && !Number.isNaN(meta.exportedAt.getTime())
             ? meta.exportedAt.toISOString().replace("T", " ").slice(0, 16) + " UTC"
             : "";
-    const lines: string[] = ["# Praxis AI Chat Export", ""];
+    const lines: string[] = ["# Praxam AI Chat Export", ""];
     if (stamp) lines.push(`- Exported: ${stamp}`);
     if (meta.folderName) lines.push(`- Folder: ${meta.folderName}`);
     if (meta.fileName) lines.push(`- File: ${meta.fileName}`);
@@ -106,7 +106,7 @@ export function buildConversationMarkdown(
  *  exports don't silently overwrite each other in ~/Downloads. */
 export function conversationExportFileName(date?: Date): string {
     const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
-    return `praxis-ai-chat-${d.toISOString().slice(0, 10)}.md`;
+    return `praxam-ai-chat-${d.toISOString().slice(0, 10)}.md`;
 }
 
 /* ================================================================== */
@@ -203,7 +203,7 @@ export interface CodeCitation {
  *  (a plain "#fragment" href — react-markdown's default URL transform
  *  passes it through, and the browser never navigates because the click
  *  is handled as a button). */
-export const CITATION_HREF_PREFIX = "#praxis-cite/";
+export const CITATION_HREF_PREFIX = "#praxam-cite/";
 
 /**
  * Match a file-path token immediately followed by `:<digits>`.
@@ -212,7 +212,7 @@ export const CITATION_HREF_PREFIX = "#praxis-cite/";
  * segment ("utils.py", "pkg/sub/mod.js") — that rejects IP addresses /
  * host:port pairs like "127.0.0.1:8080" (numeric "extension") and
  * "localhost:8080" (no dot) while accepting real file references.
- * ONE space is allowed per directory segment (Praxis folders are
+ * ONE space is allowed per directory segment (Praxam folders are
  * display names like "My Folder"), never inside the basename. Case-
  * insensitive ("UTILS.PY:42" matches).
  */
@@ -302,10 +302,10 @@ export function extractCitations(md: string): CodeCitation[] {
 
 /**
  * Rewrite the markdown so every prose citation becomes a markdown link
- * `[path:line](#praxis-cite/<encoded>)`. Code fences and inline code are
+ * `[path:line](#praxam-cite/<encoded>)`. Code fences and inline code are
  * left byte-identical. The sidebar's custom link renderer intercepts
  * hrefs carrying CITATION_HREF_PREFIX and renders a clickable chip that
- * dispatches "praxis:open-file-line" — nothing else in the message
+ * dispatches "praxam:open-file-line" — nothing else in the message
  * changes. Pure.
  */
 export function linkifyCitations(md: string): string {

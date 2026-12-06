@@ -1,5 +1,5 @@
 /**
- * Praxis — HTML <style> CSS coloring regression spec: the CSS inside
+ * Praxam — HTML <style> CSS coloring regression spec: the CSS inside
  * an HTML <style> block must be COLORED in view mode AND in edit mode, and
  * the coloring must SURVIVE the worker's 150 ms typing-pause refresh (the
  * reported "coloring briefly appears but then disappears" flicker).
@@ -85,7 +85,7 @@ async function createProbeFile(page: Page, name: string, content: string): Promi
         }
     }, {folder: folderSlug, probe: name});
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
 }
 
@@ -143,7 +143,7 @@ async function cssColorStats(page: Page, scope: "view" | "edit"): Promise<{color
 
 test("view mode (Source pane) colors the CSS inside <style>", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
     await createProbeFile(page, "StyleColorProbe.html", HTML_STYLE_PROBE);
@@ -171,7 +171,7 @@ test("view mode (Source pane) colors the CSS inside <style>", async ({page}) => 
 
 test("edit mode colors the CSS inside <style> and KEEPS it through the pause refresh", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
     await createProbeFile(page, "StyleColorProbeEdit.html", HTML_STYLE_PROBE);

@@ -4,6 +4,7 @@ import * as React from "react";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Button} from "@/components/ui/button";
+import {Skeleton} from "@/components/ui/skeleton";
 import {ArrowLeftRight, Columns2, ExternalLink, FileCode2, XCircle} from "lucide-react";
 
 /** Minimal structural shapes the dialog needs from the folders tree. */
@@ -350,7 +351,7 @@ out of a comparison, not just the dialog X. */}
                                 // surface is editable + saveable from the diff.
                                 const rightInfo =
                                     fileOptions(rightFolder).find((f) => f.slug === rightFile);
-                                window.dispatchEvent(new CustomEvent("praxis:open-diff", {
+                                window.dispatchEvent(new CustomEvent("praxam:open-diff", {
                                     detail: {
                                         title: `${leftFolderName}/${leftFileName} ↔ ${rightFolderName}/${rightFileName}`,
                                         leftLabel: `${leftFolderName}/${leftFileName}`,
@@ -385,7 +386,17 @@ out of a comparison, not just the dialog X. */}
                 </div>
 
                 {/* ── Side-by-side diff ──────────────────────────────────── */}
-                {rows.length > 0 && (
+                {loading ? (
+                    <div
+                        className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 gap-2"
+                        aria-busy="true"
+                        aria-label="Reading files…"
+                    >
+                        {/* Pending fetch: two h-40 panels mirror the side-by-side diff (stacked on narrow). */}
+                        <Skeleton className="h-40 w-full rounded-md"/>
+                        <Skeleton className="h-40 w-full rounded-md"/>
+                    </div>
+                ) : rows.length > 0 && (
                     <div className="flex-1 min-h-0 overflow-y-auto rounded-md border font-mono text-[11px]">
                         <div className="grid grid-cols-2 divide-x">
                             {rows.map((r, i) => (

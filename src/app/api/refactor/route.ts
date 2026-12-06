@@ -1472,7 +1472,7 @@ ctx = {
 
 code, edits, new_files = TRANSFORMS[transform](tree, params, ctx)
 try:
-    compile(code, "<praxis>", "exec")
+    compile(code, "<praxam>", "exec")
 except Exception as e:
     fail("Internal error: the transform produced code that does not compile (%s)." % e)
 out = {"ok": True, "code": code, "edits": [{"description": d} for d in edits]}
@@ -1620,7 +1620,7 @@ export async function POST(request: Request) {
     let cleanupDir: string | null = null;
     let result: Awaited<ReturnType<typeof runPyOnce>>;
     try {
-        cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxis-refactor-"));
+        cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxam-refactor-"));
         const scriptPath = path.join(cleanupDir, "refactor_engine.py");
         await fs.writeFile(scriptPath, REFACTOR_PY, "utf-8");
         const srcPath = code !== undefined

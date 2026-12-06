@@ -1,8 +1,8 @@
 # Project specification — TOML viewer test set.
-title = "Praxis Example Suite"
+title = "Praxam Example Suite"
 version = "1.0.0"
 isTestSuite = true
-keywords = ["examples", "test", "praxis"]
+keywords = ["examples", "test", "praxam"]
 
 [build]
 targetDirectory = "dist"

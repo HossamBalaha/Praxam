@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Sitemap: https://github.com/hossambalaha/praxis/sitemap.xml
+Sitemap: https://github.com/hossambalaha/praxam/sitemap.xml

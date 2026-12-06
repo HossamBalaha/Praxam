@@ -2,7 +2,7 @@
  * scheduler.test.ts — unit tests for src/lib/scheduler.ts.
  *
  * The browser-side "re-run every N minutes" scheduler persists its list in
- * localStorage under "praxis.schedules.v1". Covered:
+ * localStorage under "praxam.schedules.v1". Covered:
  *   - loadSchedules/saveSchedules round-trip with a mocked
  *     window.localStorage
  *   - invalid persisted data: malformed JSON, non-array payloads, and
@@ -42,7 +42,7 @@ function makeLocalStorage(): Storage {
     };
 }
 
-const KEY = "praxis.schedules.v1";
+const KEY = "praxam.schedules.v1";
 
 function sched(overrides: Partial<Schedule> = {}): Schedule {
     return {

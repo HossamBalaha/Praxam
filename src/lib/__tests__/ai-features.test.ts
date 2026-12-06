@@ -486,7 +486,7 @@ describe("buildConversationMarkdown", () => {
             folderName: "Getting Started",
             exportedAt: new Date("2024-03-05T14:30:00Z"),
         });
-        expect(md).toContain("# Praxis AI Chat Export");
+        expect(md).toContain("# Praxam AI Chat Export");
         expect(md).toContain("- Folder: Getting Started");
         expect(md).toContain("- File: hello.py");
         expect(md).toContain("- Messages: 2");
@@ -513,15 +513,15 @@ describe("buildConversationMarkdown", () => {
 });
 
 describe("conversationExportFileName", () => {
-    it("is date-stamped with the praxis prefix", () => {
+    it("is date-stamped with the praxam prefix", () => {
         expect(conversationExportFileName(new Date("2024-01-02T10:00:00Z"))).toBe(
-            "praxis-ai-chat-2024-01-02.md"
+            "praxam-ai-chat-2024-01-02.md"
         );
     });
 
     it("falls back to today for an invalid date", () => {
         expect(conversationExportFileName(new Date("nope"))).toMatch(
-            /^praxis-ai-chat-\d{4}-\d{2}-\d{2}\.md$/
+            /^praxam-ai-chat-\d{4}-\d{2}-\d{2}\.md$/
         );
     });
 });

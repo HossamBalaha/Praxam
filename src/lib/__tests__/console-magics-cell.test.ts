@@ -190,7 +190,7 @@ describe("parseDataFrameRepr", () => {
 
 /** Interpreter for the kernel integration tests — overridable because
  *  `python3` is not guaranteed on every machine that runs the suite. */
-const PYTHON = process.env.PRAXIS_TEST_PYTHON ?? "python3";
+const PYTHON = process.env.PRAXAM_TEST_PYTHON ?? "python3";
 
 async function pythonAvailable(cmd: string): Promise<boolean> {
     return await new Promise((resolve) => {

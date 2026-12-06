@@ -1,6 +1,6 @@
 ---
 title: "Sensor Report"
-author: "Praxis Example Suite"
+author: "Praxam Example Suite"
 date: "2026-01-01"
 output: html_document
 ---

@@ -29,7 +29,7 @@ import {afterAll, beforeAll, describe, expect, it} from "vitest";
 import {MAX_TEST_FILES, normalizeNodeidPath, resolveTestFileScope, TEST_FILE_RE,} from "@/lib/test-scope";
 import {slugify} from "@/lib/scripts";
 
-const TMP_BASE = path.join(os.tmpdir(), `praxis-testscope-${process.pid}`);
+const TMP_BASE = path.join(os.tmpdir(), `praxam-testscope-${process.pid}`);
 const ROOT = path.join(TMP_BASE, "root");
 // Pinned for THIS file only — `bun test` shares one process across every
 // test file (vitest gives each its own worker), so the env var MUST go

@@ -28,6 +28,7 @@ import {
 // backdrop is the keep-color EditHighlightBackdrop, which carries its
 // own main-thread fallback.)
 import {EditorUndoHistory, type EditorUndoSnapshot} from "@/lib/editor-undo";
+import {clampOffset, offsetAtLineCol, spliceAtOffset} from "@/lib/caret-insert";
 import {RegisterUndoHistoryApi} from "@/lib/UndoHistoryRegistry";
 import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 // REAL worker tokenization — renders serialized Prism tokens through
@@ -51,7 +52,7 @@ import {ensureImport, pythonCompletions, pythonIdentifierPrefixBefore} from "@/l
 // the ONE data-driven right-click group renderer — the edit and view
 // menus below route through it (lib/context-menu-spec.ts is the gate).
 // The shared 24-theme registry — ONE list + ONE persistence key
-// (praxis.code-theme) for BOTH viewers: this Python editor AND every
+// (praxam.code-theme) for BOTH viewers: this Python editor AND every
 // other language's viewer (file-viewer), so a theme picked from
 // either bar restyles both.
 import {CODE_THEMES, codeBgFor, loadCodeTheme, saveCodeTheme} from "@/lib/code-themes";
@@ -280,7 +281,7 @@ function buildRainbowOverlay(src: string): React.ReactNode[] | null {
 }
 
 // (the 24-theme list + load/save moved to lib/code-themes.ts — shared
-// with file-viewer so both bars drive the same praxis.code-theme key)
+// with file-viewer so both bars drive the same praxam.code-theme key)
 
 
 /* PERF: the memoized Prism block — the single most expensive subtree in
@@ -428,11 +429,16 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                                                                                                     runtimeVariables = null,
                                                                                                     showSymbolOutline = false,
                                                                                                     aiCompletionEnabled = false,
-                                                                                                    diagnostics,
-                                                                                                    gitDiffLines,
-                                                                                                    coverageLines,
-                                                                                                    showBlameGutter = false,
-                                                                                                    onGenerateTests,
+                                    diagnostics,
+                                    gitDiffLines,
+                                    coverageLines,
+                                    showBlameGutter = false,
+                                    // Live-collaboration remote cursors — colored carets + name flags
+                                    // for peers currently editing THIS file (remote-desktop-style "see
+                                    // their mouse" view). Empty = no session / nobody else here.
+                                    peerCursors = [],
+                                    showPeerCursors = true,
+                                    onGenerateTests,
                                                                                                     generatingTests = false,
                                                                                                     onAiPrompt,
                                                                                                     // Run Selection in Python (editor context menu + ⌘⇧↵).
@@ -600,12 +606,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
   * fontSize consumer — the edit textarea, the view renderer, the
   * notebook cells — and the overlay metrics re-measure from the live
   * DOM (the measurement effect depends on fontSize). Persisted at
-  * praxis.codeZoom; 60%–250% in the same 1.15× steps file-viewer's
+  * praxam.codeZoom; 60%–250% in the same 1.15× steps file-viewer's
   * per-kind zoom uses. */
     const [codeZoom, setCodeZoom] = React.useState<number>(() => {
         if (typeof window === "undefined") return 1;
         try {
-            const v = parseFloat(window.localStorage.getItem("praxis.codeZoom") || "1");
+            const v = parseFloat(window.localStorage.getItem("praxam.codeZoom") || "1");
             return Number.isFinite(v) && v >= 0.6 && v <= 2.5 ? v : 1;
         } catch {
             return 1;
@@ -613,7 +619,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     });
     React.useEffect(() => {
         try {
-            window.localStorage.setItem("praxis.codeZoom", String(codeZoom));
+            window.localStorage.setItem("praxam.codeZoom", String(codeZoom));
         } catch { /* private mode */
         }
     }, [codeZoom]);
@@ -628,7 +634,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // Format Document, paste-via-menu, replace-all…) rewrote
     // textarea.value programmatically — and a programmatic value write
     // CLEARS the native undo transaction queue. "multiple
-    // CTRL+Z hallucinates" round: the raw snapshot arrays moved into
+    // CTRL+Z hallucinates" fix: the raw snapshot arrays moved into
     // the SHARED EditorUndoHistory engine (lib/editor-undo.ts) used by
     // BOTH editors — one unit-tested, provably SEQUENCED policy: every
     // entry is numbered, typing bursts coalesce into one group,
@@ -646,7 +652,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     /** Suppresses engine recording while an undo/redo itself rewrites the
      *  buffer (otherwise undoing would record the undone state again). */
     const undoSuspendRef = React.useRef(false);
-    /** UNDO-HISTORY MODE (Edit ▸ "Praxis-Managed Undo History"):
+    /** UNDO-HISTORY MODE (Edit ▸ "Praxam-Managed Undo History"):
      *  true (default) = the engine owns Ctrl+Z — the native textarea
      *  queue dies on the first programmatic value write (Enter
      *  auto-indent, Tab, auto-pair, Format…), so it can never be
@@ -663,13 +669,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             }
         };
         readUndoMode();
-        window.addEventListener("praxis:settings-saved", readUndoMode);
-        return () => window.removeEventListener("praxis:settings-saved", readUndoMode);
+        window.addEventListener("praxam:settings-saved", readUndoMode);
+        return () => window.removeEventListener("praxam:settings-saved", readUndoMode);
     }, []);
     /* undo CONFIGURATION (Settings → History → Undo): the engine's
      * GROUPING TIMEOUT (how long consecutive keystrokes merge into one
      * Ctrl+Z group) and its MAX HISTORY SIZE are user-configurable and
-     * apply LIVE — praxis:settings-saved re-reads both, a shrinking stack
+     * apply LIVE — praxam:settings-saved re-reads both, a shrinking stack
      * limit evicts the oldest groups on the spot. */
     React.useEffect(() => {
         const applyUndoConfig = () => {
@@ -684,8 +690,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             }
         };
         applyUndoConfig();
-        window.addEventListener("praxis:settings-saved", applyUndoConfig);
-        return () => window.removeEventListener("praxis:settings-saved", applyUndoConfig);
+        window.addEventListener("praxam:settings-saved", applyUndoConfig);
+        return () => window.removeEventListener("praxam:settings-saved", applyUndoConfig);
     }, []);
     /** The caret/selection as it was BEFORE the pending input landed —
      *  captured on every textarea `beforeinput` (fires while the value
@@ -804,14 +810,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const [spellIssues, setSpellIssues] = React.useState<Array<{ word: string; line: number; col: number }>>([]);
     const [spellChecking, setSpellChecking] = React.useState(false);
     // Toggle lag fix the settings dialog's save broadcasts
-    // `praxis:settings-saved`; the nonce below forces a re-read of
+    // `praxam:settings-saved`; the nonce below forces a re-read of
     // loadSettings().spellCheck on the NEXT render, so flipping the
     // toggle takes effect without a file switch or remount.
     const [spellSettingsNonce, setSpellSettingsNonce] = React.useState(0);
     React.useEffect(() => {
         const onSaved = () => setSpellSettingsNonce((n) => n + 1);
-        window.addEventListener("praxis:settings-saved", onSaved);
-        return () => window.removeEventListener("praxis:settings-saved", onSaved);
+        window.addEventListener("praxam:settings-saved", onSaved);
+        return () => window.removeEventListener("praxam:settings-saved", onSaved);
     }, []);
     const spellEnabled = React.useMemo(() => {
         void spellSettingsNonce; // the nonce is a re-read trigger only
@@ -1100,7 +1106,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // Fold state used to survive FILE SWITCHES (it was keyed only by
     // symbol LINE, so folder B's lines folded like folder A's) and
     // never persisted. Now every file gets its own localStorage slot
-    // (`praxis-folded.<folder>.<file>`), folds reload on open, and the
+    // (`praxam-folded.<folder>.<file>`), folds reload on open, and the
     // state resets when the file changes.
     const foldKey = React.useMemo(
         () =>
@@ -1313,7 +1319,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     );
     // ─── fold persistence (folds survive reload) ───────────────────────
     // Persisted per stable file id ("folderSlug/fileSlug") into
-    // localStorage "praxis.fold-state" — an LRU-capped map (≤ 50 files,
+    // localStorage "praxam.fold-state" — an LRU-capped map (≤ 50 files,
     // lib/fold-state.ts). Three pieces:
     //   1. foldMutatedRef — only USER fold actions schedule writes, so
     //      the file-switch reset (which clears the set in render phase)
@@ -1409,7 +1415,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // on the file identity) — gutter dots drive debug runs with ZERO
             // page wiring.
             window.dispatchEvent(
-                new CustomEvent("praxis:breakpoints-changed", {
+                new CustomEvent("praxam:breakpoints-changed", {
                     detail: {
                         folderSlug: folderSlug ?? "",
                         fileSlug: fileSlug ?? "",
@@ -1425,7 +1431,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     React.useEffect(() => {
         const onBreakpointsRequest = () => {
             window.dispatchEvent(
-                new CustomEvent("praxis:breakpoints-changed", {
+                new CustomEvent("praxam:breakpoints-changed", {
                     detail: {
                         folderSlug: folderSlug ?? "",
                         fileSlug: fileSlug ?? "",
@@ -1434,12 +1440,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 })
             );
         };
-        window.addEventListener("praxis:breakpoints-request", onBreakpointsRequest);
-        return () => window.removeEventListener("praxis:breakpoints-request", onBreakpointsRequest);
+        window.addEventListener("praxam:breakpoints-request", onBreakpointsRequest);
+        return () => window.removeEventListener("praxam:breakpoints-request", onBreakpointsRequest);
     }, [folderSlug, fileSlug]);
     // ─── the debugger's stopped-line highlight ────────────────────────
     // Two feeds, explicit prop first, zero-wiring event second (the
-    // Diagnostics panel emits praxis:debug-stopped-line with the file
+    // Diagnostics panel emits praxam:debug-stopped-line with the file
     // identity; events for OTHER files are ignored, and line:null clears).
     const [stoppedLineEvent, setStoppedLineEvent] = React.useState<number | null>(null);
     React.useEffect(() => {
@@ -1461,8 +1467,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 typeof d.line === "number" && d.line >= 1 ? d.line : null
             );
         };
-        window.addEventListener("praxis:debug-stopped-line", onDebugStopped);
-        return () => window.removeEventListener("praxis:debug-stopped-line", onDebugStopped);
+        window.addEventListener("praxam:debug-stopped-line", onDebugStopped);
+        return () => window.removeEventListener("praxam:debug-stopped-line", onDebugStopped);
     }, [folderSlug, fileSlug]);
     // A stop highlight from file A must never paint file B — clear on
     // file switch (render-phase reset, same pattern as the fold keys).
@@ -1698,7 +1704,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // :q / :wq close the EDITOR TAB through the page (the ex command
             // bar's executeCommand calls this hook).
             onCloseRequested: () => {
-                window.dispatchEvent(new Event("praxis:close-active-tab"));
+                window.dispatchEvent(new Event("praxam:close-active-tab"));
             },
             tabWidth: indentWidth
         });
@@ -1728,7 +1734,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         const key = payload ? `${payload.mode}|${payload.pending ?? ""}|${payload.recording ?? ""}` : "off";
         if (key !== vimLastPushRef.current) {
             vimLastPushRef.current = key;
-            window.dispatchEvent(new CustomEvent("praxis:vim-state", {detail: payload}));
+            window.dispatchEvent(new CustomEvent("praxam:vim-state", {detail: payload}));
         }
     });
 
@@ -1803,8 +1809,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             takePendingInlineAi();
             openInlineAi();
         };
-        window.addEventListener("praxis:open-inline-ai", onOpenInlineAi);
-        return () => window.removeEventListener("praxis:open-inline-ai", onOpenInlineAi);
+        window.addEventListener("praxam:open-inline-ai", onOpenInlineAi);
+        return () => window.removeEventListener("praxam:open-inline-ai", onOpenInlineAi);
     }, [openInlineAi]);
     React.useEffect(() => {
         if (!takePendingInlineAi()) return;
@@ -1908,7 +1914,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     }, [editMode, wordAroundCaret, lines.length]);
 
     /** A popup row was clicked — same-file hits jump in place, others
-     *  hand off to the page via praxis:open-reference (see
+     *  hand off to the page via praxam:open-reference (see
      *  lib/peek-references for the listener wiring). */
     const jumpToPeekReference = React.useCallback(
         (hit: ReferenceHit) => {
@@ -2290,6 +2296,22 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // Track previous dirty value so we only fire onDirtyChange when it
     // actually flips (prevents redundant setState calls in the parent).
     const prevDirtyRef = React.useRef(false);
+    /* The REMOTE buffer-apply guard (see the dirty effect below and the
+     * peer-buffer listener in the LIVE COLLAB block): the last content
+     * a REMOTE peer apply wrote into the edit buffer, held until the
+     * code prop catches up so the transient editContent≠code window
+     * never trips the dirty flag (the apply feedback loop). */
+    const remoteBufferPendingRef = React.useRef<string | null>(null);
+    /* The LOCAL-edit flag — TRUE only when the LOCAL user edited the
+     * buffer (handleEditChange) and nothing has synced it since. The
+     * peer-buffer listener gates on THIS, not on the editContent≠code
+     * comparison: the code prop is one RENDER behind the incoming
+     * stream (the page's setCode is async), so during active peer
+     * typing the comparison NEVER reads clean and every buffer after
+     * the first would be rejected (the "edit lands once, then never
+     * again" race — the DBG round). Cleared by remote applies (the
+     * buffer IS the peer's), saves, mode flips and file switches. */
+    const localEditDirtyRef = React.useRef(false);
 
     // ─── Edit-mode squiggle scroll sync ────────────────────────────
     // The textarea has min-h-[300px] max-h-[60vh] and scrolls
@@ -2967,7 +2989,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // x-offset so they NEVER steal clicks from the existing gutter
     // elements:
     //   • Ctrl/Cmd+Click on a word → go-to-definition (the same
-    //     praxis:goto-declaration event ⌘⇧B dispatches; page.tsx already
+    //     praxam:goto-declaration event ⌘⇧B dispatches; page.tsx already
     //     listens). Only a plain modifier click — Alt+Click multi-cursor
     //     doesn't exist in view mode but Shift/Ctrl+drag selections keep
     //     their native behavior.
@@ -2996,7 +3018,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     }, []);
     /** Dispatch the go-to-definition action for a symbol, LSP-FIRST:
      *  when the sidecar resolves a semantic target the jump goes through
-     *  the page's `praxis:open-reference` listener (the same guarded
+     *  the page's `praxam:open-reference` listener (the same guarded
      *  file-switch + line-jump path the peek popup rows use); external
      *  (stdlib/site-packages) definitions report themselves; otherwise
      *  the event falls back to the page's text-search handler. The
@@ -3023,7 +3045,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                     // An external definition: announce it (a text-search fallback
                     // here would only surface same-name red herrings).
                     onExternal: () => {
-                        window.dispatchEvent(new CustomEvent("praxis:lsp-external-definition", {detail: {symbol}}));
+                        window.dispatchEvent(new CustomEvent("praxam:lsp-external-definition", {detail: {symbol}}));
                     },
                 }
             );
@@ -3031,7 +3053,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (handled) return;
             // The pre-LSP path: the page's dual full-text-search handler.
             window.dispatchEvent(
-                new CustomEvent("praxis:goto-declaration", {detail: {symbol}})
+                new CustomEvent("praxam:goto-declaration", {detail: {symbol}})
             );
         },
         [setPendingGotoSymbol]
@@ -3225,6 +3247,9 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // the user already switched to a different file.
             await onSaveEdit(contentToSave, {folderSlug, fileSlug});
             if (!opts?.keepEditMode) setEditMode(false);
+            // The save synced the buffer to disk — remote applies may
+            // resume (the local buffer no longer diverges).
+            localEditDirtyRef.current = false;
             setAutoSaveStatus("saved");
             // After a successful save, the content matches disk → not dirty.
             // Use the ref so we don't need onDirtyChange in the deps array.
@@ -3262,7 +3287,33 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // reference every render → effect fires → setTabDirty → re-render →
     // new callback → effect fires again → infinite loop → "Maximum update
     // depth exceeded" crash.
+    //
+    // REMOTE-APPLY GUARD: a peer buffer applied to the edit textarea
+    // races the page's setCode re-render — for a frame editContent holds
+    // the peer's text while code still holds the old one, and the naive
+    // comparison would flip the tab dirty. A dirty flag tripped by a
+    // REMOTE apply (a) blocks the NEXT peer buffer from applying (the
+    // page's clean-buffer guard) and (b) echoes this window's buffer
+    // back through the page's dirty-poll broadcast — the apply feedback
+    // loop. While the pending remote content matches editContent, the
+    // buffer stays CLEAN; the ref clears once the code prop catches up
+    // (or a local edit overwrites it — the user always wins).
     React.useEffect(() => {
+        const pendingRemote = remoteBufferPendingRef.current;
+        if (pendingRemote !== null) {
+            if (code === pendingRemote) {
+                remoteBufferPendingRef.current = null; // caught up — normal rules resume
+            } else if (editContent === pendingRemote) {
+                // The remote apply itself — clean by definition.
+                if (prevDirtyRef.current) {
+                    prevDirtyRef.current = false;
+                    onDirtyChangeRef.current?.(false);
+                }
+                return;
+            }
+            // editContent ≠ pendingRemote → a LOCAL edit overrode the
+            // remote text mid-flight — fall through, the user wins.
+        }
         const dirty = editMode && editContent !== code;
         if (dirty !== prevDirtyRef.current) {
             prevDirtyRef.current = dirty;
@@ -3277,7 +3328,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const scheduleAiCompletionRef = React.useRef<(ta: HTMLTextAreaElement | null) => void>(() => {
     });
     // ─── undo/redo over the sequenced engine ───────────────
-    /* The SHARED snapshot restore (Undo History round): the exact
+    /* The SHARED snapshot restore (the Undo History feature): the exact
      * mechanics undoFn / redoFn always used — a DIRECT state write (never
      * through handleEditChange, so nothing is recorded for the restore),
      * the SYNCHRONOUS textarea DOM write (React's controlled-value commit
@@ -3436,6 +3487,11 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // of the code goes on the next line" happened.
         editContentRef.current = newContent;
         setEditContent(newContent);
+        // The LOCAL user (or a local programmatic path — formats, undo,
+        // inserts, AI applies) changed the buffer: from here on the
+        // local buffer WINS over any incoming peer buffer (the clean
+        // gate reads this flag, not the lagging code-prop comparison).
+        localEditDirtyRef.current = true;
         // remaining-issues round — the STALE-DOM SEAL. A
         // CONTROLLED textarea only re-syncs its DOM value when React
         // COMMITS, and this page's commits are heavy; every keystroke
@@ -3615,7 +3671,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // (FIX) Only re-apply the collapsed-by-default preference when a
         // DIFFERENT file opens (or on first mount). This effect ALSO
         // re-runs whenever the `collapsedByDefault` prop value changes
-        // (settings re-merge / .praxis/settings.json project overrides
+        // (settings re-merge / .praxam/settings.json project overrides
         // arriving after mount) — re-applying it then silently STOMPED a
         // manual "Show full code" toggle mid-session, which read as the
         // button being "reversed". The preference still applies to every
@@ -3907,8 +3963,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             handleEditChangeRef.current(newContent);
             restoreCaretAfterEdit(start + text.length, newContent);
         };
-        window.addEventListener("praxis:clipboard-insert", onClipboardInsert);
-        return () => window.removeEventListener("praxis:clipboard-insert", onClipboardInsert);
+        window.addEventListener("praxam:clipboard-insert", onClipboardInsert);
+        return () => window.removeEventListener("praxam:clipboard-insert", onClipboardInsert);
     }, [restoreCaretAfterEdit]);
     React.useEffect(() => {
         editContentRef.current = editContent;
@@ -4169,10 +4225,10 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         [transformSelectedBlock]
     );
     /** toggle a bookmark on the caret's line — page.tsx owns
-     *  the bookmark list and listens for `praxis:bookmark-toggle`. */
+     *  the bookmark list and listens for `praxam:bookmark-toggle`. */
     const toggleBookmarkFn = React.useCallback(() => {
         const line = caretLineRef.current || 1;
-        window.dispatchEvent(new CustomEvent("praxis:bookmark-toggle", {detail: {line}}));
+        window.dispatchEvent(new CustomEvent("praxam:bookmark-toggle", {detail: {line}}));
     }, []);
     // "Copy path with line number" — VS Code's editor-context
     // classic (`abs/path/File.py:42`). Edit mode only (view mode has no
@@ -4376,7 +4432,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             });
             const data = await res.json();
             if (!res.ok || !data.ok) {
-                window.dispatchEvent(new CustomEvent("praxis:announce", {
+                window.dispatchEvent(new CustomEvent("praxam:announce", {
                     detail: {
                         title: "Format failed",
                         description: String(data.error ?? `HTTP ${res.status}`),
@@ -4399,7 +4455,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                     // underlines re-check now, not after the debounce.
                     spellRecheckNowRef.current?.();
                     if (data.fallback === "builtin") {
-                        window.dispatchEvent(new CustomEvent("praxis:announce", {
+                        window.dispatchEvent(new CustomEvent("praxam:announce", {
                             detail: {
                                 title: "Formatted (built-in)",
                                 description: "black is not installed — used the built-in formatter. pip install black for full formatting."
@@ -4430,14 +4486,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 // Plan 1d — same immediate re-check for the view→edit format
                 // path (the editor now holds the formatted buffer).
                 spellRecheckNowRef.current?.();
-                window.dispatchEvent(new CustomEvent("praxis:announce", {
+                window.dispatchEvent(new CustomEvent("praxam:announce", {
                     detail: {
                         title: "Formatted in the editor — Ctrl+Z undoes",
                         description: "Switched to edit mode with the formatted text — Save (⌘S / Ctrl+S) writes it to disk."
                     }
                 }));
                 if (data.fallback === "builtin") {
-                    window.dispatchEvent(new CustomEvent("praxis:announce", {
+                    window.dispatchEvent(new CustomEvent("praxam:announce", {
                         detail: {
                             title: "Formatted (built-in)",
                             description: "black is not installed — used the built-in formatter. pip install black for full formatting."
@@ -4445,7 +4501,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                     }));
                 }
             } else {
-                window.dispatchEvent(new CustomEvent("praxis:announce", {
+                window.dispatchEvent(new CustomEvent("praxam:announce", {
                     detail: {
                         title: "Already formatted",
                         description: `${fileNameRef.current ?? "The file"} needs no changes.`
@@ -4453,7 +4509,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 }));
             }
         } catch {
-            window.dispatchEvent(new CustomEvent("praxis:announce", {
+            window.dispatchEvent(new CustomEvent("praxam:announce", {
                 detail: {
                     title: "Format failed",
                     description: "Could not reach the format service.",
@@ -4548,7 +4604,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         const source = inEdit ? editContentRef.current : (sourceRef.current ?? "");
         const converted = reindentPython(source, getIndentSettings(loadSettings()));
         if (converted === source) {
-            window.dispatchEvent(new CustomEvent("praxis:announce", {
+            window.dispatchEvent(new CustomEvent("praxam:announce", {
                 detail: {
                     title: "Already indented",
                     description: `${fileNameRef.current ?? "The file"} needs no changes.`
@@ -4560,7 +4616,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             handleEditChangeRef.current(converted);
             // Plan 1d — the re-indent moved every line; re-check now.
             spellRecheckNowRef.current?.();
-            window.dispatchEvent(new CustomEvent("praxis:announce", {
+            window.dispatchEvent(new CustomEvent("praxam:announce", {
                 detail: {
                     title: "Re-indented (unsaved edit) — Ctrl+Z undoes",
                     description: "Save (⌘S) writes it to disk."
@@ -4581,7 +4637,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         } finally {
             undoSuspendRef.current = false;
         }
-        window.dispatchEvent(new CustomEvent("praxis:announce", {
+        window.dispatchEvent(new CustomEvent("praxam:announce", {
             detail: {
                 title: "Re-indented in the editor — Ctrl+Z undoes",
                 description: "Switched to edit mode with the re-indented text — Save (⌘S / Ctrl+S) writes it to disk."
@@ -5024,12 +5080,18 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         });
     };
 
-    // Insert snippet — append to textarea.
-    // the signal is now CONSUMED. The nonce is recorded
-    // in a ref and the parent is notified (onSnippetConsumed →
-    // setInsertSnippet(null)), so the effect can no longer re-fire on
-    // every later `code` change and re-append the stale snippet to
-    // other files / every autosave cycle.
+    // Insert snippet — AT THE CARET (the v0.3.0 insert contract: a
+    // text-generating extension lands its text where the cursor is,
+    // never a blind append at the end of the file). The caret is
+    // resolved against the CURRENT buffer: the LIVE textarea wins
+    // (edit mode — replaces any selection, exactly like a paste),
+    // then the tracked view-mode caret line/column (the gutter caret
+    // the View menu and F2 already act on). One undo group covers the
+    // whole insert; the caret lands AFTER the text so typing
+    // continues from there. The nonce is recorded in a ref and the
+    // parent is notified (onSnippetConsumed → setInsertSnippet(null)),
+    // so the effect can no longer re-fire on every later `code`
+    // change and re-insert the stale snippet into other files.
     const lastAppliedSnippetNonceRef = React.useRef(0);
     const onSnippetConsumedRef = React.useRef<(() => void) | undefined>(undefined);
     React.useEffect(() => {
@@ -5039,15 +5101,77 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         if (!insertSnippet || insertSnippet.nonce === 0) return;
         if (insertSnippet.nonce === lastAppliedSnippetNonceRef.current) return;
         lastAppliedSnippetNonceRef.current = insertSnippet.nonce;
-        setEditMode(true);
-        setEditContent((prev) => {
-            const base = prev || code;
-            const sep = base && !base.endsWith("\n") ? "\n\n" : "\n";
-            return base + sep + insertSnippet.content + "\n";
-        });
+        // The buffer the caret resolves against — the live edit buffer
+        // in edit mode, the disk source in view mode.
+        const inEdit = editModeRef.current;
+        const buffer = inEdit ? editContentRef.current : (sourceRef.current ?? "");
+        const ta = textareaRef.current;
+        let start: number;
+        let end: number;
+        if (inEdit && ta) {
+            // Edit mode — the textarea's own caret (a selection is
+            // replaced, paste semantics).
+            start = clampOffset(buffer, ta.selectionStart);
+            end = clampOffset(buffer, ta.selectionEnd);
+        } else {
+            // View mode — the tracked caret line (the column only when
+            // the last click matches that line); a pure insertion.
+            const click = lastViewClickRef.current;
+            const line = Math.max(1, Math.min(caretLineRef.current || 1, buffer.split("\n").length));
+            const col = click && click.line === line ? click.col : 1;
+            start = offsetAtLineCol(buffer, line, col);
+            end = start;
+        }
+        const next = spliceAtOffset(buffer, start, end, insertSnippet.content);
+        if (inEdit) {
+            // One undo group for the whole insert, then the buffer flows
+            // through handleEditChange so autosave, diagnostics and the
+            // AI scheduler all see it (the spell-replace pattern).
+            undoHistoryRef.current.pushGroup(
+                buffer,
+                ta ? ta.selectionStart : start,
+                ta ? ta.selectionEnd : end
+            );
+            undoSuspendRef.current = true;
+            try {
+                handleEditChangeRef.current(next);
+            } finally {
+                undoSuspendRef.current = false;
+                requestAnimationFrame(() => {
+                    const t = textareaRef.current;
+                    if (t) {
+                        const at = Math.min(start + insertSnippet.content.length, t.value.length);
+                        t.focus();
+                        t.setSelectionRange(at, at);
+                    }
+                });
+            }
+        } else {
+            // View mode → ENTER the editor with the inserted buffer (the
+            // original sits on the undo stack, so Ctrl+Z reverts the
+            // insert and ⌘S persists it — the format-document pattern).
+            setEditContent(buffer);
+            setEditMode(true);
+            clearUndoHistory();
+            undoHistoryRef.current.pushGroup(buffer, 0, 0);
+            undoSuspendRef.current = true;
+            try {
+                handleEditChangeRef.current(next);
+            } finally {
+                undoSuspendRef.current = false;
+                requestAnimationFrame(() => {
+                    const t = textareaRef.current;
+                    if (t) {
+                        const at = Math.min(start + insertSnippet.content.length, t.value.length);
+                        t.focus();
+                        t.setSelectionRange(at, at);
+                    }
+                });
+            }
+        }
         // Consume the signal so it can never fire again.
         onSnippetConsumedRef.current?.();
-    }, [insertSnippet, code]);
+    }, [insertSnippet, clearUndoHistory]);
 
     // AI completion fetch. Uses an AbortController so stale requests
     // (triggered by rapid typing) are truly cancelled server-side, not
@@ -5272,6 +5396,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             scrollable && sc
                 ? sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight)
                 : 0;
+        localEditDirtyRef.current = false; // a fresh buffer entry — remote applies may resume
         setEditContent(code);
         setEditMode(true);
         // entering edit mode starts a FRESH undo history for this
@@ -5294,6 +5419,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     /** Shared tail of handleCancelEdit — called once the user has
      * confirmed (or had nothing to lose). */
     const performLeaveEditMode = () => {
+        localEditDirtyRef.current = false; // the buffer is gone — remote applies resume on the next entry
         setEditMode(false);
         setEditContent("");
         clearUndoHistory();
@@ -5677,6 +5803,79 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         }
         return out.join("\n");
     }, [indentGuides, indentUnitCols, codeToShow]);
+
+    /* ─── PEER CURSOR OVERLAY — the shared remote-desktop-style layer ──────
+    Rendered in BOTH editor modes: the view surface (inside the
+    codeBodyRef container) AND the edit surface (beside the
+    breakpoint band, under the transparent-text textarea). The old
+    overlay lived ONLY inside renderSimpleView, so a host sitting in
+    EDIT mode (mirroring a guest's edit flip) saw the guest's caret,
+    flag and selection band VANISH — the "everything mirrors" contract
+    said the same geometry applies in edit mode; now it actually does.
+    `leftPadPx` is the text column's x offset in the target surface
+    (view: the fold + line-number gutters; edit: 0 — no line numbers). */
+    const renderPeerOverlay = (leftPadPx: number) =>
+        showPeerCursors && peerCursors.length > 0 ? (
+            <>
+                {peerCursors
+                    .filter((p) => p.line >= overlayFirst && p.line <= overlayLast)
+                    .map((p) => {
+                        // Horizontal offset: the column measured in
+                        // ch units of the monospace font (col is 1-based).
+                        const leftPx = leftPadPx + (p.col - 1) * measuredCharWidth;
+                        return (
+                            <React.Fragment key={`peer-${p.id}`}>
+                                {/* The peer's SELECTION — a translucent band
+                                    behind every selected line, in the peer's
+                                    color (the "guest selects, host sees it"
+                                    mirror; absent when the peer's caret has no
+                                    range). */}
+                                {p.selection && p.selection.endLine >= p.selection.startLine && p.selection.startLine > 0 && (
+                                    <div
+                                        aria-hidden
+                                        className="peer-selection absolute pointer-events-none z-10 left-0 right-0"
+                                        style={{
+                                            top: `${lineTop(p.selection.startLine)}px`,
+                                            height: `${(p.selection.endLine - p.selection.startLine + 1) * lineHeightPx}px`,
+                                            background: p.color,
+                                            opacity: 0.18,
+                                        }}
+                                    />
+                                )}
+                                {/* The caret itself — a 2px sliver in the peer's color. */}
+                                <div
+                                    aria-hidden
+                                    className="peer-cursor absolute pointer-events-none z-30"
+                                    style={{
+                                        top: `${lineTop(p.line)}px`,
+                                        left: `${leftPx}px`,
+                                        width: "2px",
+                                        height: `${lineHeightPx}px`,
+                                        background: p.color,
+                                        boxShadow: `0 0 4px ${p.color}`,
+                                    }}
+                                />
+                                {/* The name flag — the peer's name floating above the caret. */}
+                                <div
+                                    aria-hidden
+                                    className="peer-cursor-flag absolute pointer-events-none z-30 rounded px-1 text-[10px] font-medium leading-4 text-white"
+                                    style={{
+                                        top: `${lineTop(p.line) - 16}px`,
+                                        left: `${leftPx - 2}px`,
+                                        background: p.color,
+                                        maxWidth: "8rem",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                    }}
+                                >
+                                    {p.name}
+                                </div>
+                            </React.Fragment>
+                        );
+                    })}
+            </>
+        ) : null;
 
     // Syntax-highlighted view (read-only)
     const renderSimpleView = () => {
@@ -6101,6 +6300,25 @@ Same positioning logic as the current-line highlight. */}
                         }}
                     />
                 )}
+
+                {/* ─── live-collaboration remote cursors ──────────
+            The remote-desktop-style "see their mouse" view: every peer
+            currently in THIS file gets a colored caret + a name flag
+            floating at their line/column, exactly like the classic
+            multi-caret look but per-PEER and read-only. Rendering is
+            positioned with the same measured metrics as the current-
+            line highlight so it lines up in view mode; in edit mode
+            the same geometry applies against the shared textarea
+            metrics. The `showPeerCursors` master switch (Settings →
+            Collaboration) turns the flags OFF for a behind-the-scenes
+            session — the connection, presence chips and buffer sync
+            keep working either way. */}
+                {/* ─── live-collaboration remote cursors ──────────
+            The remote-desktop-style "see their mouse" view (see
+            renderPeerOverlay above — the layer is shared with the
+            edit-mode surface so the peers stay visible whichever
+            mode THIS editor sits in). */}
+                {renderPeerOverlay(codeLeftOffsetPx)}
 
                 {/* ─── profiling heatmap (view mode) ───────────────
             Per-function timings from the Diagnostics panel's Profile
@@ -6599,7 +6817,7 @@ wavy underline spans the FULL token width. */}
                 }
                 if ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R")) {
                     e.preventDefault();
-                    window.dispatchEvent(new CustomEvent("praxis:goto-symbol"));
+                    window.dispatchEvent(new CustomEvent("praxam:goto-symbol"));
                     return;
                 }
                 // ─── ⇧↵ — run the # %% cell containing the caret.
@@ -6639,7 +6857,7 @@ wavy underline spans the FULL token width. */}
                         void dispatchGotoDefinition(symbol, resolveCaretPosition());
                     } else if (editMode) {
                         // No caret word — let the page try getSelectedSymbol().
-                        window.dispatchEvent(new CustomEvent("praxis:goto-declaration"));
+                        window.dispatchEvent(new CustomEvent("praxam:goto-declaration"));
                     }
                     return;
                 }
@@ -6654,7 +6872,7 @@ wavy underline spans the FULL token width. */}
                 if (targetIsTexty) {
                     if (matchesShortcut(e.nativeEvent, "editor.gotoDeclaration")) {
                         e.preventDefault();
-                        window.dispatchEvent(new CustomEvent("praxis:goto-declaration"));
+                        window.dispatchEvent(new CustomEvent("praxam:goto-declaration"));
                         return;
                     }
                     // Rename: F2 (the VS Code binding) and the legacy Shift+F6,
@@ -6664,7 +6882,7 @@ wavy underline spans the FULL token width. */}
                         e.preventDefault();
                         const position = resolveCaretPosition();
                         window.dispatchEvent(
-                            new CustomEvent("praxis:rename-symbol", {
+                            new CustomEvent("praxam:rename-symbol", {
                                 detail: {
                                     ...(position ?? {}),
                                     symbol: resolveCaretSymbol() || undefined,
@@ -6675,7 +6893,7 @@ wavy underline spans the FULL token width. */}
                     }
                     if (e.altKey && e.key === "F7") {
                         e.preventDefault();
-                        window.dispatchEvent(new CustomEvent("praxis:find-usages"));
+                        window.dispatchEvent(new CustomEvent("praxam:find-usages"));
                         return;
                     }
                 }
@@ -6863,7 +7081,7 @@ wavy underline spans the FULL token width. */}
                                     onClick={() => {
                                         setLocalCodeTheme(t.id);
                                         saveCodeTheme(t.id);
-                                        window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+                                        window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
                                     }}
                                     title={t.label}
                                     aria-pressed={effectiveThemeId === t.id}
@@ -7292,8 +7510,22 @@ Advanced) stay permanently plain, exactly as before. */}
                                             aria-hidden="true"
                                         />
                                     )}
+                                    {/* ─── live-collaboration remote cursors (edit mode) ──
+                    The SAME peer layer the view surface renders
+                    (renderPeerOverlay above): a host sitting in EDIT
+                    mode — mirroring a guest's edit flip — still sees
+                    every peer's caret, name flag and selection band
+                    (the "everything mirrors" contract; the old
+                    view-only mount made the peers VANISH in edit
+                    mode). leftPadPx 0: edit mode renders no line
+                    numbers, so the text column starts at x=0. */}
+                                    {renderPeerOverlay(0)}
                                     <textarea
                                         ref={textareaRef}
+                                        // The Smart Paste interceptor scopes on this marker
+                                        // (see page.tsx) — only code editor textareas are
+                                        // intercepted, never find bars or chat inputs.
+                                        data-smart-paste-scope="code"
                                         value={editContent}
                                         // BEFOREINPUT captures the PRE-edit selection (the value
                                         // is still the OLD one at this moment) — the undo snapshot
@@ -7311,7 +7543,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             // SEQUENCED ENGINE (the native queue holds pre-reset
                                             // states — letting it through "restores" very old
                                             // content). DISABLED in browser-native history mode
-                                            // (Edit ▸ "Praxis-Managed Undo History" off).
+                                            // (Edit ▸ "Praxam-Managed Undo History" off).
                                             const it = (e.nativeEvent as InputEvent).inputType;
                                             if (undoManagedRef.current && (it === "historyUndo" || it === "historyRedo")) {
                                                 e.preventDefault();
@@ -7526,7 +7758,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             //     change signature, loop ⇄ comprehension.
                                             if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === "r" || e.key === "R")) {
                                                 e.preventDefault();
-                                                window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette"));
+                                                window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette"));
                                                 return;
                                             }
                                             // ─── VIM MODE interception ───────────────────
@@ -7732,7 +7964,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 }
                                             }
                                             if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
-                                                // Browser-native history mode (Edit ▸ "Praxis-Managed
+                                                // Browser-native history mode (Edit ▸ "Praxam-Managed
                                                 // Undo History" off): stand down ENTIRELY — no
                                                 // preventDefault, no engine pop; the textarea's
                                                 // default Ctrl+Z runs exactly as the browser
@@ -7875,7 +8107,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             // Alt+Enter — open the quickfixes panel for the current line.
                                             if (matchesShortcut(e.nativeEvent, "editor.quickFix")) {
                                                 e.preventDefault();
-                                                window.dispatchEvent(new CustomEvent("praxis:show-quickfixes"));
+                                                window.dispatchEvent(new CustomEvent("praxam:show-quickfixes"));
                                                 return;
                                             }
                                             // Escape dismisses an AI suggestion (and the find bar).
@@ -8298,6 +8530,28 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 const lines = chars > 0 ? ta.value.slice(ta.selectionStart, ta.selectionEnd).split("\n").length : 0;
                                                 selCb(chars, lines);
                                             }
+                                            // Collab selection mirroring — report the line RANGE
+                                            // of the current selection so a live session can
+                                            // broadcast it with the cursor presence and peers see
+                                            // the highlighted band (null when the selection
+                                            // collapses to a plain caret). The page owns the
+                                            // actual broadcast (700 ms presence cadence).
+                                            try {
+                                                if (ta.selectionEnd !== ta.selectionStart) {
+                                                    const beforeStart = ta.value.slice(0, ta.selectionStart);
+                                                    const beforeEnd = ta.value.slice(0, ta.selectionEnd);
+                                                    const startLine = beforeStart.split("\n").length;
+                                                    const endLine = beforeEnd.split("\n").length;
+                                                    window.dispatchEvent(new CustomEvent("praxam:editor-selection", {
+                                                        detail: {startLine, endLine},
+                                                    }));
+                                                } else {
+                                                    window.dispatchEvent(new CustomEvent("praxam:editor-selection", {
+                                                        detail: null,
+                                                    }));
+                                                }
+                                            } catch { /* non-DOM — ignore */
+                                            }
                                             // Also report cursor position (line + col) for the
                                             // Footer's "Ln / Col" display.
                                             const before = ta.value.slice(0, ta.selectionStart);
@@ -8408,8 +8662,8 @@ Advanced) stay permanently plain, exactly as before. */}
                   Rename (· Tests). Same vertical math as the fold
                   chevrons/covers (16px + (line-1)×1.6×fontSize).
                   Hover raises opacity; each action reuses the existing
-                  wiring — onRunFile, the praxis:find-usages /
-                  praxis:rename-symbol events (with the symbol in the
+                  wiring — onRunFile, the praxam:find-usages /
+                  praxam:rename-symbol events (with the symbol in the
                   detail payload so they don't need a text selection),
                   and onGenerateTests. */}
                                     {codeLens && editSymbols.some((s) => (s.type === "function" || s.type === "class") && s.indent === 0) && (
@@ -8452,7 +8706,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     window.dispatchEvent(
-                                                                        new CustomEvent("praxis:find-usages", {
+                                                                        new CustomEvent("praxam:find-usages", {
                                                                             detail: {symbol: sym.name}
                                                                         })
                                                                     );
@@ -8471,7 +8725,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                     // (semantic) rename for THIS definition.
                                                                     const symLine = lines[sym.line - 1] ?? "";
                                                                     window.dispatchEvent(
-                                                                        new CustomEvent("praxis:rename-symbol", {
+                                                                        new CustomEvent("praxam:rename-symbol", {
                                                                             detail: {
                                                                                 symbol: sym.name,
                                                                                 line: sym.line,
@@ -9141,7 +9395,7 @@ render sites after the theme-picker bar. */}
             {/* ─── PEEK REFERENCES (⇧F12) — anchored at the caret ──
             The compact references popup; the same data as ⌥F7 (Find
             Usages), one keypress closer. Same-file rows jump inside
-            the viewer; cross-file rows dispatch praxis:open-reference
+            the viewer; cross-file rows dispatch praxam:open-reference
             (page.tsx's listener switches files and jumps). */}
             {peekRefs.open && (
                 <PeekReferencesPopup

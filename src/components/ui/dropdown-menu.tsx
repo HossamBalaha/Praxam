@@ -40,10 +40,81 @@ function withDropdownTip(title: string | undefined, node: React.ReactElement) {
     return <DropdownTip tip={title}>{node}</DropdownTip>
 }
 
+/* LIVE DROPDOWN MIRRORING (the "side menus are not working" half of
+   the "everything must be mirrored" layer): every dropdown menu in the
+   app routes through this Root, so this is the single place that can
+   broadcast its open/close — the Explorer's "New" toolbar menu, the
+   sidebar option menus, the menu-bar's quick-action dropdowns, all of
+   them. The IDE page listens for the "praxam:dd-menu" frames, seals
+   them into the collab mirror wire (lib/collab-mirror.ts — the
+   `dropdown` action) and every connected window in mirror mode
+   replays the trigger click at the same relative viewport position
+   (open; label match as the fallback) or dismisses (close). No
+   session live → no listener → a no-op. The dispatch is
+   try/catch-wrapped so the primitive stays SSR-safe.
+
+   The trigger element is captured by DropdownMenuTrigger's pointerdown
+   (module-level ref below) — the anchor + accessible name the open
+   frames carry. */
+const lastDropdownTriggerRef: {el: Element | null} = {el: null};
+
+/** The trigger's accessible name — aria-label, title, or the trimmed
+ * inner text, in that order (the same labels the apply side's fallback
+ * search matches on). */
+function dropdownTriggerLabel(el: Element | null): string | undefined {
+    if (!el) return undefined;
+    const aria = el.getAttribute("aria-label");
+    if (aria && aria.trim()) return aria.trim();
+    const title = el.getAttribute("title");
+    if (title && title.trim()) return title.trim();
+    const text = el.textContent?.trim();
+    if (text) return text.slice(0, 128);
+    return undefined;
+}
+
 function DropdownMenu({
+                          onOpenChange,
                           ...props
                       }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-    return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+    return (
+        <DropdownMenuPrimitive.Root
+            data-slot="dropdown-menu"
+            {...props}
+            onOpenChange={(open) => {
+                onOpenChange?.(open)
+                try {
+                    // The frame carries the trigger's name + viewport position
+                    // (normalized 0..1 like the mirrored pointers) when the
+                    // capture ref still holds the trigger that opened it.
+                    const el = lastDropdownTriggerRef.el;
+                    let x: number | undefined;
+                    let y: number | undefined;
+                    if (el instanceof Element) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width > 0 || rect.height > 0) {
+                            const w = window.innerWidth || 1;
+                            const h = window.innerHeight || 1;
+                            x = Math.min(1, Math.max(0, (rect.left + rect.width / 2) / w));
+                            y = Math.min(1, Math.max(0, (rect.top + rect.height / 2) / h));
+                        }
+                    }
+                    const label = dropdownTriggerLabel(el);
+                    window.dispatchEvent(
+                        new CustomEvent("praxam:dd-menu", {
+                            detail: {
+                                open,
+                                ...(label !== undefined ? {label} : {}),
+                                ...(x !== undefined ? {x} : {}),
+                                ...(y !== undefined ? {y} : {}),
+                            },
+                        })
+                    )
+                } catch {
+                    /* SSR / detached document — mirroring is best-effort */
+                }
+            }}
+        />
+    )
 }
 
 function DropdownMenuPortal({
@@ -55,12 +126,23 @@ function DropdownMenuPortal({
 }
 
 function DropdownMenuTrigger({
+                                 onPointerDown,
                                  ...props
                              }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
     return (
         <DropdownMenuPrimitive.Trigger
             data-slot="dropdown-menu-trigger"
             {...props}
+            onPointerDown={(e) => {
+                // Capture the trigger for the mirror frames this dropdown's
+                // open changes emit (see the Root's comment above).
+                try {
+                    lastDropdownTriggerRef.el = e.currentTarget;
+                } catch {
+                    /* SSR — nothing to capture */
+                }
+                onPointerDown?.(e)
+            }}
         />
     )
 }
@@ -252,7 +334,31 @@ function DropdownMenuSubTrigger({
     inset?: boolean
     title?: string
 }) {
-    // `title` bridged into the styled tooltip (see DropdownTip).
+    /* Submenu parents — the same tooltip/submenu collision rule as
+     * ui/menubar.tsx: an ENABLED sub-trigger opens its submenu to the
+     * RIGHT where a right-side tooltip card would land on top of it,
+     * so enabled parents render NO styled tooltip (the submenu IS the
+     * affordance); DISABLED ones keep the card — nothing opens on
+     * hover, and the explanation of the gate is exactly what matters
+     * there. */
+    if (title && !props.disabled) {
+        return (
+            <DropdownMenuPrimitive.SubTrigger
+                data-slot="dropdown-menu-sub-trigger"
+                data-inset={inset}
+                className={cn(
+                    "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8",
+                    className
+                )}
+                {...props}
+            >
+                {children}
+                <ChevronRightIcon className="ml-auto size-4"/>
+            </DropdownMenuPrimitive.SubTrigger>
+        )
+    }
+    // `title` bridged into the styled tooltip (see DropdownTip) — the
+    // disabled-parent case only.
     return withDropdownTip(
         title,
         <DropdownMenuPrimitive.SubTrigger

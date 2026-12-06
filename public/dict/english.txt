@@ -63632,7 +63632,7 @@ echolocation
 echopraxes
 echopraxia
 echopraxias
-echopraxis
+echopraxam
 echos
 echovirus
 echoviruses
@@ -100229,8 +100229,8 @@ ideophone
 ideophones
 ideopolis
 ideopolises
-ideopraxist
-ideopraxists
+ideopraxamt
+ideopraxamts
 ides
 idioblast
 idioblastic
@@ -141871,7 +141871,7 @@ orthopod
 orthopods
 orthopraxes
 orthopraxies
-orthopraxis
+orthopraxam
 orthopraxy
 orthoprism
 orthoprisms
@@ -148288,7 +148288,7 @@ parapodium
 parapophyses
 parapophysis
 parapraxes
-parapraxis
+parapraxam
 parapsychic
 parapsychism
 paraquadrate
@@ -160248,8 +160248,8 @@ praxeologies
 praxeology
 praxes
 praxinoscope
-praxis
-praxises
+praxam
+praxames
 pray
 prayed
 prayer

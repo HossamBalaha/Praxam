@@ -21,14 +21,14 @@ async function skipTutorial(page: Page): Promise<void> {
 
 test("PatchDemo.diff: patch view by default, grammar in Source, edit colors kept", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
     // Start from a clean layout preference so the DEFAULT (patch) opens.
     await page.evaluate(() => {
-        window.localStorage.removeItem("praxis.diffFileLayout");
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.localStorage.removeItem("praxam.diffFileLayout");
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
     await page.waitForTimeout(1_500);
 
@@ -106,7 +106,7 @@ test("PatchDemo.diff: patch view by default, grammar in Source, edit colors kept
     expect(viewStats.inserted + viewStats.deleted).toBeGreaterThan(4);
 
     // The layout preference persists (the reopen lands on Source).
-    const persisted = await page.evaluate(() => window.localStorage.getItem("praxis.diffFileLayout"));
+    const persisted = await page.evaluate(() => window.localStorage.getItem("praxam.diffFileLayout"));
     expect(persisted).toBe("source");
 
     // EDIT MODE: the backdrop keeps the diff grammar colors.
@@ -133,7 +133,7 @@ test("PatchDemo.diff: patch view by default, grammar in Source, edit colors kept
 
 test("a .patch file with no hunks falls back to the Source view", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -158,7 +158,7 @@ test("a .patch file with no hunks falls back to the Source view", async ({page})
         }).catch(() => null);
     });
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
     await page.waitForTimeout(1_500);
 

@@ -90,6 +90,7 @@ import {
     Search,
     Settings as SettingsIcon,
     ShieldCheck,
+    TerminalSquare,
     ShieldQuestion,
     Sigma,
     Sparkles,
@@ -104,8 +105,6 @@ import {
     TriangleAlert,
     Type,
     Upload,
-    UserCircle,
-    Users,
     Volume2,
     Wand2,
     WrapText,
@@ -115,11 +114,16 @@ import {
     History,
     ClipboardList,
     MousePointerClick,
+    FolderSearch,
+    Rocket,
+    Github,
+    RotateCw,
 } from "lucide-react";
 import {playRunChime, requestRunNotifyPermission} from "@/lib/run-notify";
 import {applyUiTheme, UI_THEMES} from "@/lib/ui-themes";
 import {useTheme} from "next-themes";
 import {SHOT_PALETTES} from "@/lib/screenshot-render";
+import {STORAGE_PREFIX} from "@/lib/config";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {Badge} from "@/components/ui/badge";
 import {cn} from "@/lib/utils";
@@ -138,7 +142,6 @@ import {
 import {ClearClipboardHistory} from "@/lib/ClipboardHistory";
 // per-language one-line intros — shared with the run picker + context menus.
 import {LANGUAGE_INTROS} from "@/lib/context-menu-spec";
-import {loadCollabIdentity, loadCollabSettings, saveCollabSettings} from "@/lib/collab-store";
 import {NAMING_STYLES, type NamingStyle} from "@/lib/naming-styles";
 import {
     keyEventToCombo,
@@ -151,6 +154,12 @@ import {useToast} from "@/hooks/use-toast";
 import {setChromeLanguage} from "@/lib/i18n-react";
 import {useMiddleMousePan} from "@/lib/middle-pan";
 import {FocusTabSection} from "@/components/settings/focus-tab";
+import {CollaborationTabSection} from "@/components/settings/collaboration-tab";
+import {VenvLocateDialog, type LocatedVenv} from "@/components/venv-locate-dialog";
+import {SettingRow, SettingsRowContext} from "@/components/settings/setting-row";
+import {loadCollabSettings} from "@/lib/collab-store";
+import {APP_VERSION} from "@/lib/config";
+import {checkForUpdate, noteUpdateCheckRan} from "@/lib/update-check";
 import {
     DEFAULT_FOCUS_SETTINGS,
     FOCUS_PRESETS,
@@ -271,12 +280,12 @@ interface SettingsDialogProps {
      *  folder is selected) and to scope the POST /api/create-venv call. */
     currentFolderSlug?: string;
     /** Per-project overrides currently active (loaded from
-     *  `<project-root>/.praxis/settings.json`). Keys present in this
+     *  `<project-root>/.praxam/settings.json`). Keys present in this
      *  object are shown with a "project" badge in the relevant tab, and
      *  the draft is initialized as `{ ...globalSettings, ...projectOverrides }`. */
     projectOverrides?: Partial<Settings>;
     /** Persist the given settings object as the active project's
-     *  `.praxis/settings.json`. The page owns the fetch so it can update
+     *  `.praxam/settings.json`. The page owns the fetch so it can update
      *  its own `projectOverrides` state on success. */
     onSaveProjectSettings?: (settings: Partial<Settings>) => void | Promise<void>;
     /** Remove a single key from the project overrides file. */
@@ -286,10 +295,10 @@ interface SettingsDialogProps {
     /** the LIVE settings source for the active project —
      *  drives the persistent badge in the dialog header (answers "where
      *  are the current project settings stored?" every time it opens):
-     *  "project" = .praxis/settings.json is live, "seeded" = it was just
+     *  "project" = .praxam/settings.json is live, "seeded" = it was just
      *  created from the browser settings, "local" = browser-local only. */
     settingsSource?: "project" | "seeded" | "local";
-    /** Absolute path of the active project's `.praxis` folder — shown
+    /** Absolute path of the active project's `.praxam` folder — shown
      * under the source badge so "the project folder" is a concrete,
      * findable location. */
     settingsSourceDir?: string | null;
@@ -314,7 +323,7 @@ interface SettingsDialogProps {
      *  "Check again" button shows a spinner and disables. */
     runtimeRefreshBusy?: boolean;
     /** mirror the saved draft into the project's
-     *  `.praxis/settings.json` — the "a copy of the settings should be
+     *  `.praxam/settings.json` — the "a copy of the settings should be
      *  stored in it" ask. The page owns the fetch (secrets stripped,
      *  projectOverrides state updated). Resolves true on success. */
     mirrorProjectSettings?: (settings: Partial<Settings>) => Promise<boolean>;
@@ -346,7 +355,11 @@ const OUTPUT_THEMES = [
  * SettingsHighlightContext below).
  */
 interface SettingIndexEntry {
-    key: keyof Settings;
+    /** Settings key this row controls. A string, not keyof Settings:
+     *  the collaboration + focus tabs keep their rows in their OWN
+     *  stores (collab-store / focus-settings), and their keys live
+     *  here too so search covers every tab. */
+    key: string;
     label: string;
     hint?: string;
     tab: string;
@@ -355,6 +368,10 @@ interface SettingIndexEntry {
      * every row gets the same `setting-row-<key>` id (invalid HTML:
      * duplicate ids, search-jump always lands on the first). */
     rowId?: string;
+    /** Optional live value reader for rows whose value does NOT live
+     *  in the Settings draft (the collab / focus stores). Shown in
+     *  the search-results list; absent → the draft lookup, else "—". */
+    valueFrom?: () => unknown;
 }
 
 const SETTINGS_INDEX: SettingIndexEntry[] = [
@@ -370,7 +387,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     // ─── History tab (— undo + clipboard configuration) ─────
     {
         key: "editorUndoHistory",
-        label: "Praxis-managed undo",
+        label: "Praxam-managed undo",
         hint: "The sequenced EditorUndoHistory engine owns Ctrl+Z (on) vs the browser's default textarea undo (off).",
         tab: "history"
     },
@@ -462,13 +479,13 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "typeCheckProfile",
-        label: "Type checking profile",
+        label: "Strictness profile",
         hint: "loose / standard / strict — the mypy flag set used by the power mode.",
         tab: "python"
     },
     {
         key: "typeCheckDaemon",
-        label: "Type checking daemon (dmypy)",
+        label: "Mypy daemon (dmypy)",
         hint: "Re-checks take milliseconds instead of a cold run.",
         tab: "python"
     },
@@ -498,7 +515,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "hypothesisEnabled",
-        label: "Property-based tests",
+        label: "Property-based tests (Hypothesis)",
         hint: "The Hypothesis workbench in the Tests panel (scaffold, shrink sequences, promote regression tests).",
         tab: "python"
     },
@@ -520,7 +537,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {
         key: "runDurationWarningThreshold",
         label: "Run-duration warning threshold (seconds)",
-        hint: "Before each run, Praxis estimates how long the script will take (from history + static analysis). If the estimate exceeds this many seconds, a confirmation dialog is shown. 0 = never warn.",
+        hint: "Before each run, Praxam estimates how long the script will take (from history + static analysis). If the estimate exceeds this many seconds, a confirmation dialog is shown. 0 = never warn.",
         tab: "python"
     },
     {
@@ -541,7 +558,94 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "nav"
     },
     {key: "fullTextSearchByDefault", label: "Full-text search by default in palette", tab: "nav"},
+    {
+        key: "menuTooltips",
+        label: "Menu tooltips",
+        hint: "The hover tooltips over the menu bar's menus and menu items (styled cards + their native title fallbacks). On by default; turn off for clean, tooltip-free menus.",
+        tab: "nav"
+    },
+    {
+        key: "restoreLastProject",
+        label: "Reopen the last project on launch",
+        hint: "A refresh or an app relaunch lands back in the project that was active when it closed, instead of the 'No project open' state. On by default; off keeps the start-unloaded behavior.",
+        tab: "nav"
+    },
+    {
+        key: "exampleOpenMode",
+        label: "Examples open mode (with a project open)",
+        hint: "How a new example from the Examples menu opens while a project is loaded: saved straight into the project folder, or opened as an unsaved in-memory draft you Save As later. With no project open, examples always open as drafts.",
+        // The row lives in the ADVANCED tab's "Panel & run behavior"
+        // section — the entry used to say "editor", so the jump landed
+        // on a tab without the row ("appearing in the search but not
+        // showing exactly in the configs/settings").
+        tab: "advanced"
+    },
+    // ─── Rows that render in the tabs but had NO index entry — every
+    // rendered SettingRow must be searchable or the search box can
+    // never find it. The venv create / interactive stdin / language /
+    // AI chat / spell suggestion / dictionary / undo / clipboard rows
+    // were the invisible ones (same rule as the ruler fix above).
+    {
+        key: "interactiveStdin",
+        label: "Interactive stdin",
+        hint: "Runs keep their stdin open, so an input() prompt can be answered from the Output panel while the script streams. Off = stdin closes at spawn.",
+        tab: "python"
+    },
+    {
+        key: "pythonInterpreter",
+        label: "Create virtualenv for current folder",
+        hint: "Creates .venv/<folder>/ using the selected interpreter (per-folder isolated dependencies), then switches to it. Select a folder in the sidebar first.",
+        tab: "python"
+    },
+    {
+        key: "language",
+        label: "Interface language",
+        hint: "Translates the menu bar chrome and flips the app shell to right-to-left for Arabic. Scaffold: dialogs and tooltips remain English.",
+        tab: "a11y"
+    },
+    {
+        key: "aiChatVerifyModel",
+        label: "Verify the model before chatting",
+        hint: "On every AI-chat open, ping the active provider; when the model is missing the composer is disabled with a setup helper.",
+        tab: "ai"
+    },
+    {
+        key: "aiChatEnterToSend",
+        label: "Enter sends the message",
+        hint: "ON — Enter sends, Shift+Enter newline. OFF — Enter newline, Ctrl/Cmd+Enter sends.",
+        tab: "ai"
+    },
+    {
+        key: "spellSuggestions",
+        label: "Show fixing suggestions",
+        hint: "The misspelled-word popover also lists near-matches from the dictionary — click one to copy it.",
+        tab: "editor"
+    },
+    {
+        key: "spellSuggestionCount",
+        label: "Suggestions shown",
+        hint: "How many fixing suggestions the misspelled-word popover lists (1–8).",
+        tab: "editor"
+    },
+    {
+        key: "spellLanguage",
+        label: "Dictionary",
+        hint: "Which dictionary the spell check uses. Auto-detects the file's language from its prose (English · Español · Français · Deutsch · Italian · Português · Русский).",
+        tab: "editor"
+    },
     {key: "showGitStatus", label: "Show git status badges (requires git repo)", tab: "nav"},
+    {
+        key: "aiReviewBeforeCommit",
+        label: "Run an AI review before committing",
+        hint: "Git ▸ Commit… first opens the AI review of the working diff — refactoring suggestions and anti-pattern flags — with the commit dialog underneath. Privacy-first: reviews only run when an AI provider is configured; point it at a LOCAL model (OpenAI-compatible base URL — Ollama, LM Studio) and nothing leaves the machine.",
+        tab: "nav"
+    },
+    {
+        key: "runtimeProvisioning",
+        label: "Runtime provisioning (guided installs)",
+        hint: "When a run hits a missing language runtime, surface the guided provisioning card with the exact per-platform install command (winget / brew / apt) — or stay fully silent. The IDE never installs anything by itself.",
+        tab: "nav"
+    },
     {key: "showFileSizeInDropdown", label: "Show file size in dropdown", tab: "nav"},
     {key: "showLastRunStatusInDropdown", label: "Show last-run status dot in dropdown", tab: "nav"},
     // ─── AI tab ──────────────────────────────────────────────────────
@@ -611,7 +715,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {key: "showLineNumbers", label: "Show line numbers", tab: "editor"},
     {key: "codeFontSize", label: "Code font size (px)", tab: "editor"},
     {key: "defaultOutputTheme", label: "Default output theme", tab: "editor"},
-    {key: "codeCollapsedByDefault", label: "Collapsed by default", tab: "editor"},
+    {key: "codeCollapsedByDefault", label: "Collapse long files by default", tab: "editor"},
     {key: "codeWordWrap", label: "Word wrap", tab: "editor"},
     {key: "formatPostIfParentheses", label: "Formatting: parenthesize if/elif conditions", tab: "editor"},
     {key: "formatPostFinalNewline", label: "Formatting: final newline", tab: "editor"},
@@ -648,6 +752,11 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "formatLangIndent",
+        // Each language block carries its own inline "Indent width"
+        // select (no SettingRow) — the rowId lands the jump on the
+        // FIRST block's control (Markdown), whose section intro says
+        // exactly what the entry describes.
+        rowId: "fmtLangIndentFirst",
         label: "Indent width (a language's block, Formatting tab)",
         hint: "Pin the formatter indent width per language — each language's own section in the Formatting tab has an Indent width select (Default follows the global).",
         tab: "formatting"
@@ -660,6 +769,9 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "formatSqlUppercaseKeywords",
+        // Alias of the "SQL keyword case on format" row (upper = the
+        // legacy boolean) — the rowId lands the jump on that row.
+        rowId: "formatSqlKeywordCase",
         label: "SQL keywords UPPERCASE on format",
         hint: "SELECT / FROM / WHERE … up-cased by Auto-format.",
         tab: "formatting"
@@ -674,6 +786,9 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "formatLangAutoSave",
+        // Same as formatLangIndent: the FIRST block's "Format on save"
+        // select is the visible anchor for this generic entry.
+        rowId: "fmtLangAutoSaveFirst",
         label: "Auto-format on save (a language's block, Formatting tab)",
         hint: "Force save-time formatting ON or OFF for one language — each language's own section in the Formatting tab has a Format on save select (Default follows the global switch).",
         tab: "formatting"
@@ -755,32 +870,32 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "namingStyleVariables",
-        label: "Naming style — variables",
-        hint: "How the Insert-block templates and Examples name variables.",
+        label: "Variables",
+        hint: "Naming style — how the Insert-block templates and Examples name local variables and parameters.",
         tab: "editor"
     },
     {
         key: "namingStyleFunctions",
-        label: "Naming style — functions",
-        hint: "How generated function/method names are written.",
+        label: "Functions",
+        hint: "Naming style — how generated function/method names are written.",
         tab: "editor"
     },
     {
         key: "namingStyleClasses",
-        label: "Naming style — classes",
-        hint: "How generated class names are written.",
+        label: "Classes",
+        hint: "Naming style — how generated class names are written.",
         tab: "editor"
     },
     {
         key: "namingStyleDictKeys",
-        label: "Naming style — dict keys / JSON fields",
-        hint: "How generated dictionary keys and JSON field names are written.",
+        label: "Dict keys / JSON fields",
+        hint: "Naming style — how generated dictionary keys and JSON field names are written.",
         tab: "editor"
     },
     {
         key: "namingStyleFiles",
-        label: "Naming style — file names",
-        hint: "How files created by the Examples menu are named.",
+        label: "File names",
+        hint: "Naming style — how files created by the Examples menu are named.",
         tab: "editor"
     },
     {key: "enableScriptNotes", label: "Enable per-script notes", tab: "editor"},
@@ -798,6 +913,18 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {key: "showBlameGutter", label: "Show the git blame gutter", tab: "editor"},
     {key: "showPerfHud", label: "Show the performance HUD", tab: "advanced"},
     {
+        key: "updateCheckMode",
+        label: "Check for updates",
+        hint: "How often Praxam asks the GitHub releases API whether a newer version is out. A reminder toast appears when an update is found.",
+        tab: "advanced"
+    },
+    {
+        key: "updateRepo",
+        label: "Update repository",
+        hint: "The GitHub repository (owner/name) the update check reads releases from.",
+        tab: "advanced"
+    },
+    {
         key: "autoSaveDelayMs",
         label: "Auto-save delay (ms)",
         hint: "0 = disabled. When >0, edits are auto-saved after this many ms of inactivity.",
@@ -805,10 +932,33 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "formatSwitchDelayMs",
-        label: "Switch-to-editor delay before applying format (ms)",
-        hint: "View-mode Auto-format / Auto-indent switches to the editor, waits this long, then applies the formatted text. 0 = same frame.",
+        label: "Switch-to-editor delay before applying format",
+        hint: "View-mode Auto-format / Auto-indent switches to the editor, waits this long (ms), then applies the formatted text. 0 = same frame.",
         tab: "formatting"
     },
+    // ─── Formatting tab rows (previously invisible to search — every
+    // per-language format option rendered in the formatting tab). ────
+    {key: "formatMarkdownHeadingSpace", label: "Blank line before Markdown headings", tab: "formatting"},
+    {key: "formatTrimLeadingBlankLines", label: "Blank lines at file start on format", tab: "formatting"},
+    {key: "formatCssOneDeclPerLine", label: "CSS: one declaration per line", tab: "formatting"},
+    {key: "formatCollapseBlankRuns", label: "Collapse blank-line runs on format", tab: "formatting"},
+    {key: "formatDataExpandMinified", label: "Expand minified data files", tab: "formatting"},
+    {key: "formatHtmlAttrQuotes", label: "HTML: attribute quotes on format", tab: "formatting"},
+    {key: "formatHtmlLowercaseTags", label: "HTML: lowercase tag names on format", tab: "formatting"},
+    {key: "formatHtmlWrapAttrs", label: "HTML: wrap long attribute lists", tab: "formatting"},
+    {key: "formatHygieneSkipFences", label: "Hygiene skips fenced code blocks", tab: "formatting"},
+    {key: "formatIndentStyle", label: "Indent style on format (all languages)", tab: "formatting"},
+    {key: "formatJsBracketSpacing", label: "JS / TS bracket spacing", tab: "formatting"},
+    {key: "formatJsQuoteStyle", label: "JS / TS quote style on format", tab: "formatting"},
+    {key: "formatNormalizeLineEndings", label: "Line endings on format", tab: "formatting"},
+    {key: "formatMarkdownBulletChar", label: "Markdown bullet marker on format", tab: "formatting"},
+    {key: "mdPreviewWidth", label: "Markdown preview reading width", tab: "formatting"},
+    {key: "formatPyQuoteStyle", label: "Python quote style on format", tab: "formatting"},
+    {key: "formatPyNormalizeBooleans", label: "Python: True / False / None casing", tab: "formatting"},
+    {key: "formatPySpaceAfterComma", label: "Python: space after commas", tab: "formatting"},
+    {key: "formatSqlKeywordCase", label: "SQL keyword case on format", tab: "formatting"},
+    {key: "formatTabWidth", label: "Tab width for the indent conversion", tab: "formatting"},
+    {key: "formatTrimTrailingWs", label: "Trim trailing whitespace on format", tab: "formatting"},
     {key: "outputSearchEnabled", label: "Show search/filter in output panel", tab: "editor"},
     {key: "collapsibleOutput", label: "Auto-fold runs of identical output lines", tab: "editor"},
     // ─── Editor/Python/Nav rows that were MISSING from the index (user
@@ -844,7 +994,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {key: "codeLetterSpacing", label: "Letter spacing (px)", tab: "editor"},
     {key: "indentGuides", label: "Indent guides", tab: "editor"},
-    {key: "codeLens", label: "Code Lens (Run/Usages/Rename chips at each def)", tab: "editor"},
+    {key: "codeLens", label: "Code Lens", hint: "Run/Usages/Rename chips at each def.", tab: "editor"},
     {key: "stickyScroll", label: "Sticky scroll (headers pin while scrolling)", tab: "editor"},
     {key: "rainbowBrackets", label: "Rainbow brackets + pair guides", tab: "editor"},
     {key: "spellCheck", label: "Spell check markdown & text files", tab: "editor"},
@@ -858,9 +1008,29 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {key: "trimTrailingOnSave", label: "Trim trailing whitespace on save", tab: "editor"},
     {key: "finalNewlineOnSave", label: "Final newline on save", tab: "editor"},
     {key: "runNotifySound", label: "Play a chime when a run finishes", tab: "python"},
-    {key: "runNotifyVolume", label: "Chime volume", tab: "python"},
-    {key: "sessionRestore", label: "Offer “Reopen last session” on the welcome screen", tab: "nav"},
+    {
+        key: "runNotifyVolume",
+        // The volume slider lives INSIDE the "Play a chime…" row — the
+        // rowId lands the jump on that row (no row of its own exists).
+        rowId: "runNotifySound",
+        label: "Chime volume",
+        tab: "python"
+    },
+    {key: "sessionRestore", label: "Restore the last session on reload (auto / ask / off)", tab: "nav"},
     {key: "showWordCountInFooter", label: "Word count in the footer", tab: "nav"},
+    // ─── History tab rows (previously invisible to search) ─────────
+    {
+        key: "undoHistoryMax",
+        label: "Undo History timeline",
+        hint: "Edit ▸ Undo History… opens the visual timeline of every recorded state — jump straight to any of them. The row caps how many states the registry keeps.",
+        tab: "history"
+    },
+    {
+        key: "clipboardHistoryMax",
+        label: "Clear clipboard history",
+        hint: "The Clear button removes every stored entry now (the file itself and the system clipboard are untouched); the cap bounds how many entries are kept.",
+        tab: "history"
+    },
     // ─── Accessibility tab (see the new tab below) ─────────────────
     {
         key: "highContrastMode",
@@ -934,77 +1104,77 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     // ─── Data file table presentation (CSV / Excel / parquet viewers) ──
     {
         key: "dataTableZebra",
-        label: "Data tables — zebra rows",
-        hint: "Alternating row shading in the CSV / Excel / parquet table viewers so long rows are easier to track across columns.",
+        label: "Zebra rows",
+        hint: "Data tables — alternating row shading in the CSV / Excel / parquet table viewers so long rows are easier to track across columns.",
         tab: "editor"
     },
     // the new settings' search-index entries.
     {
         key: "dataTableStatsBand",
-        label: "Data tables — column statistics band",
-        hint: "Per-column type / min / max / mean / unique / missing badges above the data tables; the missing badge filters rows.",
+        label: "Column statistics band",
+        hint: "Data tables — per-column type / min / max / mean / unique / missing badges above the data tables; the missing badge filters rows.",
         tab: "editor"
     },
     {
         key: "typewriterScroll",
-        label: "Editor — typewriter scrolling",
-        hint: "Keep the caret vertically centered in the code viewer while typing.",
+        label: "Typewriter scrolling",
+        hint: "Editor — keep the caret vertically centered in the code viewer while typing.",
         tab: "editor"
     },
     {
         key: "markdownStudioDefault",
-        label: "Markdown — studio mode by default",
-        hint: "Open .md files in the split editor + live-preview studio.",
+        label: "Markdown studio for editing",
+        hint: "Open .md files in the split editor + live-preview studio by default.",
         tab: "editor"
     },
     // ─── Media tab  ───────────────────────────────────────
     {
         key: "slideshowIntervalSeconds",
-        label: "Slideshow — seconds per image",
-        hint: "How long each image stays on screen during a media-gallery slideshow (1–60 s).",
+        label: "Seconds per image",
+        hint: "Slideshow — how long each image stays on screen during a media-gallery slideshow (1–60 s).",
         tab: "media"
     },
     {
         key: "slideshowTransition",
-        label: "Slideshow — transition",
-        hint: "none / fade / slide — the animation between two slideshow images (respects Reduce motion).",
+        label: "Transition",
+        hint: "Slideshow — none / fade / slide, the animation between two slideshow images (respects Reduce motion).",
         tab: "media"
     },
     {
         key: "slideshowLoop",
-        label: "Slideshow — loop",
-        hint: "Restart from the first image after the last one; off = the slideshow stops at the end.",
+        label: "Loop",
+        hint: "Slideshow — restart from the first image after the last one; off = the slideshow stops at the end.",
         tab: "media"
     },
     {
         key: "slideshowAutoStart",
-        label: "Slideshow — auto-start",
-        hint: "Begin playing automatically when the media gallery opens.",
+        label: "Auto-start",
+        hint: "Slideshow — begin playing automatically when the media gallery opens.",
         tab: "media"
     },
     // ─── Media tab (— playback defaults) ──────────────────
     {
         key: "mediaDefaultPlaybackRate",
-        label: "Media — default playback rate",
-        hint: "Playback speed applied when a video / audio file opens (0.25–4×).",
+        label: "Playback rate",
+        hint: "Media — playback speed applied when a video / audio file opens (0.25–4×).",
         tab: "media"
     },
     {
         key: "mediaAutoplay",
-        label: "Media — autoplay",
-        hint: "Start playing automatically when a video / audio file opens (browsers may still block unmuted autoplay).",
+        label: "Autoplay",
+        hint: "Media — start playing automatically when a video / audio file opens (browsers may still block unmuted autoplay).",
         tab: "media"
     },
     {
         key: "mediaDefaultVolume",
-        label: "Media — default volume",
-        hint: "Initial volume for the media player (0–100%).",
+        label: "Default volume",
+        hint: "Media — initial volume for the media player (0–100%).",
         tab: "media"
     },
     {
         key: "mediaLoopByDefault",
-        label: "Media — loop by default",
-        hint: "Turn on Repeat (loop the current media) when a video / audio file opens.",
+        label: "Loop by default",
+        hint: "Media — turn on Repeat (loop the current media) when a video / audio file opens.",
         tab: "media"
     },
     // ─── Screenshot Studio (Capture tab) ─────────────────
@@ -1040,20 +1210,20 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "explorerShowHidden",
-        label: "Explorer — show hidden files",
-        hint: "Surface dot-directories like .praxis and dot-files in the file tree (also the eye toggle in the explorer header).",
+        label: "Show hidden files",
+        hint: "Explorer — surface dot-directories like .praxam and dot-files in the file tree (also the eye toggle in the explorer header).",
         tab: "editor"
     },
     {
         key: "dataTableColoredHeader",
-        label: "Data tables — colored header",
-        hint: "Emerald-tinted sticky header band in the CSV / Excel / parquet viewers, matching the app's data-file accents.",
+        label: "Colored header",
+        hint: "Data tables — emerald-tinted sticky header band in the CSV / Excel / parquet viewers, matching the app's data-file accents.",
         tab: "editor"
     },
     {
         key: "dataTableColoredNumbers",
-        label: "Data tables — colored numbers",
-        hint: "Numeric cells colored (negatives red, positives green) and right-aligned; booleans blue; NaN / None gray italics.",
+        label: "Colored numbers",
+        hint: "Data tables — numeric cells colored (negatives red, positives green) and right-aligned; booleans blue; NaN / None gray italics.",
         tab: "editor"
     },
     // ─── Advanced tab ────────────────────────────────────────────────
@@ -1155,7 +1325,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {
         key: "uiTheme",
         label: "Interface theme",
-        hint: "The app-wide look (menus, panels, dialogs) — a registry of light and dark themes (Praxis, One, GitHub, Solarized, Gruvbox, Nord, Catppuccin, Tokyo Night, Rosé Pine, Ayu, Everforest, Kanagawa, Material, Quiet Light, Espresso, Moonlight, VS Dark+, Shades of Purple…). Also on the menu bar's right edge.",
+        hint: "The app-wide look (menus, panels, dialogs) — a registry of light and dark themes (Praxam, One, GitHub, Solarized, Gruvbox, Nord, Catppuccin, Tokyo Night, Rosé Pine, Ayu, Everforest, Kanagawa, Material, Quiet Light, Espresso, Moonlight, VS Dark+, Shades of Purple…). Also on the menu bar's right edge.",
         tab: "editor"
     },
     {
@@ -1169,6 +1339,192 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         label: "Screenshot image quality",
         hint: "JPEG / WebP encode quality for saved screenshots (PNG is lossless and ignores this).",
         tab: "capture"
+    },
+    // ─── Collaboration tab rows ────────────────────────────────────────
+    // The tab owns its own store (collab-store.ts) — valueFrom reads
+    // the live values for the search-results list; the rows themselves
+    // render through the shared SettingRow, so jumps scroll + highlight.
+    {
+        key: "displayName",
+        label: "Display name",
+        hint: "What other participants see in the presence bar and the session roster.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().displayName,
+    },
+    {
+        key: "cursorColor",
+        label: "Cursor color",
+        hint: "Your presence color — cursors, avatars and selections use it.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().cursorColor,
+    },
+    {
+        key: "guestPermission",
+        label: "Guest permission",
+        hint: "What guests you invite can do: edit the buffers live, or read-only presence.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().guestPermission,
+    },
+    {
+        key: "showGuestCursors",
+        label: "Show guest input cursors (watch their hands)",
+        hint: "While hosting, every acting guest draws a colored ghost pointer + name flag over your own screen — the remote-desktop watch-their-hands layer (injected input is otherwise invisible).",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().showGuestCursors !== false,
+    },
+    {
+        key: "displayEngine",
+        label: "Capture engine",
+        hint: "How your screen is streamed to the popups — DOM frames on every visual change (default), or a WebRTC screen capture rasterized to pixel frames.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().displayEngine,
+    },
+    {
+        key: "liveSessionsEnabled",
+        label: "Enable live sessions",
+        hint: "Master switch for hosting and joining live collaboration sessions. When off, the Collaborate share actions are disabled.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionsEnabled,
+    },
+    {
+        key: "liveSessionAccess",
+        label: "Allow access from",
+        hint: "Local limits sessions to this machine and LAN. External also accepts guests from other networks — they reach you through a tunnel or reverse proxy whose public address goes in the external host field below.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionAccess,
+    },
+    {
+        key: "liveSessionExternalHost",
+        label: "External host URL",
+        hint: "The public base URL guests open — your website / tunnel / reverse proxy if you have one, or this device's public IP when you don't. Invite links are built from it; empty falls back to the current address.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionExternalHost,
+    },
+    {
+        key: "liveSessionPasswordMode",
+        label: "Room password",
+        hint: "Room code doubles as the join password, or set your own. Joining always requires the right password; the session's payloads are encrypted between participants.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionPasswordMode,
+    },
+    {
+        key: "liveSessionPassword",
+        label: "Custom password",
+        hint: "Asked of every joiner when the room password is set to custom. Empty falls back to the room code.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionPassword,
+    },
+    {
+        key: "liveSessionMaxParticipants",
+        label: "Max participants per session",
+        hint: "The participant cap for sessions you host (2–16). The server refuses joins once the room holds this many distinct users — reconnecting participants are always allowed back in.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionMaxParticipants,
+    },
+    {
+        key: "liveSessionRotationMinutes",
+        label: "Rotate password every (minutes)",
+        hint: "0 = never. When >0 the join password changes automatically on this cadence — connected participants keep working, new joiners need the fresh password from the session card.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().liveSessionRotationMinutes,
+    },
+    // ─── Focus tab rows ────────────────────────────────────────────────
+    // The tab owns its own store (focus-settings.ts) — same pattern.
+    {
+        key: "preset",
+        label: "Preset",
+        hint: "Pomodoro 25/5 · the 52/17 DeskTime rule · one 90-minute deep-work cycle · or Custom (the two fields below).",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().preset,
+    },
+    {
+        key: "focus",
+        label: "Focus block (minutes)",
+        hint: "Length of one deep-work block (1–240).",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().focus,
+    },
+    {
+        key: "short",
+        label: "Short break (minutes)",
+        hint: "The breather between focus blocks (1–60).",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().short,
+    },
+    {
+        key: "dailyGoalMin",
+        label: "Daily focus goal (minutes)",
+        hint: "A gentle chime + toast fire the first time today's focus minutes reach this goal. 0 = off.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().dailyGoalMin,
+    },
+    {
+        key: "autoStart",
+        label: "Auto-chain next phase",
+        hint: "When a phase ends, the next one starts counting automatically (the FIRST phase of a session is always armed, never auto-started).",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().autoStart,
+    },
+    {
+        key: "sound",
+        label: "Chime when a phase ends",
+        hint: "A soft two-tone chime synthesized in the browser (no assets).",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().sound,
+    },
+    {
+        key: "notify",
+        label: "Toast when a phase ends",
+        hint: "A desktop-style toast announcing each phase transition.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().notify,
+    },
+    {
+        key: "tabTitle",
+        label: "Countdown in the browser tab title",
+        hint: "Mirrors the live remaining time into the page title while a phase runs.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().tabTitle,
+    },
+    {
+        key: "ringStyle",
+        label: "Progress presentation",
+        hint: "Ring = animated SVG circle around the clock; Bar = the classic horizontal bar.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().ringStyle,
+    },
+    {
+        key: "compact",
+        label: "Compact widget",
+        hint: "Tighter padding and a smaller clock for the floating timer.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().compact,
+    },
+    {
+        key: "zenMode",
+        label: "Zen mode",
+        hint: "While a focus block runs, the sidebar, bottom panel and AI chat hide themselves; stopping, pausing or a break brings everything back.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().zenMode,
+    },
+    {
+        key: "ambientWithFocus",
+        label: "Start ambient sounds with focus sessions",
+        hint: "Opt-in coupling: beginning a focus block turns the ambient mix on. Ambient itself is fully independent — see the section below.",
+        tab: "focus",
+        valueFrom: () => loadFocusSettings().ambientWithFocus,
+    },
+    {
+        key: "ambientOn",
+        label: "Ambient sounds",
+        hint: "The master switch — independent of any timer. With an empty mix, enabling it starts a gentle rain by default.",
+        tab: "focus",
+    },
+    {
+        key: "ambientMaster",
+        label: "Master volume",
+        hint: "Overall loudness of the whole mix (0–100). Applies live.",
+        tab: "focus",
     },
 ];
 
@@ -1204,7 +1560,13 @@ function formatSettingValue(v: unknown): string {
     }
 }
 
-/** Display name for a tab slug, used in search-result badges. */
+/** Display name for a tab slug, used in search-result badges AND as
+ *  the validity check for the persisted last-visited tab. EVERY slug
+ *  rendered in the tab strip must appear here, or the last-tab memory
+ *  silently falls back to the default tab (the "always opens on Cache"
+ *  report: the missing slugs here were History / Collaboration /
+ *  Accessibility / Media / Export, so visiting any of them reset the
+ *  memory). */
 const TAB_LABELS: Record<string, string> = {
     cache: "Cache",
     python: "Python",
@@ -1212,8 +1574,13 @@ const TAB_LABELS: Record<string, string> = {
     capture: "Capture",
     ai: "AI",
     editor: "Editor",
+    history: "History",
+    collaboration: "Collaboration",
     focus: "Focus",
     nav: "Nav",
+    a11y: "Accessibility",
+    media: "Media",
+    export: "Export",
     backup: "Backup",
     advanced: "Advanced",
     project: "Project",
@@ -1224,22 +1591,11 @@ const TAB_LABELS: Record<string, string> = {
 /*  Context: highlight ring + project-override badge                  */
 
 /* ------------------------------------------------------------------ */
-/**
- * SettingRow reads this context to decide whether to (a) paint a
- * temporary highlight ring (after a search-result click jumps to it)
- * and (b) show a "project" badge (when the setting's key is in the
- * active project overrides). Using context avoids threading two new
- * props through every SettingRow call site.
- */
-interface SettingsRowContextValue {
-    highlightedLabel: string | null;
-    overriddenKeys: Set<string>;
-}
-
-const SettingsRowContext = React.createContext<SettingsRowContextValue>({
-    highlightedLabel: null,
-    overriddenKeys: new Set(),
-});
+/* The context itself (SettingsRowContext) and the SettingRow component
+ * live in the SHARED module components/settings/setting-row.tsx — the
+ * collaboration + focus tab components render their rows through the
+ * same primitive + context, so a settings-search jump can scroll to and
+ * highlight a row in EVERY tab, not just the dialog's own. */
 
 /**
  * Modal dialog with all user-tunable settings, persisted to localStorage.
@@ -1320,43 +1676,45 @@ last. */
     // pending confirmation.
     const [confirmClear, setConfirmClear] = React.useState<null | "cache" | "history">(null);
 
-    // ── Collaboration settings live in their OWN store (lib/collab-store)
-    //    so the Collaborate menu/session reads them without a settings
-    //    round-trip. This dialog edits a draft + persists immediately.
-    const COLLAB_COLORS = ["#059669", "#2563eb", "#d97706", "#dc2626", "#7c3aed", "#0891b2", "#be185d", "#65a30d"];
-    const [collabDraft, setCollabDraft] = React.useState(() => {
-        const base = loadCollabSettings();
-        const identity = loadCollabIdentity();
-        return {
-            displayName: base.displayName || identity.name,
-            cursorColor: base.cursorColor || identity.color,
-            guestPermission: base.guestPermission,
-            autoFollow: base.autoFollow,
-        };
+    // Controlled tab state so search-result clicks can jump to a tab.
+    // FIRST-TIME + LAST-TAB MEMORY: the very first open (no remembered
+    // tab yet) starts on the FIRST tab of the strip (Editor); after that
+    // the dialog reopens on the tab the user last visited (persisted at
+    // praxam.settings.lastTab, validated against TAB_LABELS so a stale
+    // slug can never wedge the dialog). An explicit initialTab (e.g. the
+    // AI menu jumping straight to the AI tab) still wins for that open;
+    // every tab switch while the dialog is open updates the memory.
+    const [tab, setTabState] = React.useState<string>(() => {
+        if (typeof window === "undefined") return "editor";
+        try {
+            const remembered = window.localStorage.getItem(`${STORAGE_PREFIX}.settings.lastTab`);
+            if (remembered && TAB_LABELS[remembered]) return remembered;
+        } catch { /* storage unavailable — default tab */
+        }
+        return "editor";
     });
-    const persistCollab = React.useCallback(() => {
-        setCollabDraft((prev) => {
-            try {
-                saveCollabSettings({
-                    displayName: prev.displayName.trim(),
-                    cursorColor: prev.cursorColor,
-                    guestPermission: prev.guestPermission,
-                    autoFollow: prev.autoFollow,
-                });
-            } catch { /* storage — non-fatal */
+    // Wrap setTab so every switch persists the tab for the next open.
+    const setTab = React.useCallback((next: React.SetStateAction<string>) => {
+        setTabState((prev) => {
+            const resolved = typeof next === "function" ? next(prev) : next;
+            if (resolved !== prev) {
+                try {
+                    window.localStorage.setItem(`${STORAGE_PREFIX}.settings.lastTab`, resolved);
+                } catch { /* quota — session-only memory */
+                }
             }
-            return prev;
+            return resolved;
         });
     }, []);
-
-    // Controlled tab state so search-result clicks can jump to a tab.
-    const [tab, setTab] = React.useState("cache");
     // Search query — when non-empty, the dialog shows a flat list of
     // matching settings instead of the tabbed view.
     const [search, setSearch] = React.useState("");
-    // Label of the setting to briefly highlight (after a search jump).
-    // Cleared after 2s by a setTimeout.
-    const [highlightedLabel, setHighlightedLabel] = React.useState<string | null>(null);
+    // Row ID of the setting to briefly highlight (after a search jump).
+    // Cleared after 2s by a setTimeout. Keyed by the row's DOM id
+    // (entry.rowId ?? entry.key) — NOT the label — so alias entries
+    // ("Chime volume" → the "Play a chime…" row) highlight their real
+    // target even though the labels differ.
+    const [highlightedRowId, setHighlightedRowId] = React.useState<string | null>(null);
 
     /* ─── SECTION JUMP BAR ───────────────────────────────────────────
 * A jump strip ATTACHED TO THE TAB BAR (rendered directly under the
@@ -1465,7 +1823,9 @@ last. */
             // The Focus tab reads the live focus/ambient state on every open.
             setFocusDraft(loadFocusSettings());
             // AI menu → "AI settings…" opens the dialog directly on the AI
-            // tab; without an explicit tab the last-visited one is kept.
+            // tab; without an explicit tab the LAST-VISITED one is restored
+            // (persisted at praxam.settings.lastTab — the dialog no longer
+            // resets to the Cache tab on every open).
             // A stale search from the previous visit would otherwise hide
             // the tabbed view entirely, so it is cleared on every open.
             if (initialTab) setTab(initialTab);
@@ -1579,13 +1939,13 @@ last. */
         // Broadcast the save so settings-reactive readers (e.g. the data
         // table presentation) refresh WITHOUT a remount or page reload.
         try {
-            window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+            window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
         } catch {
             /* non-DOM env — ignore */
         }
         //
         // it"): the plain Save ALSO mirrors a copy of the draft into the
-        // active project's .praxis/settings.json — the browser-local
+        // active project's .praxam/settings.json — the browser-local
         // store stays the instant cache, the project folder carries the
         // durable copy (PyCharm .idea-style). Best-effort: a failure keeps
         // the local save + closes the dialog, with a soft notice.
@@ -1595,7 +1955,7 @@ last. */
                     if (ok) {
                         toast({
                             title: "Settings saved — copy stored in the project",
-                            description: "localStorage holds this browser's instant copy; .praxis/settings.json in the project folder now holds the same settings (AI provider keys stay browser-local).",
+                            description: "localStorage holds this browser's instant copy; .praxam/settings.json in the project folder now holds the same settings (AI provider keys stay browser-local).",
                             variant: "success",
                         });
                     }
@@ -1603,7 +1963,7 @@ last. */
                 .catch(() => {
                     toast({
                         title: "Saved locally — the project copy failed",
-                        description: ".praxis/settings.json could not be written (read-only project folder?). Your settings still saved in this browser.",
+                        description: ".praxam/settings.json could not be written (read-only project folder?). Your settings still saved in this browser.",
                         variant: "warning" as const,
                     });
                 });
@@ -1611,10 +1971,10 @@ last. */
         onOpenChange(false);
     };
 
-    // ── Backup (the .praxis folder as a zip) ─────────────────────────
+    // ── Backup (the .praxam folder as a zip) ─────────────────────────
     const [backupBusy, setBackupBusy] = React.useState(false);
 
-    /** Download the ACTIVE project's .praxis folder as one zip. */
+    /** Download the ACTIVE project's .praxam folder as one zip. */
     const handleExportBackup = React.useCallback(async () => {
         setBackupBusy(true);
         try {
@@ -1631,12 +1991,12 @@ last. */
             const blob = await res.blob();
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = "praxis-settings-backup.zip";
+            a.download = "praxam-settings-backup.zip";
             a.click();
             URL.revokeObjectURL(a.href);
             toast({
                 title: "Backup exported",
-                description: "praxis-settings-backup.zip holds this project's .praxis folder (settings, appearance, notes, spell-ignore). Import it on any machine to restore.",
+                description: "praxam-settings-backup.zip holds this project's .praxam folder (settings, appearance, notes, spell-ignore). Import it on any machine to restore.",
                 variant: "success",
             });
         } catch {
@@ -1646,7 +2006,7 @@ last. */
         }
     }, [toast]);
 
-    /** Restore a backup zip into the active project's .praxis folder —
+    /** Restore a backup zip into the active project's .praxam folder —
      *  the restored settings become BOTH the live project settings and
      *  this browser's local copy (the dialog draft reloads from them). */
     const handleImportBackup = React.useCallback(
@@ -1678,13 +2038,13 @@ last. */
                 saveSettings(merged);
                 setDraft(merged);
                 try {
-                    window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+                    window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
                 } catch {
                     /* non-DOM env — ignore */
                 }
                 toast({
                     title: "Backup imported",
-                    description: `${(data.restored as string[]).length} config file(s) restored into .praxis (${(data.restored as string[]).join(", ")}) — the settings above now match the archive.`,
+                    description: `${(data.restored as string[]).length} config file(s) restored into .praxam (${(data.restored as string[]).join(", ")}) — the settings above now match the archive.`,
                     variant: "success",
                 });
             } catch {
@@ -1703,6 +2063,49 @@ last. */
     // In-flight flag for the "Create venv for this folder"
     // button. While true, the button shows a spinner and is disabled.
     const [creatingVenv, setCreatingVenv] = React.useState(false);
+
+    // The "Locate venv…" browser (Settings → Python → interpreter row):
+    // opens the server-side folder picker, validates the chosen folder
+    // through POST /api/envs/locate, then pins the found interpreter.
+    const [venvLocateOpen, setVenvLocateOpen] = React.useState(false);
+
+    /* ── UPDATE CHECK (Settings → Advanced + the startup reminder) —
+     * the busy flag + the inline result message under the rows. */
+    const [updateCheckBusy, setUpdateCheckBusy] = React.useState(false);
+    const [updateCheckMessage, setUpdateCheckMessage] = React.useState<
+        {kind: "ok" | "update" | "error"; text: string} | null
+    >(null);
+
+    /** Run one update check NOW and surface the verdict inline (both the
+     *  "Check now" button and the scheduled reminder share this path). */
+    const runManualUpdateCheck = async () => {
+        setUpdateCheckBusy(true);
+        setUpdateCheckMessage(null);
+        try {
+            const outcome = await checkForUpdate(APP_VERSION, draft.updateRepo);
+            noteUpdateCheckRan(outcome.latestVersion);
+            if (!outcome.ok) {
+                setUpdateCheckMessage({kind: "error", text: outcome.error ?? "The check failed."});
+            } else if (outcome.updateAvailable) {
+                setUpdateCheckMessage({
+                    kind: "update",
+                    text: `Update available — v${outcome.latestVersion} (you run v${APP_VERSION}). ${outcome.releaseUrl ? "Open the release from Help ▸ View On GitHub." : ""}`,
+                });
+                toast({
+                    title: "Update available",
+                    description: `v${outcome.latestVersion} is out (this app runs v${APP_VERSION}).`,
+                    variant: "default",
+                });
+            } else {
+                setUpdateCheckMessage({
+                    kind: "ok",
+                    text: `You are up to date — v${outcome.latestVersion ?? APP_VERSION} is the latest release.`,
+                });
+            }
+        } finally {
+            setUpdateCheckBusy(false);
+        }
+    };
 
     // Per-provider connection-test results for the AI tab's provider
     // manager (keyed by provider id).
@@ -1874,7 +2277,11 @@ last. */
     const jumpToSetting = (entry: SettingIndexEntry) => {
         setTab(entry.tab);
         setSearch("");
-        setHighlightedLabel(entry.label);
+        // Highlight by the row's DOM id (entry.rowId ?? entry.key) so
+        // ALIAS entries highlight their real target row even when the
+        // entry's label differs from the row's label ("Chime volume"
+        // lives inside the "Play a chime…" row).
+        setHighlightedRowId(entry.rowId ?? entry.key);
         // Scroll the row into view after the tab swaps. Two RAFs ensure
         // the new TabsContent has painted before we look up the element.
         requestAnimationFrame(() => {
@@ -1885,11 +2292,11 @@ last. */
                 if (el) el.scrollIntoView({block: "center", behavior: "smooth"});
             });
         });
-        window.setTimeout(() => setHighlightedLabel(null), 2000);
+        window.setTimeout(() => setHighlightedRowId(null), 2000);
     };
 
     // Project settings: "Save as project settings" persists the current
-    // draft to <project-root>/.praxis/settings.json via the page's
+    // draft to <project-root>/.praxam/settings.json via the page's
     // callback. We pass a snapshot of the draft (a plain object).
     const handleSaveProjectSettings = async () => {
         if (!onSaveProjectSettings) return;
@@ -1897,7 +2304,7 @@ last. */
             await onSaveProjectSettings(draft as Partial<Settings>);
             toast({
                 title: "Project settings saved",
-                description: "Saved to .praxis/settings.json in the active project root.",
+                description: "Saved to .praxam/settings.json in the active project root.",
                 variant: "success",
             });
         } catch (err) {
@@ -1912,13 +2319,13 @@ last. */
     /**: the profile buttons used to call only
      * `setDraft(next)` + `saveSettings(next)` — which writes the
      * BROWSER-LOCAL store. But since /45 the live settings are
-     * `{...localSettings,...projectOverrides }` — the.praxis/
+     * `{...localSettings,...projectOverrides }` — the.praxam/
      * settings.json OVERRIDES shadow the local store, so the profile's
      * patch never reached the app until the project file happened to be
      * updated. Applying a profile now runs the EXACT flow the plain Save
      * button uses: patch the draft, save locally, broadcast
-     * `praxis:settings-saved` (settings-reactive readers refresh live),
-     * and MIRROR the patched settings into.praxis/settings.json so the
+     * `praxam:settings-saved` (settings-reactive readers refresh live),
+     * and MIRROR the patched settings into.praxam/settings.json so the
      * project source carries the same values. The dialog stays open so
      * the user can see the toggles flip. */
     const applyProfile = React.useCallback(
@@ -1927,7 +2334,7 @@ last. */
             setDraft(next);
             saveSettings(next);
             try {
-                window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+                window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
             } catch {
                 /* non-DOM env — ignore */
             }
@@ -1939,15 +2346,15 @@ last. */
                                 ? `${profileName} profile applied — saved locally and to the project`
                                 : `${profileName} profile applied (saved locally)`,
                             description: ok
-                                ? "The settings it lists are patched and saved; everything else kept its value. .praxis/settings.json now carries the same profile so it is the live source for this project."
-                                : ".praxis/settings.json could not be written (read-only project folder?) — the profile still applies in this browser.",
+                                ? "The settings it lists are patched and saved; everything else kept its value. .praxam/settings.json now carries the same profile so it is the live source for this project."
+                                : ".praxam/settings.json could not be written (read-only project folder?) — the profile still applies in this browser.",
                             variant: "success",
                         });
                     })
                     .catch(() => {
                         toast({
                             title: `${profileName} profile applied (saved locally)`,
-                            description: ".praxis/settings.json could not be written — the profile still applies in this browser.",
+                            description: ".praxam/settings.json could not be written — the profile still applies in this browser.",
                             variant: "warning" as const,
                         });
                     });
@@ -1968,7 +2375,7 @@ last. */
             await onClearProjectSettings();
             toast({
                 title: "Project settings cleared",
-                description: "Removed .praxis/settings.json — global settings now in effect.",
+                description: "Removed .praxam/settings.json — global settings now in effect.",
                 variant: "success",
             });
         } catch (err) {
@@ -2576,7 +2983,16 @@ md preview capped at one fixed width). */}
 * F G … — and only existed on the Formatting tab. */
     return (
         <SettingsRowContext.Provider
-            value={{highlightedLabel, overriddenKeys}}
+            value={{
+                highlightedRowId,
+                overriddenKeys,
+                // Label → row id / Settings key — the same reverse
+                // lookups the shared SettingRow needs (the collab +
+                // focus tab rows resolve through HERE too, since they
+                // render inside this provider).
+                rowIdFor: (label) => LABEL_TO_ROW_ID.get(label),
+                keyFor: (label) => LABEL_TO_KEY.get(label),
+            }}
         >
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent
@@ -2592,17 +3008,17 @@ pinned footer. Only the middle region scrolls. */}
                                 {/* the persistent settings-source badge — ONE badge carries the
                 whole story: WHERE the settings load from and the exact
                 on-disk file (the old pair of badges — "loaded from
-                .praxis/settings.json" + a second path chip — read as
+                .praxam/settings.json" + a second path chip — read as
                 duplicated information). */}
                                 {settingsSource === "project" || settingsSource === "seeded" ? (() => {
                                     const sep = settingsSourceDir?.includes("\\") ? "\\" : "/";
                                     const filePath = settingsSourceDir
                                         ? `${settingsSourceDir}${sep}settings.json`
-                                        : ".praxis/settings.json";
+                                        : ".praxam/settings.json";
                                     return (
                                         <span
                                             className={
-                                                "ml-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium max-w-[24rem] " +
+                                                "ml-1 inline-flex max-w-[26rem] items-start gap-1 rounded-full border px-2 py-0.5 text-left text-[10px] font-medium " +
                                                 (settingsSource === "project"
                                                     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                                                     : "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400")
@@ -2610,11 +3026,14 @@ pinned footer. Only the middle region scrolls. */}
                                             title={
                                                 settingsSource === "project"
                                                     ? `This project's settings load from ${filePath} (PyCharm .idea-style). Keys in that file override the browser-local values.`
-                                                    : `No .praxis/settings.json existed in this project — one was just created at ${filePath} with your current settings. Future opens load from it.`
+                                                    : `No .praxam/settings.json existed in this project — one was just created at ${filePath} with your current settings. Future opens load from it.`
                                             }
                                         >
-                <FolderCog className="size-3 shrink-0"/>
-                <span className="truncate">
+                <FolderCog className="mt-0.5 size-3 shrink-0"/>
+                {/* The path WRAPS (break-all) instead of truncating — a long
+                    Windows/absolute project path stays fully readable in the
+                    badge instead of being cut off with an ellipsis. */}
+                <span className="break-all text-left">
                   {(settingsSource === "project" ? "project — " : "created — ") + filePath}
                 </span>
               </span>
@@ -2622,16 +3041,16 @@ pinned footer. Only the middle region scrolls. */}
                                 })() : settingsSource ? (
                                     <span
                                         className="ml-1 inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-                                        title="No .praxis/settings.json in this project — settings load from this browser's localStorage."
+                                        title="No .praxam/settings.json in this project — settings load from this browser's localStorage."
                                     >
                 <FolderCog className="size-3"/>
-                browser-local (no .praxis yet)
+                browser-local (no .praxam yet)
               </span>
                                 ) : null}
                             </DialogTitle>
                             <DialogDescription>
                                 Runtime preferences. Stored in your browser&apos;s localStorage — and, when a project
-                                has one, overridden by <span className="font-mono">.praxis/settings.json</span> in the
+                                has one, overridden by <span className="font-mono">.praxam/settings.json</span> in the
                                 project folder.
                             </DialogDescription>
                         </DialogHeader>
@@ -2672,14 +3091,25 @@ pinned footer. Only the middle region scrolls. */}
                             />
                         </div>
                     ) : (
-                        <Tabs value={tab} onValueChange={setTab} className="w-full flex flex-col flex-1 min-h-0">
-                            {/* The tab strip renders on ONE row. Compact triggers (11px, tight padding, no wrap) fit
-all tabs in the dialog's width; ultra-narrow viewports
-scroll horizontally instead of ever breaking the row, so
-no tab is ever cut or re-flowed to a new line. The strip
-sits ABOVE the scroll container — it stays pinned while
-the settings scroll underneath. */}
-                            <div className="shrink-0 px-6 pt-1 pb-2 border-b bg-background">
+                        /* The VERTICAL tab sidebar (md+): the rail AUTO-FITS the
+                           widest tab name (w-fit + a sensible floor — no more
+                           fixed 224 px column with slack air beside short
+                           names), with breathing room between the tab rows —
+                           the required settings-modal architecture (a
+                           vertical tab layout, active tabs carrying a clear
+                           accent indicator, scrolling ONLY in the content
+                           area). Below md the strip keeps its compact
+                           horizontal form — a phone viewport cannot donate
+                           a rail to the layout. */
+                        <Tabs value={tab} onValueChange={setTab} className="w-full flex flex-1 min-h-0 flex-col md:flex-row">
+                            {/* The tab strip renders on ONE row below md. Compact
+triggers (11px, tight padding, no wrap) fit all tabs in the
+dialog's width; ultra-narrow viewports scroll horizontally
+instead of ever breaking the row, so no tab is ever cut or
+re-flowed to a new line. md+ the SAME list becomes the
+vertical rail. The host shares ONE background with the
+content (bg-background, no seams). */}
+                            <div className="shrink-0 px-6 pt-1 pb-2 border-b bg-background md:min-h-0 md:w-fit md:min-w-[11rem] md:border-b-0 md:border-r md:px-2 md:py-3">
                                 <TabsList
                                     ref={tabsStripPanRef}
                                     /* TRUE SAFE CENTERING: the old [justify-content:safe_center]
@@ -2697,84 +3127,77 @@ the settings scroll underneath. */}
                * reachable by scrolling. scroll-px keeps scroll-into-view
                * (keyboard arrow navigation) from gluing a tab to the
                * strip edge. */
-                                    className="flex w-full justify-start items-start gap-0 h-auto overflow-x-auto rounded-md p-1.5 px-3 pb-2.5 [scrollbar-width:thin] scroll-px-3"
+                                    className="flex w-full justify-start items-start gap-0 h-auto overflow-x-auto rounded-md p-1.5 px-3 pb-2.5 [scrollbar-width:thin] scroll-px-3 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:px-1 md:pb-1 md:max-h-full"
                                     title="Scroll the strip left/right — wheel, middle-click drag, or Shift+wheel"
                                 >
-                                    {/* The w-max wrapper — the actual safe-centering trick: its
-                max-content width lets the row keep its natural size, and
-                the mx-auto auto margins center it when it fits and
-                collapse to 0 when it overflows (see the block comment
-                above). */}
-                                    <div className="flex w-max mx-auto items-center gap-0.5">
+                                    {/* The w-max wrapper — the actual safe-centering trick
+                (small screens); md+ it becomes the full-width column of
+                the vertical sidebar. */}
+                                    <div className="flex w-max mx-auto items-center gap-1 md:flex-col md:w-full md:mx-0 md:items-stretch md:gap-1.5">
                                         {/* Tab order: editing + runtime first, then the big feature
                 areas, then chrome/accessibility, then data-management
                 tabs last. Radix renders TabsContent by value, not DOM
                 order — the content blocks below keep their own order. */}
                                         <TabsTrigger value="editor"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Editor</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Editor</TabsTrigger>
                                         {/* History tab — the undo + clipboard history
               configuration in ONE discoverable place (moved out of the
               long Editor tab; the user asked for the configs to be
               visible: grouping timeout, stack size, capture rules…). */}
                                         <TabsTrigger value="history"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">History</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">History</TabsTrigger>
                                         {/* Every formatter setting moved here
 from the Editor tab, plus the new language families. */}
                                         <TabsTrigger value="formatting" data-settings-tab="formatting"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Formatting</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Formatting</TabsTrigger>
                                         <TabsTrigger value="python"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Python</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Python</TabsTrigger>
                                         {/* the runtime panel merged INTO the Formatting tab (the "merge languages and formatting" ask) — the
 per-language blocks there carry the identity (title,
 description, version, green/gray dot) + every option. */}
                                         <TabsTrigger value="collaboration"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Collaboration</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Collaboration</TabsTrigger>
                                         <TabsTrigger value="focus"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Focus</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Focus</TabsTrigger>
                                         <TabsTrigger value="ai"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">AI</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">AI</TabsTrigger>
                                         <TabsTrigger value="nav"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Nav</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Nav</TabsTrigger>
                                         <TabsTrigger value="a11y"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Accessibility</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Accessibility</TabsTrigger>
                                         <TabsTrigger value="capture"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Capture</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Capture</TabsTrigger>
                                         {/* media gallery / slideshow defaults. */}
                                         <TabsTrigger value="media"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Media</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Media</TabsTrigger>
                                         {/* "export EVERYTHING": which sections every
               report export bundles (default: ALL of them). */}
                                         <TabsTrigger value="export" data-settings-tab="export"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Export</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Export</TabsTrigger>
                                         <TabsTrigger value="backup"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Backup</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Backup</TabsTrigger>
                                         <TabsTrigger value="cache"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Cache</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Cache</TabsTrigger>
                                         <TabsTrigger value="advanced"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Advanced</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Advanced</TabsTrigger>
                                         {/* Project + Shortcuts close the strip on the SAME row —
               they can no longer wrap onto a new line (nowrap above),
               and stay adjacent at any width. */}
                                         <TabsTrigger value="project"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Project</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Project</TabsTrigger>
                                         <TabsTrigger value="shortcuts"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0">Shortcuts</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Shortcuts</TabsTrigger>
                                     </div>
                                 </TabsList>
-                                {/* ── the SECTION jump bar — ATTACHED to the tab strip (same
-pinned container, directly under the TabsList). One chip per
-section header of the ACTIVE tab; horizontally scrollable (the
-Formatting tab lists every language block); the scroll-spy marks
-the section in view. Hidden while a search is active (flat
-results view).
-The scrollable chip row keeps breathing room (px-3 +
-pb-2 + pt-1.5, taller bordered py-1.5 chips) so the
-horizontal scrollbar and the row edges can never touch the chip
-text. The wheel, middle-click + drag and Shift+wheel all pan the
-strip left/right (useMiddleMousePan). */}
+                            </div>
+                            {/* The CONTENT column — the section jump bar rides its
+                TOP (wrapping chips md+, never a horizontal scrollbar)
+                and the settings host below is the ONLY scrollable
+                region, exactly as the modal architecture requires. */}
+                            <div className="flex min-w-0 flex-1 flex-col min-h-0">
                                 {!search.trim() && jumpSections.length > 0 && (
                                     <div
-                                        className="mt-0.5 flex items-stretch gap-1 border-t pt-1"
+                                        className="flex items-stretch gap-1 border-b bg-background px-6 py-1.5 md:px-4"
                                         data-section-jump-bar="true"
                                         role="navigation"
                                         aria-label="Jump to a section of this tab"
@@ -2785,8 +3208,8 @@ strip left/right (useMiddleMousePan). */}
                 </span>
                                         <div
                                             ref={jumpStripPanRef}
-                                            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 pb-2 pt-1.5 [scrollbar-width:thin]"
-                                            title="Scroll the chips left/right — wheel, middle-click drag, or Shift+wheel"
+                                            className="flex min-w-0 flex-1 flex-wrap items-center gap-1 px-1 md:px-0"
+                                            title="Jump straight to a section"
                                         >
                                             {jumpSections.map((s) => (
                                                 <button
@@ -2808,11 +3231,10 @@ strip left/right (useMiddleMousePan). */}
                                         </div>
                                     </div>
                                 )}
-                            </div>
                             {/* The ONLY scrollable region — every tab's settings scroll
               here while the strip above and the footer below stay
               pinned. The host class drives the tab-switch fade-in
-              (globals.css — praxis-tab-in). */}
+              (globals.css — praxam-tab-in). */}
                             <div ref={settingsScrollRef}
                                  className="settings-tabs-host flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 pb-5 pt-1">
                                 {/* Cache section */}
@@ -3390,7 +3812,7 @@ blocks are never re-flowed. */}
                 version, green/grayish color as in languages, then all
                 the allowed and available options that can be applied
                 to that language"). ── */}
-                                    {LANG_FORMAT_BLOCKS.map((block) => {
+                                    {LANG_FORMAT_BLOCKS.map((block, blockIdx) => {
                                         const rt = block.language
                                             ? runtimeStatuses?.find((r) => r.languages.includes(block.language as string)) ?? null
                                             : null;
@@ -3444,8 +3866,15 @@ blocks are never re-flowed. */}
                                                 </p>
                                                 <div
                                                     className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-muted/20 px-2.5 py-2">
-                                                    <label className="flex items-center gap-1.5 text-xs"
-                                                           title={`${block.title} formatter indent width — Default follows the global formatter width`}>
+                                                    {/* The FIRST block's two inline controls carry the
+                                                    search-jump anchors for the generic per-language
+                                                    entries (Indent width / Format on save) — every
+                                                    block renders the same controls, so the first
+                                                    (Markdown) stands in for the pattern. */}
+                                                    <label
+                                                        className="flex items-center gap-1.5 text-xs"
+                                                        id={blockIdx === 0 ? "setting-row-fmtLangIndentFirst" : undefined}
+                                                        title={`${block.title} formatter indent width — Default follows the global formatter width`}>
                                                         <span className="text-muted-foreground">Indent width</span>
                                                         <select
                                                             className="h-7 rounded-md border bg-background px-1 text-xs"
@@ -3465,8 +3894,10 @@ blocks are never re-flowed. */}
                                                             <option value="8">8</option>
                                                         </select>
                                                     </label>
-                                                    <label className="flex items-center gap-1.5 text-xs"
-                                                           title={`${block.title} format-on-save — Default follows the global switch`}>
+                                                    <label
+                                                        className="flex items-center gap-1.5 text-xs"
+                                                        id={blockIdx === 0 ? "setting-row-fmtLangAutoSaveFirst" : undefined}
+                                                        title={`${block.title} format-on-save — Default follows the global switch`}>
                                                         <span className="text-muted-foreground">Format on save</span>
                                                         <select
                                                             className="h-7 rounded-md border bg-background px-1 text-xs"
@@ -3541,14 +3972,21 @@ blocks are never re-flowed. */}
                                                         ))}
                                                     </SelectContent>
                                                 </Select>
-                                                {/* No "Browse for interpreter" file input here —
-File.path is an Electron-only extension and is
-`undefined` in Chrome/Firefox/Safari, so the
-button was silently setting pythonInterpreter to
-the string "undefined". Users who want a custom
-interpreter should pick it from the dropdown
-(populated by /api/envs) or type the path into the
-manual override Input below. */}
+                                                {/* LOCATE VENV — the cross-platform replacement for the old
+bogus file input: a server-side folder browser (never
+File.path, which is undefined in browsers) plus a
+server-side probe (POST /api/envs/locate) that only accepts
+a real Python venv. Covers the venvs the auto-discovery
+misses (arbitrary locations — the Ubuntu report). */}
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs"
+                                                    onClick={() => setVenvLocateOpen(true)}
+                                                    title="Browse the filesystem for a virtualenv folder (validated before it is used) — for venvs the auto-detection misses"
+                                                >
+                                                    <FolderSearch className="size-3.5"/> Locate…
+                                                </Button>
                                                 {draft.pythonInterpreter && (
                                                     <Button
                                                         variant="ghost"
@@ -3656,7 +4094,7 @@ manual override Input below. */}
                                         <SettingRow
                                             icon={<Clock className="size-3.5"/>}
                                             label="Run-duration warning threshold (seconds)"
-                                            hint="Before each run, Praxis estimates how long the script will take (from history + static analysis). If the estimate exceeds this many seconds, a confirmation dialog is shown. 0 = never warn."
+                                            hint="Before each run, Praxam estimates how long the script will take (from history + static analysis). If the estimate exceeds this many seconds, a confirmation dialog is shown. 0 = never warn."
                                         >
                                             <Input
                                                 type="number"
@@ -3704,7 +4142,7 @@ manual override Input below. */}
                                                         if (p === "granted") {
                                                             toast({
                                                                 title: "Notifications enabled",
-                                                                description: "Praxis can now alert you when runs finish."
+                                                                description: "Praxam can now alert you when runs finish."
                                                             });
                                                         } else if (p === "denied") {
                                                             toast({
@@ -4499,11 +4937,54 @@ block below. */}
                                                 onCheckedChange={(v) => update("fullTextSearchByDefault", v)}
                                             />
                                         </SettingRow>
+                                        {/* ── MENU TOOLTIPS — the styled hover cards + native
+                             title fallbacks over the menu bar's menus and
+                             menu items (menu-bar.tsx consumes the setting
+                             live via praxam:settings-saved). */}
+                                        <SettingRow
+                                            icon={<MousePointerClick className="size-3.5"/>}
+                                            label="Menu tooltips"
+                                            hint="The hover tooltips over the menu bar's menus and menu items. On by default; off keeps the menus clean and tooltip-free."
+                                        >
+                                            <Switch
+                                                checked={draft.menuTooltips !== false}
+                                                onCheckedChange={(v) => update("menuTooltips", v)}
+                                            />
+                                        </SettingRow>
+                                        {/* ── REOPEN LAST PROJECT — the refresh/reopen fix:
+                             on by default, a relaunch re-enters the project
+                             that was active when the app closed. */}
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
+                                            label="Reopen the last project on launch"
+                                            hint="A refresh or an app relaunch lands back in the project that was active when it closed, instead of the 'No project open' state. On by default; off keeps the start-unloaded behavior."
+                                        >
+                                            <Switch
+                                                checked={draft.restoreLastProject !== false}
+                                                onCheckedChange={(v) => update("restoreLastProject", v)}
+                                            />
+                                        </SettingRow>
                                         <SettingRow icon={<GitBranch className="size-3.5"/>}
                                                     label="Show git status badges (requires git repo)">
                                             <Switch
                                                 checked={draft.showGitStatus}
                                                 onCheckedChange={(v) => update("showGitStatus", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow icon={<ShieldCheck className="size-3.5"/>}
+                                                    label="Run an AI review before committing"
+                                                    hint="Git ▸ Commit… first opens the AI review of the working diff, with the commit dialog underneath. Reviews only run when an AI provider is configured — point it at a local model (Ollama / LM Studio via the OpenAI-compatible base URL) and nothing leaves the machine.">
+                                            <Switch
+                                                checked={draft.aiReviewBeforeCommit === true}
+                                                onCheckedChange={(v) => update("aiReviewBeforeCommit", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow icon={<TerminalSquare className="size-3.5"/>}
+                                                    label="Runtime provisioning (guided installs)"
+                                                    hint="When a run hits a missing language runtime, show the guided provisioning card with the exact per-platform install command instead of a dead-end error. The IDE never installs anything by itself.">
+                                            <Switch
+                                                checked={draft.runtimeProvisioning !== "off"}
+                                                onCheckedChange={(v) => update("runtimeProvisioning", v ? "prompt" : "off")}
                                             />
                                         </SettingRow>
                                         <SettingRow icon={<Search className="size-3.5"/>}
@@ -4525,13 +5006,22 @@ block below. */}
                 bar itself — the toolbar already shows folder ▸ file.) */}
                                         <SettingRow
                                             icon={<Search className="size-3.5"/>}
-                                            label="Offer 'Reopen last session' on the welcome screen"
-                                            hint="The launch always starts clean (no project, no files); when this is on, the welcome card offers a one-click restore of your last session's tabs."
+                                            label="Restore the last session on reload"
+                                            hint="Auto: every refresh reopens your tabs, unsaved buffers and panel layout. Ask: start clean, and the welcome card offers a one-click reopen. Off: always start clean."
                                         >
-                                            <Switch
-                                                checked={draft.sessionRestore}
-                                                onCheckedChange={(v) => update("sessionRestore", v)}
-                                            />
+                                            <Select
+                                                value={draft.sessionRestore}
+                                                onValueChange={(v) => update("sessionRestore", v as "auto" | "ask" | "off")}
+                                            >
+                                                <SelectTrigger className="h-7 w-36 text-xs" aria-label="Session restore mode">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="auto">Restore automatically</SelectItem>
+                                                    <SelectItem value="ask">Ask on the welcome card</SelectItem>
+                                                    <SelectItem value="off">Never restore</SelectItem>
+                                                </SelectContent>
+                                            </Select>
                                         </SettingRow>
                                         <SettingRow
                                             icon={<Search className="size-3.5"/>}
@@ -4549,8 +5039,9 @@ per quick-action button on the menu bar's right edge —
 the Developer Toolbox icon sits NEXT TO the screenshot
 camera there. A switch stores false in the
 topRightQuickActions map (Settings → Nav); every key
-defaults to shown. */}
-                                    <section className="space-y-2.5">
+defaults to shown. The section carries the search-jump
+anchor for its index entry. */}
+                                    <section className="space-y-2.5" id="setting-row-topRightQuickActions">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                                             <Wrench className="size-3"/>
                                             Top-right quick actions
@@ -4923,8 +5414,10 @@ defaults to shown. */}
               it only worked inside Z.AI's own infrastructure and
               failed everywhere else; providers live in the settings
               store; the config rides along with each AI request, so
-              nothing is persisted server-side. */}
-                                    <section className="space-y-2.5">
+              nothing is persisted server-side. The section carries
+              the search-jump anchor for its index entry (no
+              SettingRow here for the id to hang on). */}
+                                    <section className="space-y-2.5" id="setting-row-aiChatProviders">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                                             <Sparkles className="size-3"/>
                                             Chat model providers
@@ -4937,8 +5430,9 @@ defaults to shown. */}
                                             every AI feature routes through it immediately.
                                         </p>
 
-                                        {/* Which provider is active. */}
-                                        <div className="flex items-center gap-2">
+                                        {/* Which provider is active. Carries the search-jump
+                                        anchor for the "Active chat model provider" entry. */}
+                                        <div className="flex items-center gap-2" id="setting-row-aiChatProviderId">
                                             <Label className="text-xs shrink-0">Use for chat &amp; completions:</Label>
                                             <Select
                                                 value={(() => {
@@ -5082,7 +5576,7 @@ defaults to shown. */}
                                                                         spellCheck={false}
                                                                     />
                                                                     {/* store the key SERVER-SIDE
-                              (~/.praxis/ai-keys.json, 0600) instead of
+                              (~/.praxam/ai-keys.json, 0600) instead of
                               the browser's localStorage. The local field
                               is cleared after a successful store; the
                               server resolves the key at request time
@@ -5092,7 +5586,7 @@ defaults to shown. */}
                                                                         size="sm"
                                                                         className="h-8 text-[10px] shrink-0"
                                                                         disabled={!p.apiKey || !p.baseUrl}
-                                                                        title="Store this key on the SERVER (~/.praxis/ai-keys.json, 0600) instead of the browser's localStorage, then clear the local copy"
+                                                                        title="Store this key on the SERVER (~/.praxam/ai-keys.json, 0600) instead of the browser's localStorage, then clear the local copy"
                                                                         onClick={() =>
                                                                             void (async () => {
                                                                                 try {
@@ -5231,8 +5725,9 @@ defaults to shown. */}
                                             />
                                         </SettingRow>
 
-                                        {/* AI Chat system prompt — full-width textarea. */}
-                                        <div className="space-y-1.5">
+                                        {/* AI Chat system prompt — full-width textarea.
+                                        Carries the search-jump anchor for its index entry. */}
+                                        <div className="space-y-1.5" id="setting-row-aiChatSystemPrompt">
                                             <div className="flex items-center justify-between">
                                                 <Label
                                                     className="text-xs font-medium text-foreground flex items-center gap-1.5">
@@ -5258,7 +5753,7 @@ defaults to shown. */}
                                                 value={draft.aiChatSystemPrompt}
                                                 onChange={(e) => update("aiChatSystemPrompt", e.target.value)}
                                                 className="font-mono text-xs h-20 w-full"
-                                                placeholder="You are a helpful coding assistant for Praxis, a Python IDE…"
+                                                placeholder="You are a helpful coding assistant for Praxam, a Python IDE…"
                                             />
                                         </div>
 
@@ -5330,8 +5825,9 @@ defaults to shown. */}
                 the built-in SDK) and reports latency + model inline. */}
                                     </section>
 
-                                    {/* ─── External AI endpoints (the "Ask AI" button) ────────── */}
-                                    <section className="space-y-2.5">
+                                    {/* ─── External AI endpoints (the "Ask AI" button) ──────────
+                                    Carries the search-jump anchor for the "AI endpoints" entry. */}
+                                    <section className="space-y-2.5" id="setting-row-aiEndpoints">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                                             <ExternalLink className="size-3"/>
                                             External AI endpoints
@@ -5400,8 +5896,9 @@ defaults to shown. */}
                                         </Button>
 
                                         {/* AI question template — full-width textarea (not in a
-                SettingRow, which constrains the width). */}
-                                        <div className="space-y-1.5 pt-2 border-t">
+                SettingRow, which constrains the width). Carries the
+                search-jump anchor for its index entry. */}
+                                        <div className="space-y-1.5 pt-2 border-t" id="setting-row-aiQuestionTemplate">
                                             <Label
                                                 className="text-xs font-medium text-foreground flex items-center gap-1.5">
                                                 <Sparkles className="size-3.5"/>
@@ -5781,12 +6278,12 @@ section with no divider but a code comment. */}
                                                 onCheckedChange={(v) => update("explorerShowTags", v)}
                                             />
                                         </SettingRow>
-                                        {/* hidden dot-files —.praxis (the project
+                                        {/* hidden dot-files —.praxam (the project
                 settings) and dot-files surface in the tree. */}
                                         <SettingRow
                                             icon={<Eye className="size-3.5"/>}
                                             label="Show hidden files"
-                                            hint="Surface dot-directories like .praxis (the project settings / appearance files) and dot-files in the explorer — same as the eye toggle in the tree header."
+                                            hint="Surface dot-directories like .praxam (the project settings / appearance files) and dot-files in the explorer — same as the eye toggle in the tree header."
                                         >
                                             <Switch
                                                 checked={draft.explorerShowHidden}
@@ -6116,16 +6613,10 @@ with no header of their own. They are grouped under this section instead. */}
                                                 onCheckedChange={(v) => update("showBlameGutter", v)}
                                             />
                                         </SettingRow>
-                                        <SettingRow
-                                            icon={<Activity className="size-3.5"/>}
-                                            label="Show the performance HUD"
-                                            hint="FPS, keystroke-to-paint latency, long tasks, SSE throughput, queue depths and per-panel render counts — regressions as numbers, before they're flicker."
-                                        >
-                                            <Switch
-                                                checked={draft.showPerfHud}
-                                                onCheckedChange={(v) => update("showPerfHud", v)}
-                                            />
-                                        </SettingRow>
+                                        {/* ── UPDATE CHECKS + PERF HUD moved to the Advanced
+                                            tab (their search-index entries always pointed
+                                            there — "check for updates" now jumps to a tab
+                                            that actually shows the green highlight). */}
                                         <SettingRow
                                             icon={<Clock className="size-3.5"/>}
                                             label="Auto-save delay (ms)"
@@ -6323,7 +6814,7 @@ but this code comment. */}
                                         <SettingRow
                                             icon={<Eye className="size-3.5"/>}
                                             label="Column ruler"
-                                            hint={"A vertical line at this column (0 = off, 80 = classic). Solid line — distinct from the dashed max-line-length hint. Config keys: rulerColumn (and rulerLineWidth) — editable ONLY here in Settings → Editor (the navbar cyclers were removed), or in <project-root>/.praxis/settings.json (project override)."}
+                                            hint={"A vertical line at this column (0 = off, 80 = classic). Solid line — distinct from the dashed max-line-length hint. Config keys: rulerColumn (and rulerLineWidth) — editable ONLY here in Settings → Editor (the navbar cyclers were removed), or in <project-root>/.praxam/settings.json (project override)."}
                                         >
                                             <Input
                                                 type="number"
@@ -6345,7 +6836,7 @@ configurable but the hairline's thickness was hardcoded
                                         <SettingRow
                                             icon={<Eye className="size-3.5"/>}
                                             label="Ruler line width"
-                                            hint={"Thickness of the column-ruler guide in pixels (1 = classic hairline, 6 = bold). Only visible when the ruler column is not 0. Config key: rulerLineWidth — this dialog (Settings → Editor) or .praxis/settings.json."}
+                                            hint={"Thickness of the column-ruler guide in pixels (1 = classic hairline, 6 = bold). Only visible when the ruler column is not 0. Config key: rulerLineWidth — this dialog (Settings → Editor) or .praxam/settings.json."}
                                         >
                                             <Input
                                                 type="number"
@@ -6371,7 +6862,7 @@ configurable but the hairline's thickness was hardcoded
                                         </SettingRow>
                                         <SettingRow
                                             icon={<Sparkles className="size-3.5"/>}
-                                            label="Spell check markdown &amp; text files"
+                                            label="Spell check markdown & text files"
                                             hint="Read-mode files are checked against a dictionary that auto-detects the file's language from its prose (English by default); misspelled words get a wavy red underline, click one to add it to the project dictionary."
                                         >
                                             <Switch
@@ -6505,7 +6996,7 @@ configurable but the hairline's thickness was hardcoded
                                     </section>
                                     {/* ── TESTING — the pytest watch mode (panel item G24).
               The Tests panel's header eye-toggle writes the SAME
-              setting (persisted + broadcast via praxis:settings-saved),
+              setting (persisted + broadcast via praxam:settings-saved),
               so this row and that switch always agree. */}
                                     <section className="space-y-2.5">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -6543,7 +7034,7 @@ length and the app-copy switch.
                                         </h3>
                                         <SettingRow
                                             icon={<Undo2 className="size-3.5"/>}
-                                            label="Praxis-managed undo"
+                                            label="Praxam-managed undo"
                                             hint="ON (default): the IDE's own sequenced history owns Ctrl+Z — every edit group walks back in exact order. OFF: the browser's default textarea undo runs (structured edits may clear it). Also in Edit ▸."
                                         >
                                             <Switch
@@ -6598,7 +7089,7 @@ length and the app-copy switch.
                                                 className="h-8 gap-1.5 text-xs"
                                                 onClick={() => {
                                                     // Open the modal through the shared event the page listens to.
-                                                    window.dispatchEvent(new Event("praxis:open-undo-history"));
+                                                    window.dispatchEvent(new Event("praxam:open-undo-history"));
                                                 }}
                                                 title="Open the Undo History modal"
                                             >
@@ -6731,7 +7222,7 @@ length and the app-copy switch.
                                                     className="h-8 gap-1.5 text-xs"
                                                     onClick={() => {
                                                         // Open the floating panel through the shared event.
-                                                        window.dispatchEvent(new CustomEvent("praxis:open-clipboard-history"));
+                                                        window.dispatchEvent(new CustomEvent("praxam:open-clipboard-history"));
                                                     }}
                                                     title="Open the floating Clipboard History panel"
                                                 >
@@ -6751,98 +7242,11 @@ which the running widget reacts to live.
 ────────────────────────────────────────────────────────────── */}
                                 <TabsContent value="collaboration"
                                              className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
-                                    <section className="space-y-2.5">
-                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                            <Users className="size-3"/>
-                                            Live collaboration
-                                        </h3>
-                                        <SettingRow
-                                            icon={<UserCircle className="size-3.5"/>}
-                                            label="Display name"
-                                            hint="What other participants see in the presence bar and the session roster."
-                                        >
-                                            <Input
-                                                value={collabDraft.displayName}
-                                                onChange={(e) => setCollabDraft((prev) => ({
-                                                    ...prev,
-                                                    displayName: e.target.value
-                                                }))}
-                                                onBlur={() => persistCollab()}
-                                                placeholder="(generated guest name)"
-                                                className="h-7 w-44 text-xs"
-                                                aria-label="Collaboration display name"
-                                            />
-                                        </SettingRow>
-                                        <SettingRow
-                                            icon={<Palette className="size-3.5"/>}
-                                            label="Cursor color"
-                                            hint="Your presence color — cursors, avatars and selections use it."
-                                        >
-                                            <Select
-                                                value={collabDraft.cursorColor}
-                                                onValueChange={(v) => {
-                                                    setCollabDraft((prev) => ({...prev, cursorColor: v}));
-                                                    window.setTimeout(persistCollab, 0);
-                                                }}
-                                            >
-                                                <SelectTrigger className="h-7 w-36 text-xs">
-                                                    <SelectValue/>
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {COLLAB_COLORS.map((c) => (
-                                                        <SelectItem key={c} value={c}>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="size-2.5 rounded-full" style={{backgroundColor: c}}/>
-                            {c}
-                        </span>
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </SettingRow>
-                                        <SettingRow
-                                            icon={<ShieldCheck className="size-3.5"/>}
-                                            label="Guest permission"
-                                            hint="What guests you invite can do: edit the buffers live, or read-only presence."
-                                        >
-                                            <Select
-                                                value={collabDraft.guestPermission}
-                                                onValueChange={(v) => {
-                                                    setCollabDraft((prev) => ({
-                                                        ...prev,
-                                                        guestPermission: v as "read" | "edit"
-                                                    }));
-                                                    window.setTimeout(persistCollab, 0);
-                                                }}
-                                            >
-                                                <SelectTrigger className="h-7 w-36 text-xs">
-                                                    <SelectValue/>
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="read">read-only</SelectItem>
-                                                    <SelectItem value="edit">edit</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </SettingRow>
-                                        <SettingRow
-                                            icon={<Eye className="size-3.5"/>}
-                                            label="Follow mode by default"
-                                            hint="When a session starts, follow the host's file/scroll position until you click somewhere yourself."
-                                        >
-                                            <Switch
-                                                checked={collabDraft.autoFollow}
-                                                onCheckedChange={(v) => {
-                                                    setCollabDraft((prev) => ({...prev, autoFollow: v}));
-                                                    window.setTimeout(persistCollab, 0);
-                                                }}
-                                            />
-                                        </SettingRow>
-                                        <p className="text-[10px] text-muted-foreground leading-relaxed pt-1">
-                                            Sessions run through the Collaborate menu (Share Workspace / Copy Invite
-                                            Link /
-                                            End Session). These defaults apply to every future session.
-                                        </p>
-                                    </section>
+                                    {/* the Collaboration tab's two sections (presence prefs +
+                live-session hosting policy) moved to
+                components/settings/collaboration-tab.tsx — the tab owns
+                its collab-store draft directly, zero props. */}
+                                    <CollaborationTabSection/>
                                 </TabsContent>
 
                                 <TabsContent value="focus"
@@ -6894,7 +7298,7 @@ which the running widget reacts to live.
                                         </div>
                                     </section>
 
-                                    {/* Backup — export / import the project's .praxis folder as a zip */}
+                                    {/* Backup — export / import the project's .praxam folder as a zip */}
                                     <section className="space-y-2.5">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                                             <Download className="size-3"/>
@@ -6902,7 +7306,7 @@ which the running widget reacts to live.
                                         </h3>
                                         <p className="text-[11px] leading-relaxed text-muted-foreground">
                                             The buttons download / restore the ACTIVE project's <span
-                                            className="font-mono">.praxis</span> folder
+                                            className="font-mono">.praxam</span> folder
                                             (settings.json, appearance.json, notes.json, spell-ignore.json) as ONE zip —
                                             project-portable
                                             settings, not a browser-local dump.
@@ -6914,7 +7318,7 @@ which the running widget reacts to live.
                                                 className="h-8 gap-1.5 text-xs"
                                                 onClick={() => void handleExportBackup()}
                                                 disabled={backupBusy}
-                                                title="Download the active project's .praxis folder as praxis-settings-backup.zip"
+                                                title="Download the active project's .praxam folder as praxam-settings-backup.zip"
                                             >
                                                 {backupBusy ? <Loader2 className="size-3.5 animate-spin"/> :
                                                     <Download className="size-3.5"/>}
@@ -6937,7 +7341,7 @@ which the running widget reacts to live.
                                                 className="h-8 gap-1.5 text-xs"
                                                 onClick={() => document.getElementById("settings-import-zip")?.click()}
                                                 disabled={backupBusy}
-                                                title="Restore a previously exported praxis-settings-backup.zip into this project's .praxis folder"
+                                                title="Restore a previously exported praxam-settings-backup.zip into this project's .praxam folder"
                                             >
                                                 {backupBusy ? <Loader2 className="size-3.5 animate-spin"/> :
                                                     <Upload className="size-3.5"/>}
@@ -7121,6 +7525,93 @@ survives even if the dialog is dismissed with Escape. */}
               AI, sidebar */}
                                 <TabsContent value="advanced"
                                              className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
+                                    {/* Updates & diagnostics — the update-check cadence /
+              repository (their search-index entries point at THIS tab) plus
+              the performance HUD. They used to live in the Editor tab, so
+              search jumps landed on Advanced with no matching row to
+              highlight — the "no green border" report. */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Rocket className="size-3"/>
+                                            Updates &amp; diagnostics
+                                        </h3>
+                                        <SettingRow
+                                            icon={<Rocket className="size-3.5"/>}
+                                            label="Check for updates"
+                                            hint="Praxam asks the GitHub releases API whether a newer version is out and reminds you with a toast when it finds one (Help ▸ Check for Updates… runs a check any time)."
+                                        >
+                                            <Select
+                                                value={draft.updateCheckMode ?? "startup"}
+                                                onValueChange={(v) => update("updateCheckMode", v as "startup" | "daily" | "weekly" | "off")}
+                                            >
+                                                <SelectTrigger className="h-8 w-44 text-xs">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="startup" className="text-xs">Every startup</SelectItem>
+                                                    <SelectItem value="daily" className="text-xs">Once a day</SelectItem>
+                                                    <SelectItem value="weekly" className="text-xs">Once a week</SelectItem>
+                                                    <SelectItem value="off" className="text-xs">Never</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Github className="size-3.5"/>}
+                                            label="Update repository"
+                                            hint="The GitHub repository (owner/name) the update check reads releases from."
+                                        >
+                                            <div className="flex items-center gap-1.5">
+                                                <Input
+                                                    value={draft.updateRepo}
+                                                    onChange={(e) => update("updateRepo", e.target.value)}
+                                                    placeholder="HossamBalaha/Praxam"
+                                                    className="h-8 w-52 font-mono text-xs"
+                                                    aria-label="GitHub repository to check for updates"
+                                                />
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs"
+                                                    onClick={() => void runManualUpdateCheck()}
+                                                    disabled={updateCheckBusy}
+                                                    title="Check GitHub for a newer release right now"
+                                                >
+                                                    {updateCheckBusy ? (
+                                                        <Loader2 className="size-3.5 animate-spin"/>
+                                                    ) : (
+                                                        <RotateCw className="size-3.5"/>
+                                                    )}
+                                                    Check now
+                                                </Button>
+                                            </div>
+                                        </SettingRow>
+                                        {updateCheckMessage && (
+                                            <p
+                                                className={cn(
+                                                    "rounded-md border px-2.5 py-1.5 text-xs",
+                                                    updateCheckMessage.kind === "error"
+                                                        ? "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400"
+                                                        : updateCheckMessage.kind === "update"
+                                                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                                            : "border-border bg-muted/30 text-muted-foreground"
+                                                )}
+                                                role="status"
+                                            >
+                                                {updateCheckMessage.text}
+                                            </p>
+                                        )}
+                                        <SettingRow
+                                            icon={<Activity className="size-3.5"/>}
+                                            label="Show the performance HUD"
+                                            hint="FPS, keystroke-to-paint latency, long tasks, SSE throughput, queue depths and per-panel render counts — regressions as numbers, before they're flicker."
+                                        >
+                                            <Switch
+                                                checked={draft.showPerfHud}
+                                                onCheckedChange={(v) => update("showPerfHud", v)}
+                                            />
+                                        </SettingRow>
+                                    </section>
+
                                     {/* Panel / run behavior section — new cog options that make
               the app more dynamic and configurable. */}
                                     <section className="space-y-2.5">
@@ -7204,6 +7695,27 @@ survives even if the dialog is dismissed with Escape. */}
                                                 checked={draft.autoSaveOnBlur}
                                                 onCheckedChange={(v) => update("autoSaveOnBlur", v)}
                                             />
+                                        </SettingRow>
+                                        {/* ── EXAMPLES OPEN MODE — with a project loaded,
+                             examples can save straight into the project
+                             (classic) or open as unsaved drafts. */}
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
+                                            label="Examples open mode (with a project open)"
+                                            hint="How a new example from the Examples menu opens while a project is loaded: saved straight into the project folder, or opened as an unsaved in-memory draft you Save As later. With no project open, examples always open as drafts."
+                                        >
+                                            <Select
+                                                value={draft.exampleOpenMode ?? "draft"}
+                                                onValueChange={(v) => update("exampleOpenMode", v as "save" | "draft")}
+                                            >
+                                                <SelectTrigger className="h-7 w-56 text-xs">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="save">Save into the project folder</SelectItem>
+                                                    <SelectItem value="draft">Open as an unsaved draft</SelectItem>
+                                                </SelectContent>
+                                            </Select>
                                         </SettingRow>
                                         <SettingRow
                                             icon={<Eye className="size-3.5"/>}
@@ -7328,7 +7840,7 @@ survives even if the dialog is dismissed with Escape. */}
                                 </TabsContent>
 
                                 {/* Project settings tab — save / reset / clear the per-project
-              override file at <project-root>/.praxis/settings.json. */}
+              override file at <project-root>/.praxam/settings.json. */}
                                 <TabsContent value="project"
                                              className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
                                     <section className="space-y-2.5">
@@ -7338,7 +7850,7 @@ survives even if the dialog is dismissed with Escape. */}
                                         </h3>
                                         <p className="text-[11px] text-muted-foreground">
                                             Project settings live in <code
-                                            className="font-mono">.praxis/settings.json</code>{" "}
+                                            className="font-mono">.praxam/settings.json</code>{" "}
                                             at the active project&apos;s root and override your global
                                             (browser-localStorage)
                                             settings when that project is active. Useful for per-project interpreter
@@ -7346,7 +7858,7 @@ survives even if the dialog is dismissed with Escape. */}
                                             run timeouts, capture flags, etc.
                                             <span className="block mt-1.5">
  <strong>:</strong> the dialog&apos;s main <strong>Save</strong> button now also writes a copy
-                  of your settings to <code className="font-mono">.praxis/settings.json</code> (AI provider keys stay
+                  of your settings to <code className="font-mono">.praxam/settings.json</code> (AI provider keys stay
                   browser-local) — the folder always holds the current settings, never sits empty. The
                   file is created with your settings the first time a project opens, and loaded from
                   there on every later open (PyCharm .idea-style).
@@ -7538,6 +8050,7 @@ survives even if the dialog is dismissed with Escape. */}
                                     </section>
                                 </TabsContent>
                             </div>
+                            </div>
                         </Tabs>
                     )}
 
@@ -7554,6 +8067,25 @@ survives even if the dialog is dismissed with Escape. */}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
+
+                {/* The "Locate venv…" browser — validates the chosen folder
+                    server-side, pins the interpreter, and injects the env into
+                    the discovered list so the Select shows it as an option. */}
+                <VenvLocateDialog
+                    open={venvLocateOpen}
+                    onOpenChange={setVenvLocateOpen}
+                    onLocated={(env: LocatedVenv) => {
+                        update("pythonInterpreter", env.path);
+                        setDiscoveredEnvs((prev) =>
+                            prev.some((e) => e.path === env.path) ? prev : [...prev, env]
+                        );
+                        toast({
+                            title: "Virtualenv located",
+                            description: `${env.label}${env.version ? ` — Python ${env.version}` : ""}${env.hasScientificStack ? " · scientific stack ✓" : ""}`,
+                            variant: "success",
+                        });
+                    }}
+                />
 
                 {/* Confirmation dialog for destructive cache / history actions. */}
                 <AlertDialog
@@ -7599,62 +8131,6 @@ survives even if the dialog is dismissed with Escape. */}
     );
 }
 
-function SettingRow({
-                        icon,
-                        label,
-                        hint,
-                        children,
-                    }: {
-    icon: React.ReactNode;
-    label: string;
-    hint?: string;
-    children: React.ReactNode;
-}) {
-    const ctx = React.useContext(SettingsRowContext);
-    // Reverse-lookup the Settings key for this row's label so we can
-    // (a) tag the row with a stable id for scroll-into-view, and
-    // (b) check whether the setting is project-overridden.
-    const key = LABEL_TO_KEY.get(label);
-    // Row id: the entry's rowId when present (shared-key rows like the
-    // three defaultCaptureMode kinds) — otherwise the key. Unique per
-    // row, so search-jump highlights and scrolls to the EXACT row.
-    const rowId = LABEL_TO_ROW_ID.get(label);
-    const isHighlighted = label === ctx.highlightedLabel;
-    const isOverridden = key ? ctx.overriddenKeys.has(key) : false;
-    return (
-        <div
-            id={rowId ? `setting-row-${rowId}` : undefined}
-            className={cn(
-                "flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5 py-1 px-1 -mx-1 rounded transition-colors",
-                isHighlighted && "ring-2 ring-emerald-400 bg-emerald-50 dark:bg-emerald-950/30"
-            )}
-        >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
-                {/* 3px top offset — centers a 14px (size-3.5) icon
-against the FIRST line of the text-sm label (20px line box:
-(20−14)/2 = 3px). The old mt-0.5 (2px) left icons ~1–2px
-too HIGH next to the text. */}
-                <span className="text-muted-foreground mt-[3px] shrink-0">{icon}</span>
-                <div className="min-w-0">
-                    <Label className="text-sm font-normal cursor-default flex items-center gap-1.5">
-                        {label}
-                        {isOverridden && (
-                            <Badge variant="outline"
-                                   className="text-[9px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                                project
-                            </Badge>
-                        )}
-                    </Label>
-                    {hint && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>
-                    )}
-                </div>
-            </div>
-            <div className="shrink-0">{children}</div>
-        </div>
-    );
-}
-
 /* ------------------------------------------------------------------ */
 /*  SearchResultsView — flat list of matching settings                 */
 
@@ -7683,9 +8159,16 @@ function SearchResultsView({
     }
     return (
         <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
-            {results.map((entry) => (
+            {results.map((entry) => {
+                // Current value for the results list: the Settings draft
+                // key when it is one (most rows), else the entry's own
+                // valueFrom reader (the collaboration / focus stores own
+                // their rows) — absent both, "—".
+                const draftValue = (draft as unknown as Record<string, unknown>)[entry.key];
+                const value = entry.valueFrom ? entry.valueFrom() : draftValue;
+                return (
                 <button
-                    key={`${entry.tab}-${entry.rowId ?? (entry.key as string)}`}
+                    key={`${entry.tab}-${entry.rowId ?? entry.key}`}
                     type="button"
                     onClick={() => onSelect(entry)}
                     className="w-full flex items-center justify-between gap-3 px-2 py-1.5 rounded text-left hover:bg-accent transition-colors group"
@@ -7702,14 +8185,15 @@ function SearchResultsView({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
             <span className="text-[11px] text-muted-foreground font-mono max-w-[160px] truncate">
-              {formatSettingValue(draft[entry.key])}
+              {formatSettingValue(value)}
             </span>
                         <Badge variant="outline" className="text-[9px] uppercase tracking-wider shrink-0">
                             {TAB_LABELS[entry.tab] ?? entry.tab}
                         </Badge>
                     </div>
                 </button>
-            ))}
+                );
+            })}
         </div>
     );
 }

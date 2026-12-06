@@ -9,7 +9,7 @@ score = 0
 questions = [
   ("Which planet is called the Red Planet?", "mars", "It is fourth from the sun."),
   ("What is 7 * 6?", "42", "The answer to life, the universe and everything."),
-  ("Which language does Praxis run?", "python", "Hint: it is not a snake bite."),
+  ("Which language does Praxam run?", "python", "Hint: it is not a snake bite."),
 ]
 
 for i, (question, answer, hint) in enumerate(questions, 1):

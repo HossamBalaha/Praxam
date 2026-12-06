@@ -23,6 +23,7 @@ import {
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {ScrollArea} from "@/components/ui/scroll-area";
+import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -72,10 +73,26 @@ interface FolderPickerDialogProps {
     onOpenChange: (open: boolean) => void;
     /** Activate the chosen project (the page's handleSelectProject —
      *  performs the POST /api/projects switch and toasts the outcome).
-     *  Returns true when the switch succeeded so the dialog can close. */
-    onSelect: (projectPath: string) => Promise<boolean> | boolean;
+     *  Returns true when the switch succeeded so the dialog can close.
+     *  Only used in mode "project" (the default). */
+    onSelect?: (projectPath: string) => Promise<boolean> | boolean;
     /** Absolute path of the currently-active project ("" = default). */
     activeProject?: string;
+    /** DESTINATION mode (the Save As ▸ Browse everywhere… picker):
+     *  instead of opening a folder as the project, the chosen folder is
+     *  handed to onChooseDir and the dialog closes. The start path can
+     *  be seeded (defaults to the projects root). */
+    mode?: "project" | "destination";
+    /** Destination-mode callback — receives the chosen absolute folder
+     *  path (typed paths resolve against the browsed folder). */
+    onChooseDir?: (dir: string) => void;
+    /** Destination-mode browse start (the dialog opens here instead of
+     *  the projects root — the Save As picker seeds the current
+     *  project's directory). */
+    startPath?: string;
+    /** The file NAME being saved (destination mode — shown in the
+     *  header so the user always sees what they are placing). */
+    destinationLabel?: string;
 }
 
 /** Client-side absolute-path detector: POSIX "/…", Windows "C:\…",
@@ -106,7 +123,12 @@ export function FolderPickerDialog({
                                        onOpenChange,
                                        onSelect,
                                        activeProject,
+                                       mode = "project",
+                                       onChooseDir,
+                                       startPath,
+                                       destinationLabel,
                                    }: FolderPickerDialogProps) {
+    const isDestination = mode === "destination";
     const [current, setCurrent] = React.useState<FolderListResponse | null>(null);
     const [loading, setLoading] = React.useState(false);
     const [opening, setOpening] = React.useState(false);
@@ -114,8 +136,9 @@ export function FolderPickerDialog({
     const [manualPath, setManualPath] = React.useState("");
     const [nonce, setNonce] = React.useState(0);
 
-    /** Fetch the listing for a folder. `target` omitted = the projects
-     *  root. Shared by the open-effect, the Refresh affordance and
+    /** Fetch the listing for a folder. `target` omitted = the start
+     *  (the projects root, or the seeded startPath in destination
+     *  mode). Shared by the open-effect, the Refresh affordance and
      *  folder navigation. A generation counter drops responses that
      *  arrive after a newer navigation started (quick re-open / fast
      *  clicks can otherwise race and restore stale listings). */
@@ -151,9 +174,9 @@ export function FolderPickerDialog({
     // close/reopen cancels the listing fetch instead of racing it.
     React.useEffect(() => {
         if (!open) return;
-        const t = setTimeout(() => void loadListing(), 0);
+        const t = setTimeout(() => void loadListing(isDestination ? startPath : undefined), 0);
         return () => clearTimeout(t);
-    }, [open, nonce, loadListing]);
+    }, [open, nonce, loadListing, isDestination, startPath]);
 
     const navigate = React.useCallback(
         (target: string) => {
@@ -162,12 +185,21 @@ export function FolderPickerDialog({
         [loadListing]
     );
 
-    /** Open the given folder as the active project. The dialog only
-     * closes when the switch actually succeeded — on failure the page
-     * toasts the server's error and the user keeps their browse spot. */
+    /** Commit the chosen folder — in PROJECT mode this activates it as
+     * the active project (the dialog only closes when the switch
+     * actually succeeded — on failure the page toasts the server's
+     * error and the user keeps their browse spot); in DESTINATION
+     * mode (the Save As ▸ Browse everywhere… picker) it hands the
+     * path to onChooseDir and closes. */
     const openAsProject = React.useCallback(
         async (projectPath: string) => {
             if (!projectPath) return;
+            if (isDestination) {
+                onChooseDir?.(projectPath);
+                onOpenChange(false);
+                return;
+            }
+            if (!onSelect) return;
             setOpening(true);
             try {
                 const ok = await onSelect(projectPath);
@@ -176,7 +208,7 @@ export function FolderPickerDialog({
                 setOpening(false);
             }
         },
-        [onSelect, onOpenChange]
+        [onSelect, onOpenChange, isDestination, onChooseDir]
     );
 
     // at the drive/filesystem root there is no parent and the
@@ -211,15 +243,22 @@ export function FolderPickerDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
+            {/* Wider than the default sm:max-w-md (448px): real filesystem
+                paths are LONG, and the picker's job is to show them. 2xl
+                (672px) fits typical home/project paths without wrapping
+                the breadcrumbs, while the last crumb and long names wrap
+                (break-all) instead of being cut off — the reported
+                "width should fit and long paths wrap" fix. */}
+            <DialogContent className="sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <FolderSearch className="size-4 text-emerald-500"/>
-                        Open Project Folder
+                        {isDestination ? "Choose a Save Location" : "Open Project Folder"}
                     </DialogTitle>
                     <DialogDescription>
-                        Browse anywhere on this machine and pick any folder to open
-                        as the active project.
+                        {isDestination
+                            ? `Browse anywhere on this machine and pick the folder ${destinationLabel ? `“${destinationLabel}”` : "the file"} is saved into — it may live outside the current project, and a typed new folder is created on save.`
+                            : "Browse anywhere on this machine and pick any folder to open as the active project."}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -251,10 +290,11 @@ export function FolderPickerDialog({
                                         onClick={() => navigate(c.path)}
                                         disabled={loading}
                                         className={cn(
-                                            "px-1 py-0.5 rounded truncate max-w-[140px] hover:bg-accent transition-colors",
+                                            "px-1 py-0.5 rounded hover:bg-accent transition-colors",
                                             i === current.crumbs.length - 1
-                                                ? "font-semibold text-foreground"
-                                                : "text-muted-foreground"
+                                                /* The CURRENT crumb can be a long real folder name — wrap it (break-all + normal whitespace) instead of truncating; ancestors stay one-line truncated at 220px so deep paths stay compact. */
+                                                ? "font-semibold text-foreground break-all whitespace-normal text-left leading-snug max-w-[320px]"
+                                                : "text-muted-foreground truncate max-w-[220px]"
                                         )}
                                         title={c.path}
                                     >
@@ -288,8 +328,15 @@ export function FolderPickerDialog({
                     viewport, so justify-center actually centers it. */}
                 <ScrollArea className="h-56 rounded-md border">
                     {loading && !current ? (
-                        <div className="flex items-center justify-center h-56 text-xs text-muted-foreground gap-2">
-                            <Loader2 className="size-3.5 animate-spin"/> Loading…
+                        /* Folder-list skeleton — full-width row bars the
+                           shape the directory listing paints. */
+                        <div className="space-y-1 p-2" aria-busy="true" aria-label="Loading folders">
+                            {Array.from({length: 7}).map((_, i) => (
+                                <div key={i} className="flex items-center gap-2 px-2 py-1.5">
+                                    <Skeleton className="size-3.5 rounded-sm"/>
+                                    <Skeleton className="h-4" style={{width: `${86 - ((i * 11) % 34)}%`}}/>
+                                </div>
+                            ))}
                         </div>
                     ) : error ? (
                         <div
@@ -351,7 +398,7 @@ export function FolderPickerDialog({
                         ) : current.isAppDir ? (
                             <span className="inline-flex items-center gap-1">
                 <TriangleAlert className="size-3 text-amber-500"/>
-                This is the Praxis app folder — it can&apos;t be opened as a project.
+                This is the Praxam app folder — it can&apos;t be opened as a project.
               </span>
                         ) : current.rejection ? (
                             <span className="inline-flex items-center gap-1">
@@ -397,11 +444,11 @@ export function FolderPickerDialog({
                         }}
                         placeholder={
                             current
-                                ? `Any path, e.g. ${current.path}/my-project`
+                                ? `Any path, e.g. ${current.path}/my-folder`
                                 : "Absolute path…"
                         }
                         className="h-8 text-xs"
-                        aria-label="Open a project by path"
+                        aria-label={isDestination ? "Choose a destination by path" : "Open a project by path"}
                     />
                     <Button
                         variant="outline"
@@ -409,9 +456,11 @@ export function FolderPickerDialog({
                         className="h-8 text-xs shrink-0"
                         disabled={!manualPath.trim() || opening}
                         onClick={() => void openAsProject(resolveTyped(manualPath))}
-                        title="Open the typed path as the project (validated on the server)"
+                        title={isDestination
+                            ? "Save into the typed path (a missing folder is created on save)"
+                            : "Open the typed path as the project (validated on the server)"}
                     >
-                        Open path
+                        {isDestination ? "Choose path" : "Open path"}
                     </Button>
                 </div>
 
@@ -431,12 +480,14 @@ export function FolderPickerDialog({
                         onClick={() => void openAsProject(current!.path)}
                         title={
                             canOpenCurrent
-                                ? `Open "${currentName}" as the active project`
+                                ? isDestination
+                                    ? `Save into "${currentName}"`
+                                    : `Open "${currentName}" as the active project`
                                 : atFsRoot
-                                    ? "Pick a folder first — the drive root is not a project"
+                                    ? "Pick a folder first — the drive root is not a valid location"
                                     : current?.rejection ??
                                     current?.isAppDir
-                                        ? "This folder cannot be opened as a project"
+                                        ? "This folder cannot be picked"
                                         : "Pick a folder first"
                         }
                     >
@@ -445,7 +496,17 @@ export function FolderPickerDialog({
                         ) : (
                             <FolderOpen className="size-3.5"/>
                         )}
-                        {atFsRoot ? "Open Project Folder" : `Open "${currentName}"`}
+                        {/* The name is capped + tooltip'd — a very long folder
+                            name would otherwise stretch the footer row. */}
+                        <span className="truncate max-w-[320px]">
+                            {isDestination
+                                ? atFsRoot
+                                    ? "Choose a Save Location"
+                                    : `Save into "${currentName}"`
+                                : atFsRoot
+                                    ? "Open Project Folder"
+                                    : `Open "${currentName}"`}
+                        </span>
                     </Button>
                 </DialogFooter>
             </DialogContent>

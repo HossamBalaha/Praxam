@@ -56,7 +56,7 @@ function Err({children}: { children: React.ReactNode }) {
 
 /** Drop-zone / picker + decode + optional raster, shared by all 8 tools.
  * consumes the toolbox preload context — when the dialog
- *  was opened from an image's view/edit UI (praxis:open-toolbox),
+ *  was opened from an image's view/edit UI (praxam:open-toolbox),
  *  that image is fetched and set as the loaded file automatically. */
 function useLoadedImage() {
     const [file, setFile] = React.useState<File | null>(null);

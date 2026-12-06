@@ -63,7 +63,7 @@ interface MarkdownStudioProps {
 
 type StudioMode = "split" | "editor" | "preview";
 
-const STUDIO_MODE_STORAGE_KEY = "praxis.mdStudio.mode";
+const STUDIO_MODE_STORAGE_KEY = "praxam.mdStudio.mode";
 
 /** Legacy value mapping: the inner mode used to be called "source". */
 function normalizeStudioMode(saved: string | null): StudioMode | null {
@@ -491,7 +491,7 @@ export function MarkdownStudio({
                                             // textarea as beforeinput inputType historyUndo /
                                             // historyRedo, bypassing the keydown handler; route
                                             // them to the FileViewer's snapshot stacks instead
-                                            // (same guard both Praxis editors carry).
+                                            // (same guard both Praxam editors carry).
                                             const it = (e.nativeEvent as InputEvent).inputType;
                                             if (it === "historyUndo" || it === "historyRedo") {
                                                 e.preventDefault();

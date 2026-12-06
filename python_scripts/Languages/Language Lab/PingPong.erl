@@ -5,7 +5,7 @@
 -export([main/1]).
 
 main(_Args) ->
-    io:format("Praxis Erlang demo~n"),
+    io:format("Praxam Erlang demo~n"),
     Pong = spawn(fun pong_loop/0),
     Ping = spawn(fun () -> ping_loop(5, Pong) end),
     Ping ! start,

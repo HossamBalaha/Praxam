@@ -312,7 +312,7 @@ export async function GET(request: Request) {
     let cleanupDir: string | null = null;
     if (code !== null) {
         try {
-            cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxis-ast-"));
+            cleanupDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxam-ast-"));
             srcPath = path.join(cleanupDir, "buffer.py");
             await fs.writeFile(srcPath, code, "utf-8");
         } catch {

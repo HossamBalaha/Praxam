@@ -41,7 +41,7 @@ import {fileUrlFor} from "@/lib/prefetch";
  *                                that ARE available) + Download
  *
  * After an extract / decompress the explorer tree refreshes through
- * the shared `praxis:refresh-folders` event.
+ * the shared `praxam:refresh-folders` event.
  */
 
 // The matcher lives in lib/archive-match.ts (pure, client-safe, no
@@ -261,7 +261,7 @@ export function ArchiveTools({
     }, [caps, supported, singleStream, onReady]);
 
     const refreshTree = () =>
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
 
     const extract = (dest: "here" | "subfolder") => {
         let subfolderName: string | undefined;

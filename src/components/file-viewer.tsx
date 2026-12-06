@@ -26,6 +26,7 @@ import {
     Download,
     Eraser,
     Eye,
+    RotateCw,
     FilePlus2,
     FileText,
     FileType2,
@@ -70,13 +71,13 @@ import {
 // highlighted here; "text" passes language={undefined} so no grammar
 // is needed.
 import {SyntaxHighlighter} from "@/lib/highlighter";
-// persistent-colors round: the edit-mode backdrop is now the
+// the persistent-colors fix: the edit-mode backdrop is now the
 // KEEP-COLOR EditHighlightBackdrop (the Python editor's + the Markdown
 // studio's component) — the old 160 ms typing hot-window swapped the
 // whole backdrop to a plain <pre> on every keystroke (the "edited
 // line turns black while typing" flicker).
 import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
-// "diff files visualized like git files" round: .diff / .patch
+// the "diff files visualized like git files" feature: .diff / .patch
 // files render through the git-style PATCH surface (per-file section
 // cards, colored +/− rows with line-number gutters, word highlights)
 // with a persisted Patch ⇄ Source toggle.
@@ -104,10 +105,11 @@ import {CodeViewSurface} from "@/components/CodeViewSurface";
 // into a pure lib module (the 8,500-line lint ceiling).
 import {BuildSourceViewStyles} from "@/lib/SourceViewStyle";
 // the SHARED sequenced undo/redo engine ("multiple CTRL+Z
-// hallucinates" round) — replaces the hand-rolled fmt-undo arrays.
+// hallucinates" fix) — replaces the hand-rolled fmt-undo arrays.
 import {EditorUndoHistory, type EditorUndoSnapshot} from "@/lib/editor-undo";
+import {clampOffset, spliceAtOffset, viewSelectionOffset} from "@/lib/caret-insert";
 import {RegisterUndoHistoryApi} from "@/lib/UndoHistoryRegistry";
-// The SHARED 24-theme registry + praxis.code-theme key — the same
+// The SHARED 24-theme registry + praxam.code-theme key — the same
 // list the Python editor's bar drives (lib/code-themes). The source
 // view resolves through it too, so a pick in either bar restyles
 // both viewers.
@@ -199,13 +201,19 @@ import {headingAnchor, parseMarkdownOutline} from "@/lib/markdown-outline";
 // the curly-family + shell formatters and the MATLAB one.
 import {splitFrontMatter} from "@/lib/frontmatter";
 import {parseSqlSchema} from "@/lib/sql-schema-parser";
+// the HTML preview srcDoc builder — linked <link rel="stylesheet"> CSS
+// of sibling files gets fetched and inlined (see lib/html-preview-doc).
+import {useHtmlPreviewDoc} from "@/lib/html-preview-doc";
 // the shared formatter-kind registry (right-click Formatting menus).
 // the ORM design + relations report generators for.sql files.
 import {
-    djangoModelsFromSchema,
-    prismaSchemaFromSchema,
+    ORM_FLAVORS,
+    ORM_FLAVOR_DESCRIPTIONS,
+    ORM_FLAVOR_LABELS,
+    ORM_FLAVOR_TITLES,
+    type OrmFlavor,
+    generateOrmModels,
     relationsReportFromSchema,
-    sqlalchemyModelsFromSchema,
 } from "@/lib/sql-orm";
 import {markSpellWords, replaceWordEverywhere} from "@/lib/spell-marks";
 import {SpellTextOverlay} from "@/components/spell-text-overlay";
@@ -236,7 +244,7 @@ import {matchesShortcut} from "@/lib/shortcuts";
 // the edit-surface MINIMAP (plan) — the pure height / scroll / density
 // math for the slim right-rail canvas next to the edit textarea.
 // deep-undo.ts — the 30-keystroke pacing experiment is RETIRED from
-// this editor (editing round): per-change coalesced snapshots
+// this editor (the editing upgrade): per-change coalesced snapshots
 // (see the fmt-undo stacks above) make every edit group individually
 // undoable — strictly finer than 30-key checkpoints. The pure helper
 // + its unit tests remain in lib/deep-undo.ts for the record.
@@ -388,8 +396,11 @@ const PdfTools = dynamic(() => import("@/components/pdf-tools").then((m) => m.Pd
  */
 /* The editable text/source kinds — ONE list (previously duplicated
    in the body switcher AND the main component; both now read this).
-   It also gates the union bar (File ▾ / AI ▾ / theme / Find). */
-const EDITABLE_TEXT_KINDS: readonly string[] = [
+   It also gates the union bar (File ▾ / AI ▾ / theme / Find). Exported
+   so the page can answer the extension host's editor-availability
+   probe (praxam.hasActiveEditor) with the same truth this viewer
+   applies inserts with. */
+export const EDITABLE_TEXT_KINDS: readonly string[] = [
     "markdown", "text", "json", "yaml", "toml", "sql", "r", "shell", "log", "html",
     "css", "javascript", "typescript", "matlab", "java", "c", "cpp",
     "ruby", "php", "go",
@@ -458,8 +469,13 @@ interface FileViewerProps {
     onOpenChart?: () => void;
     /** Open the Transform pipeline dialog for this CSV. */
     onOpenTransform?: () => void;
-    /** Open the SQLite workbench (for .db files in "other" kind). */
-    onOpenWorkbench?: () => void;
+    /** Opens the SQLite SQL workbench for this file — optionally
+     *  straight onto one table (Data view), straight on the visual
+     *  schema editor (view "schema"), or straight into WRITE mode
+     *  (write=true — the header's "Edit database" button: the
+     *  workbench opens with its write toggle ON, on the schema
+     *  editor, so editing is one click). */
+    onOpenWorkbench?: (table?: string, view?: "data" | "schema", write?: boolean) => void;
     /** report the unsaved-buffer state (edit mode
      *  or Markdown studio) so the page can ask Save / Discard before a
      *  tab or tree switch drops the buffer. */
@@ -486,7 +502,7 @@ interface FileViewerProps {
      * for every kind whose capabilities allow it. */
     onAiPrompt?: (text: string) => void;
     /** The app-level code-theme default (Settings ▸ Editor ▸ Code theme)
-     *  — resolved through the SAME shared registry + praxis.code-theme
+     *  — resolved through the SAME shared registry + praxam.code-theme
      *  key the Python editor uses (lib/code-themes). */
     codeSyntaxTheme?: string;
     /** the runtime status for the open file's language (from
@@ -513,6 +529,16 @@ interface FileViewerProps {
      *  File ▸ group mirrors the Python editor's same row (page
      *  passes the same handleOpenFolder). */
     onOpenFolder?: () => void;
+    /** Extension/snippet INSERT signal — the same {content, nonce}
+     *  contract the Python CodeViewer consumes: a plugin text insert
+     *  (editor.insertText) lands in the open NON-Python file by
+     *  switching it to edit mode and appending at the caret. The
+     *  nonce dedupes; null = nothing pending. */
+    insertSnippet?: { content: string; nonce: number } | null;
+    /** The parent's acknowledgement that the insert landed — consumed
+     *  by the page's watchdog so an unconsumed signal can explain
+     *  itself ("no editor open") instead of vanishing silently. */
+    onSnippetConsumed?: () => void;
 }
 
 /* ================================================================== */
@@ -637,7 +663,7 @@ function FrontMatterCard({
  * gradient travels left→right on top of the opacity pulse so the
  * loading state is visibly moving. */
 function Skel({className, style}: { className?: string; style?: React.CSSProperties }) {
-    return <div aria-hidden="true" className={cn("rounded bg-muted animate-pulse praxis-shimmer", className)}
+    return <div aria-hidden="true" className={cn("rounded bg-muted animate-pulse praxam-shimmer", className)}
                 style={style}/>;
 }
 
@@ -1080,19 +1106,15 @@ function SqlSchemaView({
     const [tab, setTab] = React.useState<"diagram" | "relations" | "orm" | "keys" | "source">("diagram");
     const [focused, setFocused] = React.useState<string | null>(null);
     // the ORM tab grew a
-    // FLAVOR selector — SQLAlchemy 2.0 (as before), Django models, or a
-    // Prisma schema, all generated from the same parsed DDL.
-    const [ormFlavor, setOrmFlavor] = React.useState<"sqlalchemy" | "django" | "prisma">("sqlalchemy");
+    // FLAVOR selector — SQLAlchemy 2.0 (as before), Django models,
+    // Prisma, Eloquent (Laravel), TypeORM and GORM, all generated from
+    // the same parsed DDL.
+    const [ormFlavor, setOrmFlavor] = React.useState<OrmFlavor>("sqlalchemy");
     const {toast} = useToast();
     const tables = schema.tables as TableInfo[];
     const relations = tables.reduce((n, t) => n + (t.fks?.length ?? 0), 0);
     const ormCode = React.useMemo(
-        () =>
-            ormFlavor === "django"
-                ? djangoModelsFromSchema(schema.tables)
-                : ormFlavor === "prisma"
-                    ? prismaSchemaFromSchema(schema.tables)
-                    : sqlalchemyModelsFromSchema(schema.tables),
+        () => generateOrmModels(ormFlavor, schema.tables),
         [schema, ormFlavor]
     );
     const relationsText = React.useMemo(() => relationsReportFromSchema(schema.tables), [schema]);
@@ -1132,15 +1154,15 @@ function SqlSchemaView({
                 {(tab === "orm" || tab === "relations") && (
                     <>
                         {tab === "orm" && (
-                            <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5"
+                            <div className="flex flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5"
                                  role="group" aria-label="ORM flavor">
-                                {(["sqlalchemy", "django", "prisma"] as const).map((f) => (
+                                {ORM_FLAVORS.map((f) => (
                                     <button
                                         key={f}
                                         type="button"
                                         onClick={() => setOrmFlavor(f)}
                                         aria-pressed={ormFlavor === f}
-                                        title={f === "sqlalchemy" ? "SQLAlchemy 2.0 declarative models" : f === "django" ? "Django models with ForeignKey + Meta.db_table" : "Prisma schema with @relation pairs"}
+                                        title={ORM_FLAVOR_TITLES[f]}
                                         className={cn(
                                             "h-6 rounded px-2 text-[11px] font-medium transition-colors",
                                             ormFlavor === f
@@ -1148,7 +1170,7 @@ function SqlSchemaView({
                                                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                                         )}
                                     >
-                                        {f === "sqlalchemy" ? "SQLAlchemy" : f === "django" ? "Django" : "Prisma"}
+                                        {ORM_FLAVOR_LABELS[f]}
                                     </button>
                                 ))}
                             </div>
@@ -1165,7 +1187,7 @@ function SqlSchemaView({
                                     })
                                 );
                             }}
-                            title={tab === "orm" ? `Copy the generated ${ormFlavor === "django" ? "Django" : ormFlavor === "prisma" ? "Prisma" : "SQLAlchemy"} output` : "Copy the relations report"}
+                            title={tab === "orm" ? `Copy the generated ${ORM_FLAVOR_LABELS[ormFlavor]} output` : "Copy the relations report"}
                         >
                             <Copy className="size-3"/> Copy
                         </Button>
@@ -1198,11 +1220,7 @@ function SqlSchemaView({
                     ) : tab === "orm" ? (
                         <div className="space-y-2 p-3">
                             <p className="text-[11px] text-muted-foreground">
-                                {ormFlavor === "django"
-                                    ? "Django models generated from this file's CREATE TABLE / FOREIGN KEY statements — one model per table, ForeignKey fields with on_delete, Meta.db_table preserved (managed = False: the tables already exist). Copy into an app's models.py."
-                                    : ormFlavor === "prisma"
-                                        ? "Prisma schema generated from the same DDL — models with @@map to the real table names, @relation pairs for every foreign key. Copy into schema.prisma and adjust the datasource provider."
-                                        : "SQLAlchemy 2.0 declarative models generated from this file's CREATE TABLE / FOREIGN KEY statements — one class per table, ForeignKey() columns and paired relationship()s. Copy into a models.py and adjust nullability to taste."}
+                                {ORM_FLAVOR_DESCRIPTIONS[ormFlavor]}
                             </p>
                             <pre className="rounded-md border bg-muted/20 p-3 font-mono text-xs whitespace-pre-wrap"
                                  aria-label={`Generated ${ormFlavor} output`}>
@@ -1291,12 +1309,14 @@ const FileViewerInner = ({
                              rulerLineWidth = 1,
                              mdPreviewWidth = "medium",
                              onOpenFolder,
+                             insertSnippet,
+                             onSnippetConsumed,
                          }: FileViewerProps): React.ReactElement => {
     // KaTeX loads lazily after mount (own async chunk).
     const {resolvedTheme} = useTheme();
     const isDark = resolvedTheme === "dark";
     /* Shared code theme (lib/code-themes) — the SAME 24-theme registry
-  * and the SAME praxis.code-theme key the Python editor's bar uses,
+  * and the SAME praxam.code-theme key the Python editor's bar uses,
   * so a pick in either viewer restyles both (the unification
   * request). The settings-saved listener keeps it LIVE: python's
   * picker dispatches the event after saveCodeTheme — and so does
@@ -1307,8 +1327,8 @@ const FileViewerInner = ({
         setSrcThemeId(loadCodeTheme());
         setSrcThemeMounted(true);
         const reread = () => setSrcThemeId(loadCodeTheme());
-        window.addEventListener("praxis:settings-saved", reread);
-        return () => window.removeEventListener("praxis:settings-saved", reread);
+        window.addEventListener("praxam:settings-saved", reread);
+        return () => window.removeEventListener("praxam:settings-saved", reread);
     }, []);
     const srcThemeEntry = resolveCodeThemeEntry({
         mounted: srcThemeMounted,
@@ -1378,7 +1398,7 @@ const FileViewerInner = ({
         // runtime — but the compiler's inferred dependency list includes
         // it, and the mismatch made the compiler SKIP the whole viewer
         // (preserve-manual-memoization), tripping the zero-warning lint
-        // gate this round added.
+        // gate that was added for the persistent-colors fix.
         [setEditGuard]
     );
     /* the consolidated HTML toolbar — ONE place for
@@ -1389,12 +1409,12 @@ const FileViewerInner = ({
    * The old footer "Show/Hide preview" button is gone. */
     const [htmlLayout, setHtmlLayout] = React.useState<"preview" | "split" | "source">(() => {
         // Plan 2b — the HTML layout + wrap now persist with the SAME key
-        // pattern the other editor prefs use (`praxis.<pref>`, the
+        // pattern the other editor prefs use (`praxam.<pref>`, the
         // mdViewMode / mdSourceWrap family). Previously both reset on
         // every file switch / reload — flipping wrap on one HTML file
         // then opening another silently lost the choice.
         try {
-            const saved = window.localStorage.getItem("praxis.htmlLayout");
+            const saved = window.localStorage.getItem("praxam.htmlLayout");
             if (saved === "preview" || saved === "split" || saved === "source") return saved;
         } catch { /* ignore */
         }
@@ -1402,24 +1422,34 @@ const FileViewerInner = ({
     });
     React.useEffect(() => {
         try {
-            window.localStorage.setItem("praxis.htmlLayout", htmlLayout);
+            window.localStorage.setItem("praxam.htmlLayout", htmlLayout);
         } catch { /* ignore */
         }
     }, [htmlLayout]);
     const [htmlWrap, setHtmlWrap] = React.useState(() => {
         try {
-            return window.localStorage.getItem("praxis.htmlWrap") === "on";
+            return window.localStorage.getItem("praxam.htmlWrap") === "on";
         } catch {
             return false;
         }
     });
     React.useEffect(() => {
         try {
-            window.localStorage.setItem("praxis.htmlWrap", htmlWrap ? "on" : "off");
+            window.localStorage.setItem("praxam.htmlWrap", htmlWrap ? "on" : "off");
         } catch { /* ignore */
         }
     }, [htmlWrap]);
     const [editContent, setEditContent] = React.useState("");
+
+    /* ── HTML preview documents ─────────────────────────────────────
+     * The srcDoc iframes (read mode + edit-mode live preview) can't
+     * resolve RELATIVE URLs, so a `<link href="styles.css"
+     * rel="stylesheet">` loaded nothing. The hook fetches every linked
+     * stylesheet from the file's own folder through /api/file, INLINES
+     * it as a <style> block, and rewrites relative media URLs — the
+     * preview shows the page as a browser serving the folder would. */
+    const htmlPreviewDoc = useHtmlPreviewDoc(content, folderSlug, fileSlug, fileKind === "html");
+    const htmlPreviewEditDoc = useHtmlPreviewDoc(editContent, folderSlug, fileSlug, fileKind === "html");
 
     // ─── EDIT-MODE SYNTAX COLORING for non-Python files ────
     // The Python editor always had a Prism backdrop behind its
@@ -1428,7 +1458,7 @@ const FileViewerInner = ({
     // A Prism backdrop now renders behind the textarea for every kind
     // with a registered grammar.
     //
-    // PERSISTENT-COLORS ROUND (the "STILL some languages flicker
+    // PERSISTENT-COLORS PASS (the "STILL some languages flicker
     // to black while editing" report): the typing hot-window — which
     // swapped the WHOLE backdrop to a plain <pre> on every keystroke
     // and only painted the colors back ~160 ms after the pause — is
@@ -1673,6 +1703,21 @@ const FileViewerInner = ({
     //    regex (.*), replace-next, replace-ALL with a confirm-count
     //    step — the Python editor's bar keeps its own twin.
     const [findOpen, setFindOpen] = React.useState(false);
+    /* ── DATABASE VIEWER HEADER META — the .db card reports its schema
+     * summary up here so the ONE shared header row can carry the
+     * Database icon, the file name and the "SQLite database — N tables,
+     * M views, K relations, ~R rows" subtitle (the old SECOND
+     * name/subtitle band inside the card is gone — one header, no
+     * duplication). dbRefreshNonce is the header's "Refresh schema"
+     * button: bumping it makes the card re-read the schema. */
+    const [dbMeta, setDbMeta] = React.useState<{
+        tableCount: number;
+        viewCount: number;
+        fkCount: number;
+        totalRows: number;
+        ready: boolean;
+    } | null>(null);
+    const [dbRefreshNonce, setDbRefreshNonce] = React.useState(0);
     const [findQuery, setFindQuery] = React.useState("");
     const [findIndex, setFindIndex] = React.useState(0);
     const findInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -1860,7 +1905,7 @@ const FileViewerInner = ({
     // the studio textarea is driven by editContent, so it must be
     // populated from disk the first time studio opens.
     const studioSeedRef = React.useRef<string | null>(null);
-    // ─── undo/redo snapshot stacks (editing round) ─────────
+    // ─── undo/redo snapshot stacks (the editing upgrade) ─────────
     // The viewer's editor is a plain CONTROLLED textarea — every
     // structured edit (Enter auto-indent, comment continuation, Tab,
     // auto-pair, replace, Auto-format, paste-via-menu, spell replace…)
@@ -1878,7 +1923,7 @@ const FileViewerInner = ({
     /** Suppresses engine recording while an undo/redo itself rewrites
      *  the buffer (otherwise undoing would record the undone state). */
     const fmtUndoSuspendRef = React.useRef(false);
-    /** UNDO-HISTORY MODE (Edit ▸ "Praxis-Managed Undo History"):
+    /** UNDO-HISTORY MODE (Edit ▸ "Praxam-Managed Undo History"):
      *  true (default) = the engine owns Ctrl+Z; false = the user asked
      *  for the browser's default undo — the keydown interception and
      *  the beforeinput seal stand down entirely. */
@@ -1901,13 +1946,13 @@ const FileViewerInner = ({
             }
         };
         readUndoMode();
-        window.addEventListener("praxis:settings-saved", readUndoMode);
-        return () => window.removeEventListener("praxis:settings-saved", readUndoMode);
+        window.addEventListener("praxam:settings-saved", readUndoMode);
+        return () => window.removeEventListener("praxam:settings-saved", readUndoMode);
     }, []);
     /* undo CONFIGURATION (Settings → History → Undo): the engine's
      * GROUPING TIMEOUT (how long consecutive keystrokes merge into one
      * Ctrl+Z group) and its MAX HISTORY SIZE are user-configurable and
-     * apply LIVE — praxis:settings-saved re-reads both, a shrinking stack
+     * apply LIVE — praxam:settings-saved re-reads both, a shrinking stack
      * limit evicts the oldest groups on the spot. Mirrors the Python
      * editor's own configure effect. */
     React.useEffect(() => {
@@ -1923,8 +1968,8 @@ const FileViewerInner = ({
             }
         };
         applyUndoConfig();
-        window.addEventListener("praxis:settings-saved", applyUndoConfig);
-        return () => window.removeEventListener("praxis:settings-saved", applyUndoConfig);
+        window.addEventListener("praxam:settings-saved", applyUndoConfig);
+        return () => window.removeEventListener("praxam:settings-saved", applyUndoConfig);
     }, []);
     /** The selection as it was BEFORE the pending input landed —
      *  captured on the textarea's beforeinput (fires while the value
@@ -1990,10 +2035,10 @@ const FileViewerInner = ({
      *  prose) or "source" (highlighted raw markdown, read-only). A
      *  legacy stored "studio" value maps to "preview" (that surface
      *  is now the Edit side). Sticks across files in localStorage
-     *  ("praxis.mdViewMode") like the HTML layout modes. */
+     *  ("praxam.mdViewMode") like the HTML layout modes. */
     const [mdViewMode, setMdViewMode] = React.useState<"preview" | "source">(() => {
         try {
-            const saved = window.localStorage.getItem("praxis.mdViewMode");
+            const saved = window.localStorage.getItem("praxam.mdViewMode");
             if (saved === "preview" || saved === "source") return saved;
         } catch { /* ignore */
         }
@@ -2001,7 +2046,7 @@ const FileViewerInner = ({
     });
     React.useEffect(() => {
         try {
-            window.localStorage.setItem("praxis.mdViewMode", mdViewMode);
+            window.localStorage.setItem("praxam.mdViewMode", mdViewMode);
         } catch { /* ignore */
         }
     }, [mdViewMode]);
@@ -2012,14 +2057,14 @@ const FileViewerInner = ({
      *  other, so the mode gets an independent, remembered choice. */
     const [mdSourceWrap, setMdSourceWrap] = React.useState(() => {
         try {
-            return window.localStorage.getItem("praxis.mdSourceWrap") === "on";
+            return window.localStorage.getItem("praxam.mdSourceWrap") === "on";
         } catch {
             return false;
         }
     });
     React.useEffect(() => {
         try {
-            window.localStorage.setItem("praxis.mdSourceWrap", mdSourceWrap ? "on" : "off");
+            window.localStorage.setItem("praxam.mdSourceWrap", mdSourceWrap ? "on" : "off");
         } catch { /* ignore */
         }
     }, [mdSourceWrap]);
@@ -2267,7 +2312,7 @@ const FileViewerInner = ({
         // per-file reset (the old effect forced studio on every markdown
         // open, discarding a saved Preview/Source choice).
         try {
-            const raw = window.localStorage.getItem("praxis.zoomByKind");
+            const raw = window.localStorage.getItem("praxam.zoomByKind");
             const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
             setZoom(typeof map[fileKind] === "number" ? map[fileKind] : 1);
         } catch {
@@ -2309,26 +2354,46 @@ const FileViewerInner = ({
     // before a tab or tree switch drops the buffer.
     // notebooks join the guard — their edits live
     // in the NotebookView's own state, reported through nbDirty.
+    // REMOTE-APPLY GUARD (the python editor's CodeViewer twin): a peer
+    // buffer applied to the edit buffer races the content prop's
+    // re-render — the transient editContent≠content window must never
+    // trip the dirty flag (it would block the NEXT peer buffer and
+    // echo this window's buffer back — the apply feedback loop).
+    const remoteBufferPendingRef = React.useRef<string | null>(null);
+    /* The LOCAL-edit flag — TRUE only while the LOCAL user's edits
+     * rule the buffer (handleEditChange sets it; a remote apply, a
+     * save, a mode flip or a buffer entry clears it). The peer-buffer
+     * listener gates on THIS instead of the editContent≠content
+     * comparison, which only reads clean between frames mid-stream. */
+    const localEditDirtyRef = React.useRef(false);
     React.useEffect(() => {
         if (!envFormActive) setEnvDirty(false);
-        const dirty =
-            (editContent !== "" &&
-                editContent !== content &&
-                (editMode || (fileKind === "markdown" && mdStudio))) ||
-            (fileKind === "ipynb" && nbDirty) ||
-            // .env form edits (EnvEditor) — the pairs live in the editor's
-            // own state, invisible to the editContent comparison above; the
-            // user's "editing.env and going to another place … ignores the
-            // edits" report. envDirty mirrors EnvEditor's flag upward.
-            envFormActive && envDirty;
+        const pendingRemote = remoteBufferPendingRef.current;
+        const remoteApplying =
+            pendingRemote !== null && editContent === pendingRemote && editContent !== content;
+        const dirty = remoteApplying
+            ? false
+            : ((editContent !== "" &&
+                    editContent !== content &&
+                    (editMode || (fileKind === "markdown" && mdStudio))) ||
+                    (fileKind === "ipynb" && nbDirty) ||
+                    // .env form edits (EnvEditor) — the pairs live in the editor's
+                    // own state, invisible to the editContent comparison above; the
+                    // user's "editing.env and going to another place … ignores the
+                    // edits" report. envDirty mirrors EnvEditor's flag upward.
+                    envFormActive &&
+                    envDirty);
+        if (pendingRemote !== null && content === pendingRemote) {
+            remoteBufferPendingRef.current = null; // the prop caught up — normal rules resume
+        }
         onDirtyChange?.(dirty);
     }, [editContent, content, editMode, fileKind, mdStudio, nbDirty, envFormActive, envDirty, onDirtyChange]);
 
     // Locks can change from the explorer while this file is open.
     React.useEffect(() => {
         const recheck = () => setLocked(isFileLocked(folderSlug, fileSlug));
-        window.addEventListener("praxis:locked-files-changed", recheck);
-        return () => window.removeEventListener("praxis:locked-files-changed", recheck);
+        window.addEventListener("praxam:locked-files-changed", recheck);
+        return () => window.removeEventListener("praxam:locked-files-changed", recheck);
     }, [folderSlug, fileSlug]);
 
     /** Persist the zoom multiplier for THIS file kind (per-kind zoom
@@ -2337,10 +2402,10 @@ const FileViewerInner = ({
         (next: number) => {
             setZoom(next);
             try {
-                const raw = window.localStorage.getItem("praxis.zoomByKind");
+                const raw = window.localStorage.getItem("praxam.zoomByKind");
                 const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
                 map[fileKind] = next;
-                window.localStorage.setItem("praxis.zoomByKind", JSON.stringify(map));
+                window.localStorage.setItem("praxam.zoomByKind", JSON.stringify(map));
             } catch {
                 /* quota — ignore */
             }
@@ -2446,6 +2511,10 @@ const FileViewerInner = ({
         // missing around an Enter press.
         editContentRef.current = newContent;
         setEditContent(newContent);
+        // The LOCAL user (or a local programmatic path) changed the
+        // buffer — from here the local buffer WINS over programmatic
+        // reloads (the stale-DOM seal below reads this flag).
+        localEditDirtyRef.current = true;
         // remaining-issues round — the STALE-DOM SEAL (the same
         // fix the Python editor carries): a CONTROLLED textarea only
         // re-syncs its DOM value when React COMMITS, and this page's
@@ -2514,8 +2583,8 @@ const FileViewerInner = ({
             handleEditChange(newContent);
             restoreEditCaret(start + text.length, newContent);
         };
-        window.addEventListener("praxis:clipboard-insert", onClipboardInsert);
-        return () => window.removeEventListener("praxis:clipboard-insert", onClipboardInsert);
+        window.addEventListener("praxam:clipboard-insert", onClipboardInsert);
+        return () => window.removeEventListener("praxam:clipboard-insert", onClipboardInsert);
     }, [editMode, handleEditChange, restoreEditCaret]);
 
     // ── the undo/redo POPS (declared after handleEditChange —
@@ -3147,6 +3216,9 @@ const FileViewerInner = ({
             const toWrite = autoFormatForSave(editContent);
             await onSaveEdit(toWrite, {folderSlug, fileSlug});
             setEditMode(false);
+            // The save synced the buffer to disk — remote applies may
+            // resume (the local buffer no longer diverges).
+            localEditDirtyRef.current = false;
             setSaveStatus("saved");
             setContent(toWrite);
             // the write may have run the auto-format-on-save pass;
@@ -3173,13 +3245,13 @@ const FileViewerInner = ({
 
     // the dirty-tab guard's save round-trip: the page asks
     // the open viewer to flush its edit buffer
-    // (praxis:file-viewer-save) and waits for the confirmation event
-    // (praxis:file-viewer-saved) before switching tabs. When no edit is
+    // (praxam:file-viewer-save) and waits for the confirmation event
+    // (praxam:file-viewer-saved) before switching tabs. When no edit is
     // open the confirmation fires immediately (nothing to flush).
     // the flush now covers the Markdown STUDIO
     // buffer too (previously only editMode), and .ipynb files — the
-    // notebook view is asked to save via praxis:notebook-save and
-    // confirms with praxis:notebook-saved.
+    // notebook view is asked to save via praxam:notebook-save and
+    // confirms with praxam:notebook-saved.
     React.useEffect(() => {
         const onSaveRequest = () => {
             void (async () => {
@@ -3195,48 +3267,48 @@ const FileViewerInner = ({
                         await handleSave();
                     } else if (envFormActive && envDirty) {
                         // .env form edits live in the EnvEditor's own state — ask
-                        // IT to flush (praxis:env-save → praxis:env-saved) instead
+                        // IT to flush (praxam:env-save → praxam:env-saved) instead
                         // of writing the stale textarea buffer.
                         await new Promise<void>((resolve) => {
                             const onEnvSaved = () => {
-                                window.removeEventListener("praxis:env-saved", onEnvSaved);
+                                window.removeEventListener("praxam:env-saved", onEnvSaved);
                                 resolve();
                             };
-                            window.addEventListener("praxis:env-saved", onEnvSaved);
+                            window.addEventListener("praxam:env-saved", onEnvSaved);
                             // Belt-and-braces: never hang longer than 2.5 s.
                             window.setTimeout(() => {
-                                window.removeEventListener("praxis:env-saved", onEnvSaved);
+                                window.removeEventListener("praxam:env-saved", onEnvSaved);
                                 resolve();
                             }, 2500);
-                            window.dispatchEvent(new Event("praxis:env-save"));
+                            window.dispatchEvent(new Event("praxam:env-save"));
                         });
                     } else if (fileKind === "ipynb" && nbDirtyRef.current) {
                         await new Promise<void>((resolve) => {
                             const onNotebookSaved = () => {
-                                window.removeEventListener("praxis:notebook-saved", onNotebookSaved);
+                                window.removeEventListener("praxam:notebook-saved", onNotebookSaved);
                                 resolve();
                             };
-                            window.addEventListener("praxis:notebook-saved", onNotebookSaved);
+                            window.addEventListener("praxam:notebook-saved", onNotebookSaved);
                             // Belt-and-braces: never hang longer than 2.5 s.
                             window.setTimeout(() => {
-                                window.removeEventListener("praxis:notebook-saved", onNotebookSaved);
+                                window.removeEventListener("praxam:notebook-saved", onNotebookSaved);
                                 resolve();
                             }, 2500);
-                            window.dispatchEvent(new Event("praxis:notebook-save"));
+                            window.dispatchEvent(new Event("praxam:notebook-save"));
                         });
                     }
                 } finally {
-                    window.dispatchEvent(new Event("praxis:file-viewer-saved"));
+                    window.dispatchEvent(new Event("praxam:file-viewer-saved"));
                 }
             })();
         };
-        window.addEventListener("praxis:file-viewer-save", onSaveRequest);
-        return () => window.removeEventListener("praxis:file-viewer-save", onSaveRequest);
+        window.addEventListener("praxam:file-viewer-save", onSaveRequest);
+        return () => window.removeEventListener("praxam:file-viewer-save", onSaveRequest);
     }, [editMode, handleSave, fileKind, mdStudio, editContent, content, envFormActive, envDirty]);
 
     // the dirty-tab guard's DISCARD round-trip : the page's
     // "Unsaved changes → Discard & switch" dispatches
-    // praxis:file-viewer-discard BEFORE the selection moves, so the
+    // praxam:file-viewer-discard BEFORE the selection moves, so the
     // buffer (edit textarea / Markdown studio / .env form / notebook)
     // is dropped immediately — the report flips clean and no stale
     // dirty mirror survives the switch (the old flow left the
@@ -3262,27 +3334,27 @@ const FileViewerInner = ({
             setEnvDirty(false);
             setNbDirty(false);
         };
-        window.addEventListener("praxis:file-viewer-discard", onDiscardRequest);
-        return () => window.removeEventListener("praxis:file-viewer-discard", onDiscardRequest);
+        window.addEventListener("praxam:file-viewer-discard", onDiscardRequest);
+        return () => window.removeEventListener("praxam:file-viewer-discard", onDiscardRequest);
     }, []);
 
     // ─── spell check (read mode, markdown + text) ─────────
     // Server-side checking against the 240k-word English dictionary
     // (POST /api/spell). Misspelled words render with a wavy red
     // underline in the markdown view; clicking one adds it to the
-    // project dictionary (.praxis/spell-ignore.json) and clears every
+    // project dictionary (.praxam/spell-ignore.json) and clears every
     // occurrence immediately.
     const [spellIssues, setSpellIssues] = React.useState<SpellIssue[]>([]);
     const [spellChecking, setSpellChecking] = React.useState(false);
-    // Toggle lag fix `praxis:settings-saved` (fired by the
+    // Toggle lag fix `praxam:settings-saved` (fired by the
     // settings dialog AND the page's settings writes) re-reads the
     // spell toggle on the next render — flipping it used to wait for a
     // file switch because the memo only keyed on folder/file.
     const [spellSettingsNonce, setSpellSettingsNonce] = React.useState(0);
     React.useEffect(() => {
         const onSaved = () => setSpellSettingsNonce((n) => n + 1);
-        window.addEventListener("praxis:settings-saved", onSaved);
-        return () => window.removeEventListener("praxis:settings-saved", onSaved);
+        window.addEventListener("praxam:settings-saved", onSaved);
+        return () => window.removeEventListener("praxam:settings-saved", onSaved);
     }, []);
     const spellEnabled = React.useMemo(() => {
         void spellSettingsNonce; // re-read trigger only
@@ -3926,6 +3998,10 @@ const FileViewerInner = ({
         [handleEditChange, restoreEditSelection]
     );
 
+    // ─── LIVE COLLAB — outbound edits + inbound peer buffers ──────
+    // The Python editor always broadcast through the page; NON-Python
+    // files never did, so a host watching a guest edit a .txt / .c / .md
+    // file saw nothing but the mouse pointer. Two halves:
     // Cleanup the auto-save timer.
     React.useEffect(() => {
         return () => {
@@ -3935,11 +4011,96 @@ const FileViewerInner = ({
         };
     }, []);
 
+    // ─── Extension/snippet INSERT — the editor.insertText signal ──
+    // The Python CodeViewer always consumed the page's insertSnippet
+    // signal; NON-Python files (txt / c / md / html / …) never saw it,
+    // so every plugin text insert (Say hello, Lorem Ipsum, the snippet
+    // palette) died on the page's watchdog with "No editor open" even
+    // while a text file was front and center. Same consume contract as
+    // the Python editor — with the v0.3.0 insert contract enforced:
+    // the text lands AT THE CARET, never a blind end-of-file append.
+    // The caret is resolved in tiers: the LIVE textarea (edit mode —
+    // replaces any selection like a paste), then the DOM selection
+    // mapped through the rendered code body (view mode — validated
+    // against the buffer), and only when NO caret is knowable does the
+    // documented end-of-buffer landing apply (the text must always
+    // land somewhere findable). The nonce is recorded so a later
+    // content change never re-fires the insert.
+    const lastAppliedSnippetNonceRef = React.useRef(0);
+    const onSnippetConsumedRef = React.useRef<(() => void) | undefined>(undefined);
+    React.useEffect(() => {
+        onSnippetConsumedRef.current = onSnippetConsumed;
+    }, [onSnippetConsumed]);
+    React.useEffect(() => {
+        if (!insertSnippet || insertSnippet.nonce === 0) return;
+        if (insertSnippet.nonce === lastAppliedSnippetNonceRef.current) return;
+        // Only an EDITABLE text kind can receive text: binary and media
+        // kinds do NOT consume the signal, so the page's watchdog keeps
+        // its chance to explain what to open instead.
+        if (!EDITABLE_TEXT_KINDS.includes(fileKind)) return;
+        lastAppliedSnippetNonceRef.current = insertSnippet.nonce;
+        // Resolve the caret against the buffer that will receive the
+        // text — the live edit buffer in edit mode, the disk content in
+        // view mode.
+        const ta = editTextareaRef.current;
+        const buffer = editMode ? editContentRef.current : content;
+        let caretStart: number;
+        let caretEnd: number;
+        let landedAtCaret = false;
+        if (editMode && ta) {
+            // Edit mode — the textarea's own caret (a selection is
+            // replaced, paste semantics — the clipboard-insert pattern).
+            caretStart = clampOffset(buffer, ta.selectionStart);
+            caretEnd = clampOffset(buffer, ta.selectionEnd);
+            landedAtCaret = true;
+        } else {
+            // View mode — map the DOM selection through the rendered
+            // code body when it mirrors the buffer; otherwise the
+            // end-of-buffer landing keeps the insert findable.
+            const domOffset = viewSelectionOffset(buffer);
+            if (domOffset !== null) {
+                caretStart = domOffset;
+                caretEnd = domOffset;
+                landedAtCaret = true;
+            } else {
+                const sep = buffer && !buffer.endsWith("\n") ? "\n\n" : "\n";
+                caretStart = buffer.length + sep.length;
+                caretEnd = caretStart;
+            }
+        }
+        // Build the next buffer: a caret splice when the caret was
+        // knowable, the legacy separator append otherwise.
+        const next = landedAtCaret
+            ? spliceAtOffset(buffer, caretStart, caretEnd, insertSnippet.content)
+            : buffer + (buffer && !buffer.endsWith("\n") ? "\n\n" : "\n") + insertSnippet.content + "\n";
+        if (editMode) {
+            // handleEditChange records the ONE undo group (Ctrl+Z
+            // reverts the insert) and routes autosave + collab through
+            // the normal edit path.
+            handleEditChange(next);
+        } else {
+            // Enter the editor WITH the inserted buffer (startEdit's
+            // seeding + the edit flow — the original text sits under
+            // the undo group the change records).
+            editContentRef.current = buffer;
+            setEditContent(buffer);
+            setEditMode(true);
+            handleEditChange(next);
+        }
+        // The caret lands AFTER the inserted text so typing continues
+        // from there (the stale-guarded restore the clipboard paste
+        // uses).
+        restoreEditCaret(caretStart + insertSnippet.content.length, next);
+        // Consume the signal so it can never fire again.
+        onSnippetConsumedRef.current?.();
+    }, [insertSnippet, content, fileKind, editMode, handleEditChange, restoreEditCaret]);
+
     // ─── Renderers ──────────────────────────────────────────────────
     const startEdit = () => {
         // Sync the buffer ref so the FIRST edit's undo snapshot holds the
         // disk text even if React has not committed the seed yet (a
         // render-lagged ref made the first Ctrl+Z pop back to "").
+        localEditDirtyRef.current = false; // fresh buffer entry — remote applies may resume
         editContentRef.current = content;
         setEditContent(content);
         setEditMode(true);
@@ -3970,6 +4131,7 @@ const FileViewerInner = ({
     /** The confirmed (or nothing-to-lose) discard — the old cancelEdit
      *  body, unchanged. */
     const performCancelEdit = () => {
+        localEditDirtyRef.current = false; // the buffer is gone — remote applies resume on the next entry
         setEditMode(false);
         editContentRef.current = "";
         setEditContent("");
@@ -3983,6 +4145,7 @@ const FileViewerInner = ({
         }
     };
 
+    /** Download the open file as-is from its served URL. */
     const downloadFile = () => {
         if (!fileUrl) return;
         const a = document.createElement("a");
@@ -3998,7 +4161,7 @@ const FileViewerInner = ({
     // current buffer (undoable, saved like any edit). View mode: formats
     // the disk text and writes it back through onSaveEdit, then refreshes
     // the view. Reachable from the right-click menus (view AND edit) and
-    // the menubar's Edit ▸ items (via the praxis:file-viewer-format
+    // the menubar's Edit ▸ items (via the praxam:file-viewer-format
     // window event). the per-language routing lives in the
     // shared formatSource core (see above) — this is just the I/O shell.
     //
@@ -4105,8 +4268,8 @@ const FileViewerInner = ({
             const mode = (e as CustomEvent<{ mode?: "format" | "indent" }>).detail?.mode ?? "format";
             void runFormatter(mode);
         };
-        window.addEventListener("praxis:file-viewer-format", onFormatRequest);
-        return () => window.removeEventListener("praxis:file-viewer-format", onFormatRequest);
+        window.addEventListener("praxam:file-viewer-format", onFormatRequest);
+        return () => window.removeEventListener("praxam:file-viewer-format", onFormatRequest);
     }, [runFormatter]);
 
     // Menubar Edit ▸ “Undo” / “Redo” route here for every NON-Python
@@ -4122,27 +4285,58 @@ const FileViewerInner = ({
         const onRedoRequest = () => {
             if (editMode && undoHistoryRef.current.canRedo()) popFmtRedo();
         };
-        window.addEventListener("praxis:file-viewer-undo", onUndoRequest);
-        window.addEventListener("praxis:file-viewer-redo", onRedoRequest);
+        window.addEventListener("praxam:file-viewer-undo", onUndoRequest);
+        window.addEventListener("praxam:file-viewer-redo", onRedoRequest);
         return () => {
-            window.removeEventListener("praxis:file-viewer-undo", onUndoRequest);
-            window.removeEventListener("praxis:file-viewer-redo", onRedoRequest);
+            window.removeEventListener("praxam:file-viewer-undo", onUndoRequest);
+            window.removeEventListener("praxam:file-viewer-redo", onRedoRequest);
         };
     }, [editMode, popFmtUndo, popFmtRedo]);
 
     // Header — common to every kind. Sticky so it stays visible when
     // the body scrolls (matches the CodeViewer's sticky header).
+    // RESPONSIVE (the small-screen report): the header is now a
+    // WRAPPING flex — the filename block keeps min-w-0 (it truncates
+    // first), and the ACTIONS cluster wraps onto the rows below it
+    // (filename first, actions after — never above, never clipped
+    // beyond the viewport). The old single no-wrap row overflowed the
+    // pane by up to ~180px at 800px-wide windows, pushing the zoom and
+    // View/Edit controls off-screen.
     const renderHeader = (extraActions?: React.ReactNode) => (
         <div
-            className="flex items-center justify-between gap-3 px-4 py-3 border-b bg-muted/30 sticky top-0 z-20 backdrop-blur supports-[backdrop-filter]:bg-muted/60">
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 border-b bg-muted/30 sticky top-0 z-20 backdrop-blur supports-[backdrop-filter]:bg-muted/60">
             <div className="flex items-center gap-2 min-w-0">
-                <FileWarning className="size-4 shrink-0 text-cyan-500"/>
-                <div className="min-w-0">
-                    <p className="text-sm font-medium truncate text-foreground" title={fileName}>{fileName}</p>
-                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{fileKind} file</p>
-                </div>
+                {/* ── SQLITE HEADER — the name, icon and subtitle from the
+             *  database card's old (second) header row now live HERE,
+             *  in the one shared header: the Database glyph, the file
+             *  name and the "SQLite database — N tables, M views, K
+             *  relations, ~R rows" summary the card reports up
+             *  (dbMeta). No more two stacked name/subtitle bands. */}
+                {fileKind === "sqlite" ? (
+                    <>
+                        <Database className="size-4 shrink-0 text-emerald-500" aria-hidden="true"/>
+                        <div className="min-w-0">
+                            <p className="text-sm font-medium truncate text-foreground" title={fileName}>{fileName}</p>
+                            <p className="text-[10px] text-muted-foreground">
+                                {dbMeta && dbMeta.ready
+                                    ? `SQLite database — ${dbMeta.tableCount} table${dbMeta.tableCount === 1 ? "" : "s"}${
+                                        dbMeta.viewCount ? `, ${dbMeta.viewCount} view${dbMeta.viewCount === 1 ? "" : "s"}` : ""
+                                    }, ${dbMeta.fkCount} relation${dbMeta.fkCount === 1 ? "" : "s"}, ~${dbMeta.totalRows.toLocaleString()} rows`
+                                    : "SQLite database"}
+                            </p>
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <FileWarning className="size-4 shrink-0 text-cyan-500"/>
+                        <div className="min-w-0">
+                            <p className="text-sm font-medium truncate text-foreground" title={fileName}>{fileName}</p>
+                            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{fileKind} file</p>
+                        </div>
+                    </>
+                )}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 justify-end min-w-0">
                 {extraActions}
                 <Button variant="ghost" size="sm" onClick={downloadFile} className="h-8 gap-1.5 text-xs"
                         aria-label="Download File" title="Download File">
@@ -4339,7 +4533,7 @@ alerts, task lists) with the live spell marks. */}
                   The textarea above it turns its text transparent, so the
                   Prism colors shine through with pixel-identical metrics
                   (same font / 13px / 1.625 line-height / 1rem padding).
-                  PERSISTENT-COLORS ROUND: this is now the
+                  PERSISTENT-COLORS PASS: this is now the
                   KEEP-COLOR EditHighlightBackdrop (the Python editor's +
                   the Markdown studio's component) — the old typing
                   hot-window swapped the whole backdrop to a plain <pre>
@@ -4398,6 +4592,9 @@ alerts, task lists) with the live spell marks. */}
                                     )}
                                     <textarea
                                         ref={editTextareaRef}
+                                        // The Smart Paste interceptor scopes on this marker
+                                        // (page.tsx) — only code editor textareas are held.
+                                        data-smart-paste-scope="code"
                                         value={editContent}
                                         // BEFOREINPUT captures the PRE-edit selection (the
                                         // value is still the OLD one at this moment) — the undo
@@ -4416,7 +4613,7 @@ alerts, task lists) with the live spell marks. */}
                                             // (file switch, edit-mode entry), which is exactly
                                             // the "restores very old content" hallucination.
                                             // DISABLED in browser-native history mode (Edit ▸
-                                            // "Praxis-Managed Undo History" off).
+                                            // "Praxam-Managed Undo History" off).
                                             const it = (e.nativeEvent as InputEvent).inputType;
                                             if (undoManagedRef.current && (it === "historyUndo" || it === "historyRedo")) {
                                                 e.preventDefault();
@@ -4486,7 +4683,7 @@ alerts, task lists) with the live spell marks. */}
                                                 !e.altKey &&
                                                 (e.key === "z" || e.key === "Z")
                                             ) {
-                                                // Browser-native history mode (Edit ▸ "Praxis-Managed
+                                                // Browser-native history mode (Edit ▸ "Praxam-Managed
                                                 // Undo History" off): stand down ENTIRELY — no
                                                 // preventDefault, no engine pop; the textarea's
                                                 // default Ctrl+Z runs exactly as the browser
@@ -5043,7 +5240,7 @@ alerts, task lists) with the live spell marks. */}
                 keystroke) or Preview (the whole pane). */}
                         {fileKind === "html" && (htmlLayout === "split" || htmlLayout === "preview") && (
                             <iframe
-                                srcDoc={editContent}
+                                srcDoc={htmlPreviewEditDoc}
                                 title={`${fileName} — live preview`}
                                 sandbox="allow-same-origin"
                                 className={cn(
@@ -5736,7 +5933,7 @@ fall-through of the editable kinds. */
                                 )}
                             </div>
                             <iframe
-                                srcDoc={content}
+                                srcDoc={htmlPreviewDoc}
                                 title={fileName}
                                 sandbox="allow-same-origin"
                                 className="w-full h-full min-h-[400px] bg-white"
@@ -5747,7 +5944,7 @@ fall-through of the editable kinds. */
                 }
                 return (
                     <iframe
-                        srcDoc={content}
+                        srcDoc={htmlPreviewDoc}
                         title={fileName}
                         sandbox="allow-same-origin"
                         className="w-full h-full min-h-[400px] bg-white"
@@ -5917,7 +6114,7 @@ plain highlighted view. */
                                 className="h-7 gap-1.5 text-xs shrink-0"
                                 onClick={() => {
                                     window.dispatchEvent(
-                                        new CustomEvent("praxis:open-duckdb", {
+                                        new CustomEvent("praxam:open-duckdb", {
                                             detail: {fileSlug, fileName},
                                         })
                                     );
@@ -6168,6 +6365,8 @@ plain highlighted view. */
                     fileName={fileName}
                     onOpenWorkbench={onOpenWorkbench ?? undefined}
                     fontScale={zoom}
+                    onSchemaMeta={setDbMeta}
+                    refreshSignal={dbRefreshNonce}
                 />
             );
         }
@@ -6333,14 +6532,27 @@ plain highlighted view. */
     </span>
     ) : null;
 
-    /** Database files get a direct SQL
-     *  workbench button (kind "sqlite", or legacy "other" .db regex). */
+    /** Database files get a direct SQL workbench button + Refresh
+     *  schema + EDIT DATABASE (opens the workbench straight in write
+     *  mode on the visual schema editor), sitting NEXT TO THE ZOOM in
+     *  the one shared header (the affordances the old second header
+     *  row carried — combined into this row, no duplication). */
     const dbActions =
         (fileKind === "sqlite" || (fileKind === "other" && /\.(db|sqlite3?|db3)$/i.test(fileName))) && onOpenWorkbench ? (
-            <Button variant="ghost" size="sm" onClick={onOpenWorkbench} className="h-8 gap-1.5 text-xs"
-                    title="Open the SQLite SQL workbench (read-only queries, schema tree, saved queries)">
-                <Braces className="size-3.5"/><span className="hidden sm:inline">SQL Workbench</span>
-            </Button>
+            <React.Fragment>
+                <Button variant="outline" size="sm" onClick={() => setDbRefreshNonce((n) => n + 1)} className="h-8 gap-1.5 text-xs"
+                        title="Re-read the schema of this database — every tab (diagram / tables / relations / ORM / DDL) refreshes">
+                    <RotateCw className="size-3.5"/><span className="hidden sm:inline">Refresh schema</span>
+                </Button>
+                <Button variant="default" size="sm" onClick={() => onOpenWorkbench(undefined, "schema", true)} className="h-8 gap-1.5 text-xs"
+                        title="Edit this database — opens the SQL workbench straight in write mode on the visual schema editor (create / rename / drop tables and columns, GUI CRUD on the data grid). Saving refreshes every tab of this viewer.">
+                    <Pencil className="size-3.5"/><span className="hidden sm:inline">Edit database</span>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => onOpenWorkbench()} className="h-8 gap-1.5 text-xs"
+                        title="Open the SQLite SQL workbench — SQL editor, schema diagram, Data grid (GUI CRUD) and the visual schema editor (write mode is a toggle, off by default)">
+                    <Braces className="size-3.5"/><span className="hidden sm:inline">SQL Workbench</span>
+                </Button>
+            </React.Fragment>
         ) : null;
 
     /* the CONSOLIDATED HTML toolbar — every HTML option
@@ -6500,12 +6712,12 @@ The Developer-toolbox suites (20-30 image
 tools, the video suite, the PDF suite) are LINKED when the
 file is open in the view/edit UIs. Every applicable tool is one
 click away and OPENS WITH THIS FILE PRELOADED (the
-praxis:open-toolbox event + the toolbox preload context). */
+praxam:open-toolbox event + the toolbox preload context). */
     const openToolboxTool = React.useCallback(
         (toolId: string) => {
             if (!fileUrl) return;
             window.dispatchEvent(
-                new CustomEvent("praxis:open-toolbox", {
+                new CustomEvent("praxam:open-toolbox", {
                     detail: {toolId, url: fileUrl, fileName, fileSlug, folderSlug},
                 })
             );
@@ -6631,13 +6843,66 @@ praxis:open-toolbox event + the toolbox preload context). */
      *  the Python editor's Save/Cancel. */
     const editSaveActions = editableKind && editMode && onSaveEdit && !locked ? (
         <React.Fragment>
+            {/* ── SMALL-SCREEN GROUPING — the editing cluster (Insert
+                blocks, Cancel, Save) collapses into ONE dropdown below
+                sm so the toolbar never overlaps on narrow screens. */}
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 gap-1.5 text-xs sm:hidden"
+                        title="Editing actions — insert blocks, cancel, save (grouped on small screens)"
+                        aria-label="Editing actions"
+                    >
+                        <Pencil className="size-3.5 text-emerald-500"/>
+                        <ChevronDown className="size-3"/>
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60 max-h-[420px] overflow-y-auto sm:hidden">
+                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                        Editing
+                    </DropdownMenuLabel>
+                    {insertBlocks.length > 0 && (
+                        <>
+                            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                Insert a block
+                            </DropdownMenuLabel>
+                            {insertBlocks.map((b) => (
+                                <DropdownMenuItem
+                                    key={b.id}
+                                    onClick={() => insertBlockAtCaret(b.template)}
+                                    className="gap-2 cursor-pointer"
+                                    title={b.description}
+                                >
+                                    <SquarePlus className="size-3 text-emerald-500"/>
+                                    <span className="flex-1 truncate">{b.label}</span>
+                                </DropdownMenuItem>
+                            ))}
+                        </>
+                    )}
+                    <DropdownMenuSeparator/>
+                    <DropdownMenuItem onClick={cancelEdit} disabled={saving} className="gap-2 cursor-pointer">
+                        <X className="size-3.5"/>
+                        Cancel
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        onClick={handleSave}
+                        disabled={saving}
+                        className="gap-2 cursor-pointer text-emerald-600"
+                    >
+                        {saving ? <Loader2 className="size-3.5 animate-spin"/> : <Save className="size-3.5"/>}
+                        {saving ? "Saving…" : "Save"}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
             {insertBlocks.length > 0 && (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="h-8 gap-1.5 text-xs"
+                            className="hidden sm:inline-flex h-8 gap-1.5 text-xs"
                             title="Insert a block at the cursor — heading, table, code fence, ignore preset… (also on right-click)"
                         >
                             <SquarePlus className="size-3.5 text-emerald-500"/>
@@ -6668,13 +6933,15 @@ praxis:open-toolbox event + the toolbox preload context). */
                     </DropdownMenuContent>
                 </DropdownMenu>
             )}
-            {editStatusChip}
-            <Button variant="ghost" size="sm" onClick={cancelEdit} disabled={saving} className="h-8 gap-1.5 text-xs"
+            <span className="hidden sm:inline-flex">{editStatusChip}</span>
+            <Button variant="ghost" size="sm" onClick={cancelEdit} disabled={saving}
+                    className="hidden sm:inline-flex h-8 gap-1.5 text-xs"
                     title="Discard edits and return to read-only view">
                 <X className="size-3.5"/><span>Cancel</span>
             </Button>
             <Button variant="ghost" size="sm" onClick={handleSave} disabled={saving}
-                    className="h-8 gap-1.5 text-xs text-emerald-600" title="Save the edited file to disk (⌘S / Ctrl+S)">
+                    className="hidden sm:inline-flex h-8 gap-1.5 text-xs text-emerald-600"
+                    title="Save the edited file to disk (⌘S / Ctrl+S)">
                 {saving ? <Loader2 className="size-3.5 animate-spin"/> :
                     <Save className="size-3.5"/>}<span>{saving ? "Saving…" : "Save"}</span>
             </Button>
@@ -6894,12 +7161,12 @@ MATLAB / R is installed in the OS first and tell the user”). */
                     </DropdownMenuContent>
                 </DropdownMenu>
             )}
-            {/* theme — the SHARED 24-theme picker (same praxis.code-theme
+            {/* theme — the SHARED 24-theme picker (same praxam.code-theme
           key as the Python bar; a pick restyles both viewers). */}
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-xs"
-                            title={`Code theme: ${srcThemeEntry.label} — the same picker the Python bar has (shared praxis.code-theme)`}
+                            title={`Code theme: ${srcThemeEntry.label} — the same picker the Python bar has (shared praxam.code-theme)`}
                             aria-label="Code theme">
                         <Palette className="size-3.5"/>
                         <span className="hidden sm:inline truncate max-w-[80px]">{srcThemeEntry.label}</span>
@@ -6916,7 +7183,7 @@ MATLAB / R is installed in the OS first and tell the user”). */
                             onClick={() => {
                                 setSrcThemeId(t.id);
                                 saveCodeTheme(t.id);
-                                window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+                                window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
                             }}
                             className="gap-2 cursor-pointer"
                             aria-pressed={srcThemeEntry.id === t.id}
@@ -6946,7 +7213,6 @@ MATLAB / R is installed in the OS first and tell the user”). */
     const editActions = (
         <React.Fragment>
             {lockChip}
-            {dbActions}
             {htmlActions}
             {dataActions}
             {validateAction}
@@ -7008,7 +7274,10 @@ editing = discard edits → read-only view. */}
                 </div>
             ) : null}
             {/* zoom — the union bar's closer in the Python editor's exact
-          bordered-segment style. */}
+          bordered-segment style. The DATABASE actions sit immediately
+          BEFORE it ("next to the zoom"): Open SQL workbench + Refresh
+          schema, the two things the old second header row carried. */}
+            {dbActions}
             {zoomActions}
             {/* Edit-mode header cluster: Insert + status badge + Cancel +
           Save — AFTER the union bar + zoom exactly where the Python
@@ -7310,7 +7579,7 @@ actions + Insert block. */
                                                     <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new Event("praxis:split-editor"))}
+                                                    onClick={() => window.dispatchEvent(new Event("praxam:split-editor"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                                 >
@@ -7318,7 +7587,7 @@ actions + Insert block. */
                                                     <span className="flex-1">Open In Split View</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:reveal-current"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:reveal-current"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Reveal this file in the Explorer's file tree (expands its folder and highlights the row)"
                                                 >
@@ -7350,13 +7619,13 @@ actions + Insert block. */
                                                     <BookOpen className="size-3.5 text-amber-500 shrink-0"/>
                                                     <span className="flex-1">Switch To View Mode</span>
                                                 </ContextMenuItem>
-                                                {/* New File From Selection — the Python editor's File ▸ row, mirrored: the selection becomes a NEW file's content (the parent's praxis:new-file-from-selection dialog works for every kind). */}
+                                                {/* New File From Selection — the Python editor's File ▸ row, mirrored: the selection becomes a NEW file's content (the parent's praxam:new-file-from-selection dialog works for every kind). */}
                                                 <ContextMenuItem
                                                     onClick={() => {
                                                         const code = getSelectionForRun();
                                                         if (code.trim()) {
                                                             window.dispatchEvent(
-                                                                new CustomEvent("praxis:new-file-from-selection", {
+                                                                new CustomEvent("praxam:new-file-from-selection", {
                                                                     detail: {code},
                                                                 })
                                                             );
@@ -7383,7 +7652,7 @@ actions + Insert block. */
                                                     <span className="flex-1">Download</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-local-history"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-local-history"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Open the local file history panel — every save created a snapshot you can diff and roll back to"
                                                 >
@@ -7488,7 +7757,7 @@ actions + Insert block. */
                                                 <ContextMenuItem
                                                     onClick={() => {
                                                         const symbol = getSelectedSymbol();
-                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxis:rename-symbol", {detail: {symbol}}));
+                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxam:rename-symbol", {detail: {symbol}}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Rename the symbol under the caret / selection (word-boundary replace across the whole project)"
@@ -7500,7 +7769,7 @@ actions + Insert block. */
                                                 <ContextMenuItem
                                                     onClick={() => {
                                                         const symbol = getSelectedSymbol();
-                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxis:find-usages", {detail: {symbol}}));
+                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxam:find-usages", {detail: {symbol}}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Find every occurrence of the selected symbol across the project"
@@ -7958,7 +8227,7 @@ the top level), plus Reveal + Download. */
                                             </ContextMenuSubTrigger>
                                             <ContextMenuSubContent className="w-56">
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new Event("praxis:split-editor"))}
+                                                    onClick={() => window.dispatchEvent(new Event("praxam:split-editor"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                                 >
@@ -8038,7 +8307,7 @@ the top level), plus Reveal + Download. */
                                                 <ContextMenuItem
                                                     onClick={() => {
                                                         const symbol = getSelectedSymbol();
-                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxis:rename-symbol", {detail: {symbol}}));
+                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxam:rename-symbol", {detail: {symbol}}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Rename the selected symbol (word-boundary replace across the whole project)"
@@ -8050,7 +8319,7 @@ the top level), plus Reveal + Download. */
                                                 <ContextMenuItem
                                                     onClick={() => {
                                                         const symbol = getSelectedSymbol();
-                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxis:find-usages", {detail: {symbol}}));
+                                                        if (symbol) window.dispatchEvent(new CustomEvent("praxam:find-usages", {detail: {symbol}}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Find every occurrence of the selected symbol across the project"
@@ -8197,7 +8466,7 @@ the top level), plus Reveal + Download. */
                                                     <span className="flex-1">Download</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:reveal-current"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:reveal-current"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Reveal this file in the Explorer's file tree (expands its folder and highlights the row)"
                                                 >
@@ -8205,7 +8474,7 @@ the top level), plus Reveal + Download. */
                                                     <span className="flex-1">Reveal In Explorer</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-local-history"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-local-history"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Open the local file history panel — every save created a snapshot you can diff and roll back to"
                                                 >
@@ -8219,7 +8488,7 @@ the top level), plus Reveal + Download. */
                                                         const text = sel ? sel.toString().trim() : "";
                                                         if (text) {
                                                             window.dispatchEvent(
-                                                                new CustomEvent("praxis:new-file-from-selection", {
+                                                                new CustomEvent("praxam:new-file-from-selection", {
                                                                     detail: {code: text},
                                                                 })
                                                             );

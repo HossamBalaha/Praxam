@@ -1,7 +1,7 @@
 Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
 ===========================================================
 
-Praxis — Browser and desktop polyglot IDE for Python and 29+ languages.
+Praxam — Browser and desktop polyglot IDE for Python and 29+ languages.
 Copyright (c) 2026 Hossam Magdy Balaha. All rights reserved.
 
 The idea, concept, design, source code, documentation, and all other
@@ -10,6 +10,27 @@ available for public, NON-COMMERCIAL use under the terms of the
 Creative Commons Attribution-NonCommercial 4.0 International license
 below. Commercial use is NOT permitted without separate written
 permission from the author (h3ossam@gmail.com).
+
+This license governs the SOURCE CODE AND DOCUMENTATION as shipped. It
+does NOT license the ideas behind them: the concepts, architectures,
+interaction models, workflows, naming, trade dress and design language
+remain the exclusive intellectual property of the author — see
+IP_NOTICE.md (the Intellectual Property & Ideas Protection Notice)
+for the full statement. In particular:
+
+  • NO PATENT LICENSE IS GRANTED. All patent, utility-model and design
+    rights owned or licensable by the author are expressly reserved;
+    nothing in this repository or its communications shall be read as
+    a license, assignment, covenant or waiver of them.
+
+  • The project name, wordmark, logo, favicon set and trade dress are
+    trademarks of the author and may be used only for identification,
+    review, teaching and citation — never in or on a product of your
+    own, and never in redistributed modified builds.
+
+  • Implementing, imitating or re-deriving the reserved ideas into
+    any competing or commercial work — even with the code rewritten —
+    requires prior written permission.
 
 -----------------------------------------------------------------------
 

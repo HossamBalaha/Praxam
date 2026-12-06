@@ -71,7 +71,7 @@ interface DiagnosticsPanelProps {
         lines: Array<{ ncalls: string; tottime: number; cumtime: number; location: string }> | undefined
     ) => void;
     /** Clicked a problem row (severity icon + file + line). The row
-     *  already jumps by itself through the app-wide `praxis:goto-line`
+     *  already jumps by itself through the app-wide `praxam:goto-line`
      *  window event (page.tsx has a listener — zero wiring needed); this
      *  callback is the explicit prop-based alternative for parents that
      *  want the issue too. Entirely optional. */
@@ -866,7 +866,7 @@ export function DiagnosticsPanel({
         // file changes — clear the old marker before the new file's viewer
         // mounts.
         window.dispatchEvent(
-            new CustomEvent("praxis:debug-stopped-line", {
+            new CustomEvent("praxam:debug-stopped-line", {
                 detail: {line: null, folderSlug, fileSlug},
             })
         );
@@ -901,7 +901,7 @@ export function DiagnosticsPanel({
             // Type checking power mode (Settings → Python): strictness
             // profile + the dmypy daemon travel with the request; inlays are
             // requested so the response can paint type hints into the
-            // editor (relayed below through praxis:type-inlays).
+            // editor (relayed below through praxam:type-inlays).
             const typeCheckBody =
                 tool === "typecheck" && settings.typeCheckEnabled !== false
                     ? {
@@ -931,7 +931,7 @@ export function DiagnosticsPanel({
             if (tool === "typecheck") {
                 if (Array.isArray((data as { inlays?: unknown }).inlays)) {
                     window.dispatchEvent(
-                        new CustomEvent("praxis:type-inlays", {
+                        new CustomEvent("praxam:type-inlays", {
                             detail: {
                                 inlays: (data as {
                                     inlays?: Array<{
@@ -950,7 +950,7 @@ export function DiagnosticsPanel({
                     symbolTypes?: Array<{ line: number; name: string; type: string }>
                 }).symbolTypes;
                 window.dispatchEvent(
-                    new CustomEvent("praxis:type-symbols", {
+                    new CustomEvent("praxam:type-symbols", {
                         detail: {
                             symbolTypes: Array.isArray(symbolTypes) && symbolTypes.length > 0 ? symbolTypes : [],
                         },
@@ -1288,9 +1288,9 @@ export function DiagnosticsPanel({
     // the route WAITS. Step commands then POST { sessionId, command } —
     // continue | next | step | return | quit — and the stream resumes
     // until the next `stopped` or `end`. The editor gutter breakpoints
-    // feed the run through the `praxis:breakpoints-changed` listener
+    // feed the run through the `praxam:breakpoints-changed` listener
     // below (zero page wiring), and every stop broadcasts
-    // `praxis:debug-stopped-line` so the code viewer paints the
+    // `praxam:debug-stopped-line` so the code viewer paints the
     // stopped-line highlight.
     //
     // Every `stopped` event ALSO carries (all optional, so older routes
@@ -1410,7 +1410,7 @@ export function DiagnosticsPanel({
                         // and the lead can ALSO pass the explicit
                         // `debugStoppedLine` prop for the same effect.
                         window.dispatchEvent(
-                            new CustomEvent("praxis:debug-stopped-line", {
+                            new CustomEvent("praxam:debug-stopped-line", {
                                 detail: {line, frame, folderSlug, fileSlug},
                             })
                         );
@@ -1446,7 +1446,7 @@ export function DiagnosticsPanel({
                                 `\n[statcomp] switched to frame ${currentFrame ?? "?"}${frame ? ` (${frame}())` : ""}\n`,
                         }));
                         window.dispatchEvent(
-                            new CustomEvent("praxis:debug-stopped-line", {
+                            new CustomEvent("praxam:debug-stopped-line", {
                                 detail: {
                                     line: inCurrentFile ? line : null,
                                     frame,
@@ -1461,7 +1461,7 @@ export function DiagnosticsPanel({
                         // A step command landed — the debugger is executing again.
                         setDebug((d) => ({...d, paused: false}));
                         window.dispatchEvent(
-                            new CustomEvent("praxis:debug-stopped-line", {
+                            new CustomEvent("praxam:debug-stopped-line", {
                                 detail: {line: null, folderSlug, fileSlug},
                             })
                         );
@@ -1480,7 +1480,7 @@ export function DiagnosticsPanel({
                             exitCode: (evt.exitCode as number) ?? null,
                         }));
                         window.dispatchEvent(
-                            new CustomEvent("praxis:debug-stopped-line", {
+                            new CustomEvent("praxam:debug-stopped-line", {
                                 detail: {line: null, folderSlug, fileSlug},
                             })
                         );
@@ -1638,9 +1638,9 @@ export function DiagnosticsPanel({
 
     // ── Editor-gutter breakpoints feed the debug runs (zero wiring) ──
     // The code viewer's gutter-click breakpoints dispatch
-    // `praxis:breakpoints-changed` (with the file identity); when it's for
+    // `praxam:breakpoints-changed` (with the file identity); when it's for
     // THIS file, adopt the list. On mount we also REQUEST the current set
-    // (`praxis:breakpoints-request`) so gutter breakpoints set before the
+    // (`praxam:breakpoints-request`) so gutter breakpoints set before the
     // panel mounted (or set in another tab of the same file) are picked
     // up the moment the panel appears.
     React.useEffect(() => {
@@ -1660,12 +1660,12 @@ export function DiagnosticsPanel({
                 return same ? prev : {...prev, breakpoints: next};
             });
         };
-        window.addEventListener("praxis:breakpoints-changed", onBreakpointsChanged);
+        window.addEventListener("praxam:breakpoints-changed", onBreakpointsChanged);
         // Pull once per file identity — the viewer replies with the same
         // breakpoints-changed event the listener above consumes.
-        window.dispatchEvent(new CustomEvent("praxis:breakpoints-request"));
+        window.dispatchEvent(new CustomEvent("praxam:breakpoints-request"));
         return () =>
-            window.removeEventListener("praxis:breakpoints-changed", onBreakpointsChanged);
+            window.removeEventListener("praxam:breakpoints-changed", onBreakpointsChanged);
     }, [folderSlug, fileSlug]);
 
     // ── "Debug With Pdb" — the Run menu / navbar item. The page now
@@ -1682,8 +1682,8 @@ export function DiagnosticsPanel({
             setActiveTool("debug");
             void runDebug();
         };
-        window.addEventListener("praxis:debug-run", startDebug);
-        return () => window.removeEventListener("praxis:debug-run", startDebug);
+        window.addEventListener("praxam:debug-run", startDebug);
+        return () => window.removeEventListener("praxam:debug-run", startDebug);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [debug.running]);
     React.useEffect(() => {
@@ -1996,11 +1996,11 @@ function ToolResult({
     severityFilters?: SeverityFilterState;
     onToggleFilter?: (s: Severity) => void;
     /** File identity for the row click-to-jump: the app-wide
-     *  `praxis:goto-line` event only carries a line, so this context makes
+     *  `praxam:goto-line` event only carries a line, so this context makes
      *  the optional onSelectIssue payload complete. */
     fileContext?: { folderSlug: string; fileSlug: string; fileName: string };
     /** Clicked a problem row → the parent gets the full issue (and the
-     *  row ALSO dispatches praxis:goto-line itself, so jumping works with
+     *  row ALSO dispatches praxam:goto-line itself, so jumping works with
      *  zero page wiring — page.tsx already listens for that event). */
     onSelectIssue?: (issue: DiagnosticIssue) => void;
 }) {
@@ -2010,7 +2010,7 @@ function ToolResult({
      *  so a Fix click never ALSO jumps. */
     const jumpToIssue = (d: { line: number; col?: number; message: string }, sev: Severity) => {
         window.dispatchEvent(
-            new CustomEvent("praxis:goto-line", {detail: {line: d.line}})
+            new CustomEvent("praxam:goto-line", {detail: {line: d.line}})
         );
         if (onSelectIssue && fileContext) {
             onSelectIssue({
@@ -2226,7 +2226,7 @@ function ToolResult({
                                     key={i}
                                     // ── CLICK-TO-JUMP (same contract as the lint rows):
                                     // the row opens the file at the diagnostic's line via
-                                    // praxis:goto-line; the nested Fix / AI buttons keep
+                                    // praxam:goto-line; the nested Fix / AI buttons keep
                                     // their own clicks.
                                     onClick={(e) => {
                                         if ((e.target as HTMLElement).closest("button")) return;
@@ -2653,7 +2653,7 @@ function SeverityFilterChips({
 // ── Debug panel ───────────────────────────────────────────
 //
 // Full pdb cockpit: the breakpoint list (badges + line input, fed by
-// the editor gutter's red dots through praxis:breakpoints-changed),
+// the editor gutter's red dots through praxam:breakpoints-changed),
 // the STEP CONTROL BAR (Continue / Next / Step / Return / Stop + the
 // current file:line indicator — the route PAUSES at every stop and
 // these buttons POST { sessionId, command } to advance it), the

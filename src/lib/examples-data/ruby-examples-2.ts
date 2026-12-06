@@ -15,11 +15,11 @@ const ex = (
 export const RUBY_2_EXAMPLES: FileExample[] = [
     ex("ruby2-ex-001", "Symbols and freezing", "Symbol identity, frozen strings, mutability.", "Language Core", "symbols_freeze",
         `# Symbols are interned identity; strings are mutable data.
-name_sym = :praxis
-name_str = "praxis"
+name_sym = :praxam
+name_str = "praxam"
 
-puts name_sym.object_id == :praxis.object_id   # true - one symbol
-puts name_str.object_id == "praxis".object_id  # false - new string
+puts name_sym.object_id == :praxam.object_id   # true - one symbol
+puts name_str.object_id == "praxam".object_id  # false - new string
 
 frozen = "immutable".freeze
 begin
@@ -28,7 +28,7 @@ rescue FrozenError => e
   puts "frozen: #{e.class}"
 end
 
-puts "equal content: #{name_str == :praxis.to_s}"
+puts "equal content: #{name_str == :praxam.to_s}"
 `),
     ex("ruby2-ex-002", "Blocks, procs, lambdas", "The three callable flavors and their arity rules.", "Language Core", "blocks_procs",
         `# A block is syntax; a proc/lambda is an object.
@@ -54,7 +54,7 @@ puts [1, 2, 3].map { _1 * 10 }.inspect    # numbered params (2.7+)
 end
 
 m = method(:shout)
-puts m.call("praxis")
+puts m.call("praxam")
 puts m.arity
 
 class Toolkit
@@ -73,7 +73,7 @@ puts Toolkit.instance_methods(false).inspect
 %w[a b a c a].each { |w| counts[w] += 1 }
 puts counts.inspect
 
-nested = { app: { name: "praxis", ports: [8080, 8443] } }
+nested = { app: { name: "praxam", ports: [8080, 8443] } }
 puts nested.dig(:app, :name)
 puts nested.dig(:app, :ports, 1)
 puts nested.dig(:app, :missing, :deeper).inspect   # nil, no crash
@@ -185,7 +185,7 @@ list => [first, *rest]
 puts "#{first} then #{rest.inspect}"
 `),
     ex("ruby2-ex-010", "Right-hand and one-line patterns", "The => binding + pattern guards.", "Pattern Matching", "right_patterns",
-        `config = { db: { host: "localhost", port: 5432 }, app: "praxis" }
+        `config = { db: { host: "localhost", port: 5432 }, app: "praxam" }
 
 config => { db: { host:, port: } }
 puts "db at #{host}:#{port}"
@@ -265,7 +265,7 @@ module Utilities
   def slug(text) = text.downcase.tr(" ", "-")
 end
 
-puts Utilities.slug("Praxis IDE Round")
+puts Utilities.slug("Praxam IDE Round")
 puts Utilities.respond_to?(:slug)
 `),
     ex("ruby2-ex-014", "Attribute macros", "attr_accessor + initialization in modern form.", "Classes", "attr_macros",
@@ -408,7 +408,7 @@ puts Time.parse("2024-06-15").yday
     ex("ruby2-ex-020", "Files and IO", "read/write, exists?, directory iteration.", "Files & IO", "file_io",
         `require "fileutils"
 
-dir = File.join(Dir.tmpdir, "praxis_ruby")
+dir = File.join(Dir.tmpdir, "praxam_ruby")
 FileUtils.mkdir_p(dir)
 path = File.join(dir, "notes.txt")
 
@@ -429,7 +429,7 @@ puts File.exist?(dir)
     ex("ruby2-ex-021", "Directory walking", "Find + glob patterns.", "Files & IO", "walk",
         `require "fileutils"
 
-root = File.join(Dir.tmpdir, "praxis_walk")
+root = File.join(Dir.tmpdir, "praxam_walk")
 FileUtils.mkdir_p(File.join(root, "inner"))
 FileUtils.touch(File.join(root, "top.txt"))
 FileUtils.touch(File.join(root, "inner", "deep.txt"))
@@ -450,7 +450,7 @@ FileUtils.rm_r(root)
     ex("ruby2-ex-022", "Temp files and streams", "Tempfile + StringIO (file-like without disk).", "Files & IO", "temp_io",
         `require "tempfile"
 
-temp = Tempfile.new("praxis")
+temp = Tempfile.new("praxam")
 temp.puts "buffered write"
 temp.rewind
 puts temp.read
@@ -474,7 +474,7 @@ end
         `require "csv"
 require "tempfile"
 
-t = Tempfile.new("praxis_csv")
+t = Tempfile.new("praxam_csv")
 
 CSV.open(t.path, "w") do |csv|
   csv << %w[name score]
@@ -493,7 +493,7 @@ puts "csv round trip done"
         `require "json"
 
 data = {
-  app: "praxis",
+  app: "praxam",
   round: 45,
   langs: %w[ruby powershell batch],
 }
@@ -516,7 +516,7 @@ end
 require "json"
 
 config = {
-  name: "praxis",
+  name: "praxam",
   features: ["editor", "run"],
   limits: { timeout: 30, retries: 2 },
 }
@@ -555,7 +555,7 @@ puts counts["the"]
 puts "spaced    out".gsub(/\\s+/, " ")
 `),
     ex("ruby2-ex-027", "String building and encoding", "each_char, bytes, encoding awareness.", "Strings & Regexp", "strings_deep",
-        `s = "Praxis IDE"
+        `s = "Praxam IDE"
 
 puts s.chars.first(6).join
 puts s.each_char.select { |c| c == "i" }.length
@@ -732,7 +732,7 @@ describe "arithmetic" do
 end
 
 describe "strings" do
-  expect("praxis".upcase).to_eq "PRAXIS"
+  expect("praxam".upcase).to_eq "PRAXAM"
   "done"
 end
 
@@ -825,7 +825,7 @@ puts "sorted: #{ROWS.sort_by { |r| -r[:temp] }.map { |r| r[:city] }.join(" > ")}
     ex("ruby2-ex-040", "A complete wordstats tool", "Read + tally + ranked output.", "Projects", "wordstats",
         `require "tempfile"
 
-file = Tempfile.new("praxis_words")
+file = Tempfile.new("praxam_words")
 file.write("go go is fun\\ngo runs everywhere\\nfun times\\n")
 file.rewind
 

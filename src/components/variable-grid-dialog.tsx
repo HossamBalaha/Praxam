@@ -51,7 +51,7 @@ import {
  *   1. Directly by the console panel (its own fallback viewer — works
  *      with zero page wiring).
  *   2. By page.tsx through <VariableGridDialogHost /> — a tiny host that
- *      listens for the PRAXIS_OPEN_VARIABLE_GRID CustomEvent (detail
+ *      listens for the PRAXAM_OPEN_VARIABLE_GRID CustomEvent (detail
  *      {columns, rows, title}) and calls preventDefault() so the
  *      console panel knows the page took over and skips its own dialog.
  */
@@ -94,7 +94,7 @@ function gridExportFileName(title: string, rowCount: number): string {
     const safe =
         title.replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "") ||
         "grid";
-    return `praxis-${safe}-${rowCount}rows.csv`;
+    return `praxam-${safe}-${rowCount}rows.csv`;
 }
 
 export function VariableGridDialog({open, onOpenChange, data}: VariableGridDialogProps) {
@@ -476,7 +476,7 @@ export function VariableGridDialog({open, onOpenChange, data}: VariableGridDialo
 /**
  * VariableGridDialogHost — page-level mount for the grid viewer.
  *
- * Listens for the PRAXIS_OPEN_VARIABLE_GRID window CustomEvent (detail:
+ * Listens for the PRAXAM_OPEN_VARIABLE_GRID window CustomEvent (detail:
  * {columns, rows, title, kind?, totalRows?, totalCols?, expr?}) and opens
  * the dialog. It calls preventDefault() on the event, which is the
  * console panel's signal that the page took over rendering — so with
@@ -506,8 +506,8 @@ export function VariableGridDialogHost() {
             }
             setPayload({...d, title: typeof d.title === "string" && d.title ? d.title : "variable"});
         };
-        window.addEventListener("PRAXIS_OPEN_VARIABLE_GRID", onGrid);
-        return () => window.removeEventListener("PRAXIS_OPEN_VARIABLE_GRID", onGrid);
+        window.addEventListener("PRAXAM_OPEN_VARIABLE_GRID", onGrid);
+        return () => window.removeEventListener("PRAXAM_OPEN_VARIABLE_GRID", onGrid);
     }, []);
 
     return (

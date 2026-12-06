@@ -146,7 +146,7 @@ except ImportError:
 
 import random
 
-st.set_page_config(page_title="Praxis demo", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Praxam demo", page_icon="📊", layout="wide")
 
 st.title("Sample dashboard")
 st.caption("Replace the random data below with a real loader.")

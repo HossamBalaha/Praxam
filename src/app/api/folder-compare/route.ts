@@ -32,7 +32,7 @@ async function walk(root: string): Promise<Map<string, { size: number; mtime: nu
             continue; // unreadable dir — skip
         }
         for (const e of entries) {
-            if (e.name.startsWith(".")) continue; // .praxis, .git…
+            if (e.name.startsWith(".")) continue; // .praxam, .git…
             const childRel = rel ? `${rel}/${e.name}` : e.name;
             if (e.isDirectory()) {
                 stack.push(childRel);

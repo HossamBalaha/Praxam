@@ -41,36 +41,7 @@ import {
     toggleAmbient as toggleAmbientFn,
 } from "@/lib/ambient";
 import type {FocusSettings, PresetId} from "@/lib/focus-settings";
-
-/** The reusable row the settings dialog uses (re-exported shape —
- *  defined locally so this module has no circular import on the
- *  3,700-line dialog). */
-function SettingRow({
-                        icon,
-                        label,
-                        hint,
-                        children,
-                    }: {
-    icon?: React.ReactNode;
-    label: string;
-    hint?: React.ReactNode;
-    children: React.ReactNode;
-}) {
-    return (
-        <div className="flex items-center justify-between gap-4 py-2">
-            <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-medium">
-                    {icon}
-                    {label}
-                </div>
-                {hint ? (
-                    <p className="text-[10px] text-muted-foreground mt-0.5 max-w-lg">{hint}</p>
-                ) : null}
-            </div>
-            <div className="shrink-0 flex items-center gap-2">{children}</div>
-        </div>
-    );
-}
+import {SettingRow} from "@/components/settings/setting-row";
 
 export function FocusTabSection({
                                     focusDraft,
@@ -219,7 +190,7 @@ export function FocusTabSection({
                         variant="outline"
                         size="sm"
                         className="ml-auto h-7 px-2.5 text-[11px] gap-1.5"
-                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:ambient-mixer"))}
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxam:ambient-mixer"))}
                         title={`Open the Ambient Mixer — mix any combination of the ${AMBIENT_TRACK_COUNT} sounds with per-track volume sliders and one-click blends (no timer needed; the mixer is a draggable panel that never blocks the editor)`}
                     >
                         <AudioWaveform className="size-3.5 text-emerald-500"/>

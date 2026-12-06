@@ -48,7 +48,7 @@ export const SECURITY_TOOLS: TextToolSpec[] = [
         id: "sha-digest",
         label: "SHA-1 / 256 / 384 / 512",
         description: "WebCrypto digests of the input — hex + base64 for each algorithm.",
-        sample: "praxis",
+        sample: "praxam",
         options: [{
             key: "algo",
             label: "Algorithm",
@@ -67,7 +67,7 @@ export const SECURITY_TOOLS: TextToolSpec[] = [
         id: "hash-all",
         label: "All Digests At Once",
         description: "MD5 + CRC-32 + the whole SHA family in one table — the fingerprint sheet.",
-        sample: "praxis",
+        sample: "praxam",
         transform: async (input) => {
             const data = te.encode(input);
             const shaNames = ["SHA-1", "SHA-256", "SHA-384", "SHA-512"] as const;
@@ -296,7 +296,7 @@ export const SECURITY_TOOLS: TextToolSpec[] = [
         id: "rot13",
         label: "ROT13",
         description: "The self-inverse letter rotation — encode and decode are the same operation.",
-        sample: "Praxis makes practice.",
+        sample: "Praxam makes practice.",
         transform: (input) => caesar(input, 13),
     },
     {
@@ -324,7 +324,7 @@ export const SECURITY_TOOLS: TextToolSpec[] = [
         id: "atbash",
         label: "Atbash",
         description: "The mirror alphabet (A↔Z, B↔Y …) — self-inverse.",
-        sample: "praxis",
+        sample: "praxam",
         transform: (input) =>
             input.replace(/[a-zA-Z]/g, (c) => {
                 const base = c <= "Z" ? 65 : 97;
@@ -369,7 +369,7 @@ export const SECURITY_TOOLS: TextToolSpec[] = [
         id: "base58",
         label: "Base58 Encode / Decode",
         description: "The Bitcoin alphabet (no 0/O/I/l) — encode text, or decode an existing string.",
-        sample: "Hello Praxis",
+        sample: "Hello Praxam",
         options: [{key: "decode", label: "Decode", kind: "toggle"}],
         transform: (input, o) => {
             const ALPHA = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";

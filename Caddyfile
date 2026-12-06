@@ -1,23 +1,60 @@
+# Praxam — reverse-proxy example (Caddy 2).
+#
+# Put this in front of a self-hosted Praxam instance when you want to
+# share PUBLIC collaboration links (or the IDE itself) beyond your LAN:
+#
+#   caddy run --config Caddyfile
+#
+# The app itself serves plain HTTP on port 3333 (the standalone build
+# or `bun run dev`); Caddy terminates TLS for you when it manages a
+# real domain, or simply forwards when you point it at a machine name.
+#
+# SSE (the /api/collab live-collaboration stream and the terminal /
+# run streams) MUST NOT be buffered by the proxy: `flush_interval -1`
+# disables Caddy's response buffering so presence frames, peer
+# cursors and terminal output reach the guest the moment the host's
+# server writes them. Without it, guests see frozen sessions that
+# read like "no access" / firewall errors (frames arrive in bursts
+# seconds apart, or never).
+#
+# The app already sends X-Accel-Buffering: no, Cache-Control: no-cache
+# and Connection: keep-alive on the stream — the flush_interval is the
+# Caddy-side belt-and-braces for older versions and exotic setups.
+
 :81 {
-	@transform_port_query {
-		query XTransformPort=*
-	}
+        # SECURITY WARNING — disabled open proxy.
+        # The transform-port escape hatch below is commented out:
+        # enabled, ?XTransformPort=<port> lets ANY visitor proxy to ANY
+        # local port through this Caddy, bypassing the app's token wall
+        # entirely. Enable it only on a firewalled or loopback-only
+        # setup for debugging, never on a public interface.
+        # The transform-port escape hatch: ?XTransformPort=<port> proxies to
+        # that local port instead (used by the app's own tooling).
+        #@transform_port_query {
+        #        query XTransformPort=*
+        #}
+        #
+        #handle @transform_port_query {
+        #        reverse_proxy localhost:{query.XTransformPort} {
+        #                header_up Host {host}
+        #                header_up X-Forwarded-For {remote_host}
+        #                header_up X-Forwarded-Proto {scheme}
+        #                header_up X-Real-IP {remote_host}
+        #                # SSE passthrough — never buffer a live stream.
+        #                flush_interval -1
+        #        }
+        #}
 
-	handle @transform_port_query {
-		reverse_proxy localhost:{query.XTransformPort} {
-			header_up Host {host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Real-IP {remote_host}
-		}
-	}
-
-	handle {
-		reverse_proxy localhost:3000 {
-			header_up Host {host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Real-IP {remote_host}
-		}
-	}
+        handle {
+                reverse_proxy localhost:3333 {
+                        header_up Host {host}
+                        header_up X-Forwarded-For {remote_host}
+                        header_up X-Forwarded-Proto {scheme}
+                        header_up X-Real-IP {remote_host}
+                        # SSE passthrough — never buffer a live stream (the
+                        # collaboration relay, the terminal and the run output all
+                        # stream; buffering freezes them for off-network guests).
+                        flush_interval -1
+                }
+        }
 }

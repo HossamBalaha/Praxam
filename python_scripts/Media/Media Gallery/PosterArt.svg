@@ -29,7 +29,7 @@
     <circle cx="242" cy="242" r="6" fill="#a7f3d0" opacity="0.80"/>
     <circle cx="50" cy="414" r="9" fill="#a7f3d0" opacity="0.35"/>
     <circle cx="-53" cy="570" r="12" fill="#a7f3d0" opacity="0.50"/>
-    <text x="400" y="820" font-family="Georgia, serif" font-size="92" fill="#ecfdf5" text-anchor="middle">Praxis</text>
+    <text x="400" y="820" font-family="Georgia, serif" font-size="92" fill="#ecfdf5" text-anchor="middle">Praxam</text>
     <text x="400" y="880" font-family="system-ui, sans-serif" font-size="26" letter-spacing="10" fill="#6ee7b7"
           text-anchor="middle">IDE FOR EVERYTHING
     </text>

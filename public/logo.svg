@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Praxis logo — "Prism Play" (flat, rounded-square app icon).
+  Praxam logo — "Prism Play" (flat, rounded-square app icon).
 -->
 <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 64 64" xml:space="preserve"
-     role="img" aria-label="Praxis logo">
+     role="img" aria-label="Praxam logo">
   <defs>
     <!-- Rounded square with corner radius 14px (22% of 64).
          Apple HIG recommends ~22% for app icons. This creates
          a clearly-squircle-like shape, NOT a circle. -->
-      <path id="praxis-squircle" d="
+      <path id="praxam-squircle" d="
       M 18 4
       L 46 4
       A 14 14 0 0 1 60 18
@@ -24,7 +24,7 @@
   </defs>
 
     <!-- Solid emerald rounded square. Flat — no gradient, no shadow. -->
-    <use href="#praxis-squircle" fill="#10b981"/>
+    <use href="#praxam-squircle" fill="#10b981"/>
 
     <!-- ─── Split play triangle ("Prism Play") ───────────────────
          Two white triangle halves with a 4px vertical gap.

@@ -331,10 +331,12 @@ export function TransformPipeline({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            {/* — defaultH ≥ 9000 means FIT THE VIEWPORT (88dvh
-at mount); the later drags persist per dialog id, so
-the next open starts at that size. */}
-            <ResizableDialogContent id="transform-pipeline" defaultW={1280} defaultH={9999} className="overflow-y-auto">
+            {/* — autoHeight: the dialog opens content-driven EVERY time
+(steps + preview table) and never leaves dead space below
+a short table; the first height drag fixes the size for
+the rest of this open session only (nothing persists). */}
+            <ResizableDialogContent id="transform-pipeline" defaultW={1280} defaultH={9999} autoHeight
+                                    className="overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Workflow className="size-4 text-emerald-500"/>

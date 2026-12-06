@@ -19,7 +19,7 @@
  *    tokenized snapshot FROM BOTH ENDS: unchanged prefix/suffix lines
  *    keep their colored spans (memoized — React bails on them).
  *
- * PERSISTENT-COLORS round (the "the edited line still turns
+ * PERSISTENT-COLORS fix (the "the edited line still turns
  * black while I type" follow-up): the edited middle NO LONGER renders
  * plain. It is tokenized SYNCHRONOUSLY on the main thread through the
  * refractor/core singleton (tokenizeSyncMain — the same grammars the

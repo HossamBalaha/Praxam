@@ -35,7 +35,7 @@ import tempfile
 import urllib.request
 
 SAMPLE_HTML = """<html>
-<head><title>Praxis Park events</title></head>
+<head><title>Praxam Park events</title></head>
 <body><h1>Season schedule</h1>
 <p>Doors open at noon; bring a blanket.</p></body>
 </html>
@@ -80,7 +80,7 @@ SAMPLE_HTML = """<html><body><p>catalog front page</p></body></html>
     f"file://{⟦vr:page_path⟧}",
     headers={"Accept": "text/html", "Accept-Language": "en"},
 )
-⟦vr:request⟧.add_header("User-Agent", "praxis-bot/1.0 (teaching example)")
+⟦vr:request⟧.add_header("User-Agent", "praxam-bot/1.0 (teaching example)")
 print("headers the server would see:")
 for ⟦vr:header_name⟧, ⟦vr:header_value⟧ in sorted(⟦vr:request⟧.header_items()):
     print(f"  {⟦vr:header_name⟧}: {⟦vr:header_value⟧}")
@@ -111,7 +111,7 @@ SAMPLE_HTML = """<html><head><title>Weather station</title></head>
 
 ⟦vr:request⟧ = urllib.request.Request(
     "https://example.invalid/forecast.html",
-    headers={"User-Agent": "praxis-bot/1.0 (teaching example)"},
+    headers={"User-Agent": "praxam-bot/1.0 (teaching example)"},
 )
 try:
     with urllib.request.urlopen(⟦vr:request⟧, timeout=4) as ⟦vr:response⟧:
@@ -694,7 +694,7 @@ Disallow: /private/
 Disallow: /tmp
 Crawl-delay: 5
 
-User-agent: PraxisBot
+User-agent: PraxamBot
 Allow: /private/summary
 Disallow: /private/
 Crawl-delay: 1
@@ -709,9 +709,9 @@ Crawl-delay: 1
 ⟦vr:parser⟧.set_url(f"file://{⟦vr:robots_path⟧}")
 ⟦vr:parser⟧.read()
 print(f"crawl delay for everyone:  {⟦vr:parser⟧.crawl_delay(⟦vr:default_agent⟧)} seconds")
-print(f"crawl delay for PraxisBot: {⟦vr:parser⟧.crawl_delay('PraxisBot')} seconds")
-print(f"/private/notes for PraxisBot?    {⟦vr:parser⟧.can_fetch('PraxisBot', '/private/notes')}")
-print(f"/private/summary for PraxisBot?  {⟦vr:parser⟧.can_fetch('PraxisBot', '/private/summary')}")
+print(f"crawl delay for PraxamBot: {⟦vr:parser⟧.crawl_delay('PraxamBot')} seconds")
+print(f"/private/notes for PraxamBot?    {⟦vr:parser⟧.can_fetch('PraxamBot', '/private/notes')}")
+print(f"/private/summary for PraxamBot?  {⟦vr:parser⟧.can_fetch('PraxamBot', '/private/summary')}")
 `),
     ex("py-scraping-017", "Can Fetch Before You Crawl", "When you already hold the robots.txt text — cached or a fixture — parse() fills the same rule tables without any request. Looping paths and agents over can_fetch produces the politeness matrix a crawler consults.", "robots & politeness", "scraping_can_fetch",
         `# -*- coding: utf-8 -*-
@@ -791,7 +791,7 @@ Sites can only see your headers. A scraper that identifies itself — name, vers
 import urllib.request
 
 ⟦vr:identity⟧ = {
-    "User-Agent": "praxis-bot/1.2 (teaching crawler; contact: bot-admin@example.com)",
+    "User-Agent": "praxam-bot/1.2 (teaching crawler; contact: bot-admin@example.com)",
     "Accept": "text/html,text/plain",
     "Accept-Language": "en",
     "From": "bot-admin@example.com",
@@ -853,7 +853,7 @@ class ⟦cl:polite_fetcher⟧:
             return self.fallback_html, "offline fallback"
 
 
-⟦vr:fetcher⟧ = ⟦cl:polite_fetcher⟧(SAMPLE_ROBOTS, SNAPSHOT_HTML, "praxis-bot/1.2")
+⟦vr:fetcher⟧ = ⟦cl:polite_fetcher⟧(SAMPLE_ROBOTS, SNAPSHOT_HTML, "praxam-bot/1.2")
 for ⟦vr:target_url⟧ in ("https://example.invalid/catalog.html", "https://example.invalid/private/x"):
     ⟦vr:html_text⟧, ⟦vr:origin⟧ = ⟦vr:fetcher⟧.fetch(⟦vr:target_url⟧)
     print(f"{⟦vr:target_url⟧:40} -> {⟦vr:origin⟧}: {⟦vr:html_text⟧!r}")

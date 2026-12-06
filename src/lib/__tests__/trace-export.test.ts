@@ -76,7 +76,7 @@ describe("buildTraceCsv", () => {
 describe("buildTutorMarkdown", () => {
     it("contains the file name, the step table and the full stdout", () => {
         const md = buildTutorMarkdown(trace.fileName, trace, buildTraceRows(trace, srcLines, () => "narration text"));
-        expect(md.includes("# Praxis Step-through tutor")).toBe(true);
+        expect(md.includes("# Praxam Step-through tutor")).toBe(true);
         expect(md.includes("Classification Models.py")).toBe(true);
         expect(md.includes("| 1 | call | 1 |")).toBe(true);
         expect(md.includes("hello\\nworld") || md.includes("hello\nworld")).toBe(true);
@@ -93,7 +93,7 @@ describe("buildDebuggerMarkdown", () => {
             [1],
             1
         );
-        expect(md.includes("# Praxis Time-travel debugger")).toBe(true);
+        expect(md.includes("# Praxam Time-travel debugger")).toBe(true);
         expect(md.includes("data (3 changes)")).toBe(true);
         expect(md.includes("Time breakpoints: 2")).toBe(true);
         expect(md.includes("Current position: event 2 of 2")).toBe(true);
@@ -128,7 +128,7 @@ describe("exportBaseName", () => {
     });
 });
 
-/* ── round 3: the standalone HTML "good view" builders ─────────── */
+/* ── the standalone HTML "good view" builders ─────────── */
 
 describe("buildTutorHtml", () => {
     it("renders a self-contained document with the narrated step table and stdout", () => {
@@ -167,7 +167,7 @@ describe("buildDebuggerHtml", () => {
     });
 });
 
-/* ── round 3: the PDF section builders + WinAnsi safety ────────── */
+/* ── the PDF section builders + WinAnsi safety ────────── */
 
 describe("toWinAnsi", () => {
     it("maps glyphs the standard fonts cannot encode to safe ASCII", () => {

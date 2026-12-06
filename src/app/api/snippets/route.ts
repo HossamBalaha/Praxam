@@ -12,7 +12,7 @@ import {buildStarterSnippets} from "@/lib/snippet-seed";
  * POST /api/snippets → create or update { name, content, tags? }
  * DELETE /api/snippets?name=<n> → delete by name
  *
- * Snippets live in `~/.praxis-snippets.json` (or, if STORAGE_PREFIX
+ * Snippets live in `~/.praxam-snippets.json` (or, if STORAGE_PREFIX
  * is set, `~/.<prefix>-snippets.json`). They are scoped per-machine
  * since they're really user preferences, not project data.
  */
@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
  */
 function safePrefix(prefix: string): string {
     const cleaned = prefix.replace(/[^a-z0-9-]/gi, "-").toLowerCase();
-    return cleaned || "praxis";
+    return cleaned || "praxam";
 }
 
 const SNIPPETS_FILE = path.join(

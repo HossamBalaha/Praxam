@@ -472,7 +472,7 @@
       "description": "Top-level keys with a nested list.",
       "category": "Structure",
       "fileKind": "yaml",
-      "template": "{d:service_name}: praxis\n{d:version}: \"1.0\"\n{d:options}:\n  - alpha\n  - beta\n{d:settings}:\n  {d:debug}: false\n$0"
+      "template": "{d:service_name}: praxam\n{d:version}: \"1.0\"\n{d:options}:\n  - alpha\n  - beta\n{d:settings}:\n  {d:debug}: false\n$0"
     },
     {
       "id": "toml-section",

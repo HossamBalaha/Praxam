@@ -34,7 +34,7 @@ interface TutorialStep {
 const STEPS: TutorialStep[] = [
     {
         selector: '[data-tutorial="sidebar"]',
-        title: "Welcome to Praxis!",
+        title: "Welcome to Praxam!",
         description:
             "Pick a folder from the sidebar on the left — folders are the top-level directories under the project root. Click any file to load it.",
         placement: "right",
@@ -161,7 +161,7 @@ export function Tutorial() {
         }
     }, []);
 
-    // Listen for the "praxis:show-tutorial" custom event so the Help
+    // Listen for the "praxam:show-tutorial" custom event so the Help
     // menu (and any other trigger) can re-show the tutorial without a
     // full page reload. The event clears the "done" flag and resets the
     // step counter so the walkthrough starts from the beginning.
@@ -170,8 +170,8 @@ export function Tutorial() {
             setStep(0);
             setDone(false);
         };
-        window.addEventListener("praxis:show-tutorial", showTutorial);
-        return () => window.removeEventListener("praxis:show-tutorial", showTutorial);
+        window.addEventListener("praxam:show-tutorial", showTutorial);
+        return () => window.removeEventListener("praxam:show-tutorial", showTutorial);
     }, []);
 
     // Don't render anything until we've mounted and confirmed the user

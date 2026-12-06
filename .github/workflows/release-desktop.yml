@@ -109,13 +109,13 @@ jobs:
         run: |
           mkdir -p dist-desktop
           cat > dist-desktop/release-body.md << 'EOF'
-          ## Praxis ${{ steps.pkg.outputs.version }} — desktop builds
+          ## Praxam ${{ steps.pkg.outputs.version }} — desktop builds
 
           Portable executables and system installers for **Windows**, **Linux** and **macOS**, built by GitHub Actions from this exact tag. Also available as workflow artifacts on the [Actions page](../../actions).
 
           ### Why you may see an "unknown source" warning
 
-          These binaries are **not code-signed** (Praxis has no purchased signing certificate), so on first launch the operating system shows its standard caution prompt:
+          These binaries are **not code-signed** (Praxam has no purchased signing certificate), so on first launch the operating system shows its standard caution prompt:
 
           - **Windows** — SmartScreen: *"Windows protected your PC / Unknown publisher."*
           - **macOS** — Gatekeeper: *"...can't be opened because it is from an unidentified developer."*
@@ -127,9 +127,9 @@ jobs:
 
           Every release ships `checksums-<platform>.txt` with SHA-256 hashes of the artifacts exactly as CI produced them:
 
-          - **Windows (PowerShell):** `Get-FileHash .\Praxis-*-win-x64-*.exe`
-          - **macOS:** `shasum -a 256 Praxis-*-mac-*.dmg`
-          - **Linux:** `sha256sum Praxis-*-linux-*.AppImage`
+          - **Windows (PowerShell):** `Get-FileHash .\Praxam-*-win-x64-*.exe`
+          - **macOS:** `shasum -a 256 Praxam-*-mac-*.dmg`
+          - **Linux:** `sha256sum Praxam-*-linux-*.AppImage`
 
           Compare the output to the matching line in the checksums file — a match proves your copy is bit-identical to the CI build.
 
@@ -138,7 +138,7 @@ jobs:
           - **Windows Setup (NSIS, assisted installer):** installing a new version **replaces** the previous one automatically — it uninstalls the old build before laying down the new files, at the same location, with an explicit notice when an existing installation is detected. Choose the install directory, desktop/start-menu shortcuts, and "run after install" along the way. Your projects, settings and run history (stored under your user profile, not the install directory) are preserved.
           - **Windows Portable:** a single `.exe` — replace the old file with the new one, nothing is installed.
           - **macOS DMG:** drag onto `/Applications` and **Replace** when Finder asks; the portable `.zip` just unzips wherever you want.
-          - **Linux `.deb`:** `sudo apt install ./Praxis-…-Setup.deb` upgrades the installed package in place; the `.AppImage` is a portable file — replace it.
+          - **Linux `.deb`:** `sudo apt install ./Praxam-…-Setup.deb` upgrades the installed package in place; the `.AppImage` is a portable file — replace it.
 
           ### Opening the app past the prompt
 
@@ -150,7 +150,7 @@ jobs:
       - name: Upload Portable build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Praxis-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Portable
+          name: Praxam-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Portable
           path: |
             ${{ matrix.portable_pattern }}
             dist-desktop/checksums-${{ matrix.platform }}.txt
@@ -159,7 +159,7 @@ jobs:
       - name: Upload Setup build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Praxis-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Setup
+          name: Praxam-${{ steps.pkg.outputs.version }}-${{ matrix.platform }}-Setup
           path: |
             ${{ matrix.setup_pattern }}
             dist-desktop/checksums-${{ matrix.platform }}.txt

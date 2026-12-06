@@ -1,6 +1,6 @@
 /**
- * Praxis — ROUND-4 "persistent editor colors + export the tutor
- * figure" verification spec. Covers this round's two user-reported
+ * Praxam — "persistent editor colors + export the tutor
+ * figure" verification spec. Covers two user-reported
  * issues:
  *
  *   1. THE EDITED LINE MUST NOT TURN BLACK WHILE TYPING — the
@@ -22,7 +22,7 @@
  *      content (stack bottom).
  *
  * Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/editor-colors-tutor-figure.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/editor-colors-tutor-figure.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 import * as fs from "node:fs";
@@ -130,7 +130,7 @@ test.afterEach(async ({page}) => {
 
 test("Editor: the edited line keeps its colors on the very keystroke (no black flash)", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openProbeFile(page);
 
@@ -164,7 +164,7 @@ test("Editor: the edited line keeps its colors on the very keystroke (no black f
 
 test("Editor: Ctrl+Z reverts a whole typing burst in one step and restores the caret", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openProbeFile(page);
 
@@ -203,7 +203,7 @@ test("Editor: Ctrl+Z reverts a whole typing burst in one step and restores the c
 
 test("Tutor: the memory-model FIGURE ships with the HTML and Markdown exports", async ({page}) => {
     test.setTimeout(240_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openProbeFile(page);
 

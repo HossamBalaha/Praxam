@@ -5,7 +5,7 @@ sourceNumbers = list(range(1, 21))
 squareValues = [n * n for n in sourceNumbers]
 evenSquares = [n * n for n in sourceNumbers if n % 2 == 0]
 lengthLookup = {wordText: len(wordText) for wordText in ["alpha", "beta", "gamma", "delta"]}
-uniqueLetters = {letterChar for wordText in ["python", "praxis"] for letterChar in wordText}
+uniqueLetters = {letterChar for wordText in ["python", "praxam"] for letterChar in wordText}
 
 print("squares:", squareValues[:8], "...")
 print("even squares:", evenSquares)

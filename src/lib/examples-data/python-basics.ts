@@ -15,11 +15,11 @@ const py = (
 
 export const PY_BASICS_EXAMPLES: FileExample[] = [
     // ─── Hello & output ──────────────────────────────────────────────
-    py("py-ex-hello", "Hello, Praxis", "Minimal runnable script with a typed main() — the classic first program.", "Hello & output", "hello_praxis",
+    py("py-ex-hello", "Hello, Praxam", "Minimal runnable script with a typed main() — the classic first program.", "Hello & output", "hello_praxam",
         (s) => `# -*- coding: utf-8 -*-
-"""Say hello — the smallest complete Praxis script."""
+"""Say hello — the smallest complete Praxam script."""
 
-NAME = "Praxis"
+NAME = "Praxam"
 
 
 def ${applyNamingStyle(s.functions, "greet")}(who: str) -> str:
@@ -51,7 +51,7 @@ def ${f("draw_banner")}(title: str, pad: int = 4) -> None:
     print(${v("horizontal")})
 
 
-${f("draw_banner")}("Praxis basics")
+${f("draw_banner")}("Praxam basics")
 ${f("draw_banner")}("statistics book", pad=8)
 `;
         }),
@@ -82,7 +82,7 @@ print("progress…", flush=True)
 import math
 from datetime import date
 
-${applyNamingStyle(s.variables, "name")} = "Praxis"
+${applyNamingStyle(s.variables, "name")} = "Praxam"
 ${applyNamingStyle(s.variables, "value")} = math.pi
 ${applyNamingStyle(s.variables, "today")} = date.today()
 

@@ -26,7 +26,7 @@ export const POWERSHELL_EXAMPLES: FileExample[] = [
 Write-Host "Hello from PowerShell!"        # formatting / UI stream
 Write-Output "This line is pipeline output" # the success stream
 
-$name = "Praxis"
+$name = "Praxam"
 Write-Host "Hello, $name!"                  # double quotes interpolate
 
 # Backticks are avoided here (TS template literal collision) — use
@@ -69,7 +69,7 @@ Write-Host $s.Substring(0, 5)      # Power
 Write-Host $s[-4..-1] -join ""     # hell (negative indexing!)
 
 # Replace, trim, casing.
-Write-Host (" Praxis ".Trim() + "/" + "lower UP".ToLower() + "/" + "upper up".ToUpper())
+Write-Host (" Praxam ".Trim() + "/" + "lower UP".ToLower() + "/" + "upper up".ToUpper())
 Write-Host "a-b-c".Replace("-", "+")
 `),
     ex("ps-ex-004", "String operators and comparison", "-like wildcards, -match regex, -eq -ne -gt and case-sensitive twins.", "Strings", "string_operators",
@@ -142,7 +142,7 @@ Write-Host ((($ordered.Keys | ForEach-Object { $_ }) -join " -> "))
 
 # Nested structures.
 $config = @{
-    app  = "Praxis"
+    app  = "Praxam"
     ports = @(8080, 8443)
     db   = @{ host = "localhost"; port = 5432 }
 }
@@ -314,7 +314,7 @@ foreach ($p in "a.txt", "missing.txt") {
 `),
     ex("ps-ex-015", "Files and folders", "New/Set/Get-Item, Test-Path, Copy, Delete, recursion with -Recurse.", "System & Files", "files_tour",
         `# A sandboxed tour — this folder is created and REMOVED each run.
-$root = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_ps_demo"
+$root = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_ps_demo"
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 
 # Create nested structure.
@@ -336,7 +336,7 @@ Write-Host ("still exists: " + (Test-Path $root))
 `),
     ex("ps-ex-016", "Reading and writing text", "Get/Set-Content, Add-Content, encodings and line handling.", "System & Files", "text_io",
         `# A scratch file for this run.
-$f = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_lines.txt"
+$f = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_lines.txt"
 
 # Write, append, read back.
 Set-Content -Path $f -Value "first line" -Encoding UTF8
@@ -361,7 +361,7 @@ Remove-Item $f
 `),
     ex("ps-ex-017", "CSV and structured data", "Import/Export-Csv round-trips objects.", "System & Files", "csv_data",
         `# CSV is the object exchange format in PowerShell.
-$csv = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_people.csv"
+$csv = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_people.csv"
 
 $people = @(
     [pscustomobject]@{ Name = "Ada"; Role = "engineer"; Pay = 100 }
@@ -388,8 +388,8 @@ Write-Host ("processors: " + $env:NUMBER_OF_PROCESSORS)
 Write-Host ("TEMP dir: " + $env:TEMP)
 
 # Set one for THIS session / child processes only.
-$env:PRAXIS_SESSION = "praxis-demo"
-Write-Host ("set: " + $env:PRAXIS_SESSION)
+$env:PRAXAM_SESSION = "praxam-demo"
+Write-Host ("set: " + $env:PRAXAM_SESSION)
 
 # PATH entries (split the single string into a list).
 $pathList = $env:PATH -split ";"
@@ -570,7 +570,7 @@ foreach ($book in $doc.library.book) {
 Write-Host ("first title: " + $doc.library.book[0].title)
 
 # JSON via ConvertFrom-Json.
-$jsonText = '{"team": "praxis", "members": [{"name": "a", "role": "ui"}, {"name": "b", "role": "api"}]}'
+$jsonText = '{"team": "praxam", "members": [{"name": "a", "role": "ui"}, {"name": "b", "role": "api"}]}'
 $team = $jsonText | ConvertFrom-Json
 Write-Host ("team: " + $team.team)
 Write-Host ("members: " + $team.members.Count)
@@ -578,7 +578,7 @@ $team.members | ForEach-Object { Write-Host ("{0} -> {1}" -f $_.name, $_.role) }
 `),
     ex("ps-ex-027", "Modules and imports", "Manifest-free module loading, Export-ModuleMember.", "Scripting Patterns", "modules",
         `# A module written to a temp path and imported for this run.
-$mod = Join-Path ([System.IO.Path]::GetTempPath()) "PraxisUtils.psm1"
+$mod = Join-Path ([System.IO.Path]::GetTempPath()) "PraxamUtils.psm1"
 @'
 function Get-Double([int]$n) { return $n * 2 }
 function Get-Triple([int]$n) { return $n * 3 }
@@ -590,10 +590,10 @@ Write-Host ("double 6 -> " + (Get-Double 6))
 Write-Host ("triple 6 -> " + (Get-Triple 6))
 
 # Imported commands are discoverable.
-$cmds = Get-Command -Module PraxisUtils
+$cmds = Get-Command -Module PraxamUtils
 Write-Host ("exported: " + (($cmds | ForEach-Object Name) -join ", "))
 
-Remove-Module PraxisUtils
+Remove-Module PraxamUtils
 Remove-Item $mod
 Write-Host ("after removal: " + ((Get-Command Get-Double -ErrorAction SilentlyContinue) -ne $null))
 `),
@@ -752,7 +752,7 @@ $filter = { $_ -gt 3 }
 `),
     ex("ps-ex-035", "Events and filesystem watcher", "Register-ObjectEvent with a FileSystemWatcher (stopped each run).", "Scripting Patterns", "watcher",
         `# A FileSystemWatcher wired through Register-ObjectEvent.
-$dir = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_watch"
+$dir = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_watch"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $watcher = [System.IO.FileSystemWatcher]::new($dir)
 $watcher.EnableRaisingEvents = $true
@@ -823,7 +823,7 @@ $ok = $true
 $ok && Write-Host "first succeeded" || Write-Host "first failed"
 
 # A realistic guard chain.
-$path = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_chain.txt"
+$path = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_chain.txt"
 Set-Content $path "seed" &&
     Get-Content $path &&
         Remove-Item $path
@@ -834,7 +834,7 @@ $effective = $preference ?? "default-value"
 Write-Host ("effective: " + $effective)
 
 # Command-not-found flows into the fallback branch.
-Get-Command praxis-nonexistent -ErrorAction Ignore || Write-Host "command missing (as expected)"
+Get-Command praxam-nonexistent -ErrorAction Ignore || Write-Host "command missing (as expected)"
 `),
     ex("ps-ex-039", "Concise pipeline syntax", "?: in pipeline position, simplified Where/ForEach (PS 7).", "Modern PowerShell", "concise_syntax",
         `# Simplified Where-Object (PS 7): property-only syntax.
@@ -881,7 +881,7 @@ else { Write-Host ("failures: " + $script:Failures) }
 `),
     ex("ps-ex-041", "Logging pattern", "A leveled logger with timestamps writing to stdout + a temp file.", "Testing", "logging_pattern",
         `# A reusable leveled logger.
-$script:LogFile = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_praxis.log"
+$script:LogFile = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_praxam.log"
 function Write-Log {
     param([string]$Level = "INFO", [string]$Message)
     $line = "{0} [{1,-5}] {2}" -f (Get-Date -Format "HH:mm:ss"), $Level, $Message
@@ -900,7 +900,7 @@ Remove-Item $script:LogFile
 `),
     ex("ps-ex-042", "Configuration files", "A JSON config with defaults merge + validation.", "Testing", "config_pattern",
         `# Read a JSON config, merge defaults, validate.
-$dir = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_cfg"
+$dir = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_cfg"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $cfgPath = Join-Path $dir "settings.json"
 
@@ -939,7 +939,7 @@ $table = $rows | ForEach-Object {
 $html = "<html><head><style>$style</style></head><body><table border=1>" +
     ($table -join "") + "</table></body></html>"
 
-$out = Join-Path ([System.IO.Path]::GetTempPath()) "praxis_report.html"
+$out = Join-Path ([System.IO.Path]::GetTempPath()) "praxam_report.html"
 Set-Content $out $html
 Write-Host ("report written: " + $out)
 Write-Host ("size: " + (Get-Item $out).Length + " bytes")
@@ -1048,7 +1048,7 @@ else { Write-Host "unknown command" }
 $secret = "hunter2" | ConvertTo-SecureString -AsPlainText -Force
 
 # A credential object (never displayed).
-$cred = [pscredential]::new("praxis-demo", $secret)
+$cred = [pscredential]::new("praxam-demo", $secret)
 Write-Host ("user: " + $cred.UserName)
 Write-Host ("password bytes: " + $cred.Password.Length + " (secured, not shown)")
 
@@ -1059,14 +1059,14 @@ Write-Host ("round-trip ok: " + ($plain.Length -eq 6))
 $plain = $null
 
 # Export/import the ENCRYPTED form (DPAPI, user-scoped).
-$key = "praxis-demo-key"
+$key = "praxam-demo-key"
 $enc = $secret | ConvertFrom-SecureString -Key (1..16)
 $back = $enc | ConvertTo-SecureString -Key (1..16)
 Write-Host ("restored length: " + $back.Length)
 `),
     ex("ps-ex-049", "Hashing and encoding", "MD5/SHA-256 hashes, hex + base64 conversion.", "Security", "hashing",
         `# SHA-256 of a string (and the classic MD5).
-$text = "praxis"
+$text = "praxam"
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
 $hash = $sha.ComputeHash($bytes)

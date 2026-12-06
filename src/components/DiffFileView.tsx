@@ -20,7 +20,7 @@
  *     (lib/word-diff — the same segments the git panel and the
  *     compare-files dialog use), so the exact edited words stand out
  *     inside the red/green rows;
- *   ▸ a Patch ⇄ Source toggle (persisted at praxis.diffFileLayout):
+ *   ▸ a Patch ⇄ Source toggle (persisted at praxam.diffFileLayout):
  *     Source keeps the diff-grammar syntax coloring; Patch is the
  *     rich view. A file whose content does not parse as a unified
  *     diff falls back to Source automatically;
@@ -48,7 +48,7 @@ const MAX_RENDER_ROWS = 20_000;
 /** How many paired rows get word-level segments (perf guard). */
 const MAX_WORD_SEGMENT_PAIRS = 4_000;
 /** The layout persistence key (Patch ⇄ Source). */
-const LAYOUT_KEY = "praxis.diffFileLayout";
+const LAYOUT_KEY = "praxam.diffFileLayout";
 
 /* ── Parsing ──────────────────────────────────────────────────────── */
 

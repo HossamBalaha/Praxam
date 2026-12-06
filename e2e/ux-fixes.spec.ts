@@ -1,10 +1,10 @@
 /**
- * Praxis — manual verification spec (footer Run-All chip +
+ * Praxam — manual verification spec (footer Run-All chip +
  * per-file output auto-fill + comment continuation + modal centering).
  * Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/ux-fixes.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/ux-fixes.spec.ts
  *
- * Covers the four interactive fixes of this round:
+ * Covers four interactive fixes:
  *  1. the status-bar Run All chip (visible while a dismissed batch keeps
  *     running; clicking it reopens the live dialog);
  *  2. the open file's output auto-filling when its batch result lands;
@@ -35,7 +35,7 @@ async function acceptRunAllConfirm(page: Page) {
 
 test("Run All chip in the status bar tracks and reopens the dismissed batch", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -43,7 +43,7 @@ test("Run All chip in the status bar tracks and reopens the dismissed batch", as
     // must auto-fill from the batch below).
     await page.locator("[data-vrow]").filter({hasText: "Getting Started"}).first().click();
     await page.waitForTimeout(700);
-    await page.locator("[data-vrow]").filter({hasText: "HelloPraxis.py"}).first().click();
+    await page.locator("[data-vrow]").filter({hasText: "HelloPraxam.py"}).first().click();
     await page.waitForTimeout(1_500);
 
     // Start a batch through the Run & Go menu.
@@ -91,19 +91,19 @@ test("Run All chip in the status bar tracks and reopens the dismissed batch", as
         await page.getByRole("button", {name: /Show bottom panel/i}).click().catch(() => null);
         await page.waitForTimeout(800);
     }
-    await expect(page.locator("[data-tutorial=output-panel]")).toContainText(/HelloPraxis\.py/, {timeout: 20_000});
+    await expect(page.locator("[data-tutorial=output-panel]")).toContainText(/HelloPraxam\.py/, {timeout: 20_000});
 });
 
 test("Enter inside a comment continues the comment at the same indentation", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
     // Open a Python file and switch the viewer to edit mode.
     await page.locator("[data-vrow]").filter({hasText: "Getting Started"}).first().click();
     await page.waitForTimeout(700);
-    await page.locator("[data-vrow]").filter({hasText: "HelloPraxis.py"}).first().click();
+    await page.locator("[data-vrow]").filter({hasText: "HelloPraxam.py"}).first().click();
     await page.waitForTimeout(1_500);
     // The toolbar's View|Edit toggle: the accessible NAME is the visible
     // "Edit" label (the title is only a tooltip) — match by title so the
@@ -158,7 +158,7 @@ test("Enter inside a comment continues the comment at the same indentation", asy
 
 test("Developer Toolbox opens centered and re-centers after a drag + reopen", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 

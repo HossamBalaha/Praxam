@@ -16,7 +16,7 @@
  *     line 40 never overwrites the card for line 60.
  *   - DIAGNOSTICS: a 1.5 s poll while the file is open; rows re-render
  *     only when the per-file version changes, and each fresh batch is
- *     also dispatched as a `praxis:lsp-diagnostics` window event for
+ *     also dispatched as a `praxam:lsp-diagnostics` window event for
  *     the Problems panel (the app's cross-component bus).
  *   - FEATURES (F12 / ⇧F12 / F2): immediate, user-initiated calls —
  *     never debounced.
@@ -270,7 +270,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
                 // Relay to the Problems panel through the app's event bus.
                 try {
                     window.dispatchEvent(
-                        new CustomEvent("praxis:lsp-diagnostics", {
+                        new CustomEvent("praxam:lsp-diagnostics", {
                             detail: {folderSlug, fileSlug, diagnostics: result.diagnostics},
                         })
                     );

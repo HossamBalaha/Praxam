@@ -3,20 +3,20 @@
 /**
  * Client half of the API token guard (see src/proxy.ts).
  *
- * When the server is started with PRAXIS_ACCESS_TOKEN set, every /api
+ * When the server is started with PRAXAM_ACCESS_TOKEN set, every /api
  * call must carry `Authorization: Bearer <token>`. Instead of touching
  * ~150 fetch call sites, we patch window.fetch once: same-origin /api
  * requests get the header attached automatically when a token is
  * stored, and a 401 with `tokenRequired` opens the prompt dialog
  * (ApiTokenPrompt, rendered once from page.tsx).
  *
- * The token lives in localStorage under "praxis.api-token" — on the
+ * The token lives in localStorage under "praxam.api-token" — on the
  * CLIENT only, like every other client setting. The server never
  * stores it; it just compares.
  */
 import * as React from "react";
 
-const TOKEN_KEY = "praxis.api-token";
+const TOKEN_KEY = "praxam.api-token";
 
 export function getApiToken(): string {
     try {
@@ -36,7 +36,7 @@ export function setApiToken(token: string): void {
 }
 
 /** Event fired when the API answers 401 tokenRequired. */
-export const API_TOKEN_REQUIRED_EVENT = "praxis:api-token-required";
+export const API_TOKEN_REQUIRED_EVENT = "praxam:api-token-required";
 
 let installed = false;
 
@@ -133,9 +133,9 @@ export function ApiTokenPrompt() {
             <div className="w-full max-w-md rounded-lg border border-border bg-background p-6 shadow-xl">
                 <h2 className="text-base font-semibold">Access token required</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                    This Praxis server is protected by an access token. Paste the
+                    This Praxam server is protected by an access token. Paste the
                     token that the server was started with
-                    (<code className="rounded bg-muted px-1">PRAXIS_ACCESS_TOKEN</code>)
+                    (<code className="rounded bg-muted px-1">PRAXAM_ACCESS_TOKEN</code>)
                     — it is stored in this browser only.
                 </p>
                 <input

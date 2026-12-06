@@ -109,9 +109,9 @@ export function EnvEditor({content, onSave, onDirtyChange}: EnvEditorProps) {
     };
 
     // EXTERNAL FLUSH (the dirty-guard round-trip): the page's
-    // "Save & switch" flow dispatches praxis:file-viewer-save → the
-    // FileViewer asks THIS editor to flush via praxis:env-save and waits
-    // for praxis:env-saved (2.5 s belt-and-braces on the listener side).
+    // "Save & switch" flow dispatches praxam:file-viewer-save → the
+    // FileViewer asks THIS editor to flush via praxam:env-save and waits
+    // for praxam:env-saved (2.5 s belt-and-braces on the listener side).
     // Without it the guard's Save wrote the stale textarea buffer (or
     // nothing) and the .env edits were lost anyway.
     React.useEffect(() => {
@@ -120,12 +120,12 @@ export function EnvEditor({content, onSave, onDirtyChange}: EnvEditorProps) {
                 try {
                     if (dirty) await save();
                 } finally {
-                    window.dispatchEvent(new Event("praxis:env-saved"));
+                    window.dispatchEvent(new Event("praxam:env-saved"));
                 }
             })();
         };
-        window.addEventListener("praxis:env-save", onFlush);
-        return () => window.removeEventListener("praxis:env-save", onFlush);
+        window.addEventListener("praxam:env-save", onFlush);
+        return () => window.removeEventListener("praxam:env-save", onFlush);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dirty, pairs]);
 

@@ -1,11 +1,11 @@
 /**
- * Praxis — mode-switch round regression spec: the FileViewer's
+ * Praxam — mode-switch regression spec: the FileViewer's
  * WORKER-BACKED source view (CSS latency fix) + the highlight CACHE
  * IDENTITY fix (the stale-tree repaint behind the residual "edited
  * line turns black then the color returns" flicker and the visual half
  * of the "XXX appears again after Ctrl+Z" report).
  *
- * Pins this round's three fixes:
+ * Pins three fixes:
  *
  *   1. The view-mode source for every grammar kind (CSS included)
  *      renders through the worker pipeline — colored tokens + the
@@ -28,7 +28,7 @@
  *      editor-undo.test.ts; this pins the painted pixels).
  *
  * Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/css-view-worker-cache-identity.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/css-view-worker-cache-identity.spec.ts
  */
 import {test, expect, type Page, type Locator} from "@playwright/test";
 
@@ -49,8 +49,8 @@ async function slugOf(page: Page, name: string): Promise<string> {
 
 /** The stable head + tail every probe buffer keeps identical (the
  *  pre-fix LRU key only looked at length + first/last 64 chars). */
-const PROBE_HEAD = "/* praxis probe head region — stays identical across every edit in this file */\n";
-const PROBE_TAIL = "\n/* praxis probe tail region — stays identical across every edit in this file */";
+const PROBE_HEAD = "/* praxam probe head region — stays identical across every edit in this file */\n";
+const PROBE_TAIL = "\n/* praxam probe tail region — stays identical across every edit in this file */";
 
 /** A small CSS probe with three visually distinct edit locations. */
 const CSS_SMALL = PROBE_HEAD + "body { color: red; }\ndiv { margin: 0 auto; }\nspan { padding: 1rem; }\n" + PROBE_TAIL;
@@ -95,7 +95,7 @@ async function createProbeFile(page: Page, name: string, content: string): Promi
         }
     }, {folder: folderSlug, probe: name});
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
 }
 
@@ -106,7 +106,7 @@ async function openProbeRow(page: Page, name: string): Promise<void> {
     await filterBox.fill(name);
     for (let attempt = 0; !(await fileRow.isVisible()) && attempt < 5; attempt++) {
         await page.evaluate(() => {
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
         }, undefined);
         await fileRow.waitFor({state: "visible", timeout: 2_500}).catch(() => null);
     }
@@ -134,7 +134,7 @@ function backdropPre(page: Page): Locator {
 
 test("the CSS source view renders worker-backed colored tokens with its gutter", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -169,7 +169,7 @@ test("the CSS source view renders worker-backed colored tokens with its gutter",
 
 test("a large CSS file never blocks the main thread on the view↔edit switches", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -213,7 +213,7 @@ test("a large CSS file never blocks the main thread on the view↔edit switches"
 
 test("a same-length replacement keeps its text AND colors after the typing pause (the stale-cache repaint is gone)", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -248,7 +248,7 @@ test("a same-length replacement keeps its text AND colors after the typing pause
 
 test("the literal XXX / Ctrl+Z / three-edits / Ctrl+Z sequence never repaints XXX", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 

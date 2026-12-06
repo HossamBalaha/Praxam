@@ -43,3 +43,19 @@ export function decodeSlug(slug: string): string {
         return "";
     }
 }
+
+/** Encode a relative path into a base64url slug (the client-side twin
+ *  of lib/scripts slugify) — used to address SIBLING files (a linked
+ *  stylesheet, a sibling image) through /api/file without importing
+ *  the server module. */
+export function encodeSlug(path: string): string {
+    if (!path) return "";
+    const bytes = new TextEncoder().encode(path);
+    let std = "";
+    // btoa needs the binary string form of the UTF-8 bytes.
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+        std += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(std).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}

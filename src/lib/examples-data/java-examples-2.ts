@@ -215,7 +215,7 @@ public class CollectorsTour {
 
 public class OptionalTour {
     static Optional<String> find(int id) {
-        return id == 1 ? Optional.of("praxis") : Optional.empty();
+        return id == 1 ? Optional.of("praxam") : Optional.empty();
     }
 
     public static void main(String[] args) {
@@ -286,7 +286,7 @@ public class Exceptions {
     ex("java2-ex-013", "String methods in depth", "format, repeat, strip, blank, chars().", "Strings", "strings_tour",
         `public class StringsTour {
     public static void main(String[] args) {
-        String s = "  Praxis IDE  ";
+        String s = "  Praxam IDE  ";
         System.out.println("[" + s.strip() + "]");       // trim smarter
         System.out.println("blank? " + "   ".isBlank());
         System.out.println("repeat: " + "ab".repeat(3));
@@ -322,15 +322,15 @@ public class Exceptions {
     public static void main(String[] args) {
         String json = """
                 {
-                    "app": "praxis",
+                    "app": "praxam",
                     "round": 45
                 }
                 """;
         System.out.println(json);
         System.out.println("length: " + json.length());
 
-        String a = "praxis";
-        String b = new String("praxis");
+        String a = "praxam";
+        String b = new String("praxam");
         System.out.println("== " + (a == b) + " equals " + a.equals(b));
         System.out.println("interned: " + (a.intern() == b.intern()));
     }
@@ -432,7 +432,7 @@ import java.util.stream.Stream;
 
 public class NioFiles {
     public static void main(String[] args) throws IOException {
-        Path tmp = Files.createTempFile("praxis", ".txt");
+        Path tmp = Files.createTempFile("praxam", ".txt");
         Files.writeString(tmp, "line one\\nline two\\n");
 
         System.out.println("content:"); 
@@ -455,13 +455,13 @@ public class NioFiles {
 
 public class ByteIo {
     public static void main(String[] args) throws IOException {
-        File f = File.createTempFile("praxis", ".bin");
+        File f = File.createTempFile("praxam", ".bin");
 
         try (DataOutputStream out = new DataOutputStream(
                 new BufferedOutputStream(new FileOutputStream(f)))) {
             out.writeInt(42);
             out.writeDouble(2.5);
-            out.writeUTF("praxis");
+            out.writeUTF("praxam");
         }
 
         try (DataInputStream in = new DataInputStream(
@@ -481,7 +481,7 @@ import java.util.Scanner;
 
 public class ScannerTour {
     public static void main(String[] args) throws IOException {
-        File f = File.createTempFile("praxis", ".csv");
+        File f = File.createTempFile("praxam", ".csv");
         try (PrintWriter out = new PrintWriter(f)) {
             out.println("alpha,1,9.5");
             out.println("beta,2,8.0");
@@ -581,7 +581,7 @@ public class Lambdas {
         Consumer<String> printer = System.out::println;              // existing object
 
         System.out.println(sq.apply(9));
-        System.out.println(eq.apply("PRAXIS", "praxis"));
+        System.out.println(eq.apply("PRAXAM", "praxam"));
         System.out.println(maker.get());
         printer.andThen(s -> {}).accept("printed via consumer");
 
@@ -707,7 +707,7 @@ public class VarPatterns {
         var names = List.of("ada", "alan", "grace");    // inferred List<String>
         System.out.println(names.getClass().getSimpleName());
 
-        Object o = "praxis";
+        Object o = "praxam";
         if (o instanceof String s && s.length() > 3) { // binding pattern
             System.out.println("string of len " + s.length());
         }
@@ -726,7 +726,7 @@ import java.util.Properties;
 
 public class PropertiesTour {
     public static void main(String[] args) throws IOException {
-        File f = File.createTempFile("praxis", ".properties");
+        File f = File.createTempFile("praxam", ".properties");
         try (PrintWriter out = new PrintWriter(f)) {
             out.println("host=127.0.0.1");
             out.println("port=9090");
@@ -893,7 +893,7 @@ import java.util.stream.*;
 
 public class WordStats {
     public static void main(String[] args) throws IOException {
-        Path tmp = Files.createTempFile("praxis", ".txt");
+        Path tmp = Files.createTempFile("praxam", ".txt");
         Files.writeString(tmp, "the quick brown fox\\nthe lazy dog\\nthe end\\n");
 
         Map<String, Long> counts;

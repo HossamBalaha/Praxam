@@ -1,5 +1,5 @@
 /**
- * Shared contract for the "praxis:export" window event.
+ * Shared contract for the "praxam:export" window event.
  *
  * The Explorer's right-click Export ▸ submenu and the navbar's
  * Tools ▸ Export menu run the SAME handlers on the page: the tree
@@ -33,7 +33,7 @@ export interface FileExportDetail {
     name?: string;
 }
 
-export const FILE_EXPORT_EVENT = "praxis:export";
+export const FILE_EXPORT_EVENT = "praxam:export";
 
 /* ────────────────────────────────────────────────────────────────────
 Export availability per FILE KIND.

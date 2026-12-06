@@ -2240,7 +2240,7 @@ RUN tectonic --keep-logs book.tex
     image: postgres:17-alpine
     environment:
       POSTGRES_PASSWORD: example
-      POSTGRES_DB: praxis
+      POSTGRES_DB: praxam
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -2466,7 +2466,7 @@ branches:
         `# one platform per key; the FIRST enabled key gets the main button
 # live at .github/FUNDING.yml
 ko-fi: statsbook
-github: [janedoe, praxis-tools]
+github: [janedoe, praxam-tools]
 patreon: statsbook
 custom: ["https://statsbook.dev/sponsors", docs/sponsors.md]
 `, "FUNDING.yml", ".yml"),
@@ -2583,7 +2583,7 @@ Please do not open public issues for suspected vulnerabilities.
 # when the value itself contains spaces)
 
 # --- required ----------------------------------------------------
-DATABASE_URL=postgres://user:pass@localhost:5432/praxis
+DATABASE_URL=postgres://user:pass@localhost:5432/praxam
 SESSION_SECRET=replace-with-32-bytes-of-random
 
 # --- optional ----------------------------------------------------

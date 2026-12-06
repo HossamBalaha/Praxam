@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {historyRoot, snapshotDirs, validateSnapshotId,} from "./route-helpers";
+import {historyRoot, isSafeFileSlug, isSafeFolderSlug, snapshotDirs, validateSnapshotId,} from "./route-helpers";
 import {ensureSnapshotScheduler} from "@/lib/local-history-scheduler";
 
 export const runtime = "nodejs";
@@ -29,6 +29,15 @@ export async function GET(request: Request) {
     if (!folder || !file) {
         return NextResponse.json(
             {ok: false, error: "Missing folder or file", snapshots: []},
+            {status: 400}
+        );
+    }
+    // Containment guard (audit H1): a slug that decodes to "..",
+    // an absolute path or a separator-laden fragment must never reach
+    // the snapshot-dir builder below.
+    if (!isSafeFolderSlug(folder) || !isSafeFileSlug(file)) {
+        return NextResponse.json(
+            {ok: false, error: "Invalid folder or file slug", snapshots: []},
             {status: 400}
         );
     }

@@ -1,6 +1,6 @@
 /**
  * Python — Plotting examples. Category: "Plotting".
- * Every matplotlib example ends with plt.show — the Praxis run
+ * Every matplotlib example ends with plt.show — the Praxam run
  * wrapper captures it as a figure. All figures are deterministic
  * (seeded).
  */

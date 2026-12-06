@@ -20,7 +20,7 @@ export const KOTLIN_EXAMPLES: FileExample[] = [
         `// Hello, Kotlin — string templates.
 println("Hello from Kotlin!")
 
-val name = "Praxis"                    // val = immutable
+val name = "Praxam"                    // val = immutable
 println("Hello, $name!")              // $variable interpolation
 
 var count = 42                        // var = mutable
@@ -220,7 +220,7 @@ fun parseAge(text: String): Int = try {
 }
 
 fun main() {
-    val path = File.createTempFile("praxis", ".txt")
+    val path = File.createTempFile("praxam", ".txt")
     // writeText / readText / readLines — the one-call file API.
     path.writeText("alpha 1\\nbeta 2\\ngamma 3\\n")
     println("bytes: \${path.length()}")

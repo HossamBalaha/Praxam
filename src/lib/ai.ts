@@ -4,7 +4,7 @@
  * `/api/ai-test`).
  *
  * The bundled z-ai-web-dev-sdk path was REMOVED — it only worked
- * where Praxis runs inside Z.AI's own infrastructure (its credentials
+ * where Praxam runs inside Z.AI's own infrastructure (its credentials
  * file `.z-ai-config`) and failed everywhere else with a configuration
  * error.
  * EVERY AI call now routes through an explicit OpenAI-compatible
@@ -183,7 +183,7 @@ export async function createChatCompletion(
     };
     // API key resolution order:
     //   1. the key sent inline by the client (localStorage-stored), or
-    //   2. the server-side keyring (~/.praxis/ai-keys.json) when the
+    //   2. the server-side keyring (~/.praxam/ai-keys.json) when the
     // user chose "store key on the server" in Settings → AI —
     //      the client sends an EMPTY apiKey in that case and the key
     //      never travels back to the browser. See lib/server-keyring.ts.

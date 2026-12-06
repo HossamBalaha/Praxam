@@ -1,5 +1,5 @@
 /**
- * editor-undo — the ONE sequenced undo/redo history engine every Praxis
+ * editor-undo — the ONE sequenced undo/redo history engine every Praxam
  * editor uses ("CTRL+Z hallucinates" round).
  *
  * Why it exists: both editors (the Python CodeViewer and the FileViewer's
@@ -167,7 +167,7 @@ export class EditorUndoHistory {
         return snap;
     }
 
-    /** Apply new configuration at runtime (v0.11 Undo settings — Settings
+    /** Apply new configuration at runtime (the Undo settings — Settings
      *  ▸ Editor): the grouping timeout takes effect on the very next
      *  change; a SHRINKING max depth evicts the oldest undo groups right
      *  away so the memory bound is honored immediately. */

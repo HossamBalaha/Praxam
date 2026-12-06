@@ -69,7 +69,7 @@ fn main() {
     let h2 = h.clone();      // explicit deep clone
     println!("{:?} {:?}", h, h2);
 
-    let owned = String::from("praxis");
+    let owned = String::from("praxam");
     let slice = &owned[..3]; // borrows the prefix
     println!("slice {} of {}", slice, owned);
 }
@@ -80,7 +80,7 @@ fn main() {
 }
 
 fn main() {
-    let s1 = String::from("praxis");
+    let s1 = String::from("praxam");
     let shorter = String::from("go");
 
     let best = longest(&s1, &shorter);
@@ -223,7 +223,7 @@ fn main() {
 }
 
 fn main() {
-    let s = "praxis";
+    let s = "praxam";
 
     println!("{:?}", find_index(s, 'x'));
     println!("{:?}", find_index(s, 'a'));
@@ -290,7 +290,7 @@ fn main() {
         `fn takes_str(text: &str) -> usize { text.len() }
 
 fn main() {
-    let owned = String::from("praxis");
+    let owned = String::from("praxam");
     let literal = "literal";                     // &'static str
 
     println!("{} {} {}", owned, literal, owned.len());
@@ -309,7 +309,7 @@ fn main() {
 `),
     ex("rust2-ex-014", "String building", "push_str, insert, replace, split.", "Strings", "string_ops",
         `fn main() {
-    let mut s = String::from("praxis");
+    let mut s = String::from("praxam");
     s.push_str(" ide");
     s.push('!');
     println!("{}", s);
@@ -472,7 +472,7 @@ fn main() {
     println!("counted {}", tally());
 
     // Consuming (FnOnce).
-    let name = String::from("praxis");
+    let name = String::from("praxam");
     let consume = move || format!("[{}]", name);
     println!("{}", consume());
 
@@ -562,7 +562,7 @@ fn main() {
     println!("{:?}", vec![1, 2, 3]);
     println!("{:#?}", vec![1, 2, 3]);
 
-    println!("{round} {of} {total}", round = 45, of = "of", total = "Praxis");
+    println!("{round} {of} {total}", round = 45, of = "of", total = "Praxam");
     println!("binary {:b} hex {:x} oct {:o}", 10, 255, 8);
 }
 `),
@@ -571,7 +571,7 @@ fn main() {
 use std::io::{BufRead, BufReader, Write};
 
 fn main() -> std::io::Result<()> {
-    let path = "/tmp/praxis_rust.txt";
+    let path = "/tmp/praxam_rust.txt";
 
     fs::write(path, "line one\\nline two\\n")?;
     let content = fs::read_to_string(path)?;
@@ -608,8 +608,8 @@ fn main() {
         Err(_) => println!("home unset"),
     }
 
-    env::set_var("PRAXIS_SESSION", "session-1");
-    println!("session: {}", env::var("PRAXIS_SESSION").unwrap_or_default());
+    env::set_var("PRAXAM_SESSION", "session-1");
+    println!("session: {}", env::var("PRAXAM_SESSION").unwrap_or_default());
 
     std::process::Command::new("echo")
         .arg("spawned").status().ok();
@@ -696,7 +696,7 @@ fn main() {
 
     // OnceLock computes once, then reuses.
     static CONFIG: OnceLock<String> = OnceLock::new();
-    let value = CONFIG.get_or_init(|| "praxis-session-1".to_string());
+    let value = CONFIG.get_or_init(|| "praxam-session-1".to_string());
     println!("first init: {}", value);
     println!("same pointer: {}", std::ptr::eq(value, CONFIG.get().unwrap()));
 }
@@ -784,11 +784,11 @@ use std::hash::{Hash, Hasher};
 
 fn main() {
     let mut h1 = DefaultHasher::new();
-    "praxis".hash(&mut h1);
+    "praxam".hash(&mut h1);
     let first = h1.finish();
 
     let mut h2 = DefaultHasher::new();
-    "praxis".hash(&mut h2);
+    "praxam".hash(&mut h2);
     let second = h2.finish();
 
     println!("same input, same hash: {}", first == second);

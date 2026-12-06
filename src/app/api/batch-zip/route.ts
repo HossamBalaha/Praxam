@@ -18,7 +18,7 @@ import {ZIP_LIMITS} from "@/lib/unzip";
  * a traversal re-check.
  *
  * Unreadable/missing entries are SKIPPED (reported via the
- * X-Praxis-Entries response header so the client toast can say how
+ * X-Praxam-Entries response header so the client toast can say how
  * many made it). The same ZIP_LIMITS caps the upload-zip reader apply
  * here (entry count + total bytes).
  */
@@ -113,10 +113,10 @@ export async function POST(request: Request) {
     return new NextResponse(new Uint8Array(archive), {
         headers: {
             "Content-Type": "application/zip",
-            "Content-Disposition": `attachment; filename="praxis-selection-${entries.length}-files.zip"`,
+            "Content-Disposition": `attachment; filename="praxam-selection-${entries.length}-files.zip"`,
             "Content-Length": String(archive.length),
             // How many selected files actually made it into the archive.
-            "X-Praxis-Entries": String(entries.length),
+            "X-Praxam-Entries": String(entries.length),
             "Cache-Control": "no-store",
         },
     });

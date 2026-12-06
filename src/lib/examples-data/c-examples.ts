@@ -299,7 +299,7 @@ int main(void) {
 
 int main(void) {
     /* tmpfile gives an anonymous temp file that deletes itself. */
-    FILE *out = fopen("/tmp/praxis_demo.txt", "w");
+    FILE *out = fopen("/tmp/praxam_demo.txt", "w");
     if (out == NULL) {
         perror("fopen for write");
         return 1;
@@ -309,7 +309,7 @@ int main(void) {
     fprintf(out, "line three\\n");
     fclose(out);                       /* flush + release */
 
-    FILE *in = fopen("/tmp/praxis_demo.txt", "r");
+    FILE *in = fopen("/tmp/praxam_demo.txt", "r");
     if (in == NULL) {
         perror("fopen for read");
         return 1;
@@ -322,7 +322,7 @@ int main(void) {
         printf("%d: %s", lineno, line); /* fgets keeps the newline */
     }
     fclose(in);
-    remove("/tmp/praxis_demo.txt");    /* tidy up */
+    remove("/tmp/praxam_demo.txt");    /* tidy up */
     return 0;
 }
 `),

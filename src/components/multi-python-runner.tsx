@@ -20,12 +20,19 @@ import {Badge} from "@/components/ui/badge";
 import {Label} from "@/components/ui/label";
 import {Skeleton} from "@/components/ui/skeleton";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {tailCappedOutput} from "@/lib/output-caps";
 import {Check, Columns2, Loader2, Play, Plus, TriangleAlert, X} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {useToast} from "@/hooks/use-toast";
 
 const CUSTOM_KEY = `${STORAGE_PREFIX}.matrix.interpreters`;
+
+/** Per-pane output ceiling — one batch dialog pane shows at most this
+ *  many characters of stdout/stderr (the shared tail-capped marker names
+ *  whatever was dropped). Small panes stay responsive while chatty
+ *  "Run All In Folder" batches stream. */
+const PANE_OUTPUT_CAP = 100_000;
 
 interface EnvInfo {
     path: string;
@@ -233,11 +240,16 @@ export function MultiPythonRunner({
                                     };
                                     if (evt.type === "stdout") setPanes((prev) => prev.map((pane, i) => (i === idx ? {
                                         ...pane,
-                                        stdout: pane.stdout + (evt.text ?? "")
+                                        /* Render/state cap: the pane re-renders on every streamed
+                                         * chunk, so an UNBOUNDED buffer reconciled megabytes per
+                                         * event (the dialog froze under "Run All In Folder" with
+                                         * chatty files). The shared tail cap keeps the last
+                                         * PANE_OUTPUT_CAP characters with a visible marker. */
+                                        stdout: tailCappedOutput(pane.stdout + (evt.text ?? ""), PANE_OUTPUT_CAP)
                                     } : pane)));
                                     if (evt.type === "stderr") setPanes((prev) => prev.map((pane, i) => (i === idx ? {
                                         ...pane,
-                                        stderr: pane.stderr + (evt.text ?? "")
+                                        stderr: tailCappedOutput(pane.stderr + (evt.text ?? ""), PANE_OUTPUT_CAP)
                                     } : pane)));
                                     if (evt.type === "end") patch({
                                         running: false,

@@ -126,7 +126,10 @@ const ToastDescription = React.forwardRef<
     <ToastPrimitives.Description
         ref={ref}
         data-slot="toast-description"
-        className={cn("text-sm opacity-90", className)}
+        // break-words + anywhere-wrapping so long unbroken payloads
+        // (absolute settings/venv paths, run stderr) wrap inside the
+        // toast instead of overflowing the viewport edge.
+        className={cn("text-sm opacity-90 break-words [overflow-wrap:anywhere]", className)}
         {...props}
     />
 ))

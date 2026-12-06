@@ -179,7 +179,7 @@ export function OutputDeliveryDialog({
             if (!res.ok || !json.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
             if (Array.isArray(json.skipped) && json.skipped.length > 0) {
                 // ask through the themed dialog instead of the old
-                // window.confirm — same Praxis design as every other overwrite
+                // window.confirm — same Praxam design as every other overwrite
                 // prompt (Overwrite / Keep both / Cancel).
                 setBusy(null);
                 setOverwriteAsk(sanitized);
@@ -192,7 +192,7 @@ export function OutputDeliveryDialog({
                 variant: "success",
             });
             // Let the explorer know to refresh.
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
             setTimeout(() => onOpenChange(false), 900);
         } catch (err) {
             toast({title: "Save into project failed", description: (err as Error).message, variant: "destructive"});
@@ -232,7 +232,7 @@ export function OutputDeliveryDialog({
                     description: "The existing file was left untouched — the new one carries a numbered suffix.",
                     variant: "success",
                 });
-                window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+                window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
                 setTimeout(() => onOpenChange(false), 900);
                 return;
             }
@@ -330,7 +330,7 @@ export function OutputDeliveryDialog({
                 </ResizableDialogContent>
             </Dialog>
 
-            {/* — the themed overwrite prompt (same Praxis design as
+            {/* — the themed overwrite prompt (same Praxam design as
         the explorer's): replaces the raw window.confirm that asked
         "OK = overwrite it, Cancel = keep both". */}
             <AlertDialog

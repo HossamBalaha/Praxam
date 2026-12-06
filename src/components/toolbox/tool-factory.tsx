@@ -84,7 +84,7 @@ export function makeTextTool(spec: TextToolSpec): React.ComponentType {
         const download = () => {
             if (!out) return;
             // File name + MIME follow the OUTPUT shape (a JSON tool downloads
-            // .json, a CSV tool .csv) instead of always praxis-tool-output.txt;
+            // .json, a CSV tool .csv) instead of always praxam-tool-output.txt;
             // the blob URL is released deferred so Firefox/Safari finish the
             // download before the revocation lands.
             const looks = out.trimStart()[0];

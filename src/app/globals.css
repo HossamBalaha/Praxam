@@ -870,7 +870,15 @@
         @apply border-border outline-ring/50;
     }
 
-    body {
+    /* The product-tour's autoplay countdown bar — runs once per step at
+   the speed's cadence; pausing the autoplay switches the element to a
+   static full bar (no animation), so the state stays honest. */
+@keyframes praxam-tour-step {
+    from { width: 0%; }
+    to { width: 100%; }
+}
+
+body {
         @apply bg-background text-foreground;
     }
 }
@@ -878,16 +886,16 @@
 /* ─── Legacy-browser gate (kill-switch + static notice) ───────────
    The pre-hydration script in layout.tsx stamps
    <html data-browser-unsupported="1"> and injects
-   #praxis-legacy-notice for browsers too old to run the IDE. This
+   #praxam-legacy-notice for browsers too old to run the IDE. This
    switch hides every app element (the React tree never mounts there)
    and styles the static notice card so it is the ONLY thing on
    screen. Pure CSS — no JS required after the gate fires. */
-[data-browser-unsupported="1"] body > *:not(#praxis-legacy-notice) {
+[data-browser-unsupported="1"] body > *:not(#praxam-legacy-notice) {
     display: none !important;
     visibility: hidden !important;
 }
 
-#praxis-legacy-notice {
+#praxam-legacy-notice {
     position: fixed !important;
     inset: 0 !important;
     z-index: 2147483647 !important;
@@ -903,7 +911,7 @@
     box-sizing: border-box !important;
 }
 
-#praxis-legacy-notice .lg-card {
+#praxam-legacy-notice .lg-card {
     max-width: 520px;
     width: 100%;
     border: 1px solid #e4e4e7;
@@ -913,7 +921,7 @@
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
 }
 
-#praxis-legacy-notice .lg-icon {
+#praxam-legacy-notice .lg-icon {
     width: 40px;
     height: 40px;
     margin-bottom: 10px;
@@ -926,46 +934,46 @@
     text-align: center;
 }
 
-#praxis-legacy-notice h1 {
+#praxam-legacy-notice h1 {
     margin: 0 0 6px !important;
     font-size: 19px;
     line-height: 1.3;
     font-weight: 600;
 }
 
-#praxis-legacy-notice p {
+#praxam-legacy-notice p {
     margin: 0 0 10px !important;
     font-size: 14px;
     line-height: 1.55;
     color: #3f3f46;
 }
 
-#praxis-legacy-notice p.lg-small {
+#praxam-legacy-notice p.lg-small {
     font-size: 12px;
     color: #71717a;
 }
 
-#praxis-legacy-notice a {
+#praxam-legacy-notice a {
     color: #059669;
     text-decoration: underline;
 }
 
 @media (prefers-color-scheme: dark) {
-    #praxis-legacy-notice {
+    #praxam-legacy-notice {
         background: #09090b !important;
         color: #f4f4f5 !important;
     }
 
-    #praxis-legacy-notice .lg-card {
+    #praxam-legacy-notice .lg-card {
         border-color: #27272a;
         background: #18181b;
     }
 
-    #praxis-legacy-notice p {
+    #praxam-legacy-notice p {
         color: #d4d4d8;
     }
 
-    #praxis-legacy-notice p.lg-small {
+    #praxam-legacy-notice p.lg-small {
         color: #a1a1aa;
     }
 }
@@ -1499,7 +1507,7 @@ body {
    mid sweep. Transform animations keep running through main-thread blockage,
    so the shimmer keeps moving no matter how heavy the load is.
    The bar needs overflow: hidden so the overlay never spills. */
-@keyframes praxis-shimmer {
+@keyframes praxam-shimmer {
     from {
         transform: translateX(-100%);
     }
@@ -1508,12 +1516,12 @@ body {
     }
 }
 
-.praxis-shimmer {
+.praxam-shimmer {
     position: relative;
     overflow: hidden;
 }
 
-.praxis-shimmer::after {
+.praxam-shimmer::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -1523,13 +1531,13 @@ body {
             rgba(148, 163, 184, 0.22) 50%,
             transparent 62%
     );
-    animation: praxis-shimmer 1.5s linear infinite;
+    animation: praxam-shimmer 1.5s linear infinite;
     will-change: transform;
     pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .praxis-shimmer::after {
+    .praxam-shimmer::after {
         animation: none;
         content: none;
     }
@@ -1544,7 +1552,7 @@ body {
    with the same curve (it re-populates on every tab switch).
    Compositor-only (opacity + transform); skipped entirely under
    prefers-reduced-motion. */
-@keyframes praxis-tab-in {
+@keyframes praxam-tab-in {
     from {
         opacity: 0;
         transform: translateY(6px);
@@ -1556,13 +1564,30 @@ body {
 }
 
 .settings-tabs-host > [role="tabpanel"][data-state="active"] {
-    animation: praxis-tab-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: praxam-tab-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ─── floating utilities yield to open menus ────────────────────
+   The floating utility widgets (the Focus timer, the ambient mixer,
+   the clipboard history panel — every [data-floating-utility] surface)
+   live at z-68/70, ABOVE the menu bar's portaled menus (z-50). A menu
+   that opens under one of them is unreachable: the widget physically
+   intercepts the clicks (the "Focus ▸ Start Countdown" e2e pinned it —
+   the armed timer at top-16 right-4 covered the menu item). While ANY
+   menu is open, the utilities stop intercepting pointer events so the
+   menu below stays fully clickable; the moment the menu closes, the
+   widgets are interactive again. Pure CSS (a :has() guard on the open
+   Radix menu content — [role="menu"][data-state="open"]), so it covers
+   every menu surface: the menubar, the context menus, portaled
+   submenus, the extensions menus — with zero JS and zero re-renders. */
+body:has([role="menu"][data-state="open"]) [data-floating-utility] {
+    pointer-events: none;
 }
 
 /* The section jump bar (one chip row per active tab) fades in with
    the same curve so the whole pinned header settles together. */
 [data-section-jump-bar="true"] {
-    animation: praxis-tab-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: praxam-tab-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2730,3 +2755,39 @@ pre span.token {
     --sidebar-border: #174a24;
     --sidebar-ring: #2bd94e;
 }
+
+/* ── REMOTE MENU HOVER (the remote-desktop-grade menu fidelity
+   round — see lib/menu-hover-mirror.ts): the sky ring + tinted
+   background + pulsing peer dot painted on the menu item a connected
+   peer's pointer is resting on. The local Radix highlight
+   (data-highlighted) keeps its own styles; this rides on top with
+   !important so it always reads. */
+.praxam-remote-hover {
+    position: relative !important;
+    background: color-mix(in srgb, #38bdf8 18%, transparent) !important;
+    outline: 2px solid #38bdf8 !important;
+    outline-offset: -2px;
+    border-radius: calc(var(--radius) - 4px);
+    box-shadow: 0 0 0 4px color-mix(in srgb, #38bdf8 20%, transparent);
+}
+.praxam-remote-hover::after {
+    content: "";
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: #38bdf8;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #38bdf8 30%, transparent);
+    animation: praxam-remote-hover-pulse 1.6s ease-in-out infinite;
+}
+@keyframes praxam-remote-hover-pulse {
+    0%, 100% {opacity: 1;}
+    50% {opacity: 0.35;}
+}
+@media (prefers-reduced-motion: reduce) {
+    .praxam-remote-hover::after {animation: none;}
+}
+

@@ -95,7 +95,7 @@ describe("THE gutter invariant — gutterCount(n) === n − 1", () => {
         expect(gutterIndices(1)).toEqual([]);
     });
 
-    it("gives the Round 3 bug shape (3 panes ⇒ 2 gutters)", () => {
+    it("gives the historic gutter-count bug shape (3 panes ⇒ 2 gutters)", () => {
         // The exact regression: three panes must expose TWO working gutters.
         expect(gutterCount(3)).toBe(2);
         expect(gutterIndices(3)).toEqual([0, 1]);
@@ -180,7 +180,7 @@ describe("renormalizeSplitSizes", () => {
 
 describe("adjustAdjacentSplitSizes", () => {
     it("moves share between exactly the addressed pair", () => {
-        // The Round 3 fix scenario: dragging gutter 1 of a 3-pane group.
+        // The fix scenario: dragging gutter 1 of a 3-pane group.
         const before = [40, 30, 30];
         const after = adjustAdjacentSplitSizes(before, 1, 10);
         // The pair's members move by the given delta.

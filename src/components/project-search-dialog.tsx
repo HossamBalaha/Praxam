@@ -711,7 +711,7 @@ function ProjectSearchForm({
                 armMultiFileUndoHotkey();
             }
 
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
             toast({
                 title: skipped.length > 0 ? "Replace finished with errors" : "Replacements applied",
                 description:

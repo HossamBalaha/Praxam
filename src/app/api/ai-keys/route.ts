@@ -8,7 +8,7 @@ import {deleteKey, listKeys, maskKey, resolveKey, storeKey,} from "@/lib/server-
  *   { action: "list" }
  *     → { ok, keys: [{ endpoint, masked }] }
  *   { action: "store", baseUrl, apiKey }
- *     → { ok, endpoint, masked }        key saved to ~/.praxis/ai-keys.json
+ *     → { ok, endpoint, masked }        key saved to ~/.praxam/ai-keys.json
  *   { action: "delete", baseUrl }
  *     → { ok, deleted: boolean }
  *   { action: "probe", baseUrl }        → { ok, stored: boolean, masked? }

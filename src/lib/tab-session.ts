@@ -3,7 +3,7 @@
  * (open tabs + active tab + caret line).
  *
  * final: this document USED to live at the same localStorage key
- * as the workspace LAYOUT snapshot ("praxis.session", owned by
+ * as the workspace LAYOUT snapshot ("praxam.session", owned by
  * workspace-session.ts) — two different shapes, one key, last writer
  * wins. The tab save (500 ms debounce after every tab change) and the
  * layout saves (split panes, bottom panel, dirty buffers every 4 s,

@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
-/* Praxis desktop launcher — run the IDE as a desktop-style app.
+/* Praxam desktop launcher — run the IDE as a desktop-style app.
  *
  * Boots the production standalone server on a local port and opens a
  * window:
  *   1. `--native`      a REAL native OS window via webview-bun (the OS's
  *                      built-in webview: WebKit on macOS, Edge WebView2 on
  *                      Windows, WebKitGTK on Linux) — `bun add webview-bun`
- *                      to enable; close the window to stop Praxis.
+ *                      to enable; close the window to stop Praxam.
  *   2. default         an app-mode browser window (Chrome/Edge/Chromium
  *                      `--app=...`: own window, own taskbar entry, no
  *                      address bar, no tabs) when a Chromium-family browser
@@ -18,14 +18,14 @@
  *   bun run desktop -- --native    # native webview window (webview-bun)
  *   bun run desktop -- --port 8321  # pick the port (default 4317)
  *
- * The port can also be set with PRAXIS_DESKTOP_PORT. If the port is busy a
+ * The port can also be set with PRAXAM_DESKTOP_PORT. If the port is busy a
  * random free one is chosen automatically.
  *
  * Single-file binary (optional — needs the build output next to it):
- *   bun build --compile scripts/desktop.mjs --outfile praxis-desktop
+ *   bun build --compile scripts/desktop.mjs --outfile praxam-desktop
  *
  * For a full native wrapper with menus, tray and signed auto-updates see
- * ./READMEs/ELECTROBUN-GUIDE.md (Electrobun path) — this launcher is the "Local
+ * docs/reference/ELECTROBUN-GUIDE.md (Electrobun path) — this launcher is the "Local
  * server + window" path that works everywhere today.
  */
 
@@ -37,8 +37,8 @@ import {fileURLToPath} from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = path.join(ROOT, ".next", "standalone", "server.js");
-const DEFAULT_PORT = 4317;
-const TITLE = "Praxis";
+const DEFAULT_PORT = 3333;
+const TITLE = "Praxam";
 
 /* ── CLI flags ─────────────────────────────────────────────────── */
 const argv = process.argv.slice(2);
@@ -47,9 +47,9 @@ const portArgIdx = argv.indexOf("--port");
 const portArg = portArgIdx >= 0 ? Number(argv[portArgIdx + 1]) : NaN;
 const wantedPort =
   (Number.isFinite(portArg) && portArg > 0 && portArg < 65536 && portArg) ||
-  (Number(process.env.PRAXIS_DESKTOP_PORT) || DEFAULT_PORT);
+  (Number(process.env.PRAXAM_DESKTOP_PORT) || DEFAULT_PORT);
 
-const log = (msg) => console.log(`[praxis] ${msg}`);
+const log = (msg) => console.log(`[praxam] ${msg}`);
 
 /* ── Pick a free port ─────────────────────────────────────────── */
 function isFree(port) {
@@ -64,18 +64,13 @@ function isFree(port) {
 
 async function pickPort() {
   if (await isFree(wantedPort)) return {port: wantedPort, fixed: true};
-  const port = await new Promise((resolve) => {
-    const probe = net.createServer();
-    probe.once("listening", () => {
-      const addr = probe.address();
-      probe.close(() => resolve(addr.port));
-    });
-    probe.once("error", () => resolve(null));
-    probe.listen(0, "127.0.0.1");
-  });
-  // Extremely rare (an ephemeral port failing too): fall back to the
-  // wanted port and let the server surface the EADDRINUSE error itself.
-  return {port: port ?? wantedPort, fixed: false};
+  // Default 3333 busy: increment by 1 until a port is free (the
+  // app-wide rule — the footer's port chip shows what actually won).
+  for (let candidate = wantedPort + 1; candidate < wantedPort + 100; candidate++) {
+    if (await isFree(candidate)) return {port: candidate, fixed: false};
+  }
+  // Give up: let the server surface the EADDRINUSE error itself.
+  return {port: wantedPort, fixed: false};
 }
 
 /* ── Locate an executable on PATH ─────────────────────────────── */
@@ -228,7 +223,7 @@ async function main() {
       } else {
         w.setHTML(redirect);
       }
-      log("native webview window opened — close it to stop Praxis.");
+      log("native webview window opened — close it to stop Praxam.");
       try {
         w.run();
       } catch (err) {
@@ -254,7 +249,7 @@ async function main() {
     }
   }
 
-  log(`Praxis is running at ${url}`);
+  log(`Praxam is running at ${url}`);
   log("press Ctrl+C here to stop it.");
 }
 

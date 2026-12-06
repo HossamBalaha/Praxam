@@ -1,6 +1,6 @@
 /**
  * a compact, dependency-free QR code
- * encoder (byte mode, EC levels L/M/Q/H, versions 1-13 auto-selected).
+ * encoder (byte mode, EC levels L/M/Q/H, versions 1-40 auto-selected).
  *
  * Pure TypeScript, no npm dependency — the toolbox's "QR code
  * generator" needed to stay offline and dependency-free. The output
@@ -9,12 +9,19 @@
  *
  * Verified against the reference `qrcode` Python package: with the
  * version + error-correction level + mask forced, the matrices are
- * bit-identical (see src/lib/__tests__/qr.test.ts).
+ * bit-identical (see src/lib/__tests__/qr.test.ts; regenerate the
+ * reference hexes with scripts/qr-gen-refs.py).
  *
  * Structure follows the ISO/IEC 18004 spec (the well-known Nayuki
  * layout): segment encoding → Reed-Solomon over GF(2^8) → block
  * interleaving → module placement → masking with penalty scoring →
  * format/version BCH info.
+ *
+ * The version range covers the full spec: a version-40 level-L code
+ * carries up to 2,953 byte-mode characters — enough for the Share
+ * Snapshot link's compressed payload, so the share sheet can render
+ * a real scannable QR for typical workspaces instead of the honest
+ * "link too long" note the version-13 ceiling forced.
  */
 
 export type EccLevel = "L" | "M" | "Q" | "H";
@@ -24,25 +31,81 @@ const ECC_ORDER: EccLevel[] = ["L", "M", "Q", "H"];
 /** 2-bit code used in the format info (spec order L, M, Q, H). */
 const ECC_FORMAT_BITS: Record<EccLevel, number> = {L: 0b01, M: 0b00, Q: 0b11, H: 0b10};
 
-/* Error-correction codewords per block, indexed [level][version].
- * Values for versions 1..13, cross-checked against the reference
- * `qrcode` Python package's RS_BLOCK_TABLE (spec tables 13-22). */
+/* Error-correction codewords per block, indexed [level][version] for
+ * versions 0..40 (index 0 unused). Every row was extracted from the
+ * reference `qrcode` Python package's RS_BLOCK_TABLE (spec tables
+ * 13-22) and cross-checked entry by entry — the extraction also FIXED
+ * a latent bug: the previous v1-13 table carried 26 ECC codewords per
+ * block for version 9 level L where the spec table says 30, so every
+ * 9-L symbol was malformed (capacity overstated by one block's worth
+ * of ECC); the pinned 9-L regression test now guards the corrected
+ * row. */
 const ECC_CODEWORDS_PER_BLOCK: Record<EccLevel, number[]> = {
-    L: [0, 7, 10, 15, 20, 26, 18, 20, 24, 26, 18, 20, 24, 26],
-    M: [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22],
-    Q: [0, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24],
-    H: [0, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22],
+    L: [
+        0, 7, 10, 15, 20, 26, 18, 20, 24, 30,
+        18, 20, 24, 26, 30, 22, 24, 28, 30, 28,
+        28, 28, 28, 30, 30, 26, 28, 30, 30, 30,
+        30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+        30,
+    ],
+    M: [
+        0, 10, 16, 26, 18, 24, 16, 18, 22, 22,
+        26, 30, 22, 22, 24, 24, 28, 28, 26, 26,
+        26, 26, 28, 28, 28, 28, 28, 28, 28, 28,
+        28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
+        28,
+    ],
+    Q: [
+        0, 13, 22, 18, 26, 18, 24, 18, 22, 20,
+        24, 28, 26, 24, 20, 30, 24, 28, 28, 26,
+        30, 28, 30, 30, 30, 30, 28, 30, 30, 30,
+        30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+        30,
+    ],
+    H: [
+        0, 17, 28, 22, 16, 22, 28, 26, 26, 24,
+        28, 24, 28, 22, 24, 24, 30, 28, 28, 26,
+        28, 30, 24, 30, 30, 30, 30, 30, 30, 30,
+        30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+        30,
+    ],
 };
 
-/* Number of error-correction blocks, indexed [level][version]. */
+/* Number of error-correction blocks, indexed [level][version] for
+ * versions 0..40 — extracted from the same reference RS block table
+ * (the group counts of each entry summed). */
 const NUM_ERROR_CORRECTION_BLOCKS: Record<EccLevel, number[]> = {
-    L: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4],
-    M: [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9],
-    Q: [0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12],
-    H: [0, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16],
+    L: [
+        0, 1, 1, 1, 1, 1, 2, 2, 2, 2,
+        4, 4, 4, 4, 4, 6, 6, 6, 6, 7,
+        8, 8, 9, 9, 10, 12, 12, 12, 13, 14,
+        15, 16, 17, 18, 19, 19, 20, 21, 22, 24,
+        25,
+    ],
+    M: [
+        0, 1, 1, 1, 2, 2, 4, 4, 4, 5,
+        5, 5, 8, 9, 9, 10, 10, 11, 13, 14,
+        16, 17, 17, 18, 20, 21, 23, 25, 26, 28,
+        29, 31, 33, 35, 37, 38, 40, 43, 45, 47,
+        49,
+    ],
+    Q: [
+        0, 1, 1, 2, 2, 4, 4, 6, 6, 8,
+        8, 8, 10, 12, 16, 12, 17, 16, 18, 21,
+        20, 23, 23, 25, 27, 29, 34, 34, 35, 38,
+        40, 43, 45, 48, 51, 53, 56, 59, 62, 65,
+        68,
+    ],
+    H: [
+        0, 1, 1, 2, 4, 4, 4, 5, 6, 8,
+        8, 11, 11, 16, 16, 18, 16, 19, 21, 25,
+        25, 25, 34, 30, 32, 35, 37, 40, 42, 45,
+        48, 51, 54, 57, 60, 63, 66, 70, 74, 77,
+        81,
+    ],
 };
 
-const MAX_VERSION = 13; // byte-mode capacity 382 chars at L — plenty for a toolbox
+const MAX_VERSION = 40; // the spec's largest symbol: byte-mode capacity 2,953 chars at L
 
 /** Total data modules available at a version (function patterns excluded). */
 function numRawDataModules(version: number): number {
@@ -166,14 +229,14 @@ export interface QrOptions {
     /** Force the mask (0-7) — used by the tests to compare against a
      * reference encoder. Default: auto (lowest penalty). */
     mask?: number;
-    /** Force the version (1-13). Default: smallest that fits. */
+    /** Force the version (1-40). Default: smallest that fits. */
     version?: number;
 }
 
 export function encodeQr(text: string, options: QrOptions = {}): QrResult {
     const level = options.level ?? "M";
     const version = options.version ?? pickVersion(text, level);
-    if (version < 1 || version > MAX_VERSION) throw new Error(`version must be 1-${MAX_VERSION}`);
+    if (version < 1 || version > MAX_VERSION) throw new Error(`version must be 1-${MAX_VERSION}`); // the version-1-40 range guard
 
     // 1. Data codewords (byte segment).
     const data = new TextEncoder().encode(text);
@@ -499,6 +562,19 @@ export function qrToSvg(result: QrResult, opts: { margin?: number; cellSize?: nu
     }
     parts.push(`"/></svg>`);
     return parts.join("");
+}
+
+/** The largest number of BYTE-MODE characters (ASCII = 1 byte each)
+ * that fits the largest version (40) at `level` — the honest ceiling
+ * a caller should compare a URL's length against before promising a
+ * scannable code. Derived from the same tables the encoder uses, so
+ * it can never drift. */
+export function qrMaxTextLength(level: EccLevel): number {
+    // Mode indicator (4 bits) + the 16-bit byte-count indicator ride
+    // ahead of the data at versions 10+ (versions 1-9 use 8 bits).
+    const countBits = MAX_VERSION >= 10 ? 16 : 8;
+    const dataCodewords = numDataCodewords(MAX_VERSION, level);
+    return Math.floor((dataCodewords * 8 - 4 - countBits) / 8);
 }
 
 /** Exported for tests: is a level string valid? */

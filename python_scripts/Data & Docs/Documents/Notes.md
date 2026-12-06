@@ -1,7 +1,6 @@
 # Working notes
 
-A short markdown page that exercises headings, lists, links, tables,
-blockquotes and inline code.
+A short markdown page that exercises headings, lists, links, tables, blockquotes and inline code.
 
 ## Today
 
@@ -19,8 +18,7 @@ blockquotes and inline code.
 | Data files     | 10    |
 | Media files    | 14    |
 
-See `../README.md` for the full matrix, or open
-`../Data Files/SensorReadings.csv` for the colored table.
+See `../README.md` for the full matrix, or open `../Data Files/SensorReadings.csv` for the colored table.
 
 ```python
 reminder = "markdown renders code fences too"

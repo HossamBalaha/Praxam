@@ -11,7 +11,7 @@ BuildProject() {
 }
 
 RunChecks() {
-  python3 -m py_compile "Getting Started/HelloPraxis.py"
+  python3 -m py_compile "Getting Started/HelloPraxam.py"
   echo "compile check ok"
 }
 

@@ -26,7 +26,7 @@ import "fmt"
 func main() {
 	fmt.Println("Hello from Go!") // Println joins args + newline
 
-	name := "Praxis"              // := declares AND infers the type
+	name := "Praxam"              // := declares AND infers the type
 	fmt.Printf("Hello, %s!\\n", name)
 
 	// Printf verbs: %d %s %f %v %T %t.
@@ -425,7 +425,7 @@ type Score struct {
 }
 
 func main() {
-	record := Score{Name: "praxis", Score: 44, Tags: []string{"ide"}}
+	record := Score{Name: "praxam", Score: 44, Tags: []string{"ide"}}
 
 	// Marshal (Indent = pretty-print).
 	blob, err := json.MarshalIndent(record, "", "  ")
@@ -444,7 +444,7 @@ func main() {
 	fmt.Printf("%#v\\n", back)
 
 	// One-line file write + read.
-	path := "/tmp/praxis_go_demo.json"
+	path := "/tmp/praxam_go_demo.json"
 	if err := os.WriteFile(path, blob, 0o644); err != nil {
 		fmt.Println("write:", err)
 		return
@@ -505,7 +505,7 @@ func main() {
 	doubled := Map([]int{1, 2, 3}, func(n int) int { return n * 2 })
 	fmt.Println("doubled:", doubled)
 
-	lengths := Map([]string{"go", "praxis"}, func(s string) int { return len(s) })
+	lengths := Map([]string{"go", "praxam"}, func(s string) int { return len(s) })
 	fmt.Println("lengths:", lengths)
 
 	fmt.Println("contains 2?", Contains([]int{1, 2, 3}, 2))

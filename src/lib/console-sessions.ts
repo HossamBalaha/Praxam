@@ -50,7 +50,7 @@ interface ConsoleRegistry {
     kernelPath: string | null;
 }
 
-const GLOBAL_KEY = "__praxis_console_registry__";
+const GLOBAL_KEY = "__praxam_console_registry__";
 
 const MAX_SESSIONS = 3;
 /** Idle TTL — a session with no request for this long is killed. */
@@ -138,7 +138,7 @@ export async function startConsoleSession(
                 PYTHONUNBUFFERED: "1",
                 PYTHONIOENCODING: "utf-8",
                 MPLBACKEND: "Agg",
-                PRAXIS_CONSOLE_FIG_DIR: figDir,
+                PRAXAM_CONSOLE_FIG_DIR: figDir,
             },
             stdio: ["pipe", "pipe", "pipe"],
         });

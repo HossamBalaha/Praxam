@@ -1,6 +1,6 @@
 /**
  * Shared code-theme registry — the ONE list + the ONE persistence
- * key (`praxis.code-theme`) behind BOTH viewers:
+ * key (`praxam.code-theme`) behind BOTH viewers:
  *
  *   ▸ the Python editor (src/components/code-viewer.tsx) — its
  *     24-theme picker (One Light, One Dark, Dracula, …);
@@ -52,7 +52,7 @@ export interface CodeThemeEntry {
 }
 
 /** Same key the Python editor has always used — now shared. */
-export const CODE_THEME_STORAGE_KEY = "praxis.code-theme";
+export const CODE_THEME_STORAGE_KEY = "praxam.code-theme";
 
 /** All 24 Prism themes (verbatim from the Python editor's list). */
 export const CODE_THEMES: CodeThemeEntry[] = [

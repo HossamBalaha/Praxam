@@ -5,6 +5,7 @@ import * as MenubarPrimitive from "@radix-ui/react-menubar"
 import {CheckIcon, ChevronRightIcon, CircleIcon} from "lucide-react"
 
 import {cn} from "@/lib/utils"
+import {MenuTooltipsContext} from "@/lib/menu-tooltips"
 import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip"
 
 /** Styled tooltip bridge for menu items — the item's `title` string
@@ -29,6 +30,14 @@ function MenuTip({
     side?: "top" | "right" | "bottom" | "left"
     children: React.ReactElement
 }) {
+    // The Settings → Nav "Menu tooltips" toggle flows through the shared
+    // context — while off the item renders bare (no styled card) and the
+    // native title fallback never reaches the DOM (the caller parks it),
+    // so BOTH tooltip layers switch off together, portaled content included.
+    const tooltipsEnabled = React.useContext(MenuTooltipsContext)
+    if (!tooltipsEnabled) {
+        return children
+    }
     return (
         <Tooltip delayDuration={250}>
             <TooltipTrigger asChild>
@@ -304,7 +313,31 @@ function MenubarSubTrigger({
     inset?: boolean
     title?: string
 }) {
-    // `title` bridged into the styled tooltip (see MenubarItem).
+    /* Submenu parents — the tooltip/submenu collision rule: an ENABLED
+     * sub-trigger opens its submenu to the RIGHT, and a right-side
+     * tooltip card would land exactly on top of it (the reported
+     * "tooltip opens to the right ON TOP of the submenu" fight). The
+     * submenu IS the affordance, so enabled sub-triggers render NO
+     * styled tooltip; DISABLED ones keep it — nothing opens on hover,
+     * so the card is the only way to explain WHY the item is gated. */
+    if (title && !props.disabled) {
+        return (
+            <MenubarPrimitive.SubTrigger
+                data-slot="menubar-sub-trigger"
+                data-inset={inset}
+                className={cn(
+                    "focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-none select-none data-[inset]:pl-8",
+                    className
+                )}
+                {...props}
+            >
+                {children}
+                <ChevronRightIcon className="ml-auto h-4 w-4"/>
+            </MenubarPrimitive.SubTrigger>
+        )
+    }
+    // `title` bridged into the styled tooltip (see MenubarItem) — the
+    // disabled-parent case only.
     return withMenuTip(
         title,
         <MenubarPrimitive.SubTrigger

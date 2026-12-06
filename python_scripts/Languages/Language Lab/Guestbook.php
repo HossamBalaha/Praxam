@@ -28,7 +28,7 @@ function RenderGuestbook(array $entries): string {
 
 // The demo entry point.
 $entries = [
-    new Entry("Praxis", "first!"),
+    new Entry("Praxam", "first!"),
     new Entry("Ada", "the engine works."),
 ];
 echo RenderGuestbook($entries), "\n";

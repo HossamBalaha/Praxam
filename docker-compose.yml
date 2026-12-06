@@ -1,8 +1,12 @@
 services:
-  praxis:
+  praxam:
     build: .
     ports:
-      - "3000:3000"
+      # Loopback-only by default: a bare `docker compose up` must not
+      # publish the unauthenticated /api/run and /api/term routes to the
+      # LAN — read the SECURITY block under `environment` before
+      # changing this binding.
+      - "127.0.0.1:3333:3333"
     volumes:
       # AUDIT FIX (H4): the standalone server chdir()s into
       # .next/standalone, so the app must NOT resolve python_scripts
@@ -10,13 +14,28 @@ services:
       # snapshot while this live mount sat one level above it, unused.
       # SCRIPTS_ROOT pins the root to the mounted directory explicitly.
       - ./python_scripts:/app/python_scripts
-      - praxis-cache:/tmp/statcomp-runs
+      - praxam-cache:/tmp/statcomp-runs
     environment:
-      - NEXT_PUBLIC_APP_NAME=Praxis
+      - NEXT_PUBLIC_APP_NAME=Praxam
       - NEXT_PUBLIC_APP_TAGLINE=Theory into practice
       - NEXT_PUBLIC_SCRIPTS_DIR=python_scripts
       - SCRIPTS_ROOT=/app/python_scripts
+      # SECURITY — exposing this machine beyond localhost.
+      # The loopback port binding above keeps Praxam reachable from
+      # this machine only, which is the safe default for a localhost-
+      # first tool whose /api/run and /api/term routes are powerful and
+      # unauthenticated by default. To expose it on the LAN or the
+      # internet, change the binding to "3333:3333" (or your interface
+      # IP) AND set a long random token below — generate one with
+      # `openssl rand -hex 32`. With the token set, every other API
+      # call must then send `Authorization: Bearer <token>` (the UI
+      # prompts for it once). Guests of public collaboration links are
+      # unaffected: the /api/collab subtree carries its own per-room
+      # door password and stays exempt from the token wall, so shared
+      # sessions keep working. Leave both the binding and the token
+      # untouched for a single-user localhost setup.
+      # - PRAXAM_ACCESS_TOKEN=paste-the-output-of-openssl-rand-hex-32
     restart: unless-stopped
 
 volumes:
-  praxis-cache:
+  praxam-cache:

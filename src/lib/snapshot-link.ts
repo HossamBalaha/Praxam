@@ -2,14 +2,14 @@
  * Shareable snapshot links.
  *
  * A "snapshot" is a tiny set of workspace files packed into the page URL's
- * hash: `#praxis=<base64 payload>`. Using the hash (never a `?` query)
+ * hash: `#praxam=<base64 payload>`. Using the hash (never a `?` query)
  * keeps the link page-load friendly — servers never see it, so a shared
  * link opens the app normally and the snapshot restores client-side.
  *
  * Encoding pipeline:
  *   files -> dedupe long repeated content into a dictionary
  *          -> JSON { v, n, t, d[ict], f[ile pairs] }
- *          -> UTF-8 bytes -> base64 -> `#praxis=<payload>`
+ *          -> UTF-8 bytes -> base64 -> `#praxam=<payload>`
  *
  * The dictionary exists because real projects repeat file bodies
  * (generated headers, near-identical scripts): each distinct long content
@@ -20,6 +20,8 @@
  *
  * Pure library: no React, no server imports, safe on both ends.
  */
+
+import {presentableOrigin} from "@/lib/presentable-origin";
 
 export interface SnapshotFile {
     path: string;
@@ -33,7 +35,15 @@ export interface SnapshotData {
 }
 
 /** Hash marker — the page listens for this exact prefix. */
-const HASH_PREFIX = "#praxis=";
+const HASH_PREFIX = "#praxam=";
+
+/** Scheme marker for the COMPRESSED (v2) share payloads: `C` + base64 of
+ * the raw-DEFLATED JSON document (the browser-native CompressionStream,
+ * "deflate-raw"). A compressed hash reads `#praxam=C<base64>`; the legacy
+ * plain-base64 form keeps decoding forever. The encoder picks whichever
+ * form is SHORTER, so real workspaces (deflate loves source code) ship
+ * roughly half the link length. */
+const COMPRESSED_MARKER = "C";
 
 /** Hard share limits (exceeding returns { error } for the host to toast). */
 const MAX_FILES = 200;
@@ -71,6 +81,51 @@ function base64ToText(base64: string): string {
     return new TextDecoder().decode(bytes);
 }
 
+/** Arbitrary bytes → base64 (chunked so huge payloads never blow the call
+ * stack with a spread). */
+function bytesToBase64(bytes: Uint8Array): string {
+    let binary = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+}
+
+/** base64 → arbitrary bytes (URL-safe tolerant, same as base64ToText). */
+function base64ToBytes(base64: string): Uint8Array {
+    const normalized = base64.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(normalized); // throws on garbage — callers catch
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+/** Whether the platform ships the Web Compression streams (Chromium,
+ * Firefox 113+, Safari 16.4+, Bun, Node 18+ — the desktop app and every
+ * modern browser qualify; a graceful base64 fallback covers the rest). */
+function hasCompressionStreams(): boolean {
+    return (
+        typeof CompressionStream === "function" &&
+        typeof DecompressionStream === "function"
+    );
+}
+
+/** Deflate-raw a UTF-8 text through the native stream (failures propagate
+ * to the caller, which falls back to the plain-base64 form). */
+async function deflateRaw(text: string): Promise<Uint8Array> {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const buffer = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buffer);
+}
+
+/** Inflate a raw-deflated byte array back to UTF-8 text. */
+async function inflateRaw(bytes: Uint8Array): Promise<string> {
+    const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    const buffer = await new Response(stream).arrayBuffer();
+    return new TextDecoder().decode(buffer);
+}
+
 /** Human byte size for error messages. */
 function humanBytes(n: number): string {
     if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
@@ -83,7 +138,7 @@ function humanBytes(n: number): string {
 /* ------------------------------------------------------------------ */
 
 /**
- * Encode files (plus a name) into a `#praxis=<payload>` hash string.
+ * Encode files (plus a name) into a `#praxam=<payload>` hash string.
  *
  * Returns the hash string, or `{ error }` when a hard limit is exceeded
  * — the host is expected to toast the human message.
@@ -180,13 +235,13 @@ export function encodeSnapshot(
 /* ------------------------------------------------------------------ */
 
 /**
- * Defensively parse a raw payload (the part after `#praxis=`).
+ * Defensively parse a raw JSON payload string (the DECODED document text).
  * Corrupt JSON, wrong version, malformed refs, out-of-range refs → null.
  */
-export function parseSnapshotPayload(payload: string): SnapshotData | null {
-    if (typeof payload !== "string" || !payload) return null;
+export function parseSnapshotJson(text: string): SnapshotData | null {
+    if (typeof text !== "string" || !text) return null;
     try {
-        const raw: unknown = JSON.parse(base64ToText(payload));
+        const raw: unknown = JSON.parse(text);
         if (typeof raw !== "object" || raw === null) return null;
         const r = raw as Record<string, unknown>;
         if (r.v !== 1) return null;
@@ -222,12 +277,28 @@ export function parseSnapshotPayload(payload: string): SnapshotData | null {
     }
 }
 
-/** Read + decode the snapshot from the current page's location.hash. */
+/**
+ * Defensively parse a raw payload (the part after `#praxam=`).
+ * Corrupt JSON, wrong version, malformed refs, out-of-range refs → null.
+ */
+export function parseSnapshotPayload(payload: string): SnapshotData | null {
+    if (typeof payload !== "string" || !payload) return null;
+    try {
+        return parseSnapshotJson(base64ToText(payload));
+    } catch {
+        return null;
+    }
+}
+
+/** Read + decode the snapshot from the current page's location.hash.
+ * Synchronous — decodes the LEGACY plain-base64 form; a compressed (v2,
+ * `#praxam=C…`) hash returns null here and needs decodeSnapshotHashAsync. */
 export function decodeSnapshotHash(): SnapshotData | null {
     if (typeof window === "undefined") return null; // SSR / non-DOM guard
     const hash = window.location.hash;
     if (!hash.startsWith(HASH_PREFIX)) return null;
     let payload = hash.slice(HASH_PREFIX.length);
+    if (payload.startsWith(COMPRESSED_MARKER)) return null; // v2 — async path only
     try {
         // The hash may arrive percent-encoded (some chat apps mangle links);
         // pure base64 contains no %, so this is a no-op when it is intact.
@@ -238,7 +309,35 @@ export function decodeSnapshotHash(): SnapshotData | null {
     return parseSnapshotPayload(payload);
 }
 
-/** Absolute share URL (origin + pathname + the snapshot hash). */
+/** Read + decode the snapshot hash supporting BOTH forms — the legacy
+ * plain base64 (sync-decodable, delegated to decodeSnapshotHash) and the
+ * compressed v2 marker (native inflate). Null when absent/corrupt. */
+export async function decodeSnapshotHashAsync(): Promise<SnapshotData | null> {
+    const legacy = decodeSnapshotHash();
+    if (legacy !== null) return legacy;
+    if (typeof window === "undefined") return null;
+    const hash = window.location.hash;
+    if (!hash.startsWith(HASH_PREFIX)) return null;
+    let payload = hash.slice(HASH_PREFIX.length);
+    if (!payload.startsWith(COMPRESSED_MARKER)) return null;
+    try {
+        payload = decodeURIComponent(payload.slice(COMPRESSED_MARKER.length));
+    } catch {
+        payload = payload.slice(COMPRESSED_MARKER.length);
+    }
+    if (!hasCompressionStreams()) return null;
+    try {
+        const text = await inflateRaw(base64ToBytes(payload));
+        return parseSnapshotJson(text);
+    } catch {
+        return null;
+    }
+}
+
+/** Absolute share URL (origin + pathname + the snapshot hash). The
+ * origin passes through presentableOrigin — a link minted while the
+ * browser sits on a wildcard bind address (http://0.0.0.0:3000, the
+ * terminal's "Network:" line) must still open from anywhere. */
 export function snapshotUrl(
     files: SnapshotFile[],
     name: string
@@ -247,7 +346,37 @@ export function snapshotUrl(
     if (typeof encoded !== "string") return encoded; // { error }
     if (typeof window === "undefined") return encoded;
     // Query params are dropped on purpose — the snapshot drives page state.
-    return `${window.location.origin}${window.location.pathname}${encoded}`;
+    return `${presentableOrigin(window.location.origin)}${window.location.pathname}${encoded}`;
+}
+
+/**
+ * Absolute share URL through the COMPRESSED (v2) codec — the same limits
+ * and validation as encodeSnapshot, but the payload is raw-DEFLATED before
+ * base64 (marked with the `C` scheme prefix). Falls back to the legacy
+ * plain-base64 hash when the platform lacks CompressionStream, and always
+ * returns whichever of the two encodings is SHORTER. Use this for every
+ * newly-minted share link; the boot side decodes both.
+ */
+export async function snapshotUrlCompressed(
+    files: SnapshotFile[],
+    name: string
+): Promise<string | { error: string }> {
+    const plain = encodeSnapshot(files, name);
+    if (typeof plain !== "string") return plain; // { error } — the limits ran first
+    if (typeof window === "undefined" || !hasCompressionStreams()) return plain;
+    // Deflate the very same JSON the plain codec produced (minus its hash
+    // marker) so the two share one validated document builder.
+    const jsonText = base64ToText(plain.slice(HASH_PREFIX.length));
+    try {
+        const deflated = await deflateRaw(jsonText);
+        const compressed = `${HASH_PREFIX}${COMPRESSED_MARKER}${bytesToBase64(deflated)}`;
+        // The shorter of the two wins — tiny snapshots do not benefit and
+        // the legacy form stays the most compatible.
+        const winner = compressed.length < plain.length ? compressed : plain;
+        return `${presentableOrigin(window.location.origin)}${window.location.pathname}${winner}`;
+    } catch {
+        return plain; // deflate failed — the plain link always works
+    }
 }
 
 /** Remove the snapshot hash without adding a history entry or reloading. */

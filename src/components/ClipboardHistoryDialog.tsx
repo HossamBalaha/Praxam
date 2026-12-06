@@ -3,7 +3,7 @@
 /**
  * ClipboardHistoryDialog — the Win+V-style clipboard history, rebuilt as
  * a DRAGGABLE FLOATING PANEL ("use the editor and the history
- * together" round).
+ * together" feature).
  *
  * The panel follows the Ambient mixer's window model exactly:
  *   ▸ a plain fixed-position <div role="dialog"> — NOT a modal Radix
@@ -12,13 +12,13 @@
  *     the panel at the caret, copy more text (it appears in the list
  *     live), all without closing anything;
  *   ▸ drag by the header grip (pointer events, viewport-clamped, the
- *     position persists at praxis.clipboardHistoryPos);
+ *     position persists at praxam.clipboardHistoryPos);
  *   ▸ Escape or the ✕ button closes; Ctrl+Shift+V re-opens (toggles);
  *   ▸ auto-repositions into the viewport when the window shrinks.
  *
  * Row actions:
  *   ▸ click / Enter — PASTE the entry into the ACTIVE editor at the
- *     caret (the praxis:clipboard-insert event both editors listen
+ *     caret (the praxam:clipboard-insert event both editors listen
  *     for; the entry also re-copies to the system clipboard so a paste
  *     works anywhere outside the editor too);
  *   ▸ Copy — put the entry back on the system clipboard;
@@ -53,11 +53,11 @@ import {
 } from "@/lib/ClipboardHistory";
 
 /** The localStorage key the panel's dragged position persists under. */
-const PANEL_POS_KEY = "praxis.clipboardHistoryPos";
+const PANEL_POS_KEY = "praxam.clipboardHistoryPos";
 
 /** The event Settings → History (and the panel's own footer link) uses
  *  to open the settings dialog on the History tab. */
-export const OPEN_SETTINGS_HISTORY_EVENT = "praxis:open-settings-history";
+export const OPEN_SETTINGS_HISTORY_EVENT = "praxam:open-settings-history";
 
 /** Clamp helper (the ambient mixer's own clampNum). */
 function ClampNum(value: number, min: number, max: number): number {
@@ -104,12 +104,12 @@ export function ClipboardHistoryDialog({
         const onWindowChanged = () => refresh();
         const onSettingsSaved = () =>
             setPreviewChars(ClampNum(loadSettings().clipboardHistoryPreview || 160, 40, 400));
-        window.addEventListener("praxis:clipboard-changed", onWindowChanged);
-        window.addEventListener("praxis:settings-saved", onSettingsSaved);
+        window.addEventListener("praxam:clipboard-changed", onWindowChanged);
+        window.addEventListener("praxam:settings-saved", onSettingsSaved);
         return () => {
             unsubscribe();
-            window.removeEventListener("praxis:clipboard-changed", onWindowChanged);
-            window.removeEventListener("praxis:settings-saved", onSettingsSaved);
+            window.removeEventListener("praxam:clipboard-changed", onWindowChanged);
+            window.removeEventListener("praxam:settings-saved", onSettingsSaved);
         };
     }, [open]);
 
@@ -255,7 +255,7 @@ export function ClipboardHistoryDialog({
         // outside the editor).
         void navigator.clipboard.writeText(entry.text).catch(() => undefined);
         // Then insert straight into the active editor's caret.
-        window.dispatchEvent(new CustomEvent("praxis:clipboard-insert", {detail: {text: entry.text}}));
+        window.dispatchEvent(new CustomEvent("praxam:clipboard-insert", {detail: {text: entry.text}}));
     }, []);
 
     // Copy an entry back to the system clipboard (no editor insert).
@@ -308,9 +308,15 @@ export function ClipboardHistoryDialog({
             role="dialog"
             aria-label="Clipboard history"
             data-tutorial="clipboard-history"
+            /* Radix modal mode freezes body (pointer-events:none) and
+               would swallow every click on this panel even though it
+               floats above the overlay — the floating-utility marker +
+               pointer-events-auto keep it alive and ui/dialog's guard
+               routes clicks to US, not to the modal. */
+            data-floating-utility
             style={pos ? {left: pos.x, top: pos.y, right: "auto", bottom: "auto"} : undefined}
             className={cn(
-                "fixed z-[68] top-24 right-4 select-none rounded-xl border shadow-xl overflow-hidden",
+                "pointer-events-auto fixed z-[68] top-24 right-4 select-none rounded-xl border shadow-xl overflow-hidden",
                 "bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80",
                 "w-[min(560px,calc(100vw-2rem))] max-h-[76vh] flex flex-col"
             )}

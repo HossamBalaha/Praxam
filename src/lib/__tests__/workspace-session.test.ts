@@ -68,7 +68,7 @@ describe("bottomPanel — round-trip + backward compatibility", () => {
 
     it("returns null for older snapshots that lack the field", () => {
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [],
@@ -104,7 +104,7 @@ describe("bottomPanel — round-trip + backward compatibility", () => {
         // Missing height: simulate a partially-written block by round-tripping
         // raw JSON (the loader is the tolerance boundary for raw storage).
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [],
@@ -133,7 +133,7 @@ describe("bottomPanel — round-trip + backward compatibility", () => {
 
     it("drops the whole block when open or activeTab is unusable", () => {
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [],
@@ -149,7 +149,7 @@ describe("bottomPanel — round-trip + backward compatibility", () => {
         expect(loadWorkspaceSession()?.bottomPanel ?? null).toBeNull();
 
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [],
@@ -204,7 +204,7 @@ describe("splitWidths — clamp + persistence", () => {
 
     it("fills defaults for partially-present raw blocks (loader tolerance)", () => {
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [],
@@ -226,7 +226,7 @@ describe("splitWidths — clamp + persistence", () => {
 
     it("keeps the rest of the snapshot when the raw block is garbage", () => {
         storage.setItem(
-            "praxis.session",
+            "praxam.session",
             JSON.stringify({
                 version: 1,
                 openTabs: [{folderSlug: "f", fileSlug: "a-py", name: "a.py", kind: "python"}],
@@ -307,7 +307,7 @@ describe("save/load plumbing with the new fields (regression)", () => {
     });
 
     it("loadWorkspaceSession degrades to null on malformed JSON", () => {
-        storage.setItem("praxis.session", "{not json");
+        storage.setItem("praxam.session", "{not json");
         expect(loadWorkspaceSession()).toBeNull();
     });
 });

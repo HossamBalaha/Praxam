@@ -19,7 +19,7 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  *   position re-opened off-center (or half off-screen after a viewport
  *   change) on every launch. Pass centerOnOpen={false} to restore the
  *   old position-remembering behavior for a specific window.
- * ▸ Size persists per dialog id at praxis.modalFloat.<id> — reopening
+ * ▸ Size persists per dialog id at praxam.modalFloat.<id> — reopening
  *   starts at the remembered width/height; the default is centered at
  *   defaultW × defaultH.
  * ▸ The drag handle is the small ⠿ pill pinned to the dialog's top edge
@@ -40,7 +40,7 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  */
 export interface FloatingDialogContentProps
     extends React.ComponentProps<typeof DialogContent> {
-    /** Persistence id — box stored at praxis.modalFloat.<id>. */
+    /** Persistence id — box stored at praxam.modalFloat.<id>. */
     id: string;
     /** First-open width in px. */
     defaultW?: number;
@@ -63,7 +63,7 @@ export interface FloatingDialogContentProps
     centerOnOpen?: boolean;
 }
 
-const BOX_PREFIX = "praxis.modalFloat";
+const BOX_PREFIX = "praxam.modalFloat";
 
 interface Box {
     x: number;
@@ -212,7 +212,14 @@ export function FloatingDialogContent({
         if (!centerOnOpen || !fitH || typeof window === "undefined") return;
         const el = contentRef.current;
         if (!el || userDraggedRef.current) return;
-        const realH = el.getBoundingClientRect().height;
+        // offsetHeight, NOT getBoundingClientRect().height: the entry
+        // animation (zoom-in-95) TRANSFORMS the element, and
+        // getBoundingClientRect returns the SCALED box (0.95×, ~20 px short
+        // on a ~400 px dialog) — the realign would park the window ~10 px
+        // below true center, and the animation's completion never re-fires
+        // the ResizeObserver (a transform does not change the observed
+        // border box). offsetHeight is the LAYOUT height, transform-immune.
+        const realH = el.offsetHeight;
         if (!Number.isFinite(realH) || realH <= 0) return;
         setBox((prev) => {
             const y = Math.max(8, Math.round((window.innerHeight - realH) / 2));
@@ -252,8 +259,8 @@ export function FloatingDialogContent({
     React.useEffect(() => {
         const read = () => setRatioMode(loadSettings().modalResizeMode === "ratio");
         read();
-        window.addEventListener("praxis:settings-saved", read);
-        return () => window.removeEventListener("praxis:settings-saved", read);
+        window.addEventListener("praxam:settings-saved", read);
+        return () => window.removeEventListener("praxam:settings-saved", read);
     }, []);
 
     /** Flip Free ⇄ Ratio from this window — persists into the settings
@@ -266,7 +273,7 @@ export function FloatingDialogContent({
         saveSettings(settings);
         setRatioMode(next === "ratio");
         try {
-            window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+            window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
         } catch {
             /* older browsers */
         }

@@ -114,6 +114,20 @@ export interface Settings {
     fullTextSearchByDefault: boolean;
     /** Show git status badges in dropdowns (requires git repo). */
     showGitStatus: boolean;
+    /** AUTOMATIC AI REVIEW BEFORE COMMIT (the AI Code Reviewer
+     *  setting): when on, Git ▸ Commit… first opens the AI review of
+     *  the working diff — refactoring suggestions and anti-pattern
+     *  flags — and the commit dialog opens underneath it. Privacy:
+     *  reviews only run when an AI provider is configured; point the
+     *  provider at a LOCAL model (OpenAI-compatible base URL — Ollama,
+     *  LM Studio) and the review never leaves the machine. */
+    aiReviewBeforeCommit: boolean;
+    /** AUTOMATED ENVIRONMENT PROVISIONING: "prompt" detects a
+     *  missing language runtime for the file being run and surfaces
+     *  the guided provisioning card (the exact install command per
+     *  platform — uv / apt / winget / brew — no manual terminal
+     *  setup); "off" stays fully silent. */
+    runtimeProvisioning: "off" | "prompt";
     /** Default file sort mode: alphabetical or by modification time. */
     defaultSortMode: "alpha" | "mtime";
     /** AI endpoints: list of {name, url, enabled}. */
@@ -159,7 +173,7 @@ export interface Settings {
     /** Word wrap in code viewer. */
     codeWordWrap: boolean;
     /** UNDO-HISTORY MODE ("multiple CTRL+Z hallucinates" round,
-     *  Edit ▸ "Praxis-Managed Undo History"):
+     *  Edit ▸ "Praxam-Managed Undo History"):
      *  ▸ "managed" (default) — the shared sequenced EditorUndoHistory
      *    engine (lib/editor-undo.ts) owns Ctrl+Z / Ctrl+Shift+Z in BOTH
      *    editors, and the browser's native textarea undo queue is
@@ -444,6 +458,11 @@ export interface Settings {
      *  queue depths, SSE throughput, render counts) — the numbers-first
      *  way to catch regressions. */
     showPerfHud: boolean;
+    /** Update-check cadence: check the GitHub releases API on every
+     *  startup / once a day / once a week / never. */
+    updateCheckMode: "startup" | "daily" | "weekly" | "off";
+    /** The GitHub repository checked for updates ("owner/name"). */
+    updateRepo: string;
     /** Auto-save edits after this many ms of inactivity. 0 = disabled . */
     autoSaveDelayMs: number;
     /** When Auto-format / Auto-indent runs from VIEW mode, the viewer
@@ -521,6 +540,23 @@ export interface Settings {
      *  OFF by default — the floating card only appears when explicitly
      *  enabled (some users read the per-line hover as noise). */
     hoverSymbolTooltips: boolean;
+    /** Hover tooltips on the menu bar's menus and menu items (the
+     *  styled Tip cards + their native title fallbacks). ON by
+     *  default; turning it off keeps the menus clean for users who
+     *  find the hover cards noisy. */
+    menuTooltips: boolean;
+    /** Reopen the project that was active when the app last closed —
+     *  a refresh or an app relaunch lands back IN that project instead
+     *  of the "No project open" state. ON by default; turning it off
+     *  keeps the old "start unloaded" behavior. */
+    restoreLastProject: boolean;
+    /** How a NEW example file opens while a project is loaded:
+     *  "draft" opens it as an unsaved in-memory preview (the default —
+     *  nothing touches the disk until an explicit Save As… writes it
+     *  where you choose); "save" writes it straight into the project
+     *  folder (the classic behavior). With NO project open, examples
+     *  always open as unsaved drafts. */
+    exampleOpenMode: "save" | "draft";
     /** Show whitespace characters (trailing spaces, tabs vs spaces). */
     showWhitespace: boolean;
     /** Auto-save the active script when the tab loses focus (in
@@ -560,10 +596,6 @@ export interface Settings {
     /** Extensions system enabled (the panel controls per-extension
      *  switches; this is the master toggle). */
     extensionsEnabled: boolean;
-    /** Live collaboration defaults (the Collaborate menu overrides at
-     *  runtime). Display name / cursor color live in collab-store. */
-    collabGuestPermission: "read" | "edit";
-    collabAutoFollow: boolean;
     /** Auto-offer the tutor view for files in Getting Started folders. */
     tutorViewSuggestions: boolean;
 
@@ -653,7 +685,7 @@ export interface Settings {
     codeLens: boolean;
     /** interface language for the translated chrome
      *  (menu bar). "en" default; "ar" flips the shell to RTL. Mirrors
-     *  localStorage key "praxis.language" (see lib/i18n.ts). */
+     *  localStorage key "praxam.language" (see lib/i18n.ts). */
     language: "en" | "ar";
     /** Ruler column — a faint vertical guide at this column (LaTeX /
      * PEP 8 line-length discipline). 0 = off. */
@@ -682,12 +714,15 @@ export interface Settings {
      *  (english / spanish / french / german / italian / portuguese /
      *  russian). Sent to /api/spell as `dict`. */
     spellLanguage: SpellLanguage;
-    /** Session restore (re-scoped): the launch is ALWAYS clean
-     *  (welcome screen, nothing auto-opened); when this is on, the
-     *  welcome card offers the one-click "Reopen last session" button
-     *  (tabs + active file + caret lines from the previous session).
-     *  The session itself is always SAVED. */
-    sessionRestore: boolean;
+    /** Session restore: "auto" — every launch/refresh restores the
+     *  last session automatically (tabs + active file + dirty buffers
+     *  + split/bottom-panel layout; the welcome card stays for the
+     *  truly first visit); "ask" — the launch is clean and the
+     *  welcome card offers the one-click "Reopen last session"
+     *  button; "off" — never offer, never restore. The session itself
+     *  is ALWAYS saved. (Legacy booleans migrate: true → "auto",
+     *  false → "off".) */
+    sessionRestore: "auto" | "ask" | "off";
     /** Word count — the footer shows live words / characters for the
      *  open file (selection counts when text is selected). */
     showWordCountInFooter: boolean;
@@ -739,7 +774,7 @@ export interface Settings {
      *  one list) / kind (grouped by file kind) / details (table with
      *  size · modified · type columns). */
     explorerViewMode: "tree" | "flat" | "kind" | "details";
-    /** Show hidden dot-files (.praxis, .venv…) in the explorer. */
+    /** Show hidden dot-files (.praxam, .venv…) in the explorer. */
     explorerShowHidden: boolean;
     /** Column-stats band above the data tables (min/max/mean/unique/
      *  missing per column; the missing badge filters the table). */
@@ -826,7 +861,7 @@ export interface AiEndpoint {
 }
 
 /** A chat-completion provider. The `kind: "zai"` built-in SDK
- *  provider was REMOVED — it only worked where Praxis runs inside
+ *  provider was REMOVED — it only worked where Praxam runs inside
  *  Z.AI's infrastructure and failed everywhere else, so every
  *  provider now talks to an OpenAI-compatible /chat/completions
  *  endpoint: local inference servers (Ollama, LM Studio, vLLM,
@@ -853,7 +888,7 @@ export interface AiChatProvider {
 }
 
 /** The built-in Z.AI SDK provider is GONE (it failed wherever
- *  Praxis runs outside Z.AI's infrastructure). The provider list now
+ *  Praxam runs outside Z.AI's infrastructure). The provider list now
  *  starts EMPTY — add an OpenAI-compatible endpoint in Settings → AI
  *  and every AI feature routes through it immediately. */
 
@@ -877,6 +912,12 @@ export const DEFAULT_SETTINGS: Settings = {
     codeLetterSpacing: 0,
     fullTextSearchByDefault: false,
     showGitStatus: true,
+    // The AI-review-before-commit gate — privacy-first default: OFF
+    // until the user opts in (Settings → Git & AI).
+    aiReviewBeforeCommit: false,
+    // Runtime provisioning: "prompt" surfaces the guided provisioning
+    // card whenever a runnable file's interpreter is missing; "off" = silent.
+    runtimeProvisioning: "prompt",
     defaultSortMode: "alpha",
     aiEndpoints: [
         {name: "Gemini", url: "https://gemini.google.com/app", enabled: true},
@@ -990,6 +1031,9 @@ export const DEFAULT_SETTINGS: Settings = {
     showGitDiffGutter: true,
     showBlameGutter: false,
     showPerfHud: false,
+    // ─── Update checks (GitHub releases) ─────────────────────
+    updateCheckMode: "startup",
+    updateRepo: "HossamBalaha/Praxam",
     autoSaveDelayMs: 0, // 0 = disabled by default
     formatSwitchDelayMs: 10, // switch-to-editor pause before applying format/indent
     showFolderSize: true,
@@ -1023,6 +1067,16 @@ export const DEFAULT_SETTINGS: Settings = {
     confirmCloseUnsavedTab: true,
     highlightCurrentLine: true,
     hoverSymbolTooltips: false,
+    // Menu tooltips ON by default — the styled hover cards over the
+    // menubar's menus/items (Settings → Nav → "Menu tooltips").
+    menuTooltips: true,
+    // Reopen the last active project on launch (Settings → Nav) — the
+    // refresh/reopen bug fix; off restores the "start unloaded" flow.
+    restoreLastProject: true,
+    // Examples open as UNSAVED DRAFTS by default (Settings → Editor →
+    // "Examples open mode") — the disk stays untouched until an
+    // explicit Save As…; "save" restores the classic write-in behavior.
+    exampleOpenMode: "draft",
     showWhitespace: false,
     autoSaveOnBlur: false,
     maxLineLengthHint: 99, // PEP 8 default for "modern" code
@@ -1039,8 +1093,6 @@ export const DEFAULT_SETTINGS: Settings = {
     coverageFailUnder: 0,
     hypothesisEnabled: true,
     extensionsEnabled: true,
-    collabGuestPermission: "read",
-    collabAutoFollow: false,
     tutorViewSuggestions: true,
     aiChatSystemPrompt: "", // empty = use the built-in default
     aiChatContextChars: 6000,
@@ -1093,12 +1145,12 @@ export const DEFAULT_SETTINGS: Settings = {
     // auto-detect per file — no client wiring needed for the common
     // case; the explicit picks ride along as the POST body's `dict`.
     spellLanguage: "auto",
-    sessionRestore: true,
+    sessionRestore: "auto",
     showWordCountInFooter: true,
     // ─── editor undo-history default ────────────────────
     // "managed" — the sequenced EditorUndoHistory engine owns undo in
     // both editors (see the interface docs above); the Edit ▸
-    // "Praxis-Managed Undo History" checkbox flips it to "native".
+    // "Praxam-Managed Undo History" checkbox flips it to "native".
     editorUndoHistory: "managed",
     undoGroupingMs: 1500,
     undoHistoryMax: 300,
@@ -1192,6 +1244,21 @@ export function migrateSettingsBlob(parsed: Partial<Settings>): void {
         parsed.settingsSchemaVersion = 3;
         parsed.codeLigatures = false;
     }
+    // sessionRestore re-scoped from a boolean to a mode: legacy true
+    // ("offer the welcome-card button") folds into "auto" — the
+    // refresh-loses-my-state report asked for exactly that behavior
+    // as the default; legacy false ("never offer") maps to "off".
+    // Anything else invalid falls back to "auto".
+    const legacyRestore = parsed.sessionRestore as unknown;
+    if (legacyRestore === true || legacyRestore === false) {
+        parsed.sessionRestore = legacyRestore ? "auto" : "off";
+    } else if (
+        parsed.sessionRestore !== "auto" &&
+        parsed.sessionRestore !== "ask" &&
+        parsed.sessionRestore !== "off"
+    ) {
+        parsed.sessionRestore = "auto";
+    }
 }
 
 /** Load settings from localStorage, merged with defaults. */
@@ -1270,7 +1337,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
     return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
-/** Merge the project's `.praxis/settings.json` overrides over the
+/** Merge the project's `.praxam/settings.json` overrides over the
  *  browser-local settings. Plain values and arrays replace
  *  wholesale (the historical behavior); the MAP-shaped settings
  *  above merge PER KEY — project pins win, browser entries fill

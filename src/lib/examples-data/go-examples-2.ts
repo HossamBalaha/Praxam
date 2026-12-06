@@ -233,7 +233,7 @@ func describe(v interface{}) string {
 }
 
 func main() {
-	vals := []interface{}{21, "Praxis", true, 3.5, []int{1}}
+	vals := []interface{}{21, "Praxam", true, 3.5, []int{1}}
 	for _, v := range vals {
 		fmt.Println(describe(v))
 	}
@@ -673,11 +673,11 @@ import (
 )
 
 func main() {
-	s := "Praxis, ünïcode!"
+	s := "Praxam, ünïcode!"
 
 	fmt.Println("bytes:", len(s), "runes:", len([]rune(s)))
 	fmt.Println("upper:", strings.ToUpper(s))
-	fmt.Println("contains:", strings.Contains(s, "Praxis"))
+	fmt.Println("contains:", strings.Contains(s, "Praxam"))
 
 	for i, r := range s {
 		if r > 127 {
@@ -728,7 +728,7 @@ import (
 )
 
 func main() {
-	path := filepath.Join(os.TempDir(), "praxis_go.txt")
+	path := filepath.Join(os.TempDir(), "praxam_go.txt")
 	os.WriteFile(path, []byte("line one\\nline two\\nline three\\n"), 0644)
 	defer os.Remove(path)
 
@@ -761,7 +761,7 @@ import (
 )
 
 func main() {
-	path := filepath.Join(os.TempDir(), "praxis_buf.txt")
+	path := filepath.Join(os.TempDir(), "praxam_buf.txt")
 	f, err := os.Create(path)
 	if err != nil {
 		panic(err)
@@ -791,7 +791,7 @@ import (
 )
 
 func main() {
-	root, _ := os.MkdirTemp("", "praxis_walk")
+	root, _ := os.MkdirTemp("", "praxam_walk")
 	defer os.RemoveAll(root)
 
 	os.MkdirAll(filepath.Join(root, "sub"), 0755)
@@ -1025,7 +1025,7 @@ type Config struct {
 }
 
 func main() {
-	c := Config{Name: "praxis", Port: 8080, Debug: true}
+	c := Config{Name: "praxam", Port: 8080, Debug: true}
 
 	t := reflect.TypeOf(c)
 	fmt.Println("type:", t.Name(), "kind:", t.Kind())
@@ -1050,7 +1050,7 @@ import (
 )
 
 func main() {
-	msg := []byte("praxis-session-1")
+	msg := []byte("praxam-session-1")
 
 	sum := sha256.Sum256(msg)
 	fmt.Println("sha256:", hex.EncodeToString(sum[:])[:32]+"...")
@@ -1106,8 +1106,8 @@ func main() {
 	home, ok := os.LookupEnv("HOME")
 	fmt.Println("HOME set:", ok, home)
 
-	os.Setenv("PRAXIS_SESSION", "session-1")
-	fmt.Println("session:", os.Getenv("PRAXIS_SESSION"))
+	os.Setenv("PRAXAM_SESSION", "session-1")
+	fmt.Println("session:", os.Getenv("PRAXAM_SESSION"))
 
 	host, err := os.Hostname()
 	fmt.Println("host:", host, "err:", err == nil)
@@ -1208,7 +1208,7 @@ func defaults() Config { return Config{Host: "0.0.0.0", Port: 8080, Retries: 1} 
 
 func load() (Config, error) {
 	cfg := defaults()
-	path := os.TempDir() + "/praxis_cfg.json"
+	path := os.TempDir() + "/praxam_cfg.json"
 	os.WriteFile(path, []byte(\`{"host": "127.0.0.1", "port": 9090}\`), 0644)
 	defer os.Remove(path)
 
@@ -1248,7 +1248,7 @@ func main() {
 	top := flag.Int("top", 3, "how many top words")
 	flag.Parse()
 
-	path := "praxis_words.txt"
+	path := "praxam_words.txt"
 	if flag.NArg() > 0 {
 		path = flag.Arg(0)
 	} else {

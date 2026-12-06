@@ -72,11 +72,11 @@ public:
 
 int main() {
     {
-        FileCloser fc("praxis_raii.txt");
+        FileCloser fc("praxam_raii.txt");
         fc.write("managed by RAII\\n");
     }   // closed automatically here
     std::cout << "file closed by scope exit\\n";
-    std::remove("praxis_raii.txt");
+    std::remove("praxam_raii.txt");
     return 0;
 }
 `),
@@ -207,7 +207,7 @@ public:
 int main() {
     std::cout << max_of(3, 9) << " " << max_of(2.5, 2.7) << "\\n";
     Box<int> bi(42);
-    Box<std::string> bs("praxis");
+    Box<std::string> bs("praxam");
     std::cout << bi.get() << " " << bs.upper() << "\\n";
     return 0;
 }
@@ -274,13 +274,13 @@ std::optional<int> find_index(const std::string &s, char c) {
 }
 
 int main() {
-    if (auto idx = find_index("praxis", 'x'))
+    if (auto idx = find_index("praxam", 'x'))
         std::cout << "x at " << *idx << "\\n";
-    if (auto idx = find_index("praxis", 'q'))
+    if (auto idx = find_index("praxam", 'q'))
         std::cout << "q at " << *idx << "\\n";
     else
         std::cout << "q not found (nullopt path)\\n";
-    std::cout << "value_or: " << find_index("praxis", 'q').value_or(-1) << "\\n";
+    std::cout << "value_or: " << find_index("praxam", 'q').value_or(-1) << "\\n";
     return 0;
 }
 `),
@@ -509,12 +509,12 @@ int main() {
 
 int main() {
     {
-        std::ofstream out("praxis_cpp.txt");
+        std::ofstream out("praxam_cpp.txt");
         out << "first line\\n";
         out << "second 42\\n";
     }
 
-    std::ifstream in("praxis_cpp.txt");
+    std::ifstream in("praxam_cpp.txt");
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -525,7 +525,7 @@ int main() {
         else
             std::cout << "[" << line << "] (no number)\\n";
     }
-    std::remove("praxis_cpp.txt");
+    std::remove("praxam_cpp.txt");
     return 0;
 }
 `),
@@ -1026,17 +1026,17 @@ int main() {
     std::vector<Task> tasks{{"write specs", 2}, {"ship build", 1}};
 
     {
-        std::ofstream out("praxis_tasks.txt");
+        std::ofstream out("praxam_tasks.txt");
         for (const auto &t : tasks) out << serialize(t) << "\\n";
     }
 
-    std::ifstream in("praxis_tasks.txt");
+    std::ifstream in("praxam_tasks.txt");
     std::string line;
     while (std::getline(in, line)) {
         Task t = deserialize(line);
         std::cout << "P" << t.priority << " " << t.title << "\\n";
     }
-    std::remove("praxis_tasks.txt");
+    std::remove("praxam_tasks.txt");
     return 0;
 }
 `),
@@ -1050,7 +1050,7 @@ int main() {
 #include <vector>
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "praxis_text.txt";
+    const char *path = argc > 1 ? argv[1] : "praxam_text.txt";
 
     {
         std::ofstream out(path);

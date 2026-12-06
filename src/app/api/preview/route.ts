@@ -18,7 +18,7 @@ import {deslugify, getScriptsRoot, sanitizeSubPath} from "@/lib/scripts";
  *  (b) reloads the document on "reload" events,
  *  (c) pipes console.log/warn/error + window.onerror +
  *      unhandledrejection to the HOST page via
- *      window.parent.postMessage({source:"praxis-preview", …}, "*").
+ *      window.parent.postMessage({source:"praxam-preview", …}, "*").
  * The script does nothing else — page links are intentionally NOT
  * intercepted (documented limitation: relative <a href> navigation
  * does not resolve inside the sandboxed iframe).
@@ -183,7 +183,7 @@ function buildInjectedScript(streamUrl: string): string {
   function send(payload) {
     try {
       window.parent.postMessage(
-        Object.assign({ source: "praxis-preview" }, payload),
+        Object.assign({ source: "praxam-preview" }, payload),
         "*"
       );
     } catch (e) { /* parent gone — drop the line */ }

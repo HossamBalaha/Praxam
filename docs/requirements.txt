@@ -1,0 +1,7 @@
+# The docs are built with Sphinx and the Furo theme (by @pradyunsg),
+# with MyST parsing the plain-Markdown pages — see docs/conf.py for the
+# build configuration and .readthedocs.yaml for the ReadTheDocs wiring.
+# Pinned for reproducible builds.
+sphinx==9.1.1
+furo==2025.12.19
+myst-parser==5.2.0

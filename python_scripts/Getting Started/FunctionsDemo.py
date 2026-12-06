@@ -23,7 +23,7 @@ def DescribeItem(**displayOptions: object) -> str:
   return ", ".join(partsList)
 
 
-print(Greet("Praxis"))
+print(Greet("Praxam"))
 print(Greet("world", greetingText="Bonjour"))
 print("running total:", RunningTotal(10.0, 1.5, 2.5, 3.5))
 print("describe:", DescribeItem(colorName="emerald", widthUnits=320, isResizable=True))

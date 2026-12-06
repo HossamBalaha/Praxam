@@ -72,7 +72,7 @@ export function replaceWordEverywhere(src: string, word: string, suggestion: str
  * opens the dialog — the same manager as Tools ▸ Project dictionary…). */
 export function openProjectDictionary(): void {
     try {
-        window.dispatchEvent(new Event("praxis:open-project-dictionary"));
+        window.dispatchEvent(new Event("praxam:open-project-dictionary"));
     } catch {
         /* older browsers */
     }

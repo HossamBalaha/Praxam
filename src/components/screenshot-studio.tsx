@@ -193,11 +193,11 @@ interface ComposerPrefs {
     /** Render the footer line/char note + watermark on code shots. */
     showFooter?: boolean;
     /** Custom footer watermark for code shots — empty/unset = the
-     *  default "Praxis — Theory into practice". */
+     *  default "Praxam — Theory into practice". */
     watermark?: string;
 }
 
-const PREFS_KEY = "praxis.shotComposerPrefs";
+const PREFS_KEY = "praxam.shotComposerPrefs";
 
 function loadPrefs(): ComposerPrefs | null {
     try {
@@ -591,7 +591,7 @@ export function ScreenshotStudio({
     const [showHeader, setShowHeader] = React.useState(true);
     const [showFooter, setShowFooter] = React.useState(true);
     /* Custom footer watermark — empty string = the classic
-     * "Praxis — Theory into practice"; non-empty replaces it on every
+     * "Praxam — Theory into practice"; non-empty replaces it on every
      * code shot (the renderer reads CodeShotSpec.watermark). */
     const [watermark, setWatermark] = React.useState("");
     /* Line-range shot — the from/to window for the “Lines” capture
@@ -1017,7 +1017,7 @@ export function ScreenshotStudio({
                         });
                         return;
                     }
-                    await captureElement(el, "app (full IDE)", "praxis-app", "app", "The full IDE — menu bar, Explorer, editor and bottom panel — rasterized from the live DOM");
+                    await captureElement(el, "app (full IDE)", "praxam-app", "app", "The full IDE — menu bar, Explorer, editor and bottom panel — rasterized from the live DOM");
                     return;
                 }
                 /* DIALOG shot — the topmost OTHER open dialog (Settings, Export,
@@ -1331,7 +1331,7 @@ export function ScreenshotStudio({
         const a = document.createElement("a");
         a.href = shot.dataUrl;
         const fallbackExt = shot.vector ? "svg" : extFor(format);
-        a.download = (savePath || `Screenshots/praxis-${stamp()}.${fallbackExt}`).split("/").pop() ?? `praxis-${stamp()}.${fallbackExt}`;
+        a.download = (savePath || `Screenshots/praxam-${stamp()}.${fallbackExt}`).split("/").pop() ?? `praxam-${stamp()}.${fallbackExt}`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1754,7 +1754,7 @@ knobs (the note below explains). */}
                     header toggle drops the traffic-dot bar (pure code
                     image). Applies live via the re-render effect.
                     The WATERMARK is editable — empty = the
-                    classic "Praxis — Theory into practice". */}
+                    classic "Praxam — Theory into practice". */}
                                 <ComposeGroup icon={Aperture} title="Chrome"
                                               hint="Decorative strips on code shots — toggling re-renders the current shot live.">
                                     <div className="flex h-8 items-center gap-2">
@@ -1777,15 +1777,15 @@ knobs (the note below explains). */}
                                         <Input
                                             value={watermark}
                                             onChange={(e) => setWatermark(e.target.value)}
-                                            placeholder="Praxis — Theory into practice"
+                                            placeholder="Praxam — Theory into practice"
                                             className="h-8 text-xs"
                                             aria-label="Custom watermark in the code shot's footer"
-                                            title="Custom text at the footer's right edge — empty uses the default Praxis watermark"
+                                            title="Custom text at the footer's right edge — empty uses the default Praxam watermark"
                                         />
                                         <p className="mt-1 text-[10px] text-muted-foreground">
                                             {watermark
                                                 ? `Watermark: “${watermark}” — re-renders the current shot live.`
-                                                : "Watermark: the default Praxis signature — type to replace it in the footer."}
+                                                : "Watermark: the default Praxam signature — type to replace it in the footer."}
                                         </p>
                                     </div>
                                     <p className="mt-1 text-[10px] text-muted-foreground">

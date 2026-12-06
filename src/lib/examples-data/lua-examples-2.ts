@@ -150,7 +150,7 @@ print(("a1b2"):gsub("%d", "."))
 print((" x y "):gsub("^%s*(.-)%s*$", "%1"))
 `),
     ex("lua2-ex-007", "String library tour", "rep, byte/char, format with %q.", "Strings & Patterns", "string_lib",
-        `local s = "praxis"
+        `local s = "praxam"
 
 print(string.rep(s, 3, "-"))
 print(s:sub(1, 3), s:sub(-3))
@@ -188,7 +188,7 @@ print(packed.n)
 print(table.unpack({10, 20, 30}))
 `),
     ex("lua2-ex-009", "Next and iteration order", "pairs, ipairs, next, #.", "Tables", "iteration",
-        `local mixed = {10, 20, 30, name = "praxis"}
+        `local mixed = {10, 20, 30, name = "praxam"}
 
 -- ipairs stops at the first nil (array part only).
 for i, v in ipairs(mixed) do io.write(i, ":", v, " ") end
@@ -308,7 +308,7 @@ return M
 local chunk, err = load(modsrc, "greetmod")
 if chunk then
   local M = chunk()
-  print(M.version, M.greet("Praxis"))
+  print(M.version, M.greet("Praxam"))
 else
   print("compile error:", err)
 end
@@ -398,7 +398,7 @@ print("popen supported:", type(shell_lines) == "function")
 print("remove returns on missing:", os.remove("definitely_missing") == nil)
 
 -- File attributes exist through lfs normally; here a stat-lite via popen.
-local p = io.popen and io.popen("echo praxis") or nil
+local p = io.popen and io.popen("echo praxam") or nil
 if p then
   print("pipe:", p:read("l"))
   p:close()
@@ -590,7 +590,7 @@ print(passthrough("x", "y"))
   end))
 end
 
-print(interpolate("Hello $name, round $round!", { name = "Praxis", round = 45 }))
+print(interpolate("Hello $name, round $round!", { name = "Praxam", round = 45 }))
 print(interpolate("$a + $b = missing", { a = 1, b = 2 }))
 print(interpolate("no vars here", {}))
 
@@ -643,7 +643,7 @@ local function classify(text)
   return "word: " .. text
 end
 
-print(classify(" 42 praxis"))
+print(classify(" 42 praxam"))
 print(classify(""))
 print(classify("go"))
 `),
@@ -710,7 +710,7 @@ end
 check("inside", function() assert(clamp(5, 0, 10) == 5) end)
 check("below",   function() assert(clamp(-3, 0, 10) == 0) end)
 check("above",   function() assert(clamp(99, 0, 10) == 10) end)
-check("concat",  function() assert("prax" .. "is" == "praxis") end)
+check("concat",  function() assert("prax" .. "is" == "praxam") end)
 
 print(passed .. "/" .. passed + failed .. " passed")
 `),

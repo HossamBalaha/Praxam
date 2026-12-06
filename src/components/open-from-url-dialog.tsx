@@ -25,7 +25,7 @@ import {AlertCircle, CheckCircle2, Github, History, Loader2, WifiOff,} from "luc
  * ▸ staged progress while the import runs (fetching → unpacking →
  *   importing) plus skeletons for the recent-imports list;
  * ▸ success state: folder name + file count + the "reload from source
- *   later" note (the import persists .praxis/source.json in the folder)
+ *   later" note (the import persists .praxam/source.json in the folder)
  *   and a Done button that calls onImported;
  * ▸ error card with a dedicated, clean OFFLINE state when the server
  *   reports the network is unreachable;
@@ -461,7 +461,7 @@ export function OpenFromUrlDialog({
                         </div>
                         <p className="text-[11px] text-emerald-800/70 dark:text-emerald-300/70">
                             Reload from source later: the folder keeps a{" "}
-                            <span className="font-mono">.praxis/source.json</span> note of
+                            <span className="font-mono">.praxam/source.json</span> note of
                             where it came from.
                         </p>
                         <div className="flex items-center gap-2">

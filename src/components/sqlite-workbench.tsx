@@ -12,7 +12,9 @@ import {
     Maximize2,
     Network,
     Palette,
+    PenLine,
     Play,
+    Plus,
     RotateCcw,
     Save,
     Search,
@@ -26,14 +28,27 @@ import {ResizableDialogContent} from "@/components/ui/resizable-dialog";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Skeleton} from "@/components/ui/skeleton";
+import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip";
+import {Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {configuredInterpreter, interpreterQuery} from "@/lib/settings";
+import {TableDataEditor} from "@/components/table-data-editor";
 import {
-    djangoModelsFromSchema,
-    prismaSchemaFromSchema,
+    columnTypeCatalog,
+    dbEngineLabel,
+    isSafeColumnType,
+    type DbColumnType,
+    type DbTypeGroup,
+} from "@/lib/db-types";
+import {
+    ORM_FLAVORS,
+    ORM_FLAVOR_DESCRIPTIONS,
+    ORM_FLAVOR_LABELS,
+    ORM_FLAVOR_TITLES,
+    type OrmFlavor,
+    generateOrmModels,
     relationsReportFromSchema,
-    sqlalchemyModelsFromSchema,
 } from "@/lib/sql-orm";
 
 /**
@@ -93,11 +108,161 @@ interface SqliteWorkbenchProps {
     folderSlug: string;
     fileSlug: string;
     fileName: string;
+    /** Table to open straight in the Data (GUI CRUD) view — set when
+     *  the viewer's "Browse data" button opened the workbench. */
+    initialTable?: string | null;
+    /** View to open straight away — "data" (the default with an
+     *  initialTable) or "schema" (the GUI schema editor, opened by the
+     *  .db viewer's per-table "Structure ▸" buttons). */
+    initialView?: "data" | "schema" | null;
+    /** Open straight in WRITE mode (the .db viewer's "Edit database"
+     *  button) — turns the toggle on, persists it, and lands on the
+     *  schema editor so editing is one click, not three. */
+    initialWriteMode?: boolean;
 }
 
-const HISTORY_KEY = "praxis.sql-queries";
+const HISTORY_KEY = "praxam.sql-queries";
 /** localStorage key for the write-mode toggle — default OFF). */
-const WRITE_KEY = "praxis.sql-write";
+const WRITE_KEY = "praxam.sql-write";
+
+/* ── CROSS-SURFACE MUTATION BROADCAST ──────────────────────────────
+ * Every successful mutation of a database file (the workbench SQL
+ * editor, the GUI grid's Save) dispatches ONE window CustomEvent so
+ * every OTHER view of the SAME file refetches — the inline .db
+ * viewer's tabs (schema diagram / tables / relations / ORM models /
+ * schema SQL) all follow a save made anywhere: "once I CRUD and save,
+ * other tabs should be affected". The literal is repeated in
+ * table-data-editor.tsx on purpose (no circular value import). */
+export const SQLITE_MUTATED_EVENT = "praxam:sqlite-mutated";
+
+/** The broadcast detail — fileName for display, folder + file slug for
+ *  EXACT matching (two folders can hold same-named databases). */
+export interface SqliteMutatedDetail {
+    fileName: string;
+    folderSlug?: string;
+    fileSlug?: string;
+    /** Origin surface — the workbench's own listener ignores its own
+     *  broadcasts (source "workbench") so a save from inside does not
+     *  trigger a redundant refetch loop. */
+    source?: string;
+}
+
+/** Broadcast one mutation of a database file to every open surface. */
+function broadcastSqliteMutation(detail: SqliteMutatedDetail): void {
+    window.dispatchEvent(new CustomEvent<SqliteMutatedDetail>(SQLITE_MUTATED_EVENT, {detail}));
+}
+
+/** Styled tooltip wrapper for the workbench's controls — the native
+ *  title attribute never shows on touch devices and reads as a lag on
+ *  desktop, so the primary affordances carry the styled card too. */
+function Tip({label, children, side = "bottom"}: {label: string; children: React.ReactNode; side?: "top" | "bottom" | "left" | "right"}) {
+    return (
+        <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipContent side={side} sideOffset={4} className="max-w-[300px] text-xs leading-relaxed">{label}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** ── ENGINE-AWARE COLUMN TYPE PICKER ────────────────────────────
+ * A grouped dropdown of the types the DETECTED engine + version
+ * accept (SQLite 3.37+ gains the STRICT set, DuckDB gets its own
+ * catalog), with a Custom… escape hatch for arbitrary affinity
+ * spellings. Used by the New Table draft rows and the Add Column
+ * form — the old free-text inputs accepted typos that only failed
+ * at CREATE time. */
+function ColumnTypeSelect({
+    value,
+    onChange,
+    groups,
+    ariaLabel,
+    className,
+}: {
+    value: string;
+    onChange: (type: string) => void;
+    groups: DbTypeGroup[];
+    ariaLabel: string;
+    className?: string;
+}) {
+    // Custom mode renders a free-text input instead of the list —
+    // entered through the "Custom…" item, left by picking any listed
+    // type (or clearing the input).
+    const [custom, setCustom] = React.useState(false);
+    React.useEffect(() => {
+        // A value that is no longer in the catalog (hand-typed before,
+        // or restored from a stale draft) keeps the custom input.
+        if (!custom && value) {
+            const known = groups.some((g) => g.types.some((t) => t.name === value));
+            if (!known) setCustom(true);
+        }
+    }, [value, groups, custom]);
+    if (custom) {
+        return (
+            <span className="inline-flex items-center gap-1">
+                <input
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    placeholder="TEXT"
+                    className={cn("rounded border bg-background px-1.5 font-mono text-[11px]", className ?? "h-6 w-24")}
+                    aria-label={`${ariaLabel} (custom)`}
+                    spellCheck={false}
+                />
+                <Tip label="Back to the type list.">
+                    <button
+                        type="button"
+                        className="shrink-0 rounded border px-1 py-0.5 text-[9px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => {
+                            setCustom(false);
+                            if (value && !isSafeColumnType(value)) onChange("TEXT");
+                        }}
+                        aria-label={`${ariaLabel} — back to list`}
+                    >
+                        List
+                    </button>
+                </Tip>
+            </span>
+        );
+    }
+    const activeHint = groups.flatMap((g) => g.types).find((t) => t.name === value)?.hint;
+    return (
+        <Select
+            value={value}
+            onValueChange={(v) => {
+                if (v === "__custom__") {
+                    setCustom(true);
+                    return;
+                }
+                onChange(v);
+            }}
+        >
+            <Tip label={activeHint ?? "Pick the column type — the list matches this database's engine and version."}>
+                <SelectTrigger size="sm" className={cn("gap-1 font-mono text-[11px]", className)} aria-label={ariaLabel}>
+                    <SelectValue placeholder="TEXT"/>
+                </SelectTrigger>
+            </Tip>
+            <SelectContent className="max-h-72">
+                {groups.map((group) => (
+                    <SelectGroup key={group.label}>
+                        <SelectLabel className="text-[10px] uppercase tracking-wider">{group.label}</SelectLabel>
+                        {group.types.map((t: DbColumnType) => (
+                            <SelectItem key={t.name} value={t.name} className="gap-2 text-xs font-mono">
+                                <span>{t.name}</span>
+                                <span className="text-[10px] font-sans text-muted-foreground">{t.hint}</span>
+                            </SelectItem>
+                        ))}
+                    </SelectGroup>
+                ))}
+                <SelectGroup>
+                    <SelectLabel className="text-[10px] uppercase tracking-wider">Other</SelectLabel>
+                    <SelectItem value="__custom__" className="gap-2 text-xs">
+                        <span className="italic">Custom…</span>
+                        <span className="text-[10px] text-muted-foreground">type any affinity spelling</span>
+                    </SelectItem>
+                </SelectGroup>
+            </SelectContent>
+        </Select>
+    );
+}
 
 function loadHistory(): string[] {
     try {
@@ -822,16 +987,26 @@ export function SchemaDiagram({
     );
 }
 
-export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileName}: SqliteWorkbenchProps) {
+export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileName, initialTable, initialView, initialWriteMode}: SqliteWorkbenchProps) {
     const {toast} = useToast();
     const [tables, setTables] = React.useState<TableInfo[] | null>(null);
     /** Section 6,— the schema tree's index list + the
      *  write-mode toggle (default OFF, persisted per-browser). */
     const [indexes, setIndexes] = React.useState<IndexInfo[] | null>(null);
     const [writeMode, setWriteMode] = React.useState(false);
+    /* ── ENGINE IDENTITY — reported by the schema GET (sqlite + the
+     *  runtime's version). Drives the column-type catalogs of the
+     *  schema editor (STRICT types need 3.37+) and the header badge
+     *  so the user always sees WHICH engine version edits target. */
+    const [engineVersion, setEngineVersion] = React.useState<string | null>(null);
     /** Bumped after a successful write-mode mutation → re-fetch the
      *  schema (a CREATE/DROP changes the tree). */
     const [schemaNonce, setSchemaNonce] = React.useState(0);
+    /** Bumped after a write-mode mutation ran in THIS workbench's SQL
+     *  editor → the Data view's grid reloads its rows (see TableDataEditor's
+     *  refreshSignal prop), so a DDL / INSERT / UPDATE / DELETE typed in
+     *  SQL shows up in the GUI view without a manual reload. */
+    const [dataNonce, setDataNonce] = React.useState(0);
     const [schemaError, setSchemaError] = React.useState<string | null>(null);
     const [sql, setSql] = React.useState("SELECT name, type FROM sqlite_master ORDER BY name");
     const [result, setResult] = React.useState<QueryResult | null>(null);
@@ -839,7 +1014,53 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
     const [busy, setBusy] = React.useState(false);
     const [history, setHistory] = React.useState<string[]>([]);
     const [savedQueries, setSavedQueries] = React.useState<Array<{ label: string; sql: string }>>([]);
-    const [view, setView] = React.useState<"sql" | "diagram">("sql");
+    /* ── View mode: the SQL editor, the ER diagram or the DATA view
+     * (the GUI CRUD grid). An initialTable from the host's "Browse
+     * data" button opens straight on the Data view. */
+    const [view, setView] = React.useState<"sql" | "diagram" | "data" | "schema">(
+        initialTable && initialView !== "schema" ? "data" : initialView === "schema" ? "schema" : "sql"
+    );
+    const [dataTable, setDataTable] = React.useState<string | null>(initialTable ?? null);
+    /** The table the SCHEMA EDITOR is focused on ("Structure ▸" from the
+     *  viewer, or a table card click inside the workbench). */
+    const [schemaTable, setSchemaTable] = React.useState<string | null>(initialView === "schema" ? (initialTable ?? null) : null);
+
+    // Follow a NEW initialTable from the host — the viewer's Browse
+    // button can re-target an already-mounted workbench onto another
+    // table (the useState initializers above only run on mount).
+    React.useEffect(() => {
+        if (initialTable) {
+            if (initialView === "schema") {
+                setSchemaTable(initialTable);
+                setView("schema");
+            } else {
+                setDataTable(initialTable);
+                setView("data");
+            }
+        }
+    }, [initialTable, initialView]);
+
+    /* ── Cross-surface refresh: when ANOTHER surface mutates this same
+     *  database file (the inline viewer, a future writer), bump the
+     *  schema + data nonces so EVERY view of this workbench (schema
+     *  tree, diagram, Data grid, schema editor) refetches — "once I
+     *  CRUD and save, other tabs should be affected". Broadcasts with
+     *  source "workbench" (this dialog's own saves) are ignored: those
+     *  already bumped the nonces at the call site. */
+    React.useEffect(() => {
+        if (!open) return;
+        const onExternalMutation = (e: Event) => {
+            const detail = (e as CustomEvent<SqliteMutatedDetail>).detail;
+            if (!detail || detail.source === "workbench") return;
+            if ((detail.folderSlug !== undefined || detail.fileSlug !== undefined) && (detail.folderSlug !== folderSlug || detail.fileSlug !== fileSlug)) {
+                return;
+            }
+            setSchemaNonce((n) => n + 1);
+            setDataNonce((n) => n + 1);
+        };
+        window.addEventListener(SQLITE_MUTATED_EVENT, onExternalMutation);
+        return () => window.removeEventListener(SQLITE_MUTATED_EVENT, onExternalMutation);
+    }, [open, folderSlug, fileSlug]);
 
     React.useEffect(() => {
         if (open) {
@@ -852,14 +1073,29 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
             }
             // WRITE MODE — defaults OFF, remembered per-browser. Off = the
             // server keeps the read-only URI and SQLite itself refuses
-            // mutations.
-            try {
-                setWriteMode(window.localStorage.getItem(WRITE_KEY) === "1");
-            } catch {
-                setWriteMode(false);
+            // mutations. The viewer's "Edit database" button pins it ON
+            // for this open (and remembers the choice, like the toggle).
+            if (initialWriteMode) {
+                setWriteMode(true);
+                try {
+                    window.localStorage.setItem(WRITE_KEY, "1");
+                } catch {
+                    /* quota — session-only then */
+                }
+                toast({
+                    title: "Write mode ON",
+                    description: "The database opened in edit mode — every statement executes for real. Turn it off with the toggle above.",
+                    variant: "warning",
+                });
+            } else {
+                try {
+                    setWriteMode(window.localStorage.getItem(WRITE_KEY) === "1");
+                } catch {
+                    setWriteMode(false);
+                }
             }
         }
-    }, [open]);
+    }, [open, initialWriteMode, toast]);
 
     const toggleWriteMode = (on: boolean) => {
         setWriteMode(on);
@@ -884,6 +1120,7 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         let cancelled = false;
         setTables(null);
         setIndexes(null);
+        setEngineVersion(null);
         setSchemaError(null);
         void (async () => {
             try {
@@ -895,9 +1132,17 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 if (!res.ok || !json.ok) {
                     setSchemaError(json.error ?? `HTTP ${res.status}`);
                     setTables([]);
+                } else if (!Array.isArray(json.tables)) {
+                    // Defensive: an ok response WITHOUT the table list would
+                    // leave every view silently empty — surface it instead.
+                    setSchemaError("The schema response carried no table list.");
+                    setTables([]);
                 } else {
                     setTables(json.tables as TableInfo[]);
                     setIndexes(Array.isArray(json.indexes) ? (json.indexes as IndexInfo[]) : []);
+                    // The engine version the schema read reported (null when
+                    // an older server omitted it — the catalogs fall back).
+                    setEngineVersion(typeof json.engineVersion === "string" ? json.engineVersion : null);
                 }
             } catch (err) {
                 if (!cancelled) setSchemaError((err as Error).message);
@@ -907,6 +1152,11 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
             cancelled = true;
         };
     }, [open, folderSlug, fileSlug, schemaNonce]);
+
+    /* The engine-keyed column-type catalog — SQLite types gated by the
+     * DETECTED version (STRICT needs 3.37+). Memoized so the schema
+     * editor's rows share one list. */
+    const typeGroups = React.useMemo(() => columnTypeCatalog("sqlite", engineVersion), [engineVersion]);
 
     const runQuery = async (text?: string) => {
         const statement = (text ?? sql).trim();
@@ -944,9 +1194,18 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 saveHistory(next);
                 // A successful write-mode MUTATION (no result columns → it was
                 //  INSERT/UPDATE/DELETE/DDL) refreshes the schema tree — new
-                //  tables/columns appear immediately.
-                if (writeMode && (json.columns ?? []).length === 0) {
+                //  tables/columns appear immediately — reloads the Data view's
+                //  rows, and broadcasts to every other surface of this file
+                //  (the inline viewer's tabs) so they refetch too.
+                // Mutation detection: DDL/DML verbs, OR a statement that
+                // returned no columns — the verb test catches INSERT …
+                // RETURNING / DELETE … RETURNING, which DO return result
+                // columns but still mutate the database.
+                const mutationVerb = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE|VACUUM|REINDEX)\b/i.test(statement);
+                if (writeMode && (mutationVerb || (json.columns ?? []).length === 0)) {
                     setSchemaNonce((n) => n + 1);
+                    setDataNonce((n) => n + 1);
+                    broadcastSqliteMutation({fileName, folderSlug, fileSlug, source: "workbench"});
                 }
             }
         } catch (err) {
@@ -965,12 +1224,71 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         }
     };
 
+    /* ── The GUI SCHEMA EDITOR's write path — one helper for every
+     * schema mutation (CREATE / DROP / RENAME TABLE, ADD / RENAME /
+     * DROP COLUMN). Refuses to run while write mode is off (asks the
+     * user through the same toggle first), runs the statement through
+     * the write-mode connection, and on success refreshes the schema
+     * tree + the Data view and broadcasts the mutation so EVERY other
+     * surface of this file (the inline .db viewer's tabs) refetches. */
+    const runSchemaWrite = async (sql: string, title: string): Promise<boolean> => {
+        if (!writeMode) {
+            toast({
+                title: "Write mode is off",
+                description: "Turn on write mode (the toggle above) to edit the schema — schema edits are real DDL.",
+                variant: "warning",
+            });
+            return false;
+        }
+        setBusy(true);
+        try {
+            const res = await fetch("/api/sqlite-query", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    folder: folderSlug,
+                    file: fileSlug,
+                    sql,
+                    interpreter: configuredInterpreter(),
+                    write: true,
+                }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) {
+                toast({
+                    title: `${title} failed`,
+                    description: json.error ?? `HTTP ${res.status}`,
+                    variant: "destructive",
+                });
+                return false;
+            }
+            // Same refresh + broadcast as the SQL view's mutations.
+            setSchemaNonce((n) => n + 1);
+            setDataNonce((n) => n + 1);
+            broadcastSqliteMutation({fileName, folderSlug, fileSlug, source: "workbench"});
+            return true;
+        } catch (err) {
+            toast({
+                title: `${title} failed`,
+                description: (err as Error).message,
+                variant: "destructive",
+            });
+            return false;
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const pickTable = (name: string) => {
+        // Picking a table now opens the GUI DATA view on it (browsing
+        // and editing in one place); the SQL query loads alongside as a
+        // one-click shortcut for the SQL view.
+        setDataTable(name);
+        setView("data");
         setSql(`SELECT * FROM "${name}" LIMIT 100`);
-        setView("sql");
         toast({
-            title: "Query loaded",
-            description: `SELECT * FROM "${name}" LIMIT 100 — press Run (Ctrl+↵).`,
+            title: "Data view",
+            description: `Browsing ${name} — edit cells inline, add or delete rows, then Save changes.`,
         });
     };
 
@@ -982,6 +1300,13 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                     <DialogTitle className="flex items-center gap-2">
                         <Database className="size-4 text-emerald-500"/>
                         SQL Workbench — {fileName}
+                        {/* The ENGINE badge — which engine + version every
+                            statement runs against (drives the type
+                            catalogs too, e.g. STRICT needs 3.37+). */}
+                        <Badge variant="outline" className="text-[10px] font-mono gap-1"
+                               title={`Statements run on ${dbEngineLabel("sqlite")}${engineVersion ? ` ${engineVersion}` : ""} — the column-type lists in the schema editor match this engine version.`}>
+                            {dbEngineLabel("sqlite")}{engineVersion ? ` ${engineVersion}` : ""}
+                        </Badge>
                     </DialogTitle>
                     <DialogDescription className="flex flex-wrap items-center gap-2">
                         {writeMode
@@ -989,48 +1314,81 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                             : "Read-only queries against the project database (SELECT / PRAGMA / EXPLAIN). Writes are refused by the read-only connection."}
                         {/* ── WRITE-MODE TOGGLE — defaults OFF, remembered
              *  per-browser; ON drops the server-side mode=ro guard. */}
-                        <label
-                            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-medium cursor-pointer select-none"
-                            title={
-                                writeMode
-                                    ? "Write mode is ON — turn it off to re-enable the read-only connection"
-                                    : "Turn on write mode to allow INSERT / UPDATE / DELETE / CREATE / ALTER / DROP"
-                            }
+                        <Tip
+                            label={writeMode
+                                ? "Write mode is ON — click to turn it off and re-enable the read-only connection."
+                                : "Turn on write mode to allow INSERT / UPDATE / DELETE / CREATE / ALTER / DROP — the database file opens without the read-only guard."}
                         >
-                            <input
-                                type="checkbox"
-                                checked={writeMode}
-                                onChange={(e) => toggleWriteMode(e.target.checked)}
-                                className="size-3 accent-red-500"
-                                aria-label="Write mode — allow modifying statements"
-                            />
-                            <span className={writeMode ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}>
+                            <label
+                                className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-medium cursor-pointer select-none"
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={writeMode}
+                                    onChange={(e) => toggleWriteMode(e.target.checked)}
+                                    className="size-3 accent-red-500"
+                                    aria-label="Write mode — allow modifying statements"
+                                />
+                                <span className={writeMode ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}>
                 Write mode {writeMode ? "· ON" : "· off"}
               </span>
-                        </label>
+                            </label>
+                        </Tip>
                     </DialogDescription>
                 </DialogHeader>
 
                 {/* View switcher — padded clear of the description above and
             the schema/query workspace below so the buttons never touch
-            either block. */}
+            either block. Each button carries a styled tooltip (the
+            native title stays as the touch fallback). */}
                 <div className="flex items-center gap-1.5 shrink-0 pt-2 pb-3">
-                    <Button
-                        variant={view === "sql" ? "default" : "outline"}
-                        size="sm"
-                        className="h-7 gap-1.5 text-xs"
-                        onClick={() => setView("sql")}
-                    >
-                        <Table2 className="size-3.5"/> SQL query
-                    </Button>
-                    <Button
-                        variant={view === "diagram" ? "default" : "outline"}
-                        size="sm"
-                        className="h-7 gap-1.5 text-xs"
-                        onClick={() => setView("diagram")}
-                    >
-                        <Network className="size-3.5"/> Schema diagram
-                    </Button>
+                    <Tip label="The SQL editor — free statements against the database, results grid below, history + saved queries (Ctrl+↵ runs).">
+                        <Button
+                            variant={view === "sql" ? "default" : "outline"}
+                            size="sm"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => setView("sql")}
+                        >
+                            <Table2 className="size-3.5"/> SQL query
+                        </Button>
+                    </Tip>
+                    <Tip label="The ER diagram — tables as nodes, primary keys keyed, foreign-key links drawn as curves; zoom, pan and SVG export.">
+                        <Button
+                            variant={view === "diagram" ? "default" : "outline"}
+                            size="sm"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => setView("diagram")}
+                        >
+                            <Network className="size-3.5"/> Schema diagram
+                        </Button>
+                    </Tip>
+                    {/* ── The DATA view — GUI CRUD over the table rows
+                        (inline cell edits, add / delete rows, save as
+                        real SQL) plus the table's DDL one toggle away. */}
+                    <Tip label="Browse and edit table rows in a grid — changes compile to real SQL (write mode required to save).">
+                        <Button
+                            variant={view === "data" ? "default" : "outline"}
+                            size="sm"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => setView("data")}
+                        >
+                            <Database className="size-3.5"/> Data
+                        </Button>
+                    </Tip>
+                    {/* ── The SCHEMA EDITOR view — GUI CRUD over the schema
+                        itself: create / rename / drop tables and add /
+                        rename / drop columns, compiled to real DDL (write
+                        mode required, like every mutation here). */}
+                    <Tip label="Create / rename / drop tables and add / rename / drop columns in a visual editor — compiled to real DDL (write mode required).">
+                        <Button
+                            variant={view === "schema" ? "default" : "outline"}
+                            size="sm"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => setView("schema")}
+                        >
+                            <PenLine className="size-3.5"/> Schema edit
+                        </Button>
+                    </Tip>
                     {view === "diagram" && tables && (
                         <Badge variant="secondary" className="text-[10px]">
                             {tables.filter((t) => t.type === "table").length} tables ·{" "}
@@ -1045,11 +1403,116 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                             <p className="text-xs text-red-600 dark:text-red-400 mb-2">{schemaError}</p>
                         )}
                         {tables === null && !schemaError ? (
-                            <div className="flex items-center gap-2 text-xs text-muted-foreground p-4">
-                                <Loader2 className="size-3 animate-spin"/> Reading schema…
+                            /* Diagram-shaped skeleton — node blocks with
+                             * header + column bars, matching the ER layout
+                             * the loaded diagram will paint. */
+                            <div className="space-y-3" aria-busy="true" aria-label="Reading schema…">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <Loader2 className="size-3 animate-spin"/> Reading schema…
+                                </div>
+                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                    {Array.from({length: 6}).map((_, i) => (
+                                        <div key={`dg-${i}`} className="rounded-md border p-2">
+                                            <Skeleton className="mb-2 h-5 w-3/4"/>
+                                            {Array.from({length: 3}).map((__, j) => (
+                                                <Skeleton key={j} className="mb-1 h-3.5" style={{width: `${90 - ((j * 13 + i * 7) % 30)}%`}}/>
+                                            ))}
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                         ) : (
                             <SchemaDiagram tables={tables ?? []} onPickTable={pickTable}/>
+                        )}
+                    </div>
+                ) : view === "data" ? (
+                    <div className="flex min-h-0 flex-1 flex-col pt-1">
+                        {schemaError && (
+                            <p className="mb-2 text-xs text-red-600 dark:text-red-400">{schemaError}</p>
+                        )}
+                        {tables === null && !schemaError ? (
+                            /* Grid-shaped skeleton — one toolbar bar + a
+                             * sticky header row + striped data rows, the
+                             * exact shape the CRUD grid paints. */
+                            <div className="space-y-2" aria-busy="true" aria-label="Reading schema…">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <Loader2 className="size-3 animate-spin"/> Reading schema…
+                                </div>
+                                <Skeleton className="h-8 w-56"/>
+                                <div className="overflow-hidden rounded-md border">
+                                    <div className="flex border-b bg-muted/40 px-2 py-1.5">
+                                        {Array.from({length: 5}).map((_, j) => (
+                                            <Skeleton key={j} className="m-1 h-3.5 flex-1"/>
+                                        ))}
+                                    </div>
+                                    {Array.from({length: 6}).map((_, i) => (
+                                        <div key={`dr-${i}`} className="flex px-2 py-1.5 border-b border-border/40 last:border-0">
+                                            {Array.from({length: 5}).map((_, j) => (
+                                                <Skeleton key={j} className="m-1 h-3.5 flex-1"/>
+                                            ))}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : (
+                            <TableDataEditor
+                                folderSlug={folderSlug}
+                                fileSlug={fileSlug}
+                                fileName={fileName}
+                                tables={tables ?? []}
+                                writeMode={writeMode}
+                                onRequestWriteMode={() => toggleWriteMode(true)}
+                                onMutated={() => setSchemaNonce((n) => n + 1)}
+                                initialTable={dataTable}
+                                refreshSignal={dataNonce}
+                            />
+                        )}
+                    </div>
+                ) : view === "schema" ? (
+                    <div className="flex min-h-0 flex-1 flex-col pt-1">
+                        {schemaError && (
+                            <p className="mb-2 text-xs text-red-600 dark:text-red-400">{schemaError}</p>
+                        )}
+                        {tables === null && !schemaError ? (
+                            /* Editor-shaped skeleton — the two-column schema
+                             * editor layout: a table rail with row bars on
+                             * the left, a structure card + form on the
+                             * right, the shape the panel paints. */
+                            <div className="grid gap-3 p-3 lg:grid-cols-[minmax(260px,340px)_1fr]" aria-busy="true" aria-label="Reading schema…">
+                                <div className="space-y-3">
+                                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                        <Loader2 className="size-3 animate-spin"/> Reading schema…
+                                    </div>
+                                    {Array.from({length: 5}).map((_, i) => (
+                                        <Skeleton key={`tl-${i}`} className="h-8 w-full rounded-md"/>
+                                    ))}
+                                </div>
+                                <div className="space-y-3">
+                                    <div className="space-y-2 rounded-md border p-3">
+                                        <Skeleton className="h-5 w-40"/>
+                                        {Array.from({length: 4}).map((_, i) => (
+                                            <Skeleton key={`ts-${i}`} className="h-6 w-full"/>
+                                        ))}
+                                    </div>
+                                    <Skeleton className="h-24 w-full rounded-md"/>
+                                </div>
+                            </div>
+                        ) : (
+                            <SchemaEditorPanel
+                                folderSlug={folderSlug}
+                                fileSlug={fileSlug}
+                                fileName={fileName}
+                                tables={tables ?? []}
+                                writeMode={writeMode}
+                                onRequestWriteMode={() => toggleWriteMode(true)}
+                                onRunWrite={runSchemaWrite}
+                                initialTable={schemaTable}
+                                typeGroups={typeGroups}
+                                engineVersion={engineVersion}
+                                onPickTable={(name) => {
+                                    setSchemaTable(name);
+                                }}
+                            />
                         )}
                     </div>
                 ) : (
@@ -1059,23 +1522,52 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Schema</p>
                             {schemaError && <p className="text-xs text-red-600 dark:text-red-400">{schemaError}</p>}
                             {tables === null && !schemaError && (
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                    <Loader2 className="size-3 animate-spin"/> Reading schema…
+                                /* Rail-shaped skeleton — table headers with
+                                 * indented column bars, the shape the schema
+                                 * tree paints once loaded. */
+                                <div className="space-y-2" aria-busy="true" aria-label="Reading schema…">
+                                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                        <Loader2 className="size-3 animate-spin"/> Reading schema…
+                                    </div>
+                                    {Array.from({length: 5}).map((_, i) => (
+                                        <div key={`st-${i}`} className="space-y-1">
+                                            <Skeleton className="h-5 w-4/5"/>
+                                            {Array.from({length: 2}).map((__, j) => (
+                                                <Skeleton key={j} className="ml-4 h-3.5" style={{width: `${70 - ((j * 17 + i * 9) % 26)}%`}}/>
+                                            ))}
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                             {tables?.map((t) => (
                                 <div key={`${t.type}-${t.name}`} className="text-[13px]">
-                                    <button
-                                        type="button"
-                                        className="w-full text-left font-medium hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1.5"
-                                        onClick={() => setSql(`SELECT * FROM "${t.name}" LIMIT 100`)}
-                                        title={`Click to load SELECT * FROM "${t.name}"`}
-                                    >
-                                        <Database className="size-3 text-muted-foreground shrink-0"/>
-                                        <span className="truncate">{t.name}</span>
-                                        {t.rows !== null && <Badge variant="secondary"
-                                                                   className="ml-auto text-[10px] shrink-0">{t.rows}</Badge>}
-                                    </button>
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            className="flex-1 min-w-0 text-left font-medium hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1.5"
+                                            onClick={() => pickTable(t.name)}
+                                            title={`Browse and edit ${t.name} in the Data view`}
+                                        >
+                                            <Database className="size-3 text-muted-foreground shrink-0"/>
+                                            <span className="truncate">{t.name}</span>
+                                            {t.rows !== null && <Badge variant="secondary"
+                                                                       className="ml-auto text-[10px] shrink-0">{t.rows}</Badge>}
+                                        </button>
+                                        {/* Secondary action — load the table's SELECT into
+                       the SQL view (the old click behavior). */}
+                                        <button
+                                            type="button"
+                                            className="shrink-0 rounded p-0.5 text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+                                            onClick={() => {
+                                                setSql(`SELECT * FROM "${t.name}" LIMIT 100`);
+                                                setView("sql");
+                                            }}
+                                            title={`Load SELECT * FROM "${t.name}" into the SQL editor`}
+                                            aria-label={`Query ${t.name} in SQL view`}
+                                        >
+                                            <Play className="size-3"/>
+                                        </button>
+                                    </div>
                                     {t.columns.length > 0 && (
                                         <ul className="pl-4 py-0.5 space-y-0.5">
                                             {t.columns.map((c) => (
@@ -1276,32 +1768,619 @@ editor's line gutter. */}
 // ─── Inline database file viewer ────────────────────────
 
 /**
- * The viewer Praxis shows when a .db / .sqlite file is OPENED —
+ * The viewer Praxam shows when a .db / .sqlite file is OPENED —
  * replaces the old "Unsupported file type" card. Renders a schema
  * overview (table cards with row counts, PK/FK-marked columns) and a
  * big "Open SQL workbench" button. All data comes from the read-only
  * /api/sqlite-query schema endpoint.
  */
+/* ── SCHEMA EDITOR — the GUI CRUD surface over the schema itself ────
+ * The fourth workbench view: create / rename / drop TABLES and add /
+ * rename / drop COLUMNS in a visual editor. Every action compiles to
+ * real DDL (CREATE TABLE / ALTER TABLE …) and runs through the SAME
+ * write-mode connection + mutation broadcast as the SQL editor and the
+ * Data grid — so a save here refreshes the schema tree, the Data view
+ * and every inline .db viewer tab of the same file. */
+interface SchemaEditorPanelProps {
+    folderSlug: string;
+    fileSlug: string;
+    fileName: string;
+    tables: TableInfo[];
+    writeMode: boolean;
+    onRequestWriteMode: () => void;
+    /** Runs one DDL statement through the write-mode connection;
+     *  returns true on success (the host refreshes + broadcasts). */
+    onRunWrite: (sql: string, title: string) => Promise<boolean>;
+    /** Table focused by the host ("Structure ▸" from the viewer). */
+    initialTable?: string | null;
+    /** Notifies the host which table is focused (keeps schemaTable in
+     *  sync so switching views preserves the selection). */
+    onPickTable?: (name: string) => void;
+    /** The ENGINE-KEYED column-type catalog (grouped list the type
+     *  dropdowns render — SQLite vs DuckDB, version-gated STRICT). */
+    typeGroups: DbTypeGroup[];
+    /** The detected engine version (shown in the panel header; drives
+     *  the catalog gating upstream). Null = not reported yet. */
+    engineVersion?: string | null;
+}
+
+/** SQLite identifier quoting — double quotes, inner quotes doubled. */
+function sqlIdent(name: string): string {
+    return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** One column row of the new-table form. */
+interface DraftColumn {
+    name: string;
+    type: string;
+    pk: boolean;
+    /** "table.column" a REFERENCES clause points at ("" = none). */
+    fk: string;
+}
+
+function SchemaEditorPanel({
+                              tables,
+                              writeMode,
+                              onRequestWriteMode,
+                              onRunWrite,
+                              initialTable,
+                              typeGroups,
+                              engineVersion,
+                          }: SchemaEditorPanelProps) {
+    const {toast} = useToast();
+    const tableList = React.useMemo(() => tables.filter((t) => t.type === "table"), [tables]);
+    const [selected, setSelected] = React.useState<string | null>(
+        initialTable ?? tableList[0]?.name ?? null
+    );
+    // Keep the selection valid as the (refreshed) schema changes.
+    React.useEffect(() => {
+        if (selected && !tableList.some((t) => t.name === selected)) {
+            setSelected(tableList[0]?.name ?? null);
+        }
+    }, [tableList, selected]);
+    const current = React.useMemo(
+        () => tableList.find((t) => t.name === selected) ?? null,
+        [tableList, selected]
+    );
+
+    // ── New table form ──────────────────────────────────────────
+    const [newTableName, setNewTableName] = React.useState("");
+    const [draftColumns, setDraftColumns] = React.useState<DraftColumn[]>([
+        {name: "id", type: "INTEGER", pk: true, fk: ""},
+    ]);
+
+    // ── Add-column form (for the selected table) ────────────────
+    const [newColumnName, setNewColumnName] = React.useState("");
+    const [newColumnType, setNewColumnType] = React.useState("TEXT");
+    const [newColumnFk, setNewColumnFk] = React.useState("");
+
+    // ── Rename forms ───────────────────────────────────────────
+    const [renameTableTo, setRenameTableTo] = React.useState("");
+    const [columnRename, setColumnRename] = React.useState<{ from: string; to: string } | null>(null);
+
+    const createTable = async () => {
+        const name = newTableName.trim();
+        if (!name) {
+            toast({title: "Name the table first", variant: "destructive"});
+            return;
+        }
+        if (tableList.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+            toast({title: `A table named "${name}" already exists`, variant: "destructive"});
+            return;
+        }
+        const cols = draftColumns.filter((c) => c.name.trim() !== "");
+        if (cols.length === 0) {
+            toast({title: "Add at least one column", variant: "destructive"});
+            return;
+        }
+        const definitions = cols.map((c) => {
+            let def = `${sqlIdent(c.name.trim())} ${isSafeColumnType(c.type) ? c.type.trim() : "TEXT"}`;
+            if (c.pk) def += " PRIMARY KEY";
+            const fkRef = c.fk.trim();
+            if (fkRef) {
+                const [fkTable, fkColumn] = fkRef.split(".");
+                if (fkTable?.trim() && fkColumn?.trim()) {
+                    def += ` REFERENCES ${sqlIdent(fkTable.trim())} (${sqlIdent(fkColumn.trim())})`;
+                }
+            }
+            return def;
+        });
+        const sql = `CREATE TABLE ${sqlIdent(name)} (${definitions.join(", ")})`;
+        const ok = await onRunWrite(sql, `Create table ${name}`);
+        if (ok) {
+            setSelected(name);
+            setNewTableName("");
+            setDraftColumns([{name: "id", type: "INTEGER", pk: true, fk: ""}]);
+        }
+    };
+
+    const dropTable = async (name: string) => {
+        const ok = await onRunWrite(`DROP TABLE ${sqlIdent(name)}`, `Drop table ${name}`);
+        if (ok && selected === name) setSelected(null);
+    };
+
+    const renameTable = async () => {
+        const to = renameTableTo.trim();
+        if (!current || !to || to === current.name) return;
+        const ok = await onRunWrite(
+            `ALTER TABLE ${sqlIdent(current.name)} RENAME TO ${sqlIdent(to)}`,
+            `Rename table to ${to}`
+        );
+        if (ok) {
+            setSelected(to);
+            setRenameTableTo("");
+        }
+    };
+
+    const addColumn = async () => {
+        const col = newColumnName.trim();
+        if (!current || !col) return;
+        let def = `${sqlIdent(col)} ${isSafeColumnType(newColumnType) ? newColumnType.trim() : "TEXT"}`;
+        const fkRef = newColumnFk.trim();
+        if (fkRef) {
+            const [fkTable, fkColumn] = fkRef.split(".");
+            if (fkTable?.trim() && fkColumn?.trim()) {
+                def += ` REFERENCES ${sqlIdent(fkTable.trim())} (${sqlIdent(fkColumn.trim())})`;
+            }
+        }
+        const ok = await onRunWrite(
+            `ALTER TABLE ${sqlIdent(current.name)} ADD COLUMN ${def}`,
+            `Add column ${col} to ${current.name}`
+        );
+        if (ok) {
+            setNewColumnName("");
+            setNewColumnType("TEXT");
+            setNewColumnFk("");
+        }
+    };
+
+    const renameColumn = async (from: string, to: string) => {
+        if (!current || !to.trim() || to.trim() === from) return;
+        const ok = await onRunWrite(
+            `ALTER TABLE ${sqlIdent(current.name)} RENAME COLUMN ${sqlIdent(from)} TO ${sqlIdent(to.trim())}`,
+            `Rename column ${from} to ${to.trim()}`
+        );
+        if (ok) setColumnRename(null);
+    };
+
+    const dropColumn = async (col: string) => {
+        if (!current) return;
+        await onRunWrite(
+            `ALTER TABLE ${sqlIdent(current.name)} DROP COLUMN ${sqlIdent(col)}`,
+            `Drop column ${col} from ${current.name}`
+        );
+    };
+
+    return (
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-md border">
+            {!writeMode && (
+                <div className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+                    <Eye className="size-3.5 shrink-0"/>
+                    Read-only — schema edits need write mode.
+                    <Tip label="Turn on write mode to allow schema edits — every action here compiles to real DDL that changes the database file.">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto h-6 gap-1 px-2 text-[11px]"
+                            onClick={onRequestWriteMode}
+                        >
+                            Turn on write mode
+                        </Button>
+                    </Tip>
+                </div>
+            )}
+            <div className="grid gap-3 p-3 lg:grid-cols-[minmax(260px,340px)_1fr]">
+                {/* ── LEFT: the table list + the new-table form ── */}
+                <div className="space-y-3">
+                    <section className="space-y-1.5">
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Tables ({tableList.length})
+                            {/* The detected engine — the type dropdowns'
+                                catalog is keyed to it (STRICT types need
+                                SQLite 3.37+). */}
+                            <Badge variant="outline" className="text-[9px] font-mono"
+                                   title={`The column-type lists are matched to this database's engine${engineVersion ? ` (detected ${engineVersion})` : ""}.`}>
+                                {dbEngineLabel("sqlite")}{engineVersion ? ` ${engineVersion}` : ""}
+                            </Badge>
+                        </p>
+                        <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                            {tableList.map((t) => (
+                                <div
+                                    key={t.name}
+                                    className={cn(
+                                        "flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors",
+                                        selected === t.name
+                                            ? "border-emerald-500/50 bg-emerald-500/10"
+                                            : "border-transparent hover:bg-muted/50"
+                                    )}
+                                >
+                                    <button
+                                        type="button"
+                                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                                        onClick={() => setSelected(t.name)}
+                                        title={`${t.name} — ${t.columns.length} columns${t.fks?.length ? `, ${t.fks.length} relation(s)` : ""}`}
+                                    >
+                                        <Table2 className="size-3 shrink-0 text-emerald-500"/>
+                                        <span className="min-w-0 flex-1 truncate font-mono">{t.name}</span>
+                                        <span className="shrink-0 text-[9px] text-muted-foreground">
+                                            {t.columns.length}c
+                                        </span>
+                                    </button>
+                                </div>
+                            ))}
+                            {tableList.length === 0 && (
+                                <p className="px-1 text-[11px] text-muted-foreground">
+                                    No tables yet — create the first one below.
+                                </p>
+                            )}
+                        </div>
+                    </section>
+
+                    {/* The new-table form. */}
+                    <section className="space-y-2 rounded-md border bg-muted/20 p-2.5">
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <Plus className="size-3"/> New table
+                        </p>
+                        <input
+                            value={newTableName}
+                            onChange={(e) => setNewTableName(e.target.value)}
+                            placeholder="table name (e.g. readings)"
+                            className="h-7 w-full rounded-md border bg-background px-2 font-mono text-xs"
+                            aria-label="New table name"
+                            spellCheck={false}
+                        />
+                        <div className="space-y-1">
+                            {draftColumns.map((c, i) => (
+                                <div key={i} className="flex items-center gap-1">
+                                    <input
+                                        value={c.name}
+                                        onChange={(e) =>
+                                            setDraftColumns((prev) =>
+                                                prev.map((p, j) => (j === i ? {...p, name: e.target.value} : p))
+                                            )
+                                        }
+                                        placeholder="column"
+                                        className="h-6 min-w-0 flex-1 rounded border bg-background px-1.5 font-mono text-[11px]"
+                                        aria-label={`Column ${i + 1} name`}
+                                        spellCheck={false}
+                                    />
+                                    <ColumnTypeSelect
+                                        value={c.type}
+                                        onChange={(type) =>
+                                            setDraftColumns((prev) =>
+                                                prev.map((p, j) => (j === i ? {...p, type} : p))
+                                            )
+                                        }
+                                        groups={typeGroups}
+                                        ariaLabel={`Column ${i + 1} type`}
+                                        className="h-6 w-24"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setDraftColumns((prev) =>
+                                                prev.map((p, j) => (j === i ? {...p, pk: !p.pk} : p))
+                                            )
+                                        }
+                                        className={cn(
+                                            "h-6 shrink-0 rounded border px-1.5 text-[9px] font-semibold",
+                                            c.pk
+                                                ? "border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                                : "text-muted-foreground"
+                                        )}
+                                        aria-pressed={c.pk}
+                                        title="Toggle PRIMARY KEY for this column"
+                                    >
+                                        PK
+                                    </button>
+                                    <input
+                                        value={c.fk}
+                                        onChange={(e) =>
+                                            setDraftColumns((prev) =>
+                                                prev.map((p, j) => (j === i ? {...p, fk: e.target.value} : p))
+                                            )
+                                        }
+                                        placeholder="fk: table.column"
+                                        className="h-6 w-28 rounded border bg-background px-1.5 font-mono text-[10px]"
+                                        aria-label={`Column ${i + 1} foreign key (table.column)`}
+                                        spellCheck={false}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="size-6 shrink-0 rounded text-muted-foreground hover:text-red-500"
+                                        onClick={() =>
+                                            setDraftColumns((prev) =>
+                                                prev.length > 1 ? prev.filter((_, j) => j !== i) : prev
+                                            )
+                                        }
+                                        title="Remove this column from the draft"
+                                        aria-label="Remove draft column"
+                                    >
+                                        <Trash2 className="mx-auto size-3"/>
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 gap-1 px-2 text-[11px]"
+                                onClick={() =>
+                                    setDraftColumns((prev) => [...prev, {name: "", type: "TEXT", pk: false, fk: ""}])
+                                }
+                                title="Add another column to the draft"
+                            >
+                                <Plus className="size-3"/> Column
+                            </Button>
+                            <Button
+                                size="sm"
+                                className="ml-auto h-6 gap-1 px-2 text-[11px]"
+                                disabled={!writeMode || newTableName.trim() === ""}
+                                onClick={() => void createTable()}
+                                title="CREATE TABLE … — runs as real DDL (write mode required)"
+                            >
+                                Create table
+                            </Button>
+                        </div>
+                    </section>
+                </div>
+
+                {/* ── RIGHT: the selected table's structure + CRUD ── */}
+                <div className="space-y-3">
+                    {current ? (
+                        <>
+                            <section className="space-y-2 rounded-md border p-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Table2 className="size-4 text-emerald-500"/>
+                                    <span className="font-mono text-sm font-semibold">{current.name}</span>
+                                    <Badge variant="secondary" className="text-[10px]">
+                                        {current.columns.length} columns
+                                    </Badge>
+                                    {current.fks && current.fks.length > 0 && (
+                                        <Badge variant="outline" className="text-[10px]">
+                                            {current.fks.length} relation{current.fks.length === 1 ? "" : "s"}
+                                        </Badge>
+                                    )}
+                                    <div className="ml-auto flex items-center gap-1.5">
+                                        <input
+                                            value={renameTableTo}
+                                            onChange={(e) => setRenameTableTo(e.target.value)}
+                                            placeholder="rename to…"
+                                            className="h-7 w-36 rounded-md border bg-background px-2 font-mono text-xs"
+                                            aria-label={`Rename table ${current.name} to`}
+                                            spellCheck={false}
+                                        />
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 gap-1 px-2 text-xs"
+                                            disabled={!writeMode || renameTableTo.trim() === "" || renameTableTo.trim() === current.name}
+                                            onClick={() => void renameTable()}
+                                            title="ALTER TABLE … RENAME TO (write mode required)"
+                                        >
+                                            Rename
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-7 gap-1 px-2 text-xs text-red-600 hover:text-red-700 dark:text-red-400"
+                                            disabled={!writeMode}
+                                            onClick={() => void dropTable(current.name)}
+                                            title="DROP TABLE … — deletes the table and all its rows (write mode required)"
+                                        >
+                                            <Trash2 className="size-3.5"/> Drop table
+                                        </Button>
+                                    </div>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-xs">
+                                        <thead>
+                                        <tr className="border-b text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+                                            <th className="py-1.5 pr-3">Column</th>
+                                            <th className="py-1.5 pr-3">Type</th>
+                                            <th className="py-1.5 pr-3">Key</th>
+                                            <th className="py-1.5 pr-3">References</th>
+                                            <th className="py-1.5 text-right">Actions</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        {current.columns.map((col) => (
+                                            <tr key={col.name} className="border-b last:border-0">
+                                                <td className="py-1.5 pr-3 font-mono">{col.name}</td>
+                                                <td className="py-1.5 pr-3 text-muted-foreground">{col.type}</td>
+                                                <td className="py-1.5 pr-3">
+                                                    {col.pk ? (
+                                                        <span className="rounded bg-amber-500/15 px-1.5 text-[9px] font-semibold text-amber-600 dark:text-amber-400">
+                                                            PK
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted-foreground">—</span>
+                                                    )}
+                                                </td>
+                                                <td className="py-1.5 pr-3 font-mono text-[11px] text-muted-foreground">
+                                                    {(current.fks ?? []).find((fk) => fk.from === col.name)
+                                                        ? `${(current.fks ?? []).find((fk) => fk.from === col.name)!.table}(${
+                                                            (current.fks ?? []).find((fk) => fk.from === col.name)!.to
+                                                        })`
+                                                        : "—"}
+                                                </td>
+                                                <td className="py-1.5">
+                                                    <div className="flex items-center justify-end gap-1">
+                                                        {columnRename?.from === col.name ? (
+                                                            <div className="flex items-center gap-1">
+                                                                <input
+                                                                    value={columnRename.to}
+                                                                    onChange={(e) =>
+                                                                        setColumnRename({from: col.name, to: e.target.value})
+                                                                    }
+                                                                    placeholder="new name"
+                                                                    className="h-6 w-24 rounded border bg-background px-1.5 font-mono text-[11px]"
+                                                                    aria-label={`Rename column ${col.name} to`}
+                                                                    spellCheck={false}
+                                                                />
+                                                                <Button
+                                                                    size="sm"
+                                                                    className="h-6 px-2 text-[10px]"
+                                                                    disabled={!writeMode || columnRename.to.trim() === ""}
+                                                                    onClick={() => void renameColumn(col.name, columnRename.to)}
+                                                                    title="ALTER TABLE … RENAME COLUMN"
+                                                                >
+                                                                    Save
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-6 px-2 text-[10px]"
+                                                                    onClick={() => setColumnRename(null)}
+                                                                >
+                                                                    Cancel
+                                                                </Button>
+                                                            </div>
+                                                        ) : (
+                                                            <>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-6 px-2 text-[10px]"
+                                                                    disabled={!writeMode}
+                                                                    onClick={() => setColumnRename({from: col.name, to: col.name})}
+                                                                    title="Rename this column (ALTER TABLE … RENAME COLUMN)"
+                                                                >
+                                                                    Rename
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-6 px-2 text-[10px] text-red-600 hover:text-red-700 dark:text-red-400"
+                                                                    disabled={!writeMode}
+                                                                    onClick={() => void dropColumn(col.name)}
+                                                                    title="Drop this column (ALTER TABLE … DROP COLUMN — SQLite 3.35+)"
+                                                                >
+                                                                    Drop
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+
+                            {/* Add column — the table-level C of column CRUD. */}
+                            <section className="space-y-2 rounded-md border bg-muted/20 p-3">
+                                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    <Plus className="size-3"/> Add column to {current.name}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <input
+                                        value={newColumnName}
+                                        onChange={(e) => setNewColumnName(e.target.value)}
+                                        placeholder="column name"
+                                        className="h-7 w-40 rounded-md border bg-background px-2 font-mono text-xs"
+                                        aria-label="New column name"
+                                        spellCheck={false}
+                                    />
+                                    <ColumnTypeSelect
+                                        value={newColumnType}
+                                        onChange={setNewColumnType}
+                                        groups={typeGroups}
+                                        ariaLabel="New column type"
+                                        className="h-7 w-36"
+                                    />
+                                    <input
+                                        value={newColumnFk}
+                                        onChange={(e) => setNewColumnFk(e.target.value)}
+                                        placeholder="fk: table.column (optional)"
+                                        className="h-7 w-44 rounded-md border bg-background px-2 font-mono text-xs"
+                                        aria-label="New column foreign key"
+                                        spellCheck={false}
+                                    />
+                                    <Button
+                                        size="sm"
+                                        className="h-7 gap-1 px-2 text-xs"
+                                        disabled={!writeMode || newColumnName.trim() === ""}
+                                        onClick={() => void addColumn()}
+                                        title="ALTER TABLE … ADD COLUMN (write mode required)"
+                                    >
+                                        <Plus className="size-3.5"/> Add column
+                                    </Button>
+                                </div>
+                                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                                    Every action compiles to real DDL and runs through the write-mode connection;
+                                    a successful edit refreshes the schema tree, the Data view and every other
+                                    tab of this database automatically. Foreign keys on an EXISTING table can
+                                    only be added with a new column (SQLite cannot ALTER an existing column's
+                                    relation) — for anything else the SQL view is the escape hatch.
+                                </p>
+                            </section>
+                        </>
+                    ) : (
+                        <div className="grid h-full min-h-40 place-items-center rounded-md border text-xs text-muted-foreground">
+                            Select a table to edit its structure — or create one on the left.
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export function DbFileViewer({
                                  folderSlug,
                                  fileSlug,
                                  fileName,
                                  onOpenWorkbench,
                                  fontScale = 1,
+                                 onSchemaMeta,
+                                 refreshSignal,
                              }: {
     folderSlug: string;
     fileSlug: string;
     fileName: string;
-    onOpenWorkbench?: () => void;
+    /** Opens the SQL workbench — optionally straight onto one table's
+     *  Data (GUI CRUD) view when a card's Browse button was used, its
+     *  structure (the schema editor) when "Structure ▸" was used, or
+     *  straight into WRITE mode (the header's "Edit database"
+     *  button) so editing is one click. */
+    onOpenWorkbench?: (table?: string, view?: "data" | "schema", write?: boolean) => void;
     /** The viewer toolbar's zoom multiplier — scales the whole card /
      *  report surface (the diagram tab carries its own zoom controls). */
     fontScale?: number;
+    /** Reports the schema summary UP to the host header — the .db
+     *  viewer renders INSIDE the file-viewer's single header row (no
+     *  second name/subtitle band): the Database icon, the file name and
+     *  the "SQLite database — N tables, M views, K relations, ~R rows"
+     *  subtitle all live in that one header. */
+    onSchemaMeta?: (meta: {
+        tableCount: number;
+        viewCount: number;
+        fkCount: number;
+        totalRows: number;
+        ready: boolean;
+    }) => void;
+    /** External refresh bump (the header's "Refresh schema" button —
+     *  the host owns the header, this viewer owns the schema fetch). */
+    refreshSignal?: number;
 }) {
     const [tables, setTables] = React.useState<TableInfo[] | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [reloadKey, setReloadKey] = React.useState(0);
-    const [tab, setTab] = React.useState<"diagram" | "tables" | "relations" | "orm">("diagram");
-    const [ormFlavor, setOrmFlavor] = React.useState<"sqlalchemy" | "django" | "prisma">("sqlalchemy");
+    const [tab, setTab] = React.useState<"diagram" | "tables" | "relations" | "orm" | "ddl">("diagram");
+    const [ormFlavor, setOrmFlavor] = React.useState<OrmFlavor>("sqlalchemy");
+    /* ── The DDL (Schema SQL) tab — the CREATE statements straight from
+     *  sqlite_master ("get the schema content itself"). Fetched lazily
+     *  on first open of the tab, invalidated by every schema reload so
+     *  it always re-reads after a CRUD save. */
+    const [ddlText, setDdlText] = React.useState<string | null>(null);
+    const [ddlLoading, setDdlLoading] = React.useState(false);
+    const [ddlError, setDdlError] = React.useState<string | null>(null);
+    /* The table picked from the diagram's fallback path — highlights its
+     *  card on the Tables tab (see pickTable below). */
+    const [focusedTable, setFocusedTable] = React.useState<string | null>(null);
     const {toast} = useToast();
 
     React.useEffect(() => {
@@ -1318,6 +2397,11 @@ export function DbFileViewer({
                 if (!res.ok || !json.ok) {
                     setError(json.error ?? `HTTP ${res.status}`);
                     setTables([]);
+                } else if (!Array.isArray(json.tables)) {
+                    // Defensive: an ok response WITHOUT the table list would
+                    // leave every tab silently empty — surface it instead.
+                    setError("The schema response carried no table list.");
+                    setTables([]);
                 } else {
                     setTables(json.tables as TableInfo[]);
                 }
@@ -1330,10 +2414,25 @@ export function DbFileViewer({
         };
     }, [folderSlug, fileSlug, reloadKey]);
 
+    /* ── The header's refresh button — the host header bumps
+     *  refreshSignal; this viewer answers by re-reading the schema
+     *  (reloadKey drives every derived surface: tabs, DDL, reports). */
+    React.useEffect(() => {
+        if (refreshSignal === undefined) return;
+        if (refreshSignal === 0) return; // initial mount — the load below covers it
+        setReloadKey((k) => k + 1);
+    }, [refreshSignal]);
+
+    /* ── Report the schema summary UP to the host header (the single
+     *  header row shows the Database icon + name + "SQLite database —
+     *  N tables, M views, K relations, ~R rows" subtitle from HERE). */
     const tableCount = tables?.filter((t) => t.type === "table").length ?? 0;
     const viewCount = tables?.filter((t) => t.type === "view").length ?? 0;
     const fkCount = (tables ?? []).reduce((n, t) => n + (t.fks?.length ?? 0), 0);
     const totalRows = (tables ?? []).reduce((n, t) => n + (t.rows ?? 0), 0);
+    React.useEffect(() => {
+        onSchemaMeta?.({tableCount, viewCount, fkCount, totalRows, ready: tables !== null});
+    }, [onSchemaMeta, tableCount, viewCount, fkCount, totalRows, tables]);
 
     /* The live schema adapted to the ORM/report generators' table shape
      * (views skipped — they have no model). */
@@ -1352,12 +2451,7 @@ export function DbFileViewer({
     );
     const relationsText = React.useMemo(() => relationsReportFromSchema(ormTables), [ormTables]);
     const ormCode = React.useMemo(
-        () =>
-            ormFlavor === "django"
-                ? djangoModelsFromSchema(ormTables)
-                : ormFlavor === "prisma"
-                    ? prismaSchemaFromSchema(ormTables)
-                    : sqlalchemyModelsFromSchema(ormTables),
+        () => generateOrmModels(ormFlavor, ormTables),
         [ormTables, ormFlavor]
     );
 
@@ -1365,6 +2459,113 @@ export function DbFileViewer({
         void navigator.clipboard?.writeText(value).then(() =>
             toast({title: `${label} copied`, variant: "success"})
         );
+    };
+
+    /* Load the whole database's DDL once (tables + views + indexes) —
+     *  the schema content itself, for the DDL tab. Every fetch carries a
+     *  generation number: a schema reload landing while a fetch is
+     *  still in flight supersedes it, so a stale response is discarded
+     *  instead of rendered. */
+    const ddlGenRef = React.useRef(0);
+    const loadDdl = React.useCallback(() => {
+        if (ddlLoading) return;
+        setDdlLoading(true);
+        setDdlError(null);
+        const gen = ++ddlGenRef.current;
+        void fetch("/api/sqlite-query", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                folder: folderSlug,
+                file: fileSlug,
+                sql: "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type DESC, name",
+                interpreter: configuredInterpreter(),
+                write: false,
+            }),
+        })
+            .then((res) => res.json())
+            .then((json) => {
+                if (gen !== ddlGenRef.current) return; // superseded by a reload
+                if (!json.ok) {
+                    setDdlError(json.error ?? "The DDL could not be read.");
+                    setDdlText(null);
+                    return;
+                }
+                const lines = (json.rows ?? []).map(
+                    (row: unknown[]) => `-- ${String(row[0])}: ${String(row[1])}\n${String(row[2] ?? "")};`
+                );
+                setDdlText(lines.length > 0 ? lines.join("\n\n") : "-- This database defines no objects with DDL.");
+            })
+            .catch((err: Error) => {
+                if (gen === ddlGenRef.current) setDdlError(err.message);
+            })
+            .finally(() => {
+                if (gen === ddlGenRef.current) setDdlLoading(false);
+            });
+    }, [folderSlug, fileSlug, ddlLoading]);
+
+    // Open of the DDL tab triggers the lazy load (once per reload key).
+    React.useEffect(() => {
+        if (tab === "ddl" && ddlText === null && !ddlError) {
+            loadDdl();
+        }
+    }, [tab, ddlText, ddlError, loadDdl]);
+
+    /* Any schema reload — the Refresh button, a mutation broadcast, a
+     *  different file opened — invalidates the cached DDL (so the Schema
+     *  SQL tab re-reads the CURRENT CREATE statements instead of the
+     *  pre-mutation ones) and supersedes an in-flight DDL fetch. */
+    React.useEffect(() => {
+        ddlGenRef.current += 1;
+        setDdlText(null);
+        setDdlError(null);
+        setDdlLoading(false);
+    }, [reloadKey, folderSlug, fileSlug]);
+
+    /* CROSS-SURFACE SYNC — subscribe to the mutation broadcast: a save
+     *  made in the workbench (its SQL editor or the GUI grid) against
+     *  THIS file bumps reloadKey, which re-fetches the ONE shared tables
+     *  list every tab derives from (diagram / cards / relations / ORM)
+     *  and invalidates the cached DDL. "Once I CRUD and save, other tabs
+     *  should be affected" — this is the listener end. */
+    React.useEffect(() => {
+        const onSqliteMutated = (e: Event) => {
+            const detail = (e as CustomEvent<SqliteMutatedDetail>).detail;
+            if (!detail) return;
+            // EXACT slug match when the broadcaster sent them (two folders
+            // can hold same-named databases); the file name alone is the
+            // fallback for broadcasters without slugs.
+            if (detail.fileSlug !== undefined || detail.folderSlug !== undefined) {
+                if (detail.fileSlug !== fileSlug || detail.folderSlug !== folderSlug) return;
+            } else if (detail.fileName !== fileName) {
+                return;
+            }
+            setReloadKey((k) => k + 1);
+        };
+        window.addEventListener(SQLITE_MUTATED_EVENT, onSqliteMutated);
+        return () => window.removeEventListener(SQLITE_MUTATED_EVENT, onSqliteMutated);
+    }, [folderSlug, fileSlug, fileName]);
+
+    /* Picking a table node in this viewer's diagram opens the workbench
+     *  straight on that table's Data (GUI CRUD) view — the SAME affordance
+     *  the workbench's own diagram has (its pickTable). Without a
+     *  workbench callback the click falls back to switching this viewer
+     *  to its Tables tab with the card highlighted, so the affordance
+     *  never dead-ends. */
+    const pickTable = (name: string) => {
+        if (onOpenWorkbench) {
+            onOpenWorkbench(name, "data");
+            return;
+        }
+        setFocusedTable(name);
+        setTab("tables");
+    };
+
+    /* "Structure ▸" on a table card opens the workbench's SCHEMA EDITOR
+     *  on that table (the visual DDL surface — create / rename / drop
+     *  tables and columns). */
+    const openStructure = (name: string) => {
+        onOpenWorkbench?.(name, "schema");
     };
 
     return (
@@ -1375,8 +2576,11 @@ export function DbFileViewer({
              * via the CSS zoom property: the card mixes absolute text-*
              * classes with em-based ones, so a font-size multiplier alone
              * never scaled everything — zoom multiplies every computed
-             * length uniformly (fonts, paddings, badges, the diagram). */
-            className="p-4 md:p-6 w-full"
+             * length uniformly (fonts, paddings, badges, the diagram).
+             * NO name/subtitle header row here — the file-viewer's single
+             * header row carries the Database icon, the file name and the
+             * tables/views/relations/rows subtitle (onSchemaMeta above). */
+            className="p-4 md:p-6 pt-0 w-full"
             /* Font parity with the .sql source view (CodeViewSurface renders
              * 13×zoom px monospace): the root keeps 13px + CSS zoom so every
              * em-based text inside the .db card renders at the SAME effective
@@ -1384,31 +2588,6 @@ export function DbFileViewer({
              * column rows, results) reads identically in both viewers. */
             style={{fontSize: "13px", zoom: fontScale === 1 ? undefined : fontScale}}
         >
-            <div className="flex flex-wrap items-center gap-2 mb-4">
-                <Database className="size-5 text-emerald-500"/>
-                <div className="mr-auto">
-                    <p className="text-sm font-semibold text-foreground">{fileName}</p>
-                    <p className="text-[0.9em] text-muted-foreground">
-                        SQLite database
-                        {tables
-                            ? ` — ${tableCount} table${tableCount === 1 ? "" : "s"}${
-                                viewCount ? `, ${viewCount} view${viewCount === 1 ? "" : "s"}` : ""
-                            }, ${fkCount} relation${fkCount === 1 ? "" : "s"}, ~${totalRows.toLocaleString()} rows`
-                            : ""}
-                    </p>
-                </div>
-                <Button variant="outline" size="sm" className="gap-1.5 text-xs"
-                        onClick={() => setReloadKey((k) => k + 1)}>
-                    Refresh schema
-                </Button>
-                {onOpenWorkbench && (
-                    <Button size="sm" className="gap-1.5 text-xs" onClick={onOpenWorkbench}
-                            title="Open the SQL workbench — schema diagram + indexes + the query editor (write mode is a toggle, off by default)">
-                        <Database className="size-3.5"/> Open SQL workbench
-                    </Button>
-                )}
-            </div>
-
             {error && (
                 <div
                     className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-400 mb-4">
@@ -1441,22 +2620,19 @@ export function DbFileViewer({
                 </div>
             )}
 
-            {tables && tables.length === 0 && !error && (
-                <p className="text-xs text-muted-foreground py-8 text-center">
-                    This database has no tables yet.
-                </p>
-            )}
-
             {/* The view-mode schema tabs — the .sql file viewer's graphical
           schema (diagram / relations / ORM) for LIVE .db databases: the
           same ER diagram the workbench renders, fed by the API's table
-          list, with the card grid (tables) one tab away. */}
-            {tables && tables.length > 0 && (
+          list, with the card grid (tables) one tab away. The strip shows
+          for EVERY successfully read schema — including a ZERO-TABLE
+          database, whose tabs each render their own friendly empty state
+          instead of a blank pane. */}
+            {tables && !error && (
                 <>
                     <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-2 rounded-t-md">
                         <div className="flex overflow-hidden rounded-md border text-xs" role="tablist"
                              aria-label="Database view mode">
-                            {(["diagram", "tables", "relations", "orm"] as const).map((t) => (
+                            {(["diagram", "tables", "relations", "orm", "ddl"] as const).map((t) => (
                                 <button
                                     key={t}
                                     type="button"
@@ -1474,20 +2650,22 @@ export function DbFileViewer({
                                             ? "Tables"
                                             : t === "relations"
                                                 ? "Relations"
-                                                : "ORM Models"}
+                                                : t === "orm"
+                                                    ? "ORM Models"
+                                                    : "Schema SQL"}
                                 </button>
                             ))}
                         </div>
                         {tab === "orm" && (
-                            <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5"
+                            <div className="flex flex-wrap items-center gap-0.5 rounded-md border bg-background p-0.5"
                                  role="group" aria-label="ORM flavor">
-                                {(["sqlalchemy", "django", "prisma"] as const).map((f) => (
+                                {ORM_FLAVORS.map((f) => (
                                     <button
                                         key={f}
                                         type="button"
                                         onClick={() => setOrmFlavor(f)}
                                         aria-pressed={ormFlavor === f}
-                                        title={f === "sqlalchemy" ? "SQLAlchemy 2.0 declarative models" : f === "django" ? "Django models with ForeignKey + Meta.db_table" : "Prisma schema with @relation pairs"}
+                                        title={ORM_FLAVOR_TITLES[f]}
                                         className={cn(
                                             "h-6 rounded px-2 text-[11px] font-medium transition-colors",
                                             ormFlavor === f
@@ -1495,7 +2673,7 @@ export function DbFileViewer({
                                                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                                         )}
                                     >
-                                        {f === "sqlalchemy" ? "SQLAlchemy" : f === "django" ? "Django" : "Prisma"}
+                                        {ORM_FLAVOR_LABELS[f]}
                                     </button>
                                 ))}
                             </div>
@@ -1506,7 +2684,18 @@ export function DbFileViewer({
                                 size="sm"
                                 className="h-7 gap-1 text-xs"
                                 onClick={() => copyText(tab === "orm" ? "ORM models" : "Relations report", tab === "orm" ? ormCode : relationsText)}
-                                title={tab === "orm" ? `Copy the generated ${ormFlavor} output` : "Copy the relations report"}
+                                title={tab === "orm" ? `Copy the generated ${ORM_FLAVOR_LABELS[ormFlavor]} output` : "Copy the relations report"}
+                            >
+                                Copy
+                            </Button>
+                        )}
+                        {tab === "ddl" && ddlText !== null && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 gap-1 text-xs"
+                                onClick={() => copyText("Schema SQL", ddlText)}
+                                title="Copy the whole schema's CREATE statements"
                             >
                                 Copy
                             </Button>
@@ -1519,31 +2708,95 @@ export function DbFileViewer({
 
                     <div className="min-h-0 rounded-b-md">
                         {tab === "diagram" ? (
-                            <SchemaDiagram tables={tables}/>
+                            <SchemaDiagram tables={tables} onPickTable={pickTable}/>
                         ) : tab === "relations" ? (
                             <pre className="p-4 font-mono text-[1em] whitespace-pre-wrap"
                                  aria-label="Foreign key relations">
                 {relationsText}
               </pre>
                         ) : tab === "orm" ? (
-                            <div className="space-y-2 p-3">
-                                <p className="text-[0.85em] text-muted-foreground">
-                                    {ormFlavor === "django"
-                                        ? "Django models generated from this database's live schema — one model per table, ForeignKey fields with on_delete, Meta.db_table preserved (managed = False: the tables already exist). Copy into an app's models.py."
-                                        : ormFlavor === "prisma"
-                                            ? "Prisma schema generated from this database's live schema — models with @@map to the real table names, @relation pairs for every foreign key. Copy into schema.prisma with the sqlite provider."
-                                            : "SQLAlchemy 2.0 declarative models generated from this database's live schema — one class per table, ForeignKey() columns and paired relationship()s. Copy into a models.py and adjust nullability to taste."}
+                            ormTables.length === 0 ? (
+                                <p className="p-4 text-[0.95em] text-muted-foreground">
+                                    No tables yet — the ORM models appear once tables exist (create
+                                    one in the workbench: SQL view, write mode ON).
                                 </p>
-                                <pre
-                                    className="rounded-md border bg-muted/20 p-3 font-mono text-[1em] whitespace-pre-wrap"
-                                    aria-label={`Generated ${ormFlavor} output`}>
+                            ) : (
+                                <div className="space-y-2 p-3">
+                                    <p className="text-[0.85em] text-muted-foreground">
+                                        {ORM_FLAVOR_DESCRIPTIONS[ormFlavor]}
+                                    </p>
+                                    <pre
+                                        className="rounded-md border bg-muted/20 p-3 font-mono text-[1em] whitespace-pre-wrap"
+                                        aria-label={`Generated ${ormFlavor} output`}>
                   {ormCode}
                 </pre>
+                                </div>
+                            )
+                        ) : tab === "ddl" ? (
+                            /* ── The Schema SQL tab — the CREATE statements of every
+                             *  object, straight from sqlite_master (lazy-loaded, see
+                             *  loadDdl). One copy button up top, one scrollable <pre>. */
+                            <div className="space-y-2 p-3">
+                                <p className="text-[0.85em] text-muted-foreground">
+                                    The schema content itself — every CREATE TABLE / VIEW / INDEX statement
+                                    of this database, exactly as SQLite stores it.
+                                </p>
+                                {ddlLoading && (
+                                    /* DDL-shaped skeleton — comment-header bars
+                                     * alternating with code blocks, the shape the
+                                     * CREATE statements paint. */
+                                    <div className="space-y-2" aria-busy="true" aria-label="Reading the schema SQL…">
+                                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                            <Loader2 className="size-3.5 animate-spin"/> Reading the schema SQL…
+                                        </div>
+                                        <div className="rounded-md border bg-muted/20 p-3">
+                                            {Array.from({length: 6}).map((_, i) => (
+                                                <Skeleton key={`ddl-${i}`} className="mb-1.5 h-3.5"
+                                                          style={{width: `${88 - ((i * 12) % 36)}%`}}/>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                {ddlError && !ddlLoading && (
+                                    <p className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                                        {ddlError} —{" "}
+                                        <button
+                                            type="button"
+                                            className="underline underline-offset-2"
+                                            onClick={() => {
+                                                setDdlText(null);
+                                                setDdlError(null);
+                                            }}
+                                        >
+                                            retry
+                                        </button>
+                                    </p>
+                                )}
+                                {!ddlLoading && !ddlError && ddlText !== null && (
+                                    <pre
+                                        className="rounded-md border bg-muted/20 p-3 font-mono text-[1em] whitespace-pre-wrap max-h-[60vh] overflow-auto"
+                                        aria-label="Schema SQL (DDL)">
+                    {ddlText}
+                  </pre>
+                                )}
                             </div>
+                        ) : tables.length === 0 ? (
+                            /* Zero-table database — a friendly empty state, never a
+                             * blank grid (the tab strip above stays reachable). */
+                            <p className="p-4 text-[0.95em] text-muted-foreground">
+                                This database has no tables yet — open the workbench (write mode
+                                ON) and CREATE one; every tab updates the moment it is saved.
+                            </p>
                         ) : (
                             <div className="grid gap-3 sm:grid-cols-2 p-1">
                                 {tables.map((t) => (
-                                    <div key={`${t.type}-${t.name}`} className="rounded-lg border bg-card p-3">
+                                    <div key={`${t.type}-${t.name}`}
+                                         className={cn(
+                                             "rounded-lg border bg-card p-3",
+                                             /* The diagram-pick highlight — the focused table's
+                                              * card reads as "picked" until another is chosen. */
+                                             focusedTable === t.name && "ring-2 ring-emerald-500/60"
+                                         )}>
                                         <div className="flex items-center gap-2 mb-2">
                                             <Table2 className="size-3.5 text-emerald-500 shrink-0"/>
                                             <span className="text-[1em] font-semibold truncate">{t.name}</span>
@@ -1554,6 +2807,37 @@ export function DbFileViewer({
                                                        className="ml-auto text-[9px] shrink-0 tabular-nums">
                                                     {t.rows.toLocaleString()} rows
                                                 </Badge>
+                                            )}
+                                            {/* ── BROWSE — open the workbench straight on this
+                                                table's Data (GUI CRUD) view; the card stays
+                                                highlighted for when the user returns to the tab. */}
+                                            {t.type === "table" && onOpenWorkbench && (
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="ml-1 h-6 shrink-0 gap-1 px-1.5 text-[10px]"
+                                                    onClick={() => {
+                                                        setFocusedTable(t.name);
+                                                        onOpenWorkbench(t.name, "data");
+                                                    }}
+                                                    title={`Browse and edit ${t.name} in the workbench's Data view`}
+                                                >
+                                                    <Eye className="size-3"/> Browse
+                                                </Button>
+                                            )}
+                                            {/* ── STRUCTURE — open the workbench's SCHEMA EDITOR
+                                                on this table (create / rename / drop tables and
+                                                columns — the visual DDL surface). */}
+                                            {t.type === "table" && onOpenWorkbench && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-6 shrink-0 gap-1 px-1.5 text-[10px]"
+                                                    onClick={() => openStructure(t.name)}
+                                                    title={`Edit ${t.name}'s structure in the workbench's schema editor (write mode required)`}
+                                                >
+                                                    <PenLine className="size-3"/> Structure
+                                                </Button>
                                             )}
                                         </div>
                                         <ul className="space-y-0.5">

@@ -1,0 +1,136 @@
+/* Praxam docs — the Praxam Light and Praxam Dark interface themes.
+ *
+ * The docs wear the app's own two default looks: light mode maps to
+ * "Praxam Light" (paper white #ffffff, panel #f5f5f5, emerald accent
+ * #10b981, ink #24292f) and dark mode to "Praxam Dark" (charcoal
+ * #0a0a0a, panel #1a1a1a, the same emerald accent, #fafafa text) —
+ * the exact swatches src/lib/ui-themes.ts ships in the IDE's theme
+ * dropdown. The dark block is declared twice, exactly like Furo's own
+ * structure (body[data-theme="dark"] for the JS toggle, plus
+ * prefers-color-scheme for the no-JS / default-dark path), so the
+ * palette holds however the mode is reached.
+ *
+ * Link text uses the deeper emerald steps in light mode (#047857 /
+ * #065f46) and the brighter steps in dark mode (#34d399 / #10b981) so
+ * links stay readable on both papers — the #10b981 accent itself
+ * drives hover, the TOC marker and the highlight tints. */
+
+body {
+    /* ── Praxam Light ── */
+    --color-foreground-primary: #24292f;
+    --color-foreground-secondary: #57606a;
+    --color-foreground-muted: #6e7781;
+    --color-foreground-border: #8b949e;
+    --color-background-primary: #ffffff;
+    --color-background-secondary: #f5f5f5;
+    --color-background-hover: #ececec;
+    --color-background-hover--transparent: #ececec00;
+    --color-background-border: #d8dde1;
+    --color-background-item: #c6cbd1;
+    --color-brand-primary: #065f46;
+    --color-brand-content: #047857;
+    --color-brand-visited: #0f766e;
+    --color-link: #047857;
+    --color-link--hover: #065f46;
+    --color-link-underline: #d8dde1;
+    --color-link-underline--hover: #8b949e;
+    --color-link--visited: #0f766e;
+    --color-link-underline--visited: #d8dde1;
+    --color-inline-code-background: #f5f5f5;
+    --color-highlight-on-target: #d1fae5;
+    --color-highlighted-background: #d1fae5;
+    --color-highlighted-text: #24292f;
+    --color-guilabel-background: #d1fae580;
+    --color-guilabel-border: #a7f3d080;
+}
+
+body[data-theme="dark"] {
+    /* ── Praxam Dark ── */
+    --color-foreground-primary: #fafafa;
+    --color-foreground-secondary: #d4d4d8;
+    --color-foreground-muted: #a1a1aa;
+    --color-foreground-border: #52525b;
+    --color-background-primary: #0a0a0a;
+    --color-background-secondary: #1a1a1a;
+    --color-background-hover: #26262a;
+    --color-background-hover--transparent: #26262a00;
+    --color-background-border: #27272a;
+    --color-background-item: #3f3f46;
+    --color-brand-primary: #10b981;
+    --color-brand-content: #34d399;
+    --color-brand-visited: #6ee7b7;
+    --color-link: #34d399;
+    --color-link--hover: #10b981;
+    --color-link-underline: #27272a;
+    --color-link-underline--hover: #52525b;
+    --color-link--visited: #6ee7b7;
+    --color-link-underline--visited: #27272a;
+    --color-inline-code-background: #1a1a1a;
+    --color-highlight-on-target: #064e3b;
+    --color-highlighted-background: #064e3b;
+    --color-highlighted-text: #fafafa;
+    --color-guilabel-background: #064e3b80;
+    --color-guilabel-border: #065f4680;
+    --color-admonition-background: #101013;
+    --color-card-background: #101013;
+    --color-card-border: #27272a;
+}
+
+@media (prefers-color-scheme: dark) {
+    body:not([data-theme="light"]) {
+        /* ── Praxam Dark (the prefers-color-scheme path — the same
+             palette Furo itself ships for default-dark visitors) ── */
+        --color-foreground-primary: #fafafa;
+        --color-foreground-secondary: #d4d4d8;
+        --color-foreground-muted: #a1a1aa;
+        --color-foreground-border: #52525b;
+        --color-background-primary: #0a0a0a;
+        --color-background-secondary: #1a1a1a;
+        --color-background-hover: #26262a;
+        --color-background-hover--transparent: #26262a00;
+        --color-background-border: #27272a;
+        --color-background-item: #3f3f46;
+        --color-brand-primary: #10b981;
+        --color-brand-content: #34d399;
+        --color-brand-visited: #6ee7b7;
+        --color-link: #34d399;
+        --color-link--hover: #10b981;
+        --color-link-underline: #27272a;
+        --color-link-underline--hover: #52525b;
+        --color-link--visited: #6ee7b7;
+        --color-link-underline--visited: #27272a;
+        --color-inline-code-background: #1a1a1a;
+        --color-highlight-on-target: #064e3b;
+        --color-highlighted-background: #064e3b;
+        --color-highlighted-text: #fafafa;
+        --color-guilabel-background: #064e3b80;
+        --color-guilabel-border: #065f4680;
+        --color-admonition-background: #101013;
+        --color-card-background: #101013;
+        --color-card-border: #27272a;
+    }
+}
+
+/* Let long words in tables wrap instead of overflowing the content column. */
+.content table td,
+.content table th {
+    white-space: normal;
+}
+
+/* Softer inline-code chip. */
+code {
+    border-radius: 3px;
+    padding: 1px 4px;
+}
+
+/* The sidebar logo — the app icon sits flush with the project title. */
+.sidebar-logo {
+    height: 2.4rem;
+    margin-bottom: 0.35rem;
+}
+
+/* The app icon's rounded square looks best against the page paper,
+   not inside a card — Furo centers html_logo by default; keep it. */
+.sidebar-brand-text {
+    font-weight: 600;
+}

@@ -21,9 +21,9 @@ export const PHP_EXAMPLES: FileExample[] = [
         `<?php
 // Hello, PHP — the output quartet.
 echo "Hello from PHP!\\n";          // echo: no parentheses, multiple args
-echo "Hello, ", "Praxis", "!\\n";
+echo "Hello, ", "Praxam", "!\\n";
 
-$name = 'Praxis';
+$name = 'Praxam';
 // Double quotes interpolate variables AND {$expr}; single quotes do not.
 echo "Hello, $name!\\n";
 echo "Upper: " . strtoupper($name) . "\\n";   // . concatenates
@@ -266,7 +266,7 @@ echo 'count: ', $c->count(), ' instances: ', Counter::$instances, "\\n";
         `<?php
 // JSON — the serialize/deserialize pair.
 $record = [
-    'name' => 'Praxis',
+    'name' => 'Praxam',
     'version' => 44,
     'languages' => ['php', 'ruby', 'go'],
     'nested' => ['ok' => true],
@@ -343,7 +343,7 @@ try {
     ex("php-ex-010", "Files and CSV", "file_put_contents/file_get_contents, fgetcsv and temp streams.", "Practical", "files_csv",
         `<?php
 // Files + CSV in the standard-library way.
-$path = '/tmp/praxis_php_demo.csv';
+$path = '/tmp/praxam_php_demo.csv';
 
 // file_put_contents: the one-line write.
 file_put_contents($path, "name,score\\nAda,95\\nAlan,88\\nGrace,99\\n");

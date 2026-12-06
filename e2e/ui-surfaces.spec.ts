@@ -42,19 +42,19 @@ async function openFile(page: Page, folder: string, file: RegExp, parent?: strin
 async function loadApp(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      window.localStorage.setItem("praxis.tutorial-done", "1");
+      window.localStorage.setItem("praxam.tutorial-done", "1");
       // Live check: spell marks replace the highlighted source
       // view when the checker has issues — seed the setting OFF so the
       // grammar-backed <pre> is directly assertable.
       window.localStorage.setItem(
-        "praxis.settings",
+        "praxam.settings",
         JSON.stringify({ spellCheck: false })
       );
     } catch {
       /* storage blocked */
     }
   });
-  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
+  await page.goto("/ide/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 40_000 });
 }
 
@@ -115,7 +115,7 @@ test.describe("UI surfaces live check", () => {
   test("settings: Formatting tab conventions card is complete", async ({ page }) => {
     await loadApp(page);
 
-    // The project ships .praxis/settings.json — an informational
+    // The project ships .praxam/settings.json — an informational
     // "Settings loaded" dialog may open on top of the app. Dismiss it
     // first so the Settings dialog itself is reachable.
     const loadedDialog = page.getByRole("dialog").filter({ hasText: "Settings loaded from" });
@@ -158,7 +158,7 @@ test.describe("UI surfaces live check", () => {
     await page.locator('[data-tutorial="code-viewer"]').waitFor({ timeout: 20_000 });
     await page.getByRole("button", { name: "Run pinned entry point or the current file" }).click();
 
-    await openFile(page, "Getting Started", /HelloPraxis\.py/i);
+    await openFile(page, "Getting Started", /HelloPraxam\.py/i);
     await page.locator('[data-tutorial="code-viewer"]').waitFor({ timeout: 20_000 });
     await page.getByRole("button", { name: "Run pinned entry point or the current file" }).click();
 

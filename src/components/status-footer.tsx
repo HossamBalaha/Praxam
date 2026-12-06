@@ -2,7 +2,7 @@
 
 /**
  * status-footer.tsx — the VSCode-style status bar (extracted from
- * src/app/page.tsx in the "start unloaded" round, where the
+ * src/app/page.tsx in the "start unloaded" change, where the
  * page hit its max-lines ratchet).
  *
  * Everything here is deliberately SELF-SUFFICIENT: the live chips
@@ -16,7 +16,7 @@
  *   - ExtensionStatusChip — the enabled sandboxed extensions' status
  *     items (external store).
  *   - VimModeChip — NORMAL / INSERT / VISUAL indicator fed by the
- *     CodeViewer's praxis:vim-state events.
+ *     CodeViewer's praxam:vim-state events.
  *   - FooterCursorChip / FooterCountsChip — the live "Ln/Col", "Sel N"
  *     and "N words · M chars" chips (footerStore external store).
  *   - Footer — the bar itself (project chip, file path, size, run and
@@ -25,7 +25,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import {Layers} from "lucide-react";
+import {Layers, Wifi} from "lucide-react";
 import {footerStore} from "@/lib/footer-store";
 import {getExtensionState, subscribeExtensions} from "@/lib/extensions-registry";
 import {OfflineIndicator} from "@/components/offline-indicator";
@@ -52,7 +52,7 @@ const GitBranchPicker = dynamic(() => import("@/components/git-branch-picker").t
 /**
  * Vim mode indicator — the status-bar chip showing NORMAL / INSERT /
  * VISUAL (+ pending keys + macro recording) while vim mode is on. The
- * CodeViewer pushes praxis:vim-state events; this chip re-renders on
+ * CodeViewer pushes praxam:vim-state events; this chip re-renders on
  * them alone (never the page).
  */
 /**
@@ -79,8 +79,38 @@ function ExtensionStatusChip() {
     );
 }
 
+/** The SERVER PORT chip — shows the port the IDE is being served on
+ *  (the default is 3333; when busy, the dev server / desktop app
+ *  auto-increments by 1 until a free port is found, so the ACTUAL
+ *  port can differ). Rendered as a tiny mono chip next to the
+ *  interpreter pill. Hidden on the default browser ports (80/443 →
+ *  an empty location.port).
+ *
+ *  The port is read in an EFFECT, never in the state initializer: the
+ *  SSR'd first render has no `window` (port ""), while the client's
+ *  first render has one (port "3333") — a `typeof window` branch in
+ *  the initializer is the textbook hydration mismatch (#418), which
+ *  regenerates the whole root on the client. The chip mounts empty
+ *  and fills in one effect tick later. */
+function ServerPortChip() {
+    const [port, setPort] = React.useState("");
+    React.useEffect(() => {
+        setPort(window.location.port);
+    }, []);
+    if (!port) return null;
+    return (
+        <span
+            className="hidden sm:inline-flex items-center gap-1 shrink-0 tabular-nums"
+            title={`This IDE is being served on port ${port} — the default is 3333; busy ports auto-increment by 1. Collaboration invite links and the external-host picker build on this port.`}
+        >
+            <Wifi className="size-3 shrink-0" aria-hidden="true"/>
+            <code className="font-mono text-[9px] text-foreground/80">:{port}</code>
+        </span>
+    );
+}
+
 function VimModeChip() {
-    // Self-sufficient: the CodeViewer pushes praxis:vim-state events
+    // Self-sufficient: the CodeViewer pushes praxam:vim-state events
     // only while vim mode is ON (payload null when it goes off), so the
     // chip needs no settings prop.
     const [state, setState] = React.useState<{
@@ -99,8 +129,8 @@ function VimModeChip() {
             } | null;
             setState(d);
         };
-        window.addEventListener("praxis:vim-state", onState);
-        return () => window.removeEventListener("praxis:vim-state", onState);
+        window.addEventListener("praxam:vim-state", onState);
+        return () => window.removeEventListener("praxam:vim-state", onState);
     }, []);
     if (!state) return null;
     const mode = state?.mode ?? "normal";
@@ -357,7 +387,7 @@ export function Footer({
                     )}
                 </p>
 
-                {/* ─── Right side: interpreter pill, lang, indent, encoding, EOL, git ── */}
+                {/* ─── Right side: interpreter pill, port, lang, indent, encoding, EOL, git ── */}
                 <p className="flex flex-wrap items-center gap-2 justify-end shrink-0">
                     <EnvInterpreterPill
                         folderSlug={folderSlug}
@@ -365,6 +395,13 @@ export function Footer({
                         onPinnedInterpreter={onPinnedInterpreter}
                         onOpenDependencyManager={onOpenDependencyManager}
                     />
+                    {/* ── SERVER PORT chip — the port the IDE is actually
+              being served on (default 3333; the dev server and the
+              desktop app auto-increment by 1 when it is busy). Read
+              from window.location ONCE — the port never changes while
+              the app runs. Hidden on the default ports 80/443 (empty
+              location.port). */}
+                    <ServerPortChip/>
                     {langMode && (
                         <span className="hidden sm:inline shrink-0" title="Language mode">
               {langMode}

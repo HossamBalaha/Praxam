@@ -13,7 +13,7 @@ import {killChildGroup} from "@/lib/term-sessions";
  *   Makefile          → target rules at column 0       (make <target>)
  *   justfile/Justfile → recipes                        (just <recipe>)
  *   pyproject.toml    → [project.scripts] entries (the console-script
- *                       name itself) + a custom [tool.praxis.tasks] table
+ *                       name itself) + a custom [tool.praxam.tasks] table
  *                       (naive TOML section scan — no full parser needed
  *                       for flat `key = "value"` tables).
  *
@@ -79,7 +79,7 @@ const SKIP_DIRS = new Set([
     "target",
     "out",
     "coverage",
-    ".praxis",
+    ".praxam",
 ]);
 
 /* ── per-manifest collectors ─────────────────────────────────────── */
@@ -194,7 +194,7 @@ function collectPyprojectTasks(
             section = header[1].trim();
             continue;
         }
-        if (section !== "project.scripts" && section !== "tool.praxis.tasks") {
+        if (section !== "project.scripts" && section !== "tool.praxam.tasks") {
             continue;
         }
         if (tasks.length >= MAX_TASKS) return;
@@ -213,7 +213,7 @@ function collectPyprojectTasks(
             name,
             source,
             // [project.scripts] entries are console scripts — run the name
-            // itself; [tool.praxis.tasks] values are ready-made commands.
+            // itself; [tool.praxam.tasks] values are ready-made commands.
             command: source === "package" ? name : value,
             ...(rel ? {cwd: rel} : {}),
         });
@@ -452,7 +452,7 @@ export async function POST(request: Request) {
                     finished = true;
                     send({
                         kind: "out",
-                        text: "\n[praxis] output limit reached (2 MB) — task stopped.\n",
+                        text: "\n[praxam] output limit reached (2 MB) — task stopped.\n",
                     });
                     killChildGroup(child, "SIGKILL");
                 }
@@ -462,14 +462,14 @@ export async function POST(request: Request) {
             child.stderr?.on("data", onData);
             child.on("error", (err) => {
                 if (!finished) {
-                    send({kind: "out", text: `\n[praxis] spawn error: ${err.message}\n`});
+                    send({kind: "out", text: `\n[praxam] spawn error: ${err.message}\n`});
                 }
             });
 
             timer = setTimeout(() => {
                 send({
                     kind: "out",
-                    text: `\n[praxis] task exceeded 300 s and was killed.\n`,
+                    text: `\n[praxam] task exceeded 300 s and was killed.\n`,
                 });
                 killChildGroup(child, "SIGKILL");
             }, RUN_TIMEOUT_MS);

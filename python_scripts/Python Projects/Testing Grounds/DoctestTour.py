@@ -9,8 +9,8 @@ that cannot silently rot.
 def to_title_case(text: str) -> str:
   """Capitalize each word.
 
-  >>> to_title_case("praxis ide")
-  'Praxis Ide'
+  >>> to_title_case("praxam ide")
+  'Praxam Ide'
   >>> to_title_case("  spaced   out ")
   'Spaced Out'
   """
@@ -38,7 +38,7 @@ def parse_ranges(text: str) -> list:
 def checksum(text: str) -> int:
   """A toy checksum (sum of byte values, mod 97).
 
-  >>> checksum("praxis")
+  >>> checksum("praxam")
   82
   """
   return sum(ord(ch) for ch in text) % 97

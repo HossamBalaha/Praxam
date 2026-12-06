@@ -10,7 +10,7 @@
  * Three additions on top of the localStorage store:
  *
  *  ▸ STARRED configs additionally persist into the ACTIVE PROJECT's
- *    .praxis settings via /api/project-settings (key `runConfigs`) —
+ *    .praxam settings via /api/project-settings (key `runConfigs`) —
  *    they follow the project to any machine that opens it, while the
  *    localStorage copy keeps working exactly as before.
  *
@@ -21,7 +21,7 @@
  *    run).
  *
  *  ▸ ONE-CLICK RUN: runConfigNow(config) runs a config immediately —
- *    either through a host listener on the `praxis:run-config-now`
+ *    either through a host listener on the `praxam:run-config-now`
  *    event (recommended: it reuses the app's own run machinery), or
  *    directly through the same POST /api/run SSE stream the Run
  *    toolbar's doRun uses.
@@ -44,7 +44,7 @@ export interface RunConfig {
     createdAt: number;
     /**
      * STARRED — the config follows the PROJECT: starred configs are
-     * persisted into the active project's .praxis settings (via
+     * persisted into the active project's .praxam settings (via
      * /api/project-settings, key `runConfigs`) in addition to this
      * browser's localStorage, so they reappear on any machine that opens
      * the project. Unstarred configs stay localStorage-only exactly as
@@ -74,7 +74,7 @@ export interface ScriptRunConfigs {
     defaultId: string | null;
 }
 
-const PREFIX = "praxis.runconfigs.";
+const PREFIX = "praxam.runconfigs.";
 const MAX_CONFIGS = 20;
 
 function keyFor(folderSlug: string, fileSlug: string): string {
@@ -144,13 +144,13 @@ export function runConfigSummary(c: RunConfig): string {
 /*  Project-stored starred configs (+ auto-detection + one-click run)  */
 /* ==================================================================== */
 
-/** The key inside the active project's .praxis/settings.json that
+/** The key inside the active project's .praxam/settings.json that
  *  carries the STARRED configs (each entry stamped with its script's
  *  folderSlug/fileSlug/fileName so the list renders for the right
  *  script on any machine that opens the project). */
 export const PROJECT_RUN_CONFIGS_KEY = "runConfigs";
 
-/** Cap on the project-stored list — bounds .praxis/settings.json size
+/** Cap on the project-stored list — bounds .praxam/settings.json size
  *  (localStorage keeps its own 20-per-script cap). */
 const MAX_PROJECT_CONFIGS = 200;
 
@@ -203,7 +203,7 @@ function sanitizeRunConfigs(raw: unknown): RunConfig[] {
 }
 
 /**
- * The STARRED configs persisted in the ACTIVE project's .praxis
+ * The STARRED configs persisted in the ACTIVE project's .praxam
  * settings (all scripts — filter by folderSlug/fileSlug for one
  * script, or leave unfiltered to render a project-wide list).
  * Empty when the project has none / is unwritable / offline.
@@ -214,7 +214,7 @@ export async function loadProjectRunConfigs(): Promise<RunConfig[]> {
 }
 
 /**
- * Persist the full starred-config list into the project's .praxis
+ * Persist the full starred-config list into the project's .praxam
  * settings. Read-modify-write: the CURRENT settings object is fetched
  * right before the POST and only the `runConfigs` key is replaced, so
  * the project's other settings (interpreter, appearance overrides…)
@@ -452,7 +452,7 @@ export interface RunStreamEvent {
 
 /** Aggregated outcome of a one-click run. */
 export interface RunNowResult {
-    /** True when a HOST listener caught the `praxis:run-config-now`
+    /** True when a HOST listener caught the `praxam:run-config-now`
      *  event (callEvent.preventDefault()) and ran the config through
      *  the app's own machinery — this helper then did NOT run anything. */
     hostHandled?: boolean;
@@ -480,7 +480,7 @@ export interface RunConfigNowOptions {
     signal?: AbortSignal;
 }
 
-const RUN_NOW_EVENT = "praxis:run-config-now";
+const RUN_NOW_EVENT = "praxam:run-config-now";
 
 /**
  * ONE-CLICK RUN — run `config` immediately.
@@ -488,7 +488,7 @@ const RUN_NOW_EVENT = "praxis:run-config-now";
  * The recommended host wiring (page.tsx / any component with access to
  * the app's run handler):
  *
- *   window.addEventListener("praxis:run-config-now", (e) => {
+ *   window.addEventListener("praxam:run-config-now", (e) => {
  *     e.preventDefault();              // take the run over
  *     const { config, args, env, stdin } = e.detail;
  *     // copy args/env/stdin into the Run toolbar state for the

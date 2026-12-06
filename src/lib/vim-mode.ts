@@ -1,5 +1,5 @@
 /**
- * vim-mode.ts — a pure, headless modal-editing engine for the Praxis
+ * vim-mode.ts — a pure, headless modal-editing engine for the Praxam
  * editor surface. NO React, NO DOM — the engine only ever sees a VimDoc
  * (getText / setText) and key events, so it stays unit-testable in
  * isolation.

@@ -6,7 +6,7 @@
  * code-viewer.tsx) it saved for a file on mount, and writes the current
  * set back on every fold toggle (throttled by the caller).
  *
- * Storage shape (localStorage, key "praxis.fold-state"):
+ * Storage shape (localStorage, key "praxam.fold-state"):
  *
  *   { "<folderSlug>/<fileSlug>": ["def:foo", "class:Bar#12", …], … }
  *
@@ -20,7 +20,7 @@
  */
 
 /** The single localStorage key (deliberately WITHOUT a numeric suffix). */
-export const FOLD_STATE_STORAGE_KEY = "praxis.fold-state";
+export const FOLD_STATE_STORAGE_KEY = "praxam.fold-state";
 
 /** LRU cap — at most this many files keep persisted folds. */
 export const FOLD_STATE_MAX_FILES = 50;

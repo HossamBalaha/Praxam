@@ -1,0 +1,41 @@
+# The hosted site — every page in the site footer
+
+The public website ([hossambalaha.github.io/Praxam](https://hossambalaha.github.io/Praxam/)) is the introduction: the landing page, the guided tour, the feature pages and the download hub, published automatically on every push to `main`. The IDE itself is never there — every run, format and LSP feature is a localhost API call, so the hosted site links to the installers instead.
+
+The site's **footer** carries three link columns (Product · Resources · Project). This page is the exhaustive map of every destination those columns hold — what each page is, and where the deep documentation for that surface lives.
+
+## Product (the first column)
+
+| Footer link | What the page is | Where the docs cover it |
+| --- | --- | --- |
+| **Open the IDE** | Launches the full Praxam IDE at `/ide` — the local server must be running (default port **3333**). | [Getting Started](../getting-started.md) |
+| **Tour** | The guided, interactive two-minute walkthrough of the workflow — six deep-linkable steps with per-step shortcut chips, a chapter rail, autoplay (Slow/Normal/Fast) and aria-live narration. | [Feature Overview](../features-overview.md) (the "two-minute tour" row); this page |
+| **Download** | The download hub: desktop builds for Windows/macOS/Linux with checksums and install steps. | [Download & Install](download.md) |
+| **Templates** | The project starter kits — one click opens a preloaded draft straight into the IDE. | [Templates](templates.md) (all 61) |
+| **Extensions** | The plugin system, the example plugins and the write-your-first-plugin guide. | [Plugins & Extensions](plugins.md) |
+| **Collaboration** | Hosting, joining, encryption, door passwords and firewall/tunnel troubleshooting — the collab story in marketing-page form. | [Collaboration](collaboration.md) |
+| **Online Python IDE** | The Python-first feature page: figures, DataFrames, variables, coverage and the step-through tutor in the browser. | [Running Python](running.md), [Python Environments](python-environments.md) |
+| **SQL Workbench** | The database workbench feature page — browse, query and EDIT SQLite/DuckDB with a visual schema editor. | [Workbenches](workbenches.md) (the SQL section) |
+
+## Resources (the second column)
+
+| Footer link | What the page is | Where the docs cover it |
+| --- | --- | --- |
+| **Release notes** | The dated changelog feed rendered from `CHANGELOG.md`, with an RSS link (`/release-notes.xml`) for readers and search engines. | [Update Checks](updates.md); the log itself is [`CHANGELOG.md`](https://github.com/HossamBalaha/Praxam/blob/main/CHANGELOG.md) |
+| **RSS feed** | The release-notes XML feed — one `<item>` per release. | (the same feed — subscribe from any reader) |
+| **Architecture & Safety** | How a browser IDE runs 30 languages: the worker sandbox, sanitized output, permissions — the safety story in one page. | [Safety](../safety.md), [Architecture Notes](../reference/architecture-reference.md), [Security](../SECURITY.md) |
+| **Privacy (Local-First)** | What stays on your machine and what the optional AI features transmit. | [Privacy](../privacy.md) |
+| **Accessibility** | The full accessibility suite in plain language. | [Accessibility](../accessibility.md) |
+| **Security** | The sandboxing model, the API guard and safe defaults. | [Security](../SECURITY.md) |
+
+## Project (the third column)
+
+| Footer link | What it is | Where the docs cover it |
+| --- | --- | --- |
+| **GitHub** | The repository — source, issues, pull requests. | [Developer Guide](../developer/architecture.md) |
+| **Documentation** | This manual (ReadTheDocs). | — (you are here) |
+| **License** | CC-BY-NC-4.0 — the license file itself, and the entry point to the IP notice and citation terms. | The [License & attribution](../index.md#license--attribution) section of the index |
+| **The author** | Hossam Magdy Balaha — the maintainer's site and CV. | The README's Author section |
+| **Support the project ☕** | Praxam is free and stays free; an optional coffee on Buy Me A Coffee. The footer's coffee QR opens an enlarged, phone-scannable viewer (a modal matching the IDE's dialog styling) when clicked. | The README's support section; the same QR ships in the app (Help ▸ Support The Project) |
+
+The bottom line of the footer also carries the running version (read from `package.json` at build time — it always matches the shipped release), the license line, the author credit and the project tagline.

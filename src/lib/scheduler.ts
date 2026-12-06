@@ -3,10 +3,10 @@
  *
  * A tiny browser-side scheduler: "re-run this script every N minutes".
  * Honest scope (stated in the UI too): schedules fire only while a
- * Praxis tab is open — this is an IDE convenience (auto-refresh a
+ * Praxam tab is open — this is an IDE convenience (auto-refresh a
  * dashboard, poll a scraper while you work), NOT a cron replacement.
  *
- * Storage: localStorage under "praxis.schedules". The page wires a
+ * Storage: localStorage under "praxam.schedules". The page wires a
  * tick (every 30 s) that fires due schedules through the normal run
  * flow, so output, history and notifications behave exactly like a
  * manual run.
@@ -45,7 +45,7 @@ export interface Schedule {
     /** How many periods were skipped because the ready pattern did not
      *  match (display only — "waiting for pattern"). */
     waitingCount?: number;
-    /* —— advanced options, round 2 ——————————————— */
+    /* —— advanced options ——————————————— */
     /** Fire only on these weekdays (0 = Sunday … 6 = Saturday,
      *  Date#getDay order). Undefined/empty/all-seven = every day. */
     daysOfWeek?: number[];
@@ -68,9 +68,9 @@ export interface ScheduleHistoryEntry {
 /** Weekday labels in Date#getDay order (0 = Sunday). */
 export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const KEY = "praxis.schedules";
+const KEY = "praxam.schedules";
 // One-time migration from the older key (state is preserved).
-const LEGACY_KEY = "praxis.schedules.v1";
+const LEGACY_KEY = "praxam.schedules.v1";
 export const MIN_TICK_MS = 30_000;
 
 export function loadSchedules(): Schedule[] {

@@ -17,7 +17,7 @@ import {getProjectsParentRoot, registerCreatedProject, setActiveProjectRoot,} fr
  * /api/code, /api/run, etc. reads from the new (empty) project root.
  *
  * The project is registered in the created-projects registry
- * (`<default root>/.praxis/projects.json`) so it stays listed and
+ * (`<default root>/.praxam/projects.json`) so it stays listed and
  * switchable in /api/projects while it is still empty — GET otherwise
  * only lists directories that already contain a.py file.
  *

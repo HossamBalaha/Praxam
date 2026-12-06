@@ -491,7 +491,7 @@ Clicking View while editing = the Cancel action
                 </div>
             ) : null}
             {/* ZOOM — the union-bar cluster (parity with the other languages'
-             viewers): − / level / +, persisted at praxis.codeZoom.
+             viewers): − / level / +, persisted at praxam.codeZoom.
              Sits right after the View|Edit control so both bars end
              the same way: [… File AI theme Symbols Find View|Edit zoom]. */}
             <div className="flex items-center rounded-md border overflow-hidden h-8 shrink-0" role="group"
@@ -506,7 +506,7 @@ Clicking View while editing = the Cancel action
                     <ZoomOut className="size-3.5"/>
                 </button>
                 <span className="text-[10px] font-mono w-10 text-center text-muted-foreground tabular-nums select-none"
-                      title="Zoom level for this editor (persisted — praxis.codeZoom)">
+                      title="Zoom level for this editor (persisted — praxam.codeZoom)">
              {Math.round(codeZoom * 100)}%
            </span>
                 <button
@@ -536,6 +536,71 @@ Clicking View while editing = the Cancel action
             )}
             {editMode && (
                 <>
+                    {/* ── SMALL-SCREEN GROUPING ─────────────────────────────
+                     * Edit mode multiplies the toolbar's buttons and on
+                     * narrow screens they used to pile onto each other.
+                     * Below sm, the whole editing cluster (Insert blocks,
+                     * Save, Cancel) collapses into ONE "Editing" dropdown;
+                     * sm+ keeps the full direct buttons. */}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 gap-1.5 text-xs sm:hidden"
+                                title="Editing actions — insert blocks, save, cancel (grouped on small screens)"
+                                aria-label="Editing actions"
+                            >
+                                <Pencil className="size-3.5 text-emerald-500"/>
+                                <ChevronDown className="size-3"/>
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-60 max-h-[420px] overflow-y-auto sm:hidden">
+                            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                Editing
+                            </DropdownMenuLabel>
+                            {autoSaveDelayMs > 0 && autoSaveStatus !== "idle" && (
+                                <DropdownMenuItem disabled className="gap-2 text-[11px]">
+                                    {autoSaveStatus === "saving" ? "Saving…" : "Saved"}
+                                </DropdownMenuItem>
+                            )}
+                            {insertBlocks.length > 0 && (
+                                <>
+                                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                        Insert a block
+                                    </DropdownMenuLabel>
+                                    {insertBlocks.map((b) => (
+                                        <DropdownMenuItem
+                                            key={b.id}
+                                            onClick={() => insertBlockAtCaret(b.template)}
+                                            className="gap-2 cursor-pointer"
+                                            title={b.description}
+                                        >
+                                            <SquarePlus className="size-3 text-emerald-500"/>
+                                            <span className="flex-1 truncate">{b.label}</span>
+                                        </DropdownMenuItem>
+                                    ))}
+                                </>
+                            )}
+                            <DropdownMenuSeparator/>
+                            <DropdownMenuItem
+                                onClick={() => handleSaveEdit()}
+                                disabled={saving}
+                                className="gap-2 cursor-pointer text-emerald-600"
+                            >
+                                {saving ? <Loader2 className="size-3.5 animate-spin"/> : <Save className="size-3.5"/>}
+                                {saving ? "Saving…" : "Save"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                onClick={handleCancelEdit}
+                                disabled={saving}
+                                className="gap-2 cursor-pointer"
+                            >
+                                <X className="size-3.5"/>
+                                Cancel
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                     {/* Insert block — file-type-aware code blocks inserted at the
                  caret (python / markdown / gitignore / txt / …), styled
                  per Settings → Editor → Naming style. Same items live in
@@ -546,7 +611,7 @@ Clicking View while editing = the Cancel action
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-8 gap-1.5 text-xs"
+                                    className="hidden sm:inline-flex h-8 gap-1.5 text-xs"
                                     title="Insert a code block at the cursor — function, class, loop, figure, table… (also on right-click)"
                                 >
                                     <SquarePlus className="size-3.5 text-emerald-500"/>
@@ -578,14 +643,14 @@ Clicking View while editing = the Cancel action
                         </DropdownMenu>
                     )}
                     {autoSaveDelayMs > 0 && autoSaveStatus !== "idle" && <span
-                      className={cn("text-[10px] px-1.5 tabular-nums shrink-0", autoSaveStatus === "saving" ? "text-amber-500" : "text-emerald-500")}>{autoSaveStatus === "saving" ? "Saving\u2026" : "Saved"}</span>}
+                      className={cn("hidden sm:inline text-[10px] px-1.5 tabular-nums shrink-0", autoSaveStatus === "saving" ? "text-amber-500" : "text-emerald-500")}>{autoSaveStatus === "saving" ? "Saving\u2026" : "Saved"}</span>}
                     <Button variant="ghost" size="sm" onClick={() => handleSaveEdit()} disabled={saving}
-                            className="h-8 gap-1.5 text-xs text-emerald-600"
+                            className="hidden sm:inline-flex h-8 gap-1.5 text-xs text-emerald-600"
                             title="Save the edited file to disk">{saving ?
                         <Loader2 className="size-3.5 animate-spin"/> : <Save className="size-3.5"/>}<span
                         className="hidden sm:inline">{saving ? "Saving\u2026" : "Save"}</span></Button>
                     <Button variant="ghost" size="sm" onClick={handleCancelEdit} disabled={saving}
-                            className="h-8 gap-1.5 text-xs" title="Discard edits and return to read-only view"><X
+                            className="hidden sm:inline-flex h-8 gap-1.5 text-xs" title="Discard edits and return to read-only view"><X
                         className="size-3.5"/><span className="hidden sm:inline">Cancel</span></Button>
                 </>
             )}

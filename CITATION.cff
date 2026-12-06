@@ -1,12 +1,12 @@
-# CITATION.cff — Praxis
+# CITATION.cff — Praxam
 # https://citation-file-format.github.io/
 
 cff-version: 1.2.0
-message: "If you use Praxis in your research or teaching, please cite it as below."
-title: "Praxis — Browser and desktop polyglot IDE for Python and 29+ languages"
-version: "0.2.0"
+message: "If you use Praxam in your research or teaching, please cite it as below."
+title: "Praxam — Browser and desktop polyglot IDE for Python and 29+ languages"
+version: "0.3.0"
 abstract: >-
-  Praxis is a localhost-first browser and desktop polyglot IDE built with Next.js
+  Praxam is a localhost-first browser and desktop polyglot IDE built with Next.js
   and Bun that turns a folder of scripts into an interactive workbench for Python
   and 29+ additional languages. Users can browse auto-discovered project trees,
   edit with syntax highlighting and Pyright LSP diagnostics, and execute code in
@@ -35,14 +35,14 @@ keywords:
   - interactive
 license: CC-BY-NC-4.0
 type: software
-date-released: "2026-11-30"
-url: "https://github.com/HossamBalaha/Praxis"
-repository-code: "https://github.com/HossamBalaha/Praxis"
+date-released: "2026-12-06"
+url: "https://github.com/HossamBalaha/Praxam"
+repository-code: "https://github.com/HossamBalaha/Praxam"
 preferred-citation:
   type: software
-  title: "Praxis — Browser and desktop polyglot IDE for Python and 29+ languages"
+  title: "Praxam — Browser and desktop polyglot IDE for Python and 29+ languages"
   authors:
     - family-names: Balaha
       given-names: Hossam Magdy
   year: 2026
-  url: "https://github.com/HossamBalaha/Praxis"
+  url: "https://github.com/HossamBalaha/Praxam"

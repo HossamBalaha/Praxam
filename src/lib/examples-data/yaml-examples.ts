@@ -198,7 +198,7 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/praxis/stats-book:latest
+          tags: ghcr.io/praxam/stats-book:latest
 `),
     ex("ym-ex-008", "Lint workflow", "Separate lint jobs for ruff lint, format check and mypy.", "CI / CD", "lint_checks",
         `
@@ -409,7 +409,7 @@ services:
         `
 services:
   api:
-    image: ghcr.io/praxis/stats-api:2.4
+    image: ghcr.io/praxam/stats-api:2.4
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
@@ -419,7 +419,7 @@ services:
       start_period: 15s
 
   worker:
-    image: ghcr.io/praxis/stats-worker:2.4
+    image: ghcr.io/praxam/stats-worker:2.4
     restart: on-failure
     depends_on:
       api:
@@ -551,10 +551,10 @@ volumes:
 `),
     ex("ym-ex-023", "MkDocs site with navigation", "An MkDocs site with Material theme, extensions and a nested navigation tree.", "Docs & meta", "mkdocs",
         `
-site_name: The Praxis Statistics Book
+site_name: The Praxam Statistics Book
 site_description: Applied statistics with worked examples
-repo_url: https://github.com/praxis/stats-book
-repo_name: praxis/stats-book
+repo_url: https://github.com/praxam/stats-book
+repo_name: praxam/stats-book
 
 theme:
   name: material
@@ -610,14 +610,14 @@ nav:
 cff-version: 1.2.0
 message: "If this software helps your research, cite it as below."
 type: software
-title: praxis-stats
+title: praxam-stats
 authors:
   - given-names: Ana
     family-names: Ferreira
-    email: a.ferreira@praxis.example
+    email: a.ferreira@praxam.example
     orcid: "https://orcid.org/0000-0002-1825-0097"
-  - name: Praxis Statistics Lab
-repository-code: "https://github.com/praxis/praxis-stats"
+  - name: Praxam Statistics Lab
+repository-code: "https://github.com/praxam/praxam-stats"
 version: 1.4.0
 date-released: "2024-06-01"
 license: MIT
@@ -630,7 +630,7 @@ keywords:
         `
 context: https://codemeta.github.io/terms
 type: SoftwareSourceCode
-name: praxis-stats
+name: praxam-stats
 description: Worked statistics examples with deterministic numeric checks.
 version: 1.4.0
 license: https://spdx.org/licenses/MIT
@@ -651,14 +651,14 @@ softwareRequirements:
 `),
     ex("ym-ex-027", "Zenodo deposit metadata", "A Zenodo deposit description with creators, license and a folded abstract.", "Docs & meta", "zenodo_metadata",
         `
-title: The Praxis statistics example suite
+title: The Praxam statistics example suite
 upload_type: software
 publication_date: "2024-06-01"
 creators:
   - name: Ferreira, Ana
-    affiliation: Praxis University
+    affiliation: Praxam University
   - name: Okonkwo, Daniel
-    affiliation: Praxis University
+    affiliation: Praxam University
 description: >-
   A suite of worked statistics examples with deterministic
   numeric checks, released for reuse in teaching. Each example
@@ -666,7 +666,7 @@ description: >-
 access_right: open
 license: mit
 communities:
-  - identifier: praxis-lab
+  - identifier: praxam-lab
 keywords:
   - statistics
   - reproducibility
@@ -677,10 +677,10 @@ identifier:
   identifierType: DOI
   id: "10.5281/zenodo.1234567"
 creators:
-  - name: Hydrology Lab, Praxis University
+  - name: Hydrology Lab, Praxam University
 titles:
   - title: Hourly river gauge readings, Elbe at Dresden
-publisher: Praxis University
+publisher: Praxam University
 publicationYear: 2024
 resourceType:
   resourceTypeGeneral: Dataset
@@ -720,9 +720,9 @@ description: >-
 `),
     ex("ym-ex-030", "Hugo site config", "A Hugo site configuration with theme parameters and menu entries.", "Docs & meta", "hugo_config",
         `
-baseURL: https://praxis.example/book/
+baseURL: https://praxam.example/book/
 languageCode: en-us
-title: The Praxis Statistics Book
+title: The Praxam Statistics Book
 theme: hugo-book
 
 params:
@@ -751,7 +751,7 @@ menu:
         `
 title: Field Notes
 description: Short notes from the statistics bench.
-url: "https://praxis.example"
+url: "https://praxam.example"
 baseurl: "/notes"
 
 permalink: /:year/:month/:day/:title/
@@ -782,7 +782,7 @@ title: Bootstrapping in Practice
 subtitle: A chapter draft
 author:
   - name: Ana Ferreira
-    affiliation: Praxis University
+    affiliation: Praxam University
 date: 2024-06-01
 lang: en
 bibliography: references.bib
@@ -856,7 +856,7 @@ report:
 datasets:
   river-elbe-daily:
     title: Elbe river daily gauge
-    path: s3://praxis-data/river/elbe-daily.parquet
+    path: s3://praxam-data/river/elbe-daily.parquet
     version: 3
     sha256: 5f2b1c07a9e4d1883206ab44cd77ee01
     license: cc-by-4.0
@@ -866,7 +866,7 @@ datasets:
 
   air-quality-hourly:
     title: Urban air quality hourly
-    path: s3://praxis-data/air/urban-hourly.parquet
+    path: s3://praxam-data/air/urban-hourly.parquet
     version: 1
     sha256: 9d4c8213fe07b6aa4502cc11de9f7032
     license: cc-by-4.0
@@ -878,7 +878,7 @@ datasets:
         `
 tracking:
   uri: sqlite:///runs/mlflow.db
-  registry: s3://praxis-models/
+  registry: s3://praxam-models/
   experiment: river-discharge
 
 defaults:
@@ -895,7 +895,7 @@ metrics_to_watch:
     mode: max
 
 notifications:
-  on_complete: https://hooks.praxis.example/mlflow
+  on_complete: https://hooks.praxam.example/mlflow
   on_failure: true
 `),
     ex("ym-ex-037", "Feature flags file", "A feature flags file with rollouts, defaults and account allowlists.", "Data & pipelines", "feature_flags",
@@ -917,7 +917,7 @@ flags:
     description: Enable the notebook exporter
     default: false
     allowed_accounts:
-      - praxis-lab
+      - praxam-lab
       - course-2024
 
 settings:
@@ -941,14 +941,14 @@ development:
 staging:
   <<: *defaults
   database_url: postgres://book:REDACTED@staging-db:5432/book_stg
-  domain: staging.praxis.example
+  domain: staging.praxam.example
 
 production:
   <<: *defaults
   replicas: 6
   log_level: warning
   database_url: SET_IN_VAULT
-  domain: praxis.example
+  domain: praxam.example
   backups:
     schedule: "0 2 * * *"
     retention_days: 30

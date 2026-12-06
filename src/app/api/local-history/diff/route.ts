@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {resolveSnapshotFile, validateSnapshotId,} from "../list/route-helpers";
+import {isSafeFileSlug, isSafeFolderSlug, resolveSnapshotFile, validateSnapshotId,} from "../list/route-helpers";
 import {deslugify, getScriptsRoot} from "@/lib/scripts";
 import {ensureSnapshotScheduler} from "@/lib/local-history-scheduler";
 
@@ -66,6 +66,15 @@ export async function GET(request: Request) {
             {status: 400}
         );
     }
+    // Containment guard (audit H1): a slug that decodes to "..",
+    // an absolute path or a separator-laden fragment must never reach
+    // the snapshot resolver or the current-file path below.
+    if (!isSafeFolderSlug(folder) || !isSafeFileSlug(file)) {
+        return NextResponse.json(
+            {ok: false, error: "Invalid folder or file slug"},
+            {status: 400}
+        );
+    }
     if (!validateSnapshotId(id)) {
         return NextResponse.json(
             {ok: false, error: "Invalid snapshot id"},
@@ -78,14 +87,24 @@ export async function GET(request: Request) {
         // 16-char dir (pre-unification snapshots).
         const snapshotPath = await resolveSnapshotFile(folder, file, id);
         const snapshotContent = await fs.readFile(snapshotPath, "utf-8");
-        // Read the current file content from disk.
+        // Read the current file content from disk — containment-checked
+        // (audit H1): the deslugified folder / file come from the client,
+        // so the resolved candidate must stay INSIDE the scripts root or
+        // the read is refused outright.
         const scriptsRoot = getScriptsRoot();
         const folderName = deslugify(folder);
         const fileName = deslugify(file);
-        const filePath = path.join(scriptsRoot, folderName, fileName);
+        const candidate = path.resolve(scriptsRoot, folderName, fileName);
+        const rel = path.relative(path.resolve(scriptsRoot), candidate);
+        if (rel.startsWith("..") || path.isAbsolute(rel)) {
+            return NextResponse.json(
+                {ok: false, error: "Path traversal blocked"},
+                {status: 400}
+            );
+        }
         let currentContent = "";
         try {
-            currentContent = await fs.readFile(filePath, "utf-8");
+            currentContent = await fs.readFile(candidate, "utf-8");
         } catch {
             // File might not exist anymore — diff against empty.
         }

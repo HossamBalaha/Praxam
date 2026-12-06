@@ -3,7 +3,7 @@ module Main where
 
 main :: IO ()
 main = do
-  putStrLn "Praxis Haskell demo"
+  putStrLn "Praxam Haskell demo"
   print (map fib [0 .. 15])
   -- Streams: the infinite Fibonacci list, taken lazily.
   print (take 10 fibs)

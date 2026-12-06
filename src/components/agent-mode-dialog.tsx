@@ -60,7 +60,7 @@ import {type MultiFileUndoEntry, pushMultiFileUndoGroup} from "@/lib/multi-file-
  *          whole batch), then writes sequentially through
  *          POST /api/file-write exactly like the rename/find-replace
  *          flows;
- *        - fires "praxis:refresh-folders" + "praxis:agent-applied",
+ *        - fires "praxam:refresh-folders" + "praxam:agent-applied",
  *          toasts the applied/skipped summary and calls onApplied so
  *          the host can refresh.
  *
@@ -102,7 +102,7 @@ export interface AgentModeDialogProps {
      *  folder's "." sentinel rides the same slug machinery). */
     folder: string;
     /** Host hook after an apply pass (also covered by the
-     *  "praxis:agent-applied" window event for hosts that prefer events). */
+     *  "praxam:agent-applied" window event for hosts that prefer events). */
     onApplied?: (summary: AgentApplySummary) => void;
 }
 
@@ -402,9 +402,9 @@ export function AgentModeDialog({
             if (applied > 0) {
                 // The page already listens for this one (explorer refresh); the
                 // agent-specific event is the grep-able hook for hosts.
-                window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+                window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
                 window.dispatchEvent(
-                    new CustomEvent("praxis:agent-applied", {
+                    new CustomEvent("praxam:agent-applied", {
                         detail: {
                             applied,
                             skipped,

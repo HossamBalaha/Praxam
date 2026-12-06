@@ -21,7 +21,7 @@ import {cn} from "@/lib/utils";
 // alive when a repo exists, unlike the diff panel's tab which
 // disappears once a push leaves the tree clean) so every stash entry
 // point (this popover's button + the diff panel's `Stashes…` menu
-// item via the praxis:git-stash-open event) has a live target.
+// item via the praxam:git-stash-open event) has a live target.
 import {GitStashDialog} from "@/components/git-stash-dialog";
 
 interface BranchRow {
@@ -54,7 +54,7 @@ function postGitCommand(body: Record<string, unknown>, title: string, onDone: ()
                 description: (data.output ?? "Done.").slice(0, 400) || "Done.",
             });
             onDone();
-            window.dispatchEvent(new Event("praxis:git-refresh"));
+            window.dispatchEvent(new Event("praxam:git-refresh"));
         })
         .catch((err: Error) => {
             toast({title, description: err.message, variant: "destructive"});
@@ -78,7 +78,7 @@ function postGitCommand(body: Record<string, unknown>, title: string, onDone: ()
  *
  * The popover's header opens the stash stack dialog (GitStashDialog),
  * which is mounted HERE — see the import note — and also answers the
- * praxis:git-stash-open event the diff panel's overflow menu fires.
+ * praxam:git-stash-open event the diff panel's overflow menu fires.
  */
 export function GitBranchPicker({
                                     current,
@@ -93,11 +93,11 @@ export function GitBranchPicker({
     const [open, setOpen] = React.useState(false);
 
     // the menubar's Git ▸ Branches… item can pop this same
-    // picker open — it listens for `praxis:git-branches-open`.
+    // picker open — it listens for `praxam:git-branches-open`.
     React.useEffect(() => {
         const onOpenEvt = () => setOpen(true);
-        window.addEventListener("praxis:git-branches-open", onOpenEvt);
-        return () => window.removeEventListener("praxis:git-branches-open", onOpenEvt);
+        window.addEventListener("praxam:git-branches-open", onOpenEvt);
+        return () => window.removeEventListener("praxam:git-branches-open", onOpenEvt);
     }, []);
     const [branches, setBranches] = React.useState<BranchRow[] | null>(null);
     const [listError, setListError] = React.useState<string | null>(null);
@@ -113,15 +113,15 @@ export function GitBranchPicker({
     const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
     /** Stash stack dialog open state — opened from this popover's
      *  Stashes… button or the diff panel's overflow menu
-     *  (praxis:git-stash-open event). */
+     *  (praxam:git-stash-open event). */
     const [stashOpen, setStashOpen] = React.useState(false);
 
-    // same event channel as praxis:git-branches-open — the diff
+    // same event channel as praxam:git-branches-open — the diff
     // panel's overflow menu dispatches this to open the stash manager.
     React.useEffect(() => {
         const onOpenStash = () => setStashOpen(true);
-        window.addEventListener("praxis:git-stash-open", onOpenStash);
-        return () => window.removeEventListener("praxis:git-stash-open", onOpenStash);
+        window.addEventListener("praxam:git-stash-open", onOpenStash);
+        return () => window.removeEventListener("praxam:git-stash-open", onOpenStash);
     }, []);
 
     const loadList = React.useCallback(async () => {
@@ -150,21 +150,21 @@ export function GitBranchPicker({
         if (open) void loadList();
     }, [open, loadList]);
     // other git surfaces (the diff panel's sync commands, the log
-    // dialog's revert) broadcast praxis:git-refresh after every
+    // dialog's revert) broadcast praxam:git-refresh after every
     // successful mutation — reload the branch list when it fires while
     // the popover is open. (Declared AFTER loadList — the deps array
     // reads it at render time.)
     React.useEffect(() => {
         if (!open) return;
         const onRefresh = () => void loadList();
-        window.addEventListener("praxis:git-refresh", onRefresh);
-        return () => window.removeEventListener("praxis:git-refresh", onRefresh);
+        window.addEventListener("praxam:git-refresh", onRefresh);
+        return () => window.removeEventListener("praxam:git-refresh", onRefresh);
     }, [open, loadList]);
 
     /* ── Sync commands — the chip's own Pull / Push / Fetch
      * row. Each runs through /api/git-command, toasts git's own output
      * (an unset upstream surfaces git's push hint verbatim), and
-     * notifies the parent + every git surface via praxis:git-refresh. */
+     * notifies the parent + every git surface via praxam:git-refresh. */
     const runSync = async (action: "pull" | "push" | "fetch") => {
         if (syncBusy) return;
         const title = action === "pull" ? "Pull" : action === "push" ? "Push" : "Fetch";
@@ -404,7 +404,7 @@ export function GitBranchPicker({
        * pattern (AlertDialog + destructive action). The route guards
        * the current branch and surfaces `git branch -d`'s unmerged
        * refusal as the toast description; doAction handles the busy
-       * state + the branch-list reload + the praxis:git-refresh
+       * state + the branch-list reload + the praxam:git-refresh
        * broadcast for the log dialog's graph badges. */}
             <AlertDialog
                 open={!!pendingDelete}

@@ -194,7 +194,7 @@ export function FocusSessions() {
 
     // Hydrate from localStorage, then keep live: the Settings → Focus
     // tab saves through lib/focus-settings, which broadcasts
-    // praxis:focus-settings-changed — re-hydrate whenever that fires.
+    // praxam:focus-settings-changed — re-hydrate whenever that fires.
     React.useEffect(() => {
         const hydrateFn = () => setSettings(loadFocusSettings());
         hydrateFn();
@@ -241,7 +241,7 @@ export function FocusSessions() {
     }, [toast]);
 
     // Per-track mixing moved to the Ambient Mixer MODAL
-    // (praxis:ambient-mixer); the widget keeps only the master switch,
+    // (praxam:ambient-mixer); the widget keeps only the master switch,
     // master volume, the active-mix chips and the launcher button.
 
     /* ── Timer engine ──────────────────────────────────────────────── */
@@ -385,7 +385,7 @@ export function FocusSessions() {
         return () => window.clearInterval(id);
     }, [running, endsAt, advancePhase]);
 
-    /* round 3 — PUBLISH the live state for the navbar's Focus
+    /* PUBLISH the live state for the navbar's Focus
      * menu ("everything here is dynamic"): the menu's Start / Pause /
      * Resume / Stop items re-label themselves from this snapshot and
      * show the live mm:ss with a pulsing dot while counting. */
@@ -399,9 +399,9 @@ export function FocusSessions() {
        sidebar). Pausing, stopping, or entering a break restores it. */
     React.useEffect(() => {
         const active = settings.zenMode && running && phase === "focus";
-        window.dispatchEvent(new CustomEvent("praxis:zen", {detail: {active}}));
+        window.dispatchEvent(new CustomEvent("praxam:zen", {detail: {active}}));
         return () => {
-            window.dispatchEvent(new CustomEvent("praxis:zen", {detail: {active: false}}));
+            window.dispatchEvent(new CustomEvent("praxam:zen", {detail: {active: false}}));
         };
     }, [settings.zenMode, running, phase]);
 
@@ -578,8 +578,8 @@ export function FocusSessions() {
                     break;
             }
         };
-        window.addEventListener("praxis:focus-command", onCommand);
-        return () => window.removeEventListener("praxis:focus-command", onCommand);
+        window.addEventListener("praxam:focus-command", onCommand);
+        return () => window.removeEventListener("praxam:focus-command", onCommand);
     }, [armSession, beginCountdown, pauseOrResume, stopSession, skipPhase]);
 
     /* ── Dragging (pointer events — mouse + touch + pen) ───────────── */
@@ -782,9 +782,15 @@ export function FocusSessions() {
             data-tutorial="focus-widget"
             role="dialog"
             aria-label="Focus session timer"
+            /* Radix modal mode freezes body (pointer-events:none) and
+               would swallow every click on this widget even though it
+               floats above the overlay — the floating-utility marker +
+               pointer-events-auto keep it alive and ui/dialog's guard
+               routes clicks to US, not to the modal. */
+            data-floating-utility
             style={pos ? {left: pos.x, top: pos.y, right: "auto", bottom: "auto"} : undefined}
             className={cn(
-                "fixed z-[70] top-16 right-4 select-none rounded-xl border shadow-xl overflow-hidden",
+                "pointer-events-auto fixed z-[70] top-16 right-4 select-none rounded-xl border shadow-xl overflow-hidden",
                 "bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80",
                 settings.compact ? "w-[240px]" : "w-[300px]",
                 "touch-none"
@@ -1244,7 +1250,7 @@ whole row wraps gracefully in compact mode. */}
                     {/* ── Ambient sounds (shared engine — plays with or without a
 timer). The full-track mixer (105 sounds)
 lives in its own MODAL (Focus ▸ Ambient mixer… —
-praxis:ambient-mixer): the widget keeps the quick master
+praxam:ambient-mixer): the widget keeps the quick master
 switch + volume and an active-mix summary, so "Focus
 settings" and the "Ambient mixer" are two DIFFERENT
 surfaces. */}
@@ -1312,7 +1318,7 @@ surfaces. */}
                             variant="outline"
                             size="sm"
                             className="h-7 w-full text-xs gap-1.5"
-                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:ambient-mixer"))}
+                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:ambient-mixer"))}
                             title={`Open the Ambient Mixer — a draggable panel with all ${AMBIENT_TRACK_COUNT} sounds, per-track volume sliders and one-click blends (no timer needed)`}
                         >
                             <AudioWaveform className="size-3.5 text-emerald-500"/>

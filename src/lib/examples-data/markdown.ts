@@ -135,12 +135,12 @@ A 10-minute tour from install to your first result.
 ## 1. Install
 
 \`\`\`bash
-pip install praxis-toolkit
+pip install praxam-toolkit
 \`\`\`
 
 Checkpoints along the way are marked like this:
 
-> ✅ **Checkpoint** — \`praxis --version\` prints a version number.
+> ✅ **Checkpoint** — \`praxam --version\` prints a version number.
 
 ## 2. Configure
 
@@ -155,7 +155,7 @@ workers = 4
 ## 3. Run your first analysis
 
 \`\`\`bash
-praxis run examples/survey.py
+praxam run examples/survey.py
 \`\`\`
 
 Expected output:
@@ -184,7 +184,7 @@ Released: 2026-11-07
 ## Highlights
 
 - **3× faster parsing** of large CSV files (see #412)
-- New \`praxis doctor\` command diagnoses environment problems
+- New \`praxam doctor\` command diagnoses environment problems
 - Dark mode for exported HTML reports
 
 ## New
@@ -210,7 +210,7 @@ Released: 2026-11-07
 ## Upgrade guide
 
 \`\`\`bash
-pip install --upgrade praxis-toolkit==2.1.0
+pip install --upgrade praxam-toolkit==2.1.0
 \`\`\`
 
 Rename any \`timeout\` values in your config from minutes to seconds.
@@ -238,7 +238,7 @@ Users asked for cross-session history and full-text search over stdout.
 ## Decision
 
 Use SQLite via the stdlib \`sqlite3\` module, file placed under
-\`.praxis/history.db\`, with an FTS5 index over stdout text.
+\`.praxam/history.db\`, with an FTS5 index over stdout text.
 
 ## Consequences
 
@@ -605,12 +605,12 @@ Settings → Advanced → *Reset to defaults* (there is a confirm step).
 `),
     md("md-ex-command-reference", "Command reference", "CLI subcommands with flags and examples.", "Reference", "Quick reference", "command_reference", `# Command Reference
 
-## \`praxis run\`
+## \`praxam run\`
 
 Run a script with live output.
 
 \`\`\`bash
-praxis run chapter01/survey.py --timeout 120
+praxam run chapter01/survey.py --timeout 120
 \`\`\`
 
 | Flag | Type | Default | Description |
@@ -619,17 +619,17 @@ praxis run chapter01/survey.py --timeout 120
 | \`--stdin\` | path | — | pipe a file to stdin |
 | \`--no-cache\` | flag | off | always re-run |
 
-## \`praxis run-all\`
+## \`praxam run-all\`
 
 Run every script in a chapter, stopping at the first failure.
 
-## \`praxis history\`
+## \`praxam history\`
 
 \`\`\`bash
-praxis history --last 10 --grep "error"
+praxam history --last 10 --grep "error"
 \`\`\`
 
-## \`praxis doctor\`
+## \`praxam doctor\`
 
 Diagnose the environment: interpreter, packages, permissions.
 `),

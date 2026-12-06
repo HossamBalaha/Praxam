@@ -405,7 +405,7 @@ interface QuickFixesDialogProps {
 /**
  * Quick Fixes dialog — lists the diagnostics for the current file and
  * offers one-click access to the format and lint tools by dispatching
- * `praxis:format-current` and `praxis:lint-current` window events.
+ * `praxam:format-current` and `praxam:lint-current` window events.
  *
  * The actual format / lint handlers live in the parent (page.tsx),
  * which listens for these events and runs the corresponding tools.
@@ -416,7 +416,7 @@ export function QuickFixesDialog({
                                      onOpenChange,
                                      diagnostics,
                                  }: QuickFixesDialogProps) {
-    const dispatchAction = (eventName: "praxis:format-current" | "praxis:lint-current") => {
+    const dispatchAction = (eventName: "praxam:format-current" | "praxam:lint-current") => {
         window.dispatchEvent(new CustomEvent(eventName));
         onOpenChange(false);
     };
@@ -461,7 +461,7 @@ export function QuickFixesDialog({
                     <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => dispatchAction("praxis:format-current")}
+                        onClick={() => dispatchAction("praxam:format-current")}
                     >
                         <Wand2 className="size-4"/>
                         Format file
@@ -469,7 +469,7 @@ export function QuickFixesDialog({
                     <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => dispatchAction("praxis:lint-current")}
+                        onClick={() => dispatchAction("praxam:lint-current")}
                     >
                         <Stethoscope className="size-4"/>
                         Re-lint file

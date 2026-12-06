@@ -178,9 +178,9 @@ export function terminalRunCommandFor(
         case "java":
             return `java "${fileName}"`;
         case "c":
-            return `gcc "${fileName}" -o /tmp/praxis-run-c && /tmp/praxis-run-c`;
+            return `gcc "${fileName}" -o /tmp/praxam-run-c && /tmp/praxam-run-c`;
         case "cpp":
-            return `g++ "${fileName}" -o /tmp/praxis-run-cpp && /tmp/praxis-run-cpp`;
+            return `g++ "${fileName}" -o /tmp/praxam-run-cpp && /tmp/praxam-run-cpp`;
         case "ruby":
             return `ruby "${fileName}"`;
         case "php":
@@ -192,7 +192,7 @@ export function terminalRunCommandFor(
         case "perl":
             return `perl "${fileName}"`;
         case "rust":
-            return `rustc "${fileName}" -o /tmp/praxis-run-rs && /tmp/praxis-run-rs`;
+            return `rustc "${fileName}" -o /tmp/praxam-run-rs && /tmp/praxam-run-rs`;
         case "julia":
             return `julia "${fileName}"`;
         case "kotlin":

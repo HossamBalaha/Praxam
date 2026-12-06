@@ -1,7 +1,6 @@
 # Data files
 
-Synthetic sensor data in every tabular format the data-file browser
-reads, plus nested config formats for the syntax-highlighted viewers.
+Synthetic sensor data in every tabular format the data-file browser reads, plus nested config formats for the syntax-highlighted viewers.
 
 | File                     | Format           | Highlights                                                                |
 |--------------------------|------------------|---------------------------------------------------------------------------|
@@ -16,6 +15,4 @@ reads, plus nested config formats for the syntax-highlighted viewers.
 | `AppConfig.yaml`         | YAML             | mappings, lists, multiline strings                                        |
 | `ProjectSpec.toml`       | TOML             | tables, arrays, inline tables                                             |
 
-Open the folder's data-files browser (the Explorer's per-folder
-"Browse data files" action) to preview any of them, or run
-`Getting Started/ReadSampleData.py`.
+Open the folder's data-files browser (the Explorer's per-folder "Browse data files" action) to preview any of them, or run `Getting Started/ReadSampleData.py`.

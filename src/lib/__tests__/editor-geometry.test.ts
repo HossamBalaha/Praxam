@@ -147,7 +147,7 @@ describe("wrappedRowCount", () => {
     });
 });
 
-/* ─── split-pane size math (Round 3) ─────────────────────────────────
+/* ─── split-pane size math ─────────────────────────────────
  * The gutter drag between ADJACENT split panes must move width between
  * exactly that pair (all other panes untouched), never collapse a pane
  * below the floor, and keep the whole group summing to ~100. */

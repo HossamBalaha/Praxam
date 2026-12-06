@@ -4,13 +4,9 @@ Dedicated `.m` examples — runnable AND formattable.
 
 ## Running them
 
-The IDE's runtime registry probes the machine for **MATLAB**
-(`matlab -batch`) and **GNU Octave** (`octave --no-gui`) before every
-run. Whichever is found wins; when **neither is installed** the Run
-button still works — it tells you exactly what to install:
+The IDE's runtime registry probes the machine for **MATLAB** (`matlab -batch`) and **GNU Octave** (`octave --no-gui`) before every run. Whichever is found wins; when **neither is installed** the Run button still works — it tells you exactly what to install:
 
-> MATLAB was not detected on this machine. Install MATLAB (or GNU
-> Octave, free) and reload to run `.m` files.
+> MATLAB was not detected on this machine. Install MATLAB (or GNU Octave, free) and reload to run `.m` files.
 
 The detected runtimes (with versions) are listed in **Settings → Python → Other language runtimes**, refreshable.
 
@@ -26,7 +22,4 @@ The detected runtimes (with versions) are listed in **Settings → Python → Ot
 
 ## Formatting
 
-Right-click ▸ **Auto-format MATLAB** (view or edit mode) re-indents
-`function`/`if`/`for`/`switch`/`try` blocks and the `end` closers;
-strings and the `'` transpose stay untouched. Per-language indent
-width lives in **Settings → Formatting → MATLAB**.
+Right-click ▸ **Auto-format MATLAB** (view or edit mode) re-indents `function`/`if`/`for`/`switch`/`try` blocks and the `end` closers; strings and the `'` transpose stay untouched. Per-language indent width lives in **Settings → Formatting → MATLAB**.

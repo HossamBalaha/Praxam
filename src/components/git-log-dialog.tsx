@@ -3,6 +3,7 @@
 import * as React from "react";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+import {Skeleton} from "@/components/ui/skeleton";
 import {
     FileDiff,
     GitBranch,
@@ -394,7 +395,7 @@ export function GitLogDialog({
      *  NEW commit that undoes the selected one (git revert --no-edit
      *  <sha>, the safe history-preserving inverse). Conflicts surface
      *  git's own stderr; every success refreshes the list AND
-     *  broadcasts praxis:git-refresh for the diff panel / branch chip. */
+     *  broadcasts praxam:git-refresh for the diff panel / branch chip. */
     const handleRevert = async () => {
         if (reverting || !selectedSha) return;
         setReverting(true);
@@ -418,7 +419,7 @@ export function GitLogDialog({
                 description: (data.output ?? "A new commit was created undoing it.").slice(0, 400),
             });
             setRefreshNonce((n) => n + 1);
-            window.dispatchEvent(new Event("praxis:git-refresh"));
+            window.dispatchEvent(new Event("praxam:git-refresh"));
         } catch (err) {
             toast({title: "Revert failed", description: (err as Error).message, variant: "destructive"});
         } finally {
@@ -481,9 +482,16 @@ export function GitLogDialog({
                 {listError ? (
                     <p className="text-xs text-muted-foreground py-6 text-center">{listError}</p>
                 ) : commits === null ? (
-                    <p className="text-xs text-muted-foreground py-6 text-center">
-                        Reading the git log…
-                    </p>
+                    <div className="space-y-2" aria-busy="true" aria-label="Reading the git log…">
+                        {/* Pending git log: each row mimics a commit row — hash, subject, date. */}
+                        {Array.from({length: 6}).map((_, i) => (
+                            <div key={i} className="flex items-center gap-2">
+                                <Skeleton className="h-4 w-24 rounded-md"/>
+                                <Skeleton className="h-4 flex-1 rounded-md"/>
+                                <Skeleton className="h-4 w-16 rounded-md"/>
+                            </div>
+                        ))}
+                    </div>
                 ) : commits.length === 0 ? (
                     <p className="text-xs text-muted-foreground py-6 text-center">
                         No commits yet — make the first commit to start the history.
@@ -570,9 +578,20 @@ export function GitLogDialog({
 
                         {/* ── Detail (right) ─────────────────────────────────── */}
                         <div className="min-h-0 flex flex-col gap-2">
-                            {detailLoading || !detail ? (
+                            {detailLoading ? (
+                                <div className="space-y-2" aria-busy="true" aria-label="Loading commit…">
+                                    {/* Pending commit detail: same hash/subject/date row shape as the list. */}
+                                    {Array.from({length: 6}).map((_, i) => (
+                                        <div key={i} className="flex items-center gap-2">
+                                            <Skeleton className="h-4 w-24 rounded-md"/>
+                                            <Skeleton className="h-4 flex-1 rounded-md"/>
+                                            <Skeleton className="h-4 w-16 rounded-md"/>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : !detail ? (
                                 <p className="text-xs text-muted-foreground py-6 text-center">
-                                    {detailLoading ? "Loading commit…" : "Select a commit."}
+                                    Select a commit.
                                 </p>
                             ) : (
                                 <>

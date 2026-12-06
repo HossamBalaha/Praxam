@@ -19,7 +19,7 @@ const ex = (
 export const KOTLIN_2_EXAMPLES: FileExample[] = [
     ex("kotlin2-ex-001", "Null safety system", "?., ?:, let, requireNotNull.", "Language Core", "null_safety",
         `// The famous null-safety toolbox.
-val name: String? = "Praxis"
+val name: String? = "Praxam"
 
 println(name?.length ?: -1)          // safe call + elvis default
 println(name?.uppercase() ?: "(none)")
@@ -110,7 +110,7 @@ class Counter {
     init { instances++ }
 }
 
-Config.put("app", "praxis")
+Config.put("app", "praxam")
 println(Config.get("app"))
 println(Config.version)
 
@@ -126,7 +126,7 @@ fun <T> List<T>.second(): T? = if (size >= 2) this[1] else null
 
 fun Int.rangeToSquared(): List<Int> = (1..this).map { it * it }
 
-println("praxis".shout())
+println("praxam".shout())
 println(42.isEven())
 println(listOf("a", "b", "c").second())
 
@@ -168,7 +168,7 @@ val doc = Doc("draft", 0).apply {
 println(doc)
 
 // let: operate on a non-null value.
-val name: String? = "praxis"
+val name: String? = "praxam"
 println(name.let { "length is " + it.length })
 
 // run: compute a value from an object.
@@ -257,7 +257,7 @@ val (rich, rest) = staff.partition { it.pay >= 110 }
 println("rich: " + rich.map { it.name } + " rest: " + rest.map { it.name })
 `),
     ex("kotlin2-ex-013", "String templates", "Interpolation with escaped \\$, raw strings.", "Strings", "templates",
-        `val app = "praxis"
+        `val app = "praxam"
 val round = 45
 
 // String templates insert values directly.
@@ -267,7 +267,7 @@ println("length of app is " + app.length)
 // In raw strings (triple quotes) nothing needs escaping.
 val json = """
     {
-        "app": "praxis",
+        "app": "praxam",
         "round": 45
     }
 """.trimIndent()
@@ -351,7 +351,7 @@ class UpperCase(private val backing: String)
     override fun getValue(thisRef: Any?, property: KProperty<*>) = backing.uppercase()
 }
 
-val shout: String by UpperCase("praxis")
+val shout: String by UpperCase("praxam")
 val cfg = Config()
 
 println(cfg.version, cfg.host, cfg.port)
@@ -422,7 +422,7 @@ println(v)
     ex("kotlin2-ex-021", "Files with java.io", "read/write text files from Kotlin.", "IO & Files", "file_io",
         `import java.io.File
 
-val tmp = File.createTempFile("praxis", ".txt")
+val tmp = File.createTempFile("praxam", ".txt")
 
 tmp.writeText("line one\\nline two\\n")
 tmp.appendText("appended\\n")
@@ -442,7 +442,7 @@ println("exists: " + tmp.exists())
     ex("kotlin2-ex-022", "Walk file trees", "File walk + filtering.", "IO & Files", "walk_tree",
         `import java.io.File
 
-val root = File.createTempFile("praxis_dir", "").let {
+val root = File.createTempFile("praxam_dir", "").let {
     it.delete(); File(it.path).apply { mkdirs() }
 }
 File(root, "inner").mkdirs()
@@ -462,12 +462,12 @@ println("exists: " + root.exists())
     ex("kotlin2-ex-023", "Buffered IO and streams", "readers/writers with use().", "IO & Files", "streams_io",
         `import java.io.*
 
-val path = File.createTempFile("praxis", ".dat")
+val path = File.createTempFile("praxam", ".dat")
 
 DataOutputStream(BufferedOutputStream(FileOutputStream(path))).use { out ->
     out.writeInt(42)
     out.writeDouble(2.5)
-    out.writeUTF("praxis")
+    out.writeUTF("praxam")
 }
 
 DataInputStream(BufferedInputStream(FileInputStream(path))).use { ins ->
@@ -601,7 +601,7 @@ println("updateAndGet: " + hits.updateAndGet { it / 2 })
 }
 
 val data = mapOf(
-    "app" to "praxis",
+    "app" to "praxam",
     "round" to 45,
     "langs" to listOf("kotlin", "powershell", "batch"),
     "meta" to mapOf("beta" to true),
@@ -688,7 +688,7 @@ fun clamp(v: Int, lo: Int, hi: Int) = maxOf(lo, minOf(v, hi))
 check("inside", clamp(5, 0, 10), 5)
 check("below", clamp(-3, 0, 10), 0)
 check("above", clamp(99, 0, 10), 10)
-check("concat", "prax" + "is", "praxis")
+check("concat", "prax" + "is", "praxam")
 
 println(if (failures.isEmpty()) "ALL PASS" else failures.size.toString() + " failures")
 `),
@@ -830,7 +830,7 @@ println(rows.joinToString { (city, temp) -> city + ":" + temp })
     ex("kotlin2-ex-040", "A complete wordstats", "Files + groupBy + ranking.", "Projects", "wordstats_kt",
         `import java.io.File
 
-val tmp = File.createTempFile("praxis", ".txt")
+val tmp = File.createTempFile("praxam", ".txt")
 tmp.writeText("go go is fun\\ngo runs everywhere\\nfun times\\n")
 
 val words = tmp.readText()

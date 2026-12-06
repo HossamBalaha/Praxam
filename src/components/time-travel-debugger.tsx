@@ -348,7 +348,7 @@ export function TimeTravelDebugger({
     );
 
     /** Export the recorded run (with watchpoints and breakpoints) in
-     *  one of the six formats (round 3: + styled HTML "good
+     *  one of the six formats (+ styled HTML "good
      *  view", PNG image and a real PDF — reachable from the expanded
      *  large-area view too; the menu layers above the z-[81] panel). */
     const exportAs = async (format: "md" | "csv" | "json" | "html" | "png" | "pdf") => {
@@ -952,7 +952,7 @@ export function TimeTravelDebugger({
                                 Export
                             </Button>
                         </DropdownMenuTrigger>
-                        {/* round 3 — the content layers at z-[90] so
+                        {/* The content layers at z-[90] so
                             the menu opens ABOVE the z-[81] large-area panel
                             (the expanded view's export used to render
                             BEHIND it and read as "not working"). */}

@@ -217,7 +217,7 @@ interface DevToolboxProps {
     /** Optional initial tool id (Data ▸ Convert… opens "convert"). */
     initialTab?: string;
     /** the file that was open in the viewer when the toolbox
-     *  was opened from its view/edit UI (praxis:open-toolbox) — the
+     *  was opened from its view/edit UI (praxam:open-toolbox) — the
      *  media suites preload it instead of waiting for a drop. */
     preload?: ToolPreload | null;
 }
@@ -814,7 +814,7 @@ type Fmt = (typeof FORMATS)[number];
 function ConvertTool() {
     const [from, setFrom] = React.useState<Fmt>("json");
     const [to, setTo] = React.useState<Fmt>("yaml");
-    const [input, setInput] = React.useState('{"name": "Praxis", "version": 1}');
+    const [input, setInput] = React.useState('{"name": "Praxam", "version": 1}');
     const [output, setOutput] = React.useState("");
     const [error, setError] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState(false);
@@ -1244,7 +1244,7 @@ function CronTool() {
 function RegexTool() {
     const [pattern, setPattern] = React.useState("\\b(\\w+)@(\\w+)\\.com\\b");
     const [flags, setFlags] = React.useState("gi");
-    const [text, setText] = React.useState("Contact ada@praxis.com or grace@praxis.com for details.");
+    const [text, setText] = React.useState("Contact ada@praxam.com or grace@praxam.com for details.");
     const {error, matches, highlighted} = React.useMemo(() => {
         try {
             const re = new RegExp(pattern, flags.includes("g") ? flags : `${flags}g`);

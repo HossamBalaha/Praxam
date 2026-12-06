@@ -1,4 +1,4 @@
-# Praxis lint warning budget — the ratchet contract.
+# Praxam lint warning budget — the ratchet contract.
 #
 # `bun run lint` (scripts/lint-with-budget.mjs) runs eslint with
 # --max-warnings set to the number on the last non-comment line of this

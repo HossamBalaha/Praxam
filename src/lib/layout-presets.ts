@@ -165,7 +165,7 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
     },
 ];
 
-const KEY = "praxis.layout-preset";
+const KEY = "praxam.layout-preset";
 
 export function loadLastPreset(): LayoutPresetId | null {
     try {

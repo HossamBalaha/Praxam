@@ -4,12 +4,13 @@
  * Ambient sound engine — a shared, timer-independent WebAudio mixer.
  *
  * What this module delivers:
- * • a catalog of 105 fully synthesized tracks (zero network assets,
+ * • a catalog of 121 fully synthesized tracks (zero network assets,
  * works offline) across EIGHT categories (Urban & Machines, Space
- * & Sci-Fi among them), plus a one-click blends list of 24.
+ * & Sci-Fi among them), plus the 38 one-click blends (the
+ * mixer component's presets).
  * • ambient sound works with or without an active focus session —
  * the engine is a module-level singleton with its
- * own localStorage state (`praxis.ambient`), its own pub/sub and a
+ * own localStorage state (`praxam.ambient`), its own pub/sub and a
  * React hook. The Focus menu, the Focus widget and the Settings
  * dialog all drive the SAME instance — no focus session required.
  *
@@ -337,7 +338,7 @@ function every(
 }
 
 /* ================================================================== */
-/*  The 36-track catalog                                               */
+/*  The 121-track catalog                                              */
 /* ================================================================== */
 
 const TRACKS: AmbientTrackDef[] = [
@@ -2254,6 +2255,337 @@ const TRACKS: AmbientTrackDef[] = [
             });
         },
     },
+
+    /* ══ — sixteen more tracks, two per category ("a few more sounds
+       per category") ══════════════════════════════════════════════ */
+
+    /* ── Rain & Water (second additions) ──────────────────────────── */
+    {
+        id: "steady-downpour",
+        label: "Steady downpour",
+        category: "Rain & Water",
+        hint: "An unbroken wall of rain — dense, even and relentless",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "white", C);
+            const g = gainNode(ctx, 0.85);
+            src.connect(filt(ctx, "highpass", 300)).connect(filt(ctx, "lowpass", 8000)).connect(g).connect(out);
+            const bed = noiseSrc(ctx, "brown", C);
+            bed.connect(filt(ctx, "lowpass", 300)).connect(gainNode(ctx, 0.3)).connect(out);
+            paramLfo(ctx, C, g.gain, 0.06, 0.06);
+        },
+    },
+    {
+        id: "night-rain",
+        label: "Night rain",
+        category: "Rain & Water",
+        hint: "Soft rain well after midnight, hushed over a distant rumble",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "white", C);
+            const g = gainNode(ctx, 0.5);
+            src.connect(filt(ctx, "highpass", 600)).connect(filt(ctx, "lowpass", 5000)).connect(g).connect(out);
+            paramLfo(ctx, C, g.gain, 0.05, 0.15);
+            const bed = noiseSrc(ctx, "brown", C);
+            bed.connect(filt(ctx, "lowpass", 180)).connect(gainNode(ctx, 0.15)).connect(out);
+            every(ctx, C, 15000, 30000, (d) => {
+                burst(ctx, out, {dur: rnd(2, 3.5), vol: rnd(0.05, 0.09), filter: "lowpass", freq: 110, delay: d});
+            });
+        },
+    },
+
+    /* ── Fire & Air (second additions) ────────────────────────────── */
+    {
+        id: "cave-draft",
+        label: "Cave draft",
+        category: "Fire & Air",
+        hint: "A hollow breath of air moving through deep tunnels",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "brown", C);
+            const g = gainNode(ctx, 0.4);
+            src.connect(filt(ctx, "lowpass", 240)).connect(g).connect(out);
+            paramLfo(ctx, C, g.gain, 0.015, 0.25);
+            const res = noiseSrc(ctx, "brown", C);
+            res.connect(filt(ctx, "bandpass", 90, 3)).connect(gainNode(ctx, 0.15)).connect(out);
+            every(ctx, C, 8000, 16000, (d) => {
+                burst(ctx, out, {dur: rnd(2, 3.5), vol: rnd(0.12, 0.2), filter: "lowpass", freq: 400, delay: d});
+            });
+        },
+    },
+    {
+        id: "tornado-distant",
+        label: "Distant tornado",
+        category: "Fire & Air",
+        hint: "A far-off funnel — a heavy roar that swells and sinks",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "brown", C);
+            const lp = filt(ctx, "lowpass", 180);
+            const g = gainNode(ctx, 0.55);
+            src.connect(lp).connect(g).connect(out);
+            paramLfo(ctx, C, lp.frequency, 0.05, 60);
+            paramLfo(ctx, C, g.gain, 0.03, 0.2);
+            const moan = noiseSrc(ctx, "brown", C);
+            const mg = gainNode(ctx, 0.2);
+            moan.connect(filt(ctx, "bandpass", 300, 1)).connect(mg).connect(out);
+            paramLfo(ctx, C, mg.gain, 0.07, 0.1);
+        },
+    },
+
+    /* ── Nature (second additions) ────────────────────────────────── */
+    {
+        id: "dawn-chorus",
+        label: "Dawn chorus",
+        category: "Nature",
+        hint: "First light — a full chorus of waking songbirds",
+        recipe: (ctx, out, C) => {
+            const air = noiseSrc(ctx, "pink", C);
+            air.connect(filt(ctx, "lowpass", 600)).connect(gainNode(ctx, 0.08)).connect(out);
+            every(ctx, C, 700, 2200, (d) => {
+                const notes = 2 + Math.floor(Math.random() * 4);
+                for (let i = 0; i < notes; i++) {
+                    const f = rnd(1600, 3800);
+                    tone(ctx, out, {
+                        freq: f,
+                        toFreq: f * rnd(0.7, 1.35),
+                        dur: rnd(0.06, 0.14),
+                        vol: 0.09,
+                        delay: d + i * rnd(0.07, 0.16)
+                    });
+                }
+            });
+        },
+    },
+    {
+        id: "meadow-afternoon",
+        label: "Meadow afternoon",
+        category: "Nature",
+        hint: "Warm grass, lazy insects and a bumblebee drifting past",
+        recipe: (ctx, out, C) => {
+            const breeze = noiseSrc(ctx, "pink", C);
+            breeze.connect(filt(ctx, "lowpass", 800)).connect(gainNode(ctx, 0.14)).connect(out);
+            const ins = noiseSrc(ctx, "white", C);
+            const ig = gainNode(ctx, 0.04);
+            ins.connect(filt(ctx, "bandpass", 4500, 3)).connect(ig).connect(out);
+            paramLfo(ctx, C, ig.gain, 0.7, 0.02);
+            every(ctx, C, 900, 2600, (d) => {
+                const base = rnd(4200, 5200);
+                const pulses = 2 + Math.floor(Math.random() * 3);
+                for (let i = 0; i < pulses; i++) {
+                    tone(ctx, out, {freq: base, dur: 0.03, vol: 0.04, delay: d + i * 0.05});
+                }
+            });
+            every(ctx, C, 9000, 20000, (d) => {
+                tone(ctx, out, {freq: 180, toFreq: 165, dur: 2.5, vol: 0.03, type: "sawtooth", delay: d});
+            });
+        },
+    },
+
+    /* ── Places (second additions) ────────────────────────────────── */
+    {
+        id: "study-cafe-corner",
+        label: "Study café corner",
+        category: "Places",
+        hint: "A corner table — quiet chatter, cups and the espresso machine",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "brown", C);
+            const g = gainNode(ctx, 0.5);
+            src.connect(filt(ctx, "bandpass", 380, 0.8)).connect(g).connect(out);
+            paramLfo(ctx, C, g.gain, 0.2, 0.3);
+            every(ctx, C, 4000, 9000, (d) => {
+                tone(ctx, out, {freq: rnd(2400, 3200), dur: 0.05, vol: 0.04, delay: d});
+            });
+            every(ctx, C, 12000, 25000, (d) => {
+                burst(ctx, out, {dur: rnd(1, 1.8), vol: rnd(0.05, 0.08), filter: "highpass", freq: 3500, delay: d});
+            });
+        },
+    },
+    {
+        id: "bookshop",
+        label: "Bookshop",
+        category: "Places",
+        hint: "Quiet aisles of books — page turns and a creaking floor",
+        recipe: (ctx, out, C) => {
+            const room = noiseSrc(ctx, "brown", C);
+            room.connect(filt(ctx, "lowpass", 500)).connect(gainNode(ctx, 0.1)).connect(out);
+            every(ctx, C, 5000, 12000, (d) => {
+                burst(ctx, out, {dur: rnd(0.12, 0.2), vol: rnd(0.03, 0.05), filter: "highpass", freq: 3000, delay: d});
+            });
+            every(ctx, C, 9000, 20000, (d) => {
+                tone(ctx, out, {
+                    freq: rnd(120, 180),
+                    toFreq: rnd(90, 140),
+                    dur: rnd(0.3, 0.5),
+                    vol: 0.03,
+                    type: "sawtooth",
+                    delay: d
+                });
+            });
+        },
+    },
+
+    /* ── Urban & Machines (second additions) ──────────────────────── */
+    {
+        id: "night-bus",
+        label: "Night bus",
+        category: "Urban & Machines",
+        hint: "The last bus home — diesel hum rolling through empty streets",
+        recipe: (ctx, out, C) => {
+            drone(ctx, out, C, "sawtooth", 70, 0.04);
+            drone(ctx, out, C, "sine", 35, 0.04);
+            const road = noiseSrc(ctx, "pink", C);
+            const rg = gainNode(ctx, 0.25);
+            road.connect(filt(ctx, "lowpass", 400)).connect(rg).connect(out);
+            paramLfo(ctx, C, rg.gain, 0.15, 0.06);
+            every(ctx, C, 20000, 40000, (d) => {
+                tone(ctx, out, {freq: 1800, toFreq: 1650, dur: 1.2, vol: 0.02, delay: d});
+            });
+        },
+    },
+    {
+        id: "elevator-hum",
+        label: "Elevator hum",
+        category: "Urban & Machines",
+        hint: "A slow ride between floors — motor hum and the occasional ding",
+        recipe: (ctx, out, C) => {
+            drone(ctx, out, C, "sine", 90, 0.05);
+            drone(ctx, out, C, "sine", 181, 0.025);
+            const fan = noiseSrc(ctx, "white", C);
+            fan.connect(filt(ctx, "lowpass", 800)).connect(gainNode(ctx, 0.05)).connect(out);
+            every(ctx, C, 8000, 16000, (d) => {
+                burst(ctx, out, {dur: rnd(0.6, 1), vol: rnd(0.04, 0.07), filter: "lowpass", freq: 150, delay: d});
+            });
+            every(ctx, C, 25000, 45000, (d) => {
+                tone(ctx, out, {freq: 1568, dur: 0.9, vol: 0.05, delay: d});
+                tone(ctx, out, {freq: 1046, dur: 0.7, vol: 0.04, delay: d + 0.35});
+            });
+        },
+    },
+
+    /* ── Noise & Tones (second additions) ─────────────────────────── */
+    {
+        id: "soft-static",
+        label: "Soft static",
+        category: "Noise & Tones",
+        hint: "A gentle bed of radio static, softly breathing",
+        recipe: (ctx, out, C) => {
+            const src = noiseSrc(ctx, "white", C);
+            const g = gainNode(ctx, 0.2);
+            src.connect(filt(ctx, "bandpass", 3000, 0.2)).connect(g).connect(out);
+            paramLfo(ctx, C, g.gain, 0.1, 0.05);
+            every(ctx, C, 700, 2500, (d) => {
+                burst(ctx, out, {dur: rnd(0.01, 0.03), vol: rnd(0.02, 0.05), filter: "highpass", freq: 4000, delay: d});
+            });
+        },
+    },
+    {
+        id: "deep-hum-60hz",
+        label: "Deep hum 60 Hz",
+        category: "Noise & Tones",
+        hint: "A 60 Hz power-line hum felt more than heard",
+        recipe: (ctx, out, C) => {
+            drone(ctx, out, C, "sine", 60, 0.09);
+            drone(ctx, out, C, "sine", 120, 0.045);
+            drone(ctx, out, C, "sine", 180, 0.02);
+            const bed = noiseSrc(ctx, "brown", C);
+            bed.connect(filt(ctx, "lowpass", 100)).connect(gainNode(ctx, 0.15)).connect(out);
+        },
+    },
+
+    /* ── Space & Sci-Fi (second additions) ────────────────────────── */
+    {
+        id: "probe-telemetry",
+        label: "Probe telemetry",
+        category: "Space & Sci-Fi",
+        hint: "A deep-space probe phoning home — steady telemetry tones",
+        recipe: (ctx, out, C) => {
+            const bed = noiseSrc(ctx, "white", C);
+            bed.connect(filt(ctx, "bandpass", 4000, 0.4)).connect(gainNode(ctx, 0.015)).connect(out);
+            drone(ctx, out, C, "sine", 210, 0.015);
+            every(ctx, C, 5000, 7000, (d) => {
+                const seq = 5 + Math.floor(Math.random() * 5);
+                for (let i = 0; i < seq; i++) {
+                    tone(ctx, out, {
+                        freq: 1250 - i * 120,
+                        dur: 0.07,
+                        vol: 0.05,
+                        type: "square",
+                        delay: d + i * 0.14
+                    });
+                }
+            });
+        },
+    },
+    {
+        id: "ion-storm",
+        label: "Ion storm",
+        category: "Space & Sci-Fi",
+        hint: "Charged particles crackling past the hull in waves",
+        recipe: (ctx, out, C) => {
+            const bed = noiseSrc(ctx, "white", C);
+            bed.connect(filt(ctx, "bandpass", 2500, 0.5)).connect(gainNode(ctx, 0.06)).connect(out);
+            const rumble = noiseSrc(ctx, "brown", C);
+            const rg = gainNode(ctx, 0.2);
+            rumble.connect(filt(ctx, "lowpass", 150)).connect(rg).connect(out);
+            paramLfo(ctx, C, rg.gain, 0.05, 0.12);
+            every(ctx, C, 300, 1500, (d) => {
+                burst(ctx, out, {
+                    dur: rnd(0.05, 0.2),
+                    vol: rnd(0.05, 0.15),
+                    filter: "bandpass",
+                    freq: rnd(2000, 5000),
+                    q: 1.5,
+                    delay: d
+                });
+            });
+        },
+    },
+
+    /* ── Rhythmic & Tonal (second additions) ──────────────────────── */
+    {
+        id: "gentle-chimes",
+        label: "Gentle chimes",
+        category: "Rhythmic & Tonal",
+        hint: "Sparsely struck chimes ringing long into the quiet",
+        recipe: (ctx, out, C) => {
+            const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760];
+            every(ctx, C, 3000, 8000, (d) => {
+                const cluster = 2 + Math.floor(Math.random() * 3);
+                for (let i = 0; i < cluster; i++) {
+                    tone(ctx, out, {freq: pick(scale), dur: rnd(3, 5), vol: 0.035, delay: d + i * rnd(0.2, 0.5)});
+                }
+            });
+        },
+    },
+    {
+        id: "soft-tamboura",
+        label: "Soft tamboura",
+        category: "Rhythmic & Tonal",
+        hint: "A tambura's open strings droning under slow plucked strokes",
+        recipe: (ctx, out, C) => {
+            // The open strings — warm sawtooths through one soft lowpass.
+            const strings = [55, 110, 220];
+            const lp = filt(ctx, "lowpass", 900);
+            const g = gainNode(ctx, 0.05);
+            lp.connect(g).connect(out);
+            for (const f of strings) {
+                const src = ctx.createOscillator();
+                src.type = "sawtooth";
+                src.frequency.value = f;
+                src.connect(lp);
+                src.start();
+                C(() => {
+                    try {
+                        src.stop();
+                    } catch { /* already stopped */
+                    }
+                });
+            }
+            paramLfo(ctx, C, g.gain, 0.08, 0.012);
+            // The stroke that re-energizes the strings every few seconds.
+            every(ctx, C, 2500, 2800, (d) => {
+                tone(ctx, out, {freq: 110, dur: 2.2, vol: 0.03, type: "triangle", delay: d});
+                tone(ctx, out, {freq: 220, dur: 1.4, vol: 0.015, type: "triangle", delay: d + 0.02});
+            });
+        },
+    },
 ];
 
 export const AMBIENT_CATEGORIES: AmbientCategoryId[] = [
@@ -2298,6 +2630,9 @@ class AmbientEngine {
     running = false;
     private ctx: AudioContext | null = null;
     private master: GainNode | null = null;
+    /** Waveform tap for the mixer's live visualization. It hangs off the
+     *  master gain and routes nowhere — pure read side-branch. */
+    private analyser: AnalyserNode | null = null;
     private tracks = new Map<string, { gain: GainNode; handle: TrackHandle }>();
     /** Guards the auto-resume listeners so stop can take them down. */
     private resumeGuards: Array<() => void> = [];
@@ -2320,12 +2655,24 @@ class AmbientEngine {
             this.master = ctx.createGain();
             this.master.gain.value = masterVol;
             this.master.connect(ctx.destination);
+            // Visualization tap: the analyser sits on the post-master mix
+            // (every track funnels through master) but is a dead end — no
+            // audio is routed through it, it only reads the signal.
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 2048;
+            this.master.connect(analyser);
+            this.analyser = analyser;
             this.running = true;
             this.armResumeGuards(ctx);
             return true;
         } catch {
             return false;
         }
+    }
+
+    /** The visualization tap, or null while the engine is stopped. */
+    getAnalyser(): AnalyserNode | null {
+        return this.analyser;
     }
 
     applyMaster(v01: number): void {
@@ -2416,6 +2763,7 @@ class AmbientEngine {
         this.running = false;
         this.ctx = null;
         this.master = null;
+        this.analyser = null;
     }
 
     /** "Endless" insurance: browsers/OSes can suspend a running
@@ -2543,6 +2891,14 @@ export function useAmbientState(): AmbientSnapshot {
 export function getAmbientState(): AmbientSnapshot {
     hydrate();
     return snapshot();
+}
+
+/** The engine's waveform tap for visualizers (null while stopped). The
+ *  analyser hangs off the master gain — getByteTimeDomainData on it
+ *  reflects the REAL post-master mix, so every track in the mix shapes
+ *  the wave, not just its presence. */
+export function getAmbientAnalyser(): AnalyserNode | null {
+    return engine.getAnalyser();
 }
 
 /* ================================================================== */

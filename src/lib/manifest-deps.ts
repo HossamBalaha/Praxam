@@ -443,7 +443,7 @@ export function pinIntoRequirements(
     const line = `${name}==${version}`;
     if (content == null) {
         return (
-            `# Pinned by Praxis Dependency Manager on ${new Date().toISOString().slice(0, 10)}\n` +
+            `# Pinned by Praxam Dependency Manager on ${new Date().toISOString().slice(0, 10)}\n` +
             `${line}\n`
         );
     }

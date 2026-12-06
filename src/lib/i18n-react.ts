@@ -5,7 +5,7 @@
  *
  * useChromeLanguage: reads the persisted language once, returns the
  * translator + dir. A settings change (Settings → Appearance →
- * Language) dispatches the praxis:language-changed event; every
+ * Language) dispatches the praxam:language-changed event; every
  * consumer re-renders with the new strings. Consumers today: the
  * menu bar (menu-prefixed keys) and the AI surfaces (aiChat- and
  * askAi-prefixed keys — ai-chat-sidebar, ai-sampling-controls,
@@ -17,7 +17,7 @@
 import * as React from "react";
 import {type ChromeStrings, isRTL, type Language, loadLanguage, saveLanguage, translator,} from "@/lib/i18n";
 
-const LANGUAGE_CHANGED_EVENT = "praxis:language-changed";
+const LANGUAGE_CHANGED_EVENT = "praxam:language-changed";
 
 export function useChromeLanguage(): {
     lang: Language;

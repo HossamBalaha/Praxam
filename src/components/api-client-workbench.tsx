@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {FlaskConical} from "lucide-react";
 import {
     Bookmark,
     ChevronDown,
@@ -32,6 +33,7 @@ import {JsonInspector} from "@/components/json-inspector";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
+import {generateMockResponse} from "@/lib/api-mock";
 
 /**
  * the .http / .rest API client workbench — a full-pane request builder
@@ -116,12 +118,12 @@ interface ApiClientWorkbenchProps {
     content?: string;
     /** Save-back path for the serialized .http source. */
     onSaved?: (newContent: string) => void;
-    /** Round 3 — true while the workbench backs an UNTITLED in-memory
+    /** true while the workbench backs an UNTITLED in-memory
      *  draft tab: the Save control becomes "Save As…", never writes
      *  behind the user's back, and the page's onSaved opens a
      *  destination picker instead of a silent disk write. */
     untitled?: boolean;
-    /** Round 3 — live draft sync. The page stores every serialized
+    /** Live draft sync. The page stores every serialized
      *  source change (builder edits) into its in-memory draft map, so
      *  switching tabs and coming back — or pressing ⌘S later — always
      *  sees the latest text. Fire-and-forget; no re-render round trip. */
@@ -368,6 +370,11 @@ export function ApiClientWorkbench({
     const [response, setResponse] = React.useState<ProxyResponse | null>(null);
     const [sendError, setSendError] = React.useState<string | null>(null);
     const [sending, setSending] = React.useState(false);
+    // The playground mode: classic REST requests, or a GraphQL query
+    // editor whose send becomes a JSON {query, variables} POST.
+    const [mode, setMode] = React.useState<"rest" | "graphql">("rest");
+    const [gqlQuery, setGqlQuery] = React.useState("query Items {\n  items {\n    id\n    name\n  }\n}");
+    const [gqlVars, setGqlVars] = React.useState("{}");
     const [history, setHistory] = React.useState<HistoryEntry[]>([]);
     const [collections, setCollections] = React.useState<CollectionEntry[]>([]);
     const [showAllBody, setShowAllBody] = React.useState(false);
@@ -447,14 +454,14 @@ export function ApiClientWorkbench({
 
     const sourceText = React.useMemo(() => serializeHttpFile(requests), [requests]);
     const dirty = typeof content === "string" ? sourceText.trim() !== content.trim() : true;
-    /* Round 3 — keep the ref-mirrored callback fresh without re-running
+    /* keep the ref-mirrored callback fresh without re-running
      *  the sync effect whenever the page re-renders with a new inline
      *  callback identity (the effect below must key on sourceText only). */
     const onSourceChangeRef = React.useRef(onSourceChange);
     React.useEffect(() => {
         onSourceChangeRef.current = onSourceChange;
     }, [onSourceChange]);
-    /* Round 3 — live draft sync: every serialized change flows to the
+    /* live draft sync: every serialized change flows to the
      *  page's in-memory draft map the moment it happens, so no builder
      *  edit can be lost on tab switches, closes or a later Save As. */
     React.useEffect(() => {
@@ -511,7 +518,28 @@ export function ApiClientWorkbench({
 
     // ── send through the server-side relay ──────────────────────────
     const send = async (req?: HttpRequest) => {
-        const r = req ?? active;
+        // GraphQL mode (the ACTIVE request only): the query + variables
+        // become the JSON body of a forced POST with the standard
+        // content-type — the request builder's GraphQL contract.
+        let r = req ?? active;
+        if (!req && mode === "graphql") {
+            let vars: unknown = {};
+            try {
+                vars = gqlVars.trim() ? JSON.parse(gqlVars) : {};
+            } catch {
+                toast({title: "Variables are not valid JSON", variant: "warning"});
+                return;
+            }
+            const hasContentType = r.headers.some((h) => h.key.trim().toLowerCase() === "content-type");
+            r = {
+                ...r,
+                method: "POST",
+                headers: hasContentType
+                    ? r.headers
+                    : [...r.headers, {key: "Content-Type", value: "application/json"}],
+                body: JSON.stringify({query: gqlQuery, variables: vars}),
+            };
+        }
         const url = substituteVars(r.url, activeEnvVars).trim();
         if (!url) {
             toast({title: "Missing URL", description: "Set the request URL before sending.", variant: "warning"});
@@ -697,7 +725,42 @@ export function ApiClientWorkbench({
 
             {/* ── request builder ──────────────────────────────────────── */}
             <section className="rounded-md border p-3 space-y-3" aria-label="Request builder">
+                {/* The mode toggle: a classic REST request or a GraphQL
+                    query editor (the send adapts either way). */}
+                <div className="flex items-center gap-1 rounded-lg border border-border p-0.5 w-fit" role="tablist" aria-label="Request mode">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === "rest"}
+                        onClick={() => setMode("rest")}
+                        className={cn(
+                            "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                            mode === "rest" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:bg-background/60"
+                        )}
+                    >
+                        REST
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === "graphql"}
+                        onClick={() => setMode("graphql")}
+                        className={cn(
+                            "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                            mode === "graphql" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:bg-background/60"
+                        )}
+                    >
+                        GraphQL
+                    </button>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
+                    {mode === "graphql" ? (
+                        /* GraphQL locks the wire method (always POST) — the
+                           dashed badge says so instead of a select. */
+                        <span className="flex h-8 w-[118px] items-center justify-center rounded-md border border-dashed font-mono text-xs text-muted-foreground" title="GraphQL requests are always POST">
+                            POST *
+                        </span>
+                    ) : (
                     <Select
                         value={active.method}
                         onValueChange={(m) => patchActive({method: m as HttpMethod})}
@@ -713,6 +776,7 @@ export function ApiClientWorkbench({
                             ))}
                         </SelectContent>
                     </Select>
+                    )}
                     <Input
                         value={active.url}
                         onChange={(e) => patchActive({url: e.target.value})}
@@ -729,6 +793,36 @@ export function ApiClientWorkbench({
                     >
                         {sending ? <Loader2 className="size-3.5 animate-spin"/> : <Send className="size-3.5"/>}
                         Send
+                    </Button>
+                    {/* The auto-mock — fabricate a plausible response locally
+                        (deterministic per request; nothing leaves the machine). */}
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs"
+                        disabled={sending || !active.url.trim()}
+                        onClick={() => {
+                            const mockBody = mode === "graphql"
+                                ? JSON.stringify({query: gqlQuery, variables: gqlVars})
+                                : active.body;
+                            const mock = generateMockResponse(substituteVars(active.url, activeEnvVars), mode === "graphql" ? "POST" : active.method, mockBody);
+                            setSendError(null);
+                            setShowAllBody(false);
+                            setResponse({
+                                ok: true,
+                                status: mock.status,
+                                statusText: mock.statusText,
+                                headers: mock.headers,
+                                bodyText: mock.bodyText,
+                                sizeBytes: mock.sizeBytes,
+                                timeMs: 0,
+                            });
+                        }}
+                        aria-label="Generate a mock response without sending"
+                        title="Auto-generate a mock response — no request is sent"
+                    >
+                        <FlaskConical className="size-3.5"/>
+                        Mock
                     </Button>
                     <Button
                         size="sm"
@@ -803,8 +897,34 @@ export function ApiClientWorkbench({
                     </Button>
                 </div>
 
-                {/* body (only for body-carrying methods) */}
-                {active.method !== "GET" && active.method !== "HEAD" && (
+                {/* body — the GraphQL query + variables editor in GraphQL
+                    mode; the plain body for body-carrying REST methods. */}
+                {mode === "graphql" ? (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Query</p>
+                            <Textarea
+                                value={gqlQuery}
+                                onChange={(e) => setGqlQuery(e.target.value)}
+                                placeholder={"query Items {\n  items {\n    id\n  }\n}"}
+                                className="min-h-[120px] font-mono text-[13px] resize-y"
+                                aria-label="GraphQL query"
+                                spellCheck={false}
+                            />
+                        </div>
+                        <div className="space-y-1.5">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Variables (JSON)</p>
+                            <Textarea
+                                value={gqlVars}
+                                onChange={(e) => setGqlVars(e.target.value)}
+                                placeholder="{}"
+                                className="min-h-[120px] font-mono text-[13px] resize-y"
+                                aria-label="GraphQL variables as JSON"
+                                spellCheck={false}
+                            />
+                        </div>
+                    </div>
+                ) : active.method !== "GET" && active.method !== "HEAD" && (
                     <div className="space-y-1.5">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Body</p>
                         <Textarea
@@ -1072,7 +1192,7 @@ export function ApiClientWorkbench({
                                              className="text-[9px] border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">unsaved</Badge>}
                         </Button>
                     </CollapsibleTrigger>
-                    {/* Round 3 — an UNTITLED draft never has a disk file, so the
+                    {/* an UNTITLED draft never has a disk file, so the
               control reads "Save As…", stays enabled even when not
               dirty (the first save must always be possible), and the
               page's onSaved opens the destination picker. A REAL

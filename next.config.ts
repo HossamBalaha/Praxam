@@ -1,9 +1,10 @@
 import type {NextConfig} from "next";
+import pkg from "./package.json";
 
 /**
  * Security headers ( / audit hardening).
  *
- * Praxis renders untrusted local content by design (markdown files,
+ * Praxam renders untrusted local content by design (markdown files,
  * HTML sandboxes, CSVs), and exposes powerful APIs (/api/run, /api/term).
  * These headers reduce the blast radius if the port is ever reachable
  * from beyond localhost:
@@ -20,7 +21,7 @@ import type {NextConfig} from "next";
  *   - X-Frame-Options + frame-ancestors: the app may frame ITSELF
  *     (FileViewer HTML preview), but nobody else may frame it.
  *
- * If you expose Praxis on a LAN with PRAXIS_ACCESS_TOKEN set (see
+ * If you expose Praxam on a LAN with PRAXAM_ACCESS_TOKEN set (see
  * SECURITY.md), these headers are your second line of defense.
  */
 const securityHeaders = [
@@ -61,8 +62,43 @@ const securityHeaders = [
     },
 ];
 
+/**
+ * SITE-EXPORT MODE (the GitHub Pages build, scripts/build-site-export.mjs):
+ * PRAXAM_SITE_EXPORT=1 flips the build from the standalone server bundle
+ * to a fully STATIC export of the marketing site — the same view, minus
+ * the IDE (every run/format/LSP feature is a localhost API call, so the
+ * IDE cannot live on static hosting). GitHub Pages serves a project
+ * site under /<repo-name>/, so the base path comes in through
+ * PRAXAM_SITE_BASE_PATH (default "/Praxam") and every asset URL follows
+ * it; trailingSlash maps every route to a directory-style URL (no
+ * .html suffixes on the Pages host); images ship unoptimized (the
+ * optimizer needs the server).
+ */
+const siteExport = process.env.PRAXAM_SITE_EXPORT === "1";
+const siteBasePath =
+    siteExport && process.env.PRAXAM_SITE_BASE_PATH && process.env.PRAXAM_SITE_BASE_PATH.trim() !== ""
+        ? process.env.PRAXAM_SITE_BASE_PATH.trim().replace(/\/+$/, "")
+        : "";
+
 const nextConfig: NextConfig = {
-    output: "standalone",
+    // Standalone server (the IDE build) or the static site export (the
+    // GitHub Pages build) — one config, two output modes.
+    output: siteExport ? "export" : "standalone",
+    // The Pages base path (project sites serve under /<repo-name>/).
+    ...(siteExport && siteBasePath ? {basePath: siteBasePath, assetPrefix: siteBasePath} : {}),
+    // The image optimizer needs a server — static pages ship the files.
+    ...(siteExport ? {images: {unoptimized: true}} : {}),
+    // Directory-style URLs on the static host (tour/ resolves tour/index.html).
+    ...(siteExport ? {trailingSlash: true} : {}),
+    // The app's own version, baked into the client bundle at build time
+    // (lib/config APP_VERSION) — drives the GitHub update check.
+    env: {
+        NEXT_PUBLIC_APP_VERSION: pkg.version,
+        // The deployed base path (only set by the GitHub Pages site
+        // export) — SITE_RELEASE_FEED_URL and other raw hrefs read it so
+        // they stay inside the deployed root on a project-page host.
+        ...(siteExport ? {NEXT_PUBLIC_BASE_PATH: siteBasePath} : {}),
+    },
     // node-unrar-js loads its unrar.wasm from its own dist folder at
     // runtime (fs + __dirname) — bundling it into the server chunks would
     // break that path. Keeping it external makes the standalone build
@@ -75,8 +111,8 @@ const nextConfig: NextConfig = {
     // dead, no API calls, "0 chapters" while /api/chapters returns data).
     // Declaring the origins explicitly keeps 127.0.0.1 usable in dev.
     allowedDevOrigins: [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
+        "http://localhost:3333",
+        "http://127.0.0.1:3333",
     ],
     // Type errors are checked by `bun run typecheck` (tsc --noEmit) —
     // part of `bun run check` (lint + typecheck + unit tests) — instead
@@ -101,10 +137,13 @@ const nextConfig: NextConfig = {
     // MEMORY NOTE: the Babel pass over the two 500KB+ components
     // (page.tsx, code-viewer.tsx) needs a LOT of RAM — a 4 GB machine
     // gets OOM-killed mid-compile. It is therefore OPT-IN through
-    // PRAXIS_REACT_COMPILER=1 (bun run build:compiler); machines with
+    // PRAXAM_REACT_COMPILER=1 (bun run build:compiler); machines with
     // 8 GB+ build fine with it and get the full auto-memoization.
-    ...(process.env.PRAXIS_REACT_COMPILER === "1" ? {reactCompiler: true} : {}),
-    async headers() {
+    ...(process.env.PRAXAM_REACT_COMPILER === "1" ? {reactCompiler: true} : {}),
+    // Custom headers need the standalone server — the static export
+    // build must not declare them (Next refuses headers with
+    // output: "export").
+    ...(siteExport ? {} : {async headers() {
         return [
             {
                 // Apply to every route (pages + API). API responses benefit
@@ -113,7 +152,12 @@ const nextConfig: NextConfig = {
                 headers: securityHeaders,
             },
         ];
-    },
+    }}),
+    // Next 16 auto-generates an AGENTS.md in the repo root on every dev
+    // run — Praxam's contributor docs live in CONTRIBUTING.md / the
+    // docs tree, and the stray generated file keeps reappearing
+    // ("remove the agents file" — it was never wanted). Off.
+    agentRules: false,
 };
 
 export default nextConfig;

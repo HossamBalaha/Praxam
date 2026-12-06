@@ -11,12 +11,13 @@ import {
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import {Skeleton} from "@/components/ui/skeleton";
 import {useToast} from "@/hooks/use-toast";
 import {BookOpen, Clock, Loader2, Plus, RefreshCw, Trash2, X} from "lucide-react";
 
 /**
  * ProjectDictionaryDialog — the manager for the PROJECT DICTIONARY
- * (`.praxis/spell-ignore.json`): the words added through the spell
+ * (`.praxam/spell-ignore.json`): the words added through the spell
  * popover's "Add to project dictionary" action.
  *
  * ▸ lists every ignored word with WHEN it was added (relative age +
@@ -29,7 +30,7 @@ import {BookOpen, Clock, Loader2, Plus, RefreshCw, Trash2, X} from "lucide-react
  *
  * Every mutation goes through /api/spell (ignore / remove / clear)
  * and the refreshed list comes back in the response, so the dialog
- * never keeps a stale copy. A window event (`praxis:spell-dictionary`)
+ * never keeps a stale copy. A window event (`praxam:spell-dictionary`)
  * broadcasts after every change so open viewers can re-check their
  * buffers with the updated dictionary.
  */
@@ -66,12 +67,12 @@ function addedAtFull(at: string | null): string | null {
 export function ProjectDictionaryDialog({
                                             open,
                                             onOpenChange,
-                                            praxisDir,
+                                            praxamDir,
                                         }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    /** Absolute path of the active project's .praxis folder (for the header caption). */
-    praxisDir?: string | null;
+    /** Absolute path of the active project's .praxam folder (for the header caption). */
+    praxamDir?: string | null;
 }) {
     const {toast} = useToast();
     const [words, setWords] = React.useState<DictWord[]>([]);
@@ -120,13 +121,13 @@ export function ProjectDictionaryDialog({
     React.useEffect(() => {
         if (!open) return;
         const onOpenAgain = () => void load();
-        window.addEventListener("praxis:open-project-dictionary", onOpenAgain);
-        return () => window.removeEventListener("praxis:open-project-dictionary", onOpenAgain);
+        window.addEventListener("praxam:open-project-dictionary", onOpenAgain);
+        return () => window.removeEventListener("praxam:open-project-dictionary", onOpenAgain);
     }, [open, load]);
 
     const broadcast = () => {
         try {
-            window.dispatchEvent(new Event("praxis:spell-dictionary"));
+            window.dispatchEvent(new Event("praxam:spell-dictionary"));
         } catch {
             /* older browsers */
         }
@@ -241,8 +242,8 @@ export function ProjectDictionaryDialog({
                         {words.length === 0
                             ? "Words you add from a spell-check popover land here."
                             : `${words.length} word${words.length === 1 ? "" : "s"} that spell-check skips.`}{" "}
-                        {praxisDir ? <>Stored in <span
-                            className="font-mono text-[10px]">{praxisDir}/spell-ignore.json</span>.</> : "Stored in .praxis/spell-ignore.json in the project."}
+                        {praxamDir ? <>Stored in <span
+                            className="font-mono text-[10px]">{praxamDir}/spell-ignore.json</span>.</> : "Stored in .praxam/spell-ignore.json in the project."}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -294,7 +295,7 @@ export function ProjectDictionaryDialog({
                         className="h-8 text-xs shrink-0 gap-1"
                         onClick={() => void load()}
                         disabled={loading}
-                        title="Re-read .praxis/spell-ignore.json from disk"
+                        title="Re-read .praxam/spell-ignore.json from disk"
                     >
                         {loading ? <Loader2 className="size-3.5 animate-spin"/> : <RefreshCw className="size-3.5"/>}
                         Refresh
@@ -319,9 +320,11 @@ export function ProjectDictionaryDialog({
             against the panel border or the dialog edges. */}
                 <div className="flex-1 min-h-0 overflow-y-auto rounded-md border" aria-label="Dictionary words">
                     {loading && words.length === 0 ? (
-                        <div
-                            className="flex items-center justify-center gap-2 py-12 px-8 text-xs text-muted-foreground text-center">
-                            <Loader2 className="size-4 animate-spin shrink-0"/> <span>Loading the dictionary…</span>
+                        <div className="p-4 space-y-2" aria-busy="true" aria-label="Loading the dictionary…">
+                            {/* Pending dictionary: rows mirror the word list's px-4 py-2 rows. */}
+                            {Array.from({length: 5}).map((_, i) => (
+                                <Skeleton key={i} className="h-8 w-full rounded-md"/>
+                            ))}
                         </div>
                     ) : shown.length === 0 ? (
                         <div

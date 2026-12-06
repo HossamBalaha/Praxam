@@ -107,7 +107,7 @@ export function BrowserSupportGate({children}: { children: React.ReactNode }) {
           </span>
                     <div>
                         <h1 className="text-lg font-semibold leading-tight">Your browser is not supported</h1>
-                        <p className="text-xs text-muted-foreground">Praxis needs a modern browser engine to run its
+                        <p className="text-xs text-muted-foreground">Praxam needs a modern browser engine to run its
                             IDE, editor and Python runtime.</p>
                     </div>
                 </div>

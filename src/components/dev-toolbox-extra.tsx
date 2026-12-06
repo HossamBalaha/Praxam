@@ -190,7 +190,7 @@ export function XmlJsonTool() {
 
 export function WrapTool() {
     const [input, setInput] = React.useState(
-        "The Praxis IDE packs a viewer, an editor, a runner and a toolbox into one offline app. Paste any paragraph and reflow it to the width you want — words stay intact, only the line breaks move."
+        "The Praxam IDE packs a viewer, an editor, a runner and a toolbox into one offline app. Paste any paragraph and reflow it to the width you want — words stay intact, only the line breaks move."
     );
     const [width, setWidth] = React.useState(72);
     const [hard, setHard] = React.useState(true);
@@ -373,7 +373,7 @@ export function CharDiffTool() {
 /* ── Unicode Inspector ──────────────────────────────────────────── */
 
 export function UnicodeTool() {
-    const [input, setInput] = React.useState("Praxis — Λ → 你好");
+    const [input, setInput] = React.useState("Praxam — Λ → 你好");
     const [offset, setOffset] = React.useState(0);
 
     const stats = React.useMemo(() => {

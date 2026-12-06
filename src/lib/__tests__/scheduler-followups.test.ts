@@ -101,7 +101,7 @@ describe("formatNextAt", () => {
     });
 });
 
-describe("computeTickPlan — weekday deferral (round 2)", () => {
+describe("computeTickPlan — weekday deferral", () => {
     it("waits WITHOUT bumping lastRunAt when the day is outside the set", () => {
         // 2026-11-28 is a Saturday; the schedule fires Mon/Wed/Fri only.
         const s = makeSchedule({

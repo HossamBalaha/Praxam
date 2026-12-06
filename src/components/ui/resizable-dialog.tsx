@@ -15,9 +15,18 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  * callers must NOT pass sm:max-w-* / max-h-[…vh] classes (they
  * would cap below the dragged size) — the wrapper is the size
  * authority.
- * ▸ Persisted per dialog id at praxis.modalSize.<id> — reopening
- * starts at the last dragged size; the default (defaultW/H) is
- * used until the user drags.
+ * ▸ First open FITS THE SCREEN: defaultW/defaultH are reference sizes
+ * for a 1600×900 design viewport, scaled live by fitDialogSize — a
+ * dialog designed 1280px wide opens at 80% of the screen's width
+ * whatever the screen (shrinks on a 1366×768 laptop, grows on a
+ * 2560×1440 monitor); nothing is fixed-px.
+ * ▸ Persisted per dialog id at praxam.modalSize.<id> — a stored user
+ * drag is the user's explicit choice and wins over the fitted
+ * default on reopen (autoHeight dialogs never store a size).
+ * ▸ autoHeight dialogs open content-driven EVERY time (capped 88dvh)
+ * and never persist a size — the first height drag fixes the size
+ * for the rest of that open session only, so the next open is auto
+ * again (no dead space below a short table).
  * ▸ The three grips use pointer capture, so the drag survives
  * leaving the handle; keyboard users get the same result via the
  * dialog's natural focus order (the grips are decorative extras on
@@ -33,7 +42,7 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  * two in Settings → Editor → "Modal resizing" (searchable as
  * "resizing"/"resize"), OR flip it live from THIS dialog's corner
  * chip (⤡ Free ⇄ Ratio) — the choice persists and every open
- * resizable dialog follows it (praxis:settings-saved event).
+ * resizable dialog follows it (praxam:settings-saved event).
  *
  * PINNED GRIPS: the grips used to sit inside the dialog's
  * own `overflow-y-auto` scroll box — with tall scrolling content
@@ -46,30 +55,91 @@ import {loadSettings, saveSettings} from "@/lib/settings";
  */
 export interface ResizableDialogContentProps
     extends React.ComponentProps<typeof DialogContent> {
-    /** Persistence id — the size is stored at praxis.modalSize.<id>. */
+    /** Persistence id — the size is stored at praxam.modalSize.<id>. */
     id: string;
-    /** First-open width in px (before any drag). */
+    /** First-open width in px, expressed against the 1600×900
+     *  reference viewport and fitted to the live screen at mount
+     *  (fitDialogSize); a stored user drag still wins on reopen. */
     defaultW?: number;
-    /** First-open height in px (before any drag). Values ≥ 9000 mean
-     *  "fit the viewport height" (resolved at mount against 88dvh). */
+    /** First-open height in px against the 900px-tall reference
+     *  viewport. Values ≥ 9000 mean "fit 88% of the viewport height"
+     *  (resolved at mount); autoHeight dialogs never open at a fixed
+     *  height at all. */
     defaultH?: number;
     /** Smallest draggable width. */
     minW?: number;
     /** Smallest draggable height. */
     minH?: number;
+    /** Content-driven height on EVERY open: the dialog grows with its
+     *  content (capped at 88dvh) instead of opening at a fixed height —
+     *  no dead space below a short table, even when a size was dragged
+     *  in an earlier session. The first height drag switches to a fixed
+     *  size for the REST of this open session only; nothing is ever
+     *  persisted, so the next open is auto again. */
+    autoHeight?: boolean;
 }
 
-const SIZE_PREFIX = "praxis.modalSize";
+const SIZE_PREFIX = "praxam.modalSize";
 
-function loadSize(
-    id: string,
+/** Clamp a number between two bounds; when the bounds invert (a
+ *  viewport narrower than minW) the LOWER bound wins so the drag
+ *  minimum is always honored and the CSS min(…px, 94vw) caps the
+ *  rendered box instead. */
+function clampNumber(value: number, lower: number, upper: number): number {
+    return Math.max(lower, Math.min(upper, value));
+}
+
+/** Reference design width every defaultW is expressed against. */
+const REFERENCE_VIEWPORT_WIDTH = 1600;
+/** Reference design height every defaultH is expressed against. */
+const REFERENCE_VIEWPORT_HEIGHT = 900;
+/** defaultH values at or above this mean "fit 88% of the viewport". */
+const FIT_VIEWPORT_HEIGHT_THRESHOLD = 9000;
+/** Largest share of the viewport width a fitted dialog may occupy. */
+const MAX_WIDTH_SHARE = 0.94;
+/** Largest share of the viewport height a fitted dialog may occupy. */
+const MAX_HEIGHT_SHARE = 0.88;
+
+/** Scale a first-open default (expressed against the 1600×900
+ *  reference viewport) to the live screen — "auto fit the width and
+ *  height according to the screen; don't make them fixed": a dialog
+ *  designed 1280px wide opens at 80% of the screen's width whatever
+ *  the screen, a 520px-tall one at ~58% of its height, never below
+ *  the drag minimums and never above 94vw / 88dvh. Pure so the test
+ *  suite can prove the math; the component calls it once at mount. */
+export function fitDialogSize(
+    viewportW: number,
+    viewportH: number,
     defaultW: number,
-    defaultH: number
+    defaultH: number,
+    minW: number,
+    minH: number
 ): { w: number; h: number } {
-    if (typeof window === "undefined") return {w: defaultW, h: defaultH};
+    // Width — the design ratio (defaultW ÷ 1600) is clamped to a sane
+    // 40%–94% band, applied to the live width, then floored/capped.
+    const widthRatio = clampNumber(defaultW / REFERENCE_VIEWPORT_WIDTH, 0.40, MAX_WIDTH_SHARE);
+    const w = Math.round(clampNumber(viewportW * widthRatio, minW, viewportW * MAX_WIDTH_SHARE));
+    // Height — ≥ 9000 means "fit 88% of the viewport"; anything else is
+    // scaled like the width, against the 900px-tall reference in a
+    // 40%–88% band.
+    const h = defaultH >= FIT_VIEWPORT_HEIGHT_THRESHOLD
+        ? Math.round(viewportH * MAX_HEIGHT_SHARE)
+        : Math.round(clampNumber(
+            viewportH * clampNumber(defaultH / REFERENCE_VIEWPORT_HEIGHT, 0.40, MAX_HEIGHT_SHARE),
+            minH,
+            viewportH * MAX_HEIGHT_SHARE
+        ));
+    return {w, h};
+}
+
+/** Read the user's stored drag size for a dialog id, or null when
+ *  absent/corrupt — never falls back to defaults; the caller decides
+ *  whether a stored size (or the fitted default) applies. */
+function loadStoredSize(id: string): { w: number; h: number } | null {
+    if (typeof window === "undefined") return null;
     try {
         const raw = window.localStorage.getItem(`${SIZE_PREFIX}.${id}`);
-        if (!raw) return {w: defaultW, h: defaultH};
+        if (!raw) return null;
         const p = JSON.parse(raw) as { w?: number; h?: number };
         if (Number.isFinite(p.w) && Number.isFinite(p.h) && (p.w ?? 0) >= 320 && (p.h ?? 0) >= 240) {
             return {w: p.w as number, h: p.h as number};
@@ -77,7 +147,7 @@ function loadSize(
     } catch {
         /* corrupted — fall through */
     }
-    return {w: defaultW, h: defaultH};
+    return null;
 }
 
 type DragMode = "e" | "s" | "se";
@@ -88,35 +158,66 @@ export function ResizableDialogContent({
                                            defaultH = 520,
                                            minW = 480,
                                            minH = 360,
+                                           autoHeight = false,
                                            className,
                                            style,
                                            children,
                                            ...rest
                                        }: ResizableDialogContentProps) {
-    // "fit" heights (≥ 9000) resolve against the viewport at mount so
-    // the dialog fills 88dvh whatever the screen.
-    const resolvedDefaultH =
-        defaultH >= 9000 && typeof window !== "undefined"
-            ? Math.round(window.innerHeight * 0.88)
-            : defaultH;
-    const [size, setSize] = React.useState(() => loadSize(id, defaultW, resolvedDefaultH));
+    /* AUTO-HEIGHT mode — active on EVERY open of an autoHeight dialog,
+     * regardless of any stored size (the component mounts fresh per
+     * open because Radix unmounts the content); while active the
+     * dialog's height follows its content, capped at 88dvh. */
+    const [autoSizeMode, setAutoSizeMode] = React.useState(() => autoHeight);
+    /* First-open size — a STORED drag wins for free dialogs (the user's
+     * explicit choice, per the header note); with no stored size the
+     * defaults are fitted to the live viewport by fitDialogSize. SSR
+     * has no viewport to fit against, so the raw defaults carry (the
+     * CSS min() caps them at 94vw / 88dvh). */
+    const [size, setSize] = React.useState<{ w: number; h: number }>(() => {
+        if (typeof window === "undefined") return {w: defaultW, h: defaultH};
+        const stored = autoHeight ? null : loadStoredSize(id);
+        if (stored) return stored;
+        return fitDialogSize(window.innerWidth, window.innerHeight, defaultW, defaultH, minW, minH);
+    });
     /** Free vs ratio resizing — Settings → Editor → Modal resizing, or
      *  the corner chip on this dialog. */
     const [ratioMode, setRatioMode] = React.useState(false);
+    /** True once the user actually dragged a grip THIS session — only
+     *  a user-chosen size is ever persisted; the fitted opening size is
+     *  recomputed per screen and never frozen into storage. */
+    const [hasUserResized, setHasUserResized] = React.useState(false);
     React.useEffect(() => {
         const read = () => setRatioMode(loadSettings().modalResizeMode === "ratio");
         read();
-        window.addEventListener("praxis:settings-saved", read);
-        return () => window.removeEventListener("praxis:settings-saved", read);
+        window.addEventListener("praxam:settings-saved", read);
+        return () => window.removeEventListener("praxam:settings-saved", read);
     }, []);
 
     React.useEffect(() => {
+        // Only a size the user CHOSE by dragging is persisted — the
+        // fitted/screen-derived opening size never is, so changing
+        // screens re-fits instead of replaying a stale fixed size;
+        // autoHeight dialogs never persist at all, and free dialogs
+        // skip persisting while in auto mode (implicit size).
+        if (autoHeight || autoSizeMode || !hasUserResized) return;
         try {
             window.localStorage.setItem(`${SIZE_PREFIX}.${id}`, JSON.stringify(size));
         } catch {
             /* private mode */
         }
-    }, [id, size]);
+    }, [id, size, autoHeight, autoSizeMode, hasUserResized]);
+
+    React.useEffect(() => {
+        // Purge any legacy stored size for autoHeight dialogs — nothing
+        // stored may ever beat the fresh content-driven open.
+        if (!autoHeight) return;
+        try {
+            window.localStorage.removeItem(`${SIZE_PREFIX}.${id}`);
+        } catch {
+            /* private mode */
+        }
+    }, [autoHeight, id]);
 
     /** Flip Free ⇄ Ratio from the dialog itself — persists into the
      *  settings store and broadcasts so every other resizable dialog
@@ -128,7 +229,7 @@ export function ResizableDialogContent({
         saveSettings(settings);
         setRatioMode(next === "ratio");
         try {
-            window.dispatchEvent(new CustomEvent("praxis:settings-saved"));
+            window.dispatchEvent(new CustomEvent("praxam:settings-saved"));
         } catch {
             /* older browsers */
         }
@@ -141,7 +242,22 @@ export function ResizableDialogContent({
         e.preventDefault();
         e.stopPropagation();
         dragMode.current = mode;
-        dragStart.current = {x: e.clientX, y: e.clientY, w: size.w, h: size.h};
+        // Leaving auto-height: seed the drag from the dialog's CURRENT
+        // rendered box so the first drag starts where the user grabs it
+        // (the state size still holds the unused opening size until now).
+        let startW = size.w;
+        let startH = size.h;
+        if (autoSizeMode) {
+            const dialogEl = (e.currentTarget as HTMLElement).parentElement;
+            if (dialogEl instanceof HTMLElement) {
+                const rect = dialogEl.getBoundingClientRect();
+                startW = Math.round(rect.width);
+                startH = Math.round(rect.height);
+                setSize({w: startW, h: startH});
+            }
+            setAutoSizeMode(false);
+        }
+        dragStart.current = {x: e.clientX, y: e.clientY, w: startW, h: startH};
         try {
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         } catch {
@@ -153,6 +269,9 @@ export function ResizableDialogContent({
         const mode = dragMode.current;
         const start = dragStart.current;
         if (!mode || !start) return;
+        // A live grip drag (pointer captured in onPointerDown) is a user
+        // resize choice — mark the session persistable from here on.
+        setHasUserResized(true);
         const maxW = Math.max(minW, Math.round(window.innerWidth * 0.94));
         const maxH = Math.max(minH, Math.round(window.innerHeight * 0.88));
         const dx = e.clientX - start.x;
@@ -231,7 +350,11 @@ export function ResizableDialogContent({
             )}
             style={{
                 width: `min(${Math.round(size.w)}px, 94vw)`,
-                height: `min(${Math.round(size.h)}px, 88dvh)`,
+                // AUTO-HEIGHT: content-driven height capped at 88dvh — no
+                // fixed height and no dead space below short content.
+                ...(autoSizeMode
+                    ? {height: "auto", maxHeight: "88dvh"}
+                    : {height: `min(${Math.round(size.h)}px, 88dvh)`}),
                 ...style,
             }}
             {...rest}
@@ -289,8 +412,10 @@ export function ResizableDialogContent({
                 </svg>
             </div>
             {/* Free ⇄ Ratio quick toggle — pinned at the dialog's bottom-right,
-          just left of the corner grip. Clicking flips the app-wide modal
-          resize mode (persisted; every resizable dialog follows). */}
+          just left of the corner grip, lifted a touch above the bottom
+          edge (top margin) so it never hugs the frame. Clicking flips the
+          app-wide modal resize mode (persisted; every resizable dialog
+          follows). */}
             <button
                 type="button"
                 onClick={toggleResizeMode}
@@ -300,7 +425,7 @@ export function ResizableDialogContent({
                         ? "Ratio resizing is ON — drags grow width AND height together. Click for Free (independent edges). Also in Settings → Editor → Modal resizing."
                         : "Free resizing is ON — edges move independently. Click for Ratio (proportional growth). Also in Settings → Editor → Modal resizing."
                 }
-                className="absolute bottom-0.5 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+                className="absolute bottom-1.5 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
             >
                 {ratioMode ? "1:1 ratio" : "free"}
             </button>

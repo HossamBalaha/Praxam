@@ -12,7 +12,7 @@
  * calls the hook. No React, no DOM, no fetch here — 100% of this
  * module's branches are unit-tested in __tests__/tab-lifecycle.test.ts.
  *
- * THE CORE SEMANTIC (the Round 3 bug class this module protects):
+ * THE CORE SEMANTIC (the bug class this module protects):
  * UNTITLED DRAFTS ARE MEMORY-ONLY. Nothing writes to disk without an
  * explicit Save As picking a destination; conversely, an untitled draft
  * NEVER blocks a tab switch (its edits are live-synced into the draft
@@ -23,7 +23,7 @@ import type {EditorTab} from "@/components/editor-tabs";
 
 /** The seed text of a fresh untitled API-client draft (in-memory only). */
 export const UNTITLED_HTTP_TEMPLATE =
-    "### Praxis API client — edit and Send (Ctrl+Enter)\n" +
+    "### Praxam API client — edit and Send (Ctrl+Enter)\n" +
     "### Variables come from the environment picker ({{host}}).\n" +
     "\n" +
     "GET {{host}}/api/health\n" +
@@ -35,11 +35,40 @@ export const UNTITLED_HTTP_TEMPLATE =
     "Content-Type: application/json\n" +
     "\n" +
     "{\n" +
-    "  \"hello\": \"praxis\"\n" +
+    "  \"hello\": \"praxam\"\n" +
     "}\n";
 
 /** The default file name the Save-As picker starts from. */
 export const SAVE_AS_DEFAULT_NAME = "requests.http";
+
+/** The next GENERAL draft identity for a counter value — used by the
+ *  example-preview flow (an example opened with NO project loaded
+ *  becomes an in-memory draft instead of a file on disk): the file
+ *  name keeps the example's own name ("Bubbles.py"), the tab id is
+ *  namespaced by the draft kind so HTTP drafts and file drafts never
+ *  collide. */
+export function nextDraftFileIdentity(counter: number, fileName: string): { tabId: string; fileName: string } {
+    return {tabId: `draft-file-${counter}`, fileName};
+}
+
+/** Normalize a GENERAL draft's Save-As name: trim, and force the
+ *  draft's OWN extension when none was given ("Bubbles" → "Bubbles.py"
+ *  for a Python draft). Unlike the HTTP-only rule this KEEPS any
+ *  extension the user typed — a draft may legitimately be saved under
+ *  a different extension. An empty result means "not a name yet". */
+export function normalizeDraftSaveAsName(raw: string, fallbackExt: string): string {
+    // Trim first; empty stays empty (retry, not invention).
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+        return "";
+    }
+    // No extension → append the draft's own (leading dot included).
+    if (!/\.[A-Za-z0-9]{1,12}$/.test(trimmed)) {
+        const ext = fallbackExt.startsWith(".") ? fallbackExt : `.${fallbackExt}`;
+        return `${trimmed}${ext}`;
+    }
+    return trimmed;
+}
 
 /** True when a file name is the API client's own surface (.http/.rest). */
 export function isHttpWorkbenchSurface(fileName: string): boolean {
@@ -84,16 +113,18 @@ export function normalizeSaveAsName(raw: string): string {
  *
  * Empty slugs (no disk file), a dirty dot (never saved), and the
  * untitled flag that routes ⌘S to Save As and exempts the tab from
- * switch guards and split targets.
+ * switch guards and split targets. folderName defaults to the API
+ * client surface but is now general ("Unsaved example" for the
+ * example-preview drafts).
  */
-export function draftTabFor(tabId: string, fileName: string): EditorTab {
+export function draftTabFor(tabId: string, fileName: string, folderName = "API Client"): EditorTab {
     // The full untitled tab shape in one place.
     return {
         id: tabId,
         folderSlug: "",
         fileSlug: "",
         fileName,
-        folderName: "API Client",
+        folderName,
         dirty: true,
         runOk: null,
         untitled: true,
@@ -183,7 +214,7 @@ export type SaveRoute =
 /** An untitled draft is active — open the Save As destination picker. */
     | "open-save-as"
     /** A non-Python file is active — the FileViewer flushes on the
-     *  praxis:file-viewer-save window event. */
+     *  praxam:file-viewer-save window event. */
     | "file-viewer"
     /** Python (or nothing trackable) is active — the CodeViewer's own
      *  save path (a no-op when no viewer is mounted). */
@@ -192,7 +223,7 @@ export type SaveRoute =
 /**
  * Route a save intent from the ACTIVE tab + the tracked file kind.
  *
- * THE routing rule (Round 3): an untitled draft has no disk file and
+ * THE routing rule: an untitled draft has no disk file and
  * no mounted editor, so ⌘S must open Save As — never dispatch a save
  * into a viewer that is not there. Real files route by kind: non-Python
  * kinds go through the FileViewer event round-trip, Python through the

@@ -10,6 +10,7 @@ import {Checkbox} from "@/components/ui/checkbox";
 import {ScrollArea} from "@/components/ui/scroll-area";
 import {Badge} from "@/components/ui/badge";
 import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
+import {Skeleton} from "@/components/ui/skeleton";
 import {ChevronDown, ChevronRight, CircleAlert, FileCode2, GitCommitHorizontal, Loader2, Sparkles} from "lucide-react";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
@@ -545,9 +546,11 @@ function CommitForm({
                                 <span>Failed to load the diffs: {reviewError}</span>
                             </div>
                         ) : reviewLoading && reviewSections === null ? (
-                            <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
-                                <Loader2 className="size-3.5 animate-spin"/>
-                                Loading the checked files' diffs…
+                            <div className="space-y-1.5 p-3" aria-busy="true" aria-label="Loading the checked files' diffs…">
+                                {/* Pending diffs: skeleton lines mimic the diff preview's text lines. */}
+                                {Array.from({length: 5}).map((_, i) => (
+                                    <Skeleton key={i} className="h-3 w-full rounded-md"/>
+                                ))}
                             </div>
                         ) : (
                             <ScrollArea className="flex-1 min-h-0">

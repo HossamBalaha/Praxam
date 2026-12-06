@@ -1,7 +1,7 @@
 /**
  * three small per-project stores that
  * live in localStorage (they are per-BROWSER conveniences, like the
- * favorites — the durable project copies are the .praxis/ files):
+ * favorites — the durable project copies are the .praxam/ files):
  *
  *  - runEntryPoint: the "pinned" script the navbar Run button targets
  *    ("Pin as run entry point"). null = the currently open file.
@@ -11,9 +11,9 @@
  *    sidebar shows it as an attached context chip.
  */
 
-const KEY_ENTRY = "praxis.run-entry-point";
-const KEY_LOCKED = "praxis.locked-files";
-const KEY_AI_CONTEXT = "praxis.ai-context-file";
+const KEY_ENTRY = "praxam.run-entry-point";
+const KEY_LOCKED = "praxam.locked-files";
+const KEY_AI_CONTEXT = "praxam.ai-context-file";
 
 export interface FileRef {
     folderSlug: string;
@@ -50,7 +50,7 @@ export function getRunEntryPoint(): FileRef | null {
 
 export function setRunEntryPoint(ref: FileRef | null): void {
     writeKey(KEY_ENTRY, ref);
-    window.dispatchEvent(new CustomEvent("praxis:entry-point-changed"));
+    window.dispatchEvent(new CustomEvent("praxam:entry-point-changed"));
 }
 
 export function isRunEntryPoint(folderSlug: string, fileSlug: string): boolean {
@@ -75,7 +75,7 @@ export function setFileLocked(ref: FileRef, locked: boolean): void {
     if (locked) map[key] = ref.fileName;
     else delete map[key];
     writeKey(KEY_LOCKED, map);
-    window.dispatchEvent(new CustomEvent("praxis:locked-files-changed"));
+    window.dispatchEvent(new CustomEvent("praxam:locked-files-changed"));
 }
 
 // ─── AI context attachment ──────────────────────────────────────────
@@ -86,5 +86,5 @@ export function getAiContextFile(): FileRef | null {
 
 export function setAiContextFile(ref: FileRef | null): void {
     writeKey(KEY_AI_CONTEXT, ref);
-    window.dispatchEvent(new CustomEvent("praxis:ai-context-changed"));
+    window.dispatchEvent(new CustomEvent("praxam:ai-context-changed"));
 }

@@ -115,12 +115,12 @@ async function restoreGroup(group: MultiFileUndoGroup): Promise<void> {
     // knows exactly which files to check manually.
     popMultiFileUndoGroup();
     if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("praxis:multi-file-undo-applied", {
+        window.dispatchEvent(new CustomEvent("praxam:multi-file-undo-applied", {
             detail: {label: group.label, restored, failed: [...failed]},
         }));
         // The page already listens for this one — it refreshes the
         // explorer without any new wiring.
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }
     toast({
         title: failed.length > 0 ? "Undo finished with errors" : `Undid: ${group.label}`,

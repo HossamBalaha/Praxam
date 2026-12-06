@@ -1,7 +1,7 @@
 /**
  * snippet-seed.ts — the BUILT-IN starter snippet pack .
  *
- * Why: the snippet library (`~/.praxis-snippets.json`, served by
+ * Why: the snippet library (`~/.praxam-snippets.json`, served by
  * /api/snippets) started LIFE-EMPTY, so opening the Ctrl+/ Snippets
  * palette or the Snippet Manager on a fresh machine showed nothing at
  * all — reported as "Snippets and Snippet Manager are empty" even on
@@ -19,7 +19,7 @@
  *     simply updates the row instead of duplicating it.
  */
 
-/** The shape persisted to ~/.praxis-snippets.json. */
+/** The shape persisted to ~/.praxam-snippets.json. */
 export interface SeededSnippet {
     name: string;
     content: string;
@@ -135,7 +135,7 @@ const STARTER_SNIPPETS: ReadonlyArray<Omit<SeededSnippet, "createdAt" | "updated
             "ax.set_ylabel(\"y\")",
             "ax.set_title(\"Example figure\")",
             "fig.tight_layout()",
-            "# Praxis captures the figure automatically — no plt.show() needed.",
+            "# Praxam captures the figure automatically — no plt.show() needed.",
             "",
         ].join("\n"),
         tags: ["python", "starter", "matplotlib", "plot"],

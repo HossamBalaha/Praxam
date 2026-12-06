@@ -16,7 +16,7 @@ index 1a2b3c4..5d6e7f8 100644
  
  if __name__ == "__main__":
 -    Greet()
-+    Greet(["Praxis", "World", "Praxis"])
++    Greet(["Praxam", "World", "Praxam"])
 diff --git a/Languages/Web Studio/styles.css b/Languages/Web Studio/styles.css
 index 9f8e7d6..4c3b2a1 100644
 --- a/Languages/Web Studio/styles.css

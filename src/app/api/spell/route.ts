@@ -30,7 +30,7 @@ import {getScriptsRoot, restoreActiveProjectRoot} from "@/lib/scripts";
  *       { ok, dict, suggestions: [...] }
  *
  *  3. { action: "ignore", word }        → append a word to the
- *     project dictionary (`.praxis/spell-ignore.json`), so future
+ *     project dictionary (`.praxam/spell-ignore.json`), so future
  *     checks skip it. Stamps the add time (shown in the manager).
  *     Returns { ok, ignored: [{ word, addedAt }] }.
  *
@@ -339,11 +339,11 @@ async function resolveSuggestDict(dict: unknown, word: string): Promise<string> 
     return available.has(lastDetected) ? lastDetected : "english";
 }
 
-// ─── Project dictionary (.praxis/spell-ignore.json) ─────────────
+// ─── Project dictionary (.praxam/spell-ignore.json) ─────────────
 // One entry per word with the ADD TIMESTAMP (shown in the manager —
 // "show the timestamp that the word added in the dictionary"):
 //
-//   [ { "word": "praxis", "addedAt": "2026-11-18T13:22:04.123Z" } ]
+//   [ { "word": "praxam", "addedAt": "2026-11-18T13:22:04.123Z" } ]
 //
 // The old shape — a bare string[] — still reads fine (every word
 // comes back with addedAt: null); the first write upgrades the file
@@ -359,7 +359,7 @@ export interface DictEntry {
 // open, so the ignore list lived outside the project the user saw in
 // the explorer.
 function ignoreFilePath(): string {
-    return path.join(getScriptsRoot(), ".praxis", "spell-ignore.json");
+    return path.join(getScriptsRoot(), ".praxam", "spell-ignore.json");
 }
 
 async function readIgnoreList(): Promise<DictEntry[]> {

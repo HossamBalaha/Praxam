@@ -1,7 +1,7 @@
 /**
  * 50 WEB DEVELOPMENT templates (the "web develop" half of
  * the user's examples request): modern JavaScript, TypeScript and
- * browser/DOM programming. .js / .ts files run in Praxis through
+ * browser/DOM programming. .js / .ts files run in Praxam through
  * Node.js / tsx the moment either is installed (the runtime chip in
  * the viewer header says which is missing).
  *
@@ -26,7 +26,7 @@ export const WEB_DEV_EXAMPLES: FileExample[] = [
     ...WEB_DEV_2_EXAMPLES,
     ex("webdev-ex-001", "Hello, console", "console.log with format substitutions and a table — the debugging daily driver.", "JavaScript", "hello_console", ".js",
         `// Hello, console — more than just log.
-const ⟦vr:app_name⟧ = "Praxis";
+const ⟦vr:app_name⟧ = "Praxam";
 
 console.log("Hello from %s!", ⟦vr:app_name⟧);        // %s substitution
 console.info("an info-level note");
@@ -169,7 +169,7 @@ const ⟦fn:mean⟧ = (⟦vr:nums⟧) => ⟦vr:nums⟧.reduce((s, n) => s + n, 0
 
 // Default parameters:
 const ⟦fn:greet⟧ = (⟦vr:who⟧ = "world", ⟦vr:punct⟧ = "!") => \`Hello \${⟦vr:who⟧}\${⟦vr:punct⟧}\`;
-console.log(⟦fn:greet⟧(), ⟦fn:greet⟧("Praxis", "."));
+console.log(⟦fn:greet⟧(), ⟦fn:greet⟧("Praxam", "."));
 
 // Rest parameters: any number of args:
 const ⟦fn:sum_all⟧ = (...⟦vr:values⟧) => ⟦vr:values⟧.reduce((s, v) => s + v, 0);
@@ -665,7 +665,7 @@ try {
     ex("webdev-ex-017", "LocalStorage wrapper", "Namespaced get/set with TTL, JSON encoding and a safe API surface.", "JavaScript", "local_storage", ".js",
         `// A localStorage wrapper with TTL + JSON, safe to import anywhere.
 
-const ⟦vr:namespace⟧ = "praxis-demo";
+const ⟦vr:namespace⟧ = "praxam-demo";
 
 const ⟦vr:store⟧ = {
   ⟦fn:set⟧(⟦vr:key⟧, ⟦vr:value⟧, ⟦vr:ttl_ms⟧ = undefined) {

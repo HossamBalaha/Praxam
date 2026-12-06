@@ -1,5 +1,5 @@
 /**
- * Praxis — menu tooltip regression spec: the styled tooltip must
+ * Praxam — menu tooltip regression spec: the styled tooltip must
  * actually APPEAR on hover — on DISABLED menu items exactly as on
  * enabled ones — and the disabled items' tooltip must name the FILE
  * TYPES / EXTENSIONS the action is gated to.
@@ -47,7 +47,7 @@ async function hoverCenter(page: Page, item: Locator): Promise<void> {
 
 test("a DISABLED Run item shows its styled tooltip naming the file types", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -79,7 +79,7 @@ test("a DISABLED Run item shows its styled tooltip naming the file types", async
 
 test("an ENABLED menu item shows its styled tooltip too", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -96,7 +96,7 @@ test("an ENABLED menu item shows its styled tooltip too", async ({page}) => {
 
 test("the menubar's own top-level triggers show styled tooltips", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 

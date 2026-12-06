@@ -72,7 +72,7 @@ const WALK_MAX_DEPTH = 8;
 const SKIPPED_DIR_NAMES = new Set([
     "node_modules", "__pycache__", ".venv", "venv", "env",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git", ".idea",
-    ".vscode", "dist", "build", ".next", ".turbo", ".praxis",
+    ".vscode", "dist", "build", ".next", ".turbo", ".praxam",
 ]);
 
 /** The same dotfiles the explorer shows (others are history-irrelevant

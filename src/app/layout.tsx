@@ -16,7 +16,7 @@ import {BrowserSupportGate} from "@/components/browser-support-gate";
 // unreachable. The `geist` npm package ships the SAME typeface as
 // local files through next/font/local and defines the exact same
 // `--font-geist-sans` CSS variable, so globals.css keeps working
-// unchanged. Praxis is a localhost-first, offline-friendly tool, so
+// unchanged. Praxam is a localhost-first, offline-friendly tool, so
 // the sans face is now self-hosted exactly like JetBrains Mono below.
 
 // two monospace families (Geist Mono + JetBrains
@@ -59,7 +59,7 @@ const jetbrainsMono = localFont({
 // here and drop the stack override in globals.css.
 
 export const metadata: Metadata = {
-    metadataBase: new URL("https://github.com/HossamBalaha/Praxis"),
+    metadataBase: new URL("https://github.com/HossamBalaha/Praxam"),
     title: `${APP_NAME} — ${APP_TAGLINE}`,
     description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly Jupyter alternative for browsing, editing, and running a curated library of Python examples.`,
     keywords: [
@@ -162,7 +162,7 @@ export default function RootLayout({
                 var d = document.documentElement;
                 d.setAttribute('data-browser-unsupported', '1');
                 var n = document.createElement('div');
-                n.id = 'praxis-legacy-notice';
+                n.id = 'praxam-legacy-notice';
                 n.setAttribute('role', 'alert');
                 n.innerHTML =
                   '<div class="lg-card">' +
@@ -234,10 +234,10 @@ export default function RootLayout({
             // useDocumentDirection used to flip them only after React
             // mounted, so Arabic users got an LTR flash and a wrong
             // lang="en" on every reload. The key matches i18n.ts's
-            // STORAGE_KEY ("praxis.language"); "ar" is the only RTL
+            // STORAGE_KEY ("praxam.language"); "ar" is the only RTL
             // language today. (suppressHydrationWarning on <html> keeps
             // the server/client attribute mismatch non-fatal.)
-            if (localStorage.getItem('praxis.language') === 'ar') {
+            if (localStorage.getItem('praxam.language') === 'ar') {
               document.documentElement.setAttribute('dir', 'rtl');
               document.documentElement.setAttribute('lang', 'ar');
             }

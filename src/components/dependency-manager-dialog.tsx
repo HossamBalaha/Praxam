@@ -7,10 +7,13 @@ import {ResizableDialogContent} from "@/components/ui/resizable-dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Badge} from "@/components/ui/badge";
+import {Skeleton} from "@/components/ui/skeleton";
+import {Tooltip, TooltipContent, TooltipTrigger} from "@/components/ui/tooltip";
 import {
     ArrowLeftRight,
     ArrowUpCircle,
     CheckCircle2,
+    FolderSearch,
     Info as InfoIcon,
     Loader2,
     Package,
@@ -24,6 +27,7 @@ import {
 } from "lucide-react";
 import {useToast} from "@/hooks/use-toast";
 import type {DeclaredDependency, ManifestSource} from "@/lib/manifest-deps";
+import type {LocatedVenv} from "@/components/venv-locate-dialog";
 import {cn} from "@/lib/utils";
 
 interface PipPackage {
@@ -32,6 +36,13 @@ interface PipPackage {
 }
 
 const EnvSyncTab = dynamic(() => import("@/components/env-sync-tab").then((m) => m.EnvSyncTab), {ssr: false});
+
+// The venv-locate browser — same lazy-load pattern as the Sync tab so
+// the dependency manager's own chunk stays light.
+const VenvLocateDialog = dynamic(
+    () => import("@/components/venv-locate-dialog").then((m) => m.VenvLocateDialog),
+    {ssr: false}
+);
 
 /** One manifest the project declares dependencies in. */
 interface ManifestsState {
@@ -148,21 +159,34 @@ export function DependencyManagerDialog({
      * working env). Switching re-lists instantly but changes NOTHING
      * app-wide — only "Make Current Working Env" persists. */
     const [envChoice, setEnvChoice] = React.useState<string | null>(null);
+    /** True when GET /api/envs failed (or returned garbage) — the
+     * amber banner in the Environment band points at Locate… so the
+     * user is never left with a silently empty picker. */
+    const [discoveryFailed, setDiscoveryFailed] = React.useState(false);
+    /** Whether the venv-locate browser is open (the Locate… button). */
+    const [venvLocateOpen, setVenvLocateOpen] = React.useState(false);
     /** The env every request uses: the local choice, else the
      * configured working env. */
     const effectiveInterpreter = envChoice ?? interpreter;
 
     // Discover the machine's environments whenever the dialog opens
-    // (the picker's option list; failure keeps the configured env only).
+    // (the picker's option list; failure keeps the configured env only
+    // but is now SURFACED — the banner invites a manual Locate…).
     React.useEffect(() => {
         if (!open) return;
         let cancelled = false;
         setEnvs(null);
+        setDiscoveryFailed(false);
         void (async () => {
             try {
                 const res = await fetch("/api/envs", {cache: "no-store"});
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = (await res.json()) as {envs?: unknown};
-                if (cancelled || !Array.isArray(data.envs)) return;
+                if (cancelled) return;
+                if (!Array.isArray(data.envs)) {
+                    setDiscoveryFailed(true);
+                    return;
+                }
                 setEnvs(
                     (data.envs as Array<{path?: unknown; label?: unknown; source?: unknown; version?: unknown; hasScientificStack?: unknown}>)
                         .filter((e) => e && typeof e.path === "string")
@@ -175,7 +199,7 @@ export function DependencyManagerDialog({
                         }))
                 );
             } catch {
-                /* keep null — the select falls back to the configured env */
+                if (!cancelled) setDiscoveryFailed(true);
             }
         })();
         return () => {
@@ -188,6 +212,68 @@ export function DependencyManagerDialog({
     React.useEffect(() => {
         if (!open) setEnvChoice(null);
     }, [open]);
+
+    /** A venv that came back from the locate browser is validated
+     *  BEFORE it is used: the locate API already probed it server-side,
+     *  and this second live check (GET /api/python-check with the
+     *  located path pinned) re-spawns the binary so a wrong or broken
+     * venv NEVER becomes the dialog's environment. The check must
+     * echo the SAME path back — a silent fallback to the auto-detected
+     * default means the located one was rejected. */
+    const handleLocated = React.useCallback(
+        async (env: LocatedVenv) => {
+            try {
+                const res = await fetch(
+                    `/api/python-check?interpreter=${encodeURIComponent(env.path)}`,
+                    {cache: "no-store"}
+                );
+                const data = (await res.json()) as {
+                    ok?: boolean;
+                    interpreter?: string;
+                    version?: string;
+                    error?: string;
+                };
+                if (!data.ok || !data.version || data.interpreter !== env.path) {
+                    toast({
+                        title: "Located environment failed validation",
+                        description:
+                            data.error ??
+                            `No runnable Python was found at ${env.path} — it was NOT selected.`,
+                        variant: "destructive",
+                    });
+                    return;
+                }
+                // Validated — select it locally and make sure the
+                // picker lists it even if discovery missed it.
+                setEnvChoice(env.path);
+                setEnvs((prev) =>
+                    prev == null
+                        ? [{path: env.path, label: env.label, source: env.source, version: env.version, hasScientificStack: env.hasScientificStack}]
+                        : prev.some((e) => e.path === env.path)
+                            ? prev
+                            : [...prev, {
+                                path: env.path,
+                                label: env.label,
+                                source: env.source,
+                                version: env.version,
+                                hasScientificStack: env.hasScientificStack,
+                            }]
+                );
+                toast({
+                    title: `Located ${env.label}`,
+                    description: `Validated Python ${data.version} — the package list now uses it.`,
+                    variant: "success",
+                });
+            } catch {
+                toast({
+                    title: "Located environment failed validation",
+                    description: "Network error while validating the located venv — it was NOT selected.",
+                    variant: "destructive",
+                });
+            }
+        },
+        [toast]
+    );
 
     const load = React.useCallback(async () => {
         setPackages(null);
@@ -433,7 +519,7 @@ export function DependencyManagerDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            {/* round 3 spacing pass: the dialog's vertical rhythm
+            {/* Spacing pass: the dialog's vertical rhythm
                 tightened to ~60% of the old one (p-6 → p-4, gap-4 →
                 gap-2.5) and the Packages toolbar gets real breathing
                 room under the Environment band (pt-2.5) — the user's
@@ -446,16 +532,21 @@ export function DependencyManagerDialog({
                     <DialogTitle className="flex items-center gap-2">
                         <Package className="size-5"/>
                         Dependency Manager
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-6"
-                            aria-label="Refresh the package list"
-                            title="Refresh"
-                            onClick={() => setRefreshNonce((n) => n + 1)}
-                        >
-                            <RefreshCw className="size-3.5"/>
-                        </Button>
+                        <Tooltip delayDuration={250}>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-6"
+                                    aria-label="Refresh the package list"
+                                    title="Refresh"
+                                    onClick={() => setRefreshNonce((n) => n + 1)}
+                                >
+                                    <RefreshCw className="size-3.5"/>
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" sideOffset={4} className="max-w-[300px] text-xs leading-relaxed">Refresh</TooltipContent>
+                        </Tooltip>
                     </DialogTitle>
                     <DialogDescription className="flex flex-wrap items-center gap-x-2">
             <span className="min-w-0">
@@ -528,7 +619,9 @@ export function DependencyManagerDialog({
                         title="The environment whose packages are listed — switching re-lists instantly; only “Make Current Working Env” persists the choice"
                     >
                         {envs === null && (
-                            <option value={effectiveInterpreter ?? ""}>discovering environments…</option>
+                            <option value={effectiveInterpreter ?? ""}>
+                                {discoveryFailed ? "environment discovery failed — use Locate…" : "discovering environments…"}
+                            </option>
                         )}
                         {!interpreter && (
                             <option value="">auto-detected environment</option>
@@ -546,6 +639,31 @@ export function DependencyManagerDialog({
                             </option>
                         ))}
                     </select>
+                    {/* Locate… — the SAME browser Settings → Python has:
+                        pick a venv anywhere on the machine; the choice is
+                        validated before it becomes the environment. */}
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs shrink-0"
+                        onClick={() => setVenvLocateOpen(true)}
+                        title="Browse the filesystem for a virtualenv folder (validated before it is used)"
+                    >
+                        <FolderSearch className="size-3.5"/> Locate…
+                    </Button>
+                    {/* Discovery failure — the configured env still works,
+                        but the picker is empty: point at Locate… instead
+                        of failing silently. */}
+                    {discoveryFailed && (
+                        <p
+                            className="flex basis-full items-start gap-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400"
+                            role="status"
+                            title="GET /api/envs failed — the working env still works; pick any other venv manually"
+                        >
+                            <TriangleAlert className="size-3 shrink-0 mt-px" aria-hidden/>
+                            Environment discovery failed — use Locate… to pick a venv manually.
+                        </p>
+                    )}
                     {envChoice == null ? (
                         <Badge
                             variant="outline"
@@ -687,17 +805,22 @@ export function DependencyManagerDialog({
                                     title={pipAvailable ? "pip install <name> into the selected environment" : "Needs pip — this environment has no pip module (see the banner below)"}
                                 />
                             </div>
-                            <Button
-                                size="sm"
-                                className="h-8 text-xs"
-                                disabled={!pipAvailable || busy !== null || !installText.trim()}
-                                onClick={() => void runAction("install", installText.trim())}
-                                title="Install the package into the selected environment"
-                            >
-                                {busy && busy.startsWith("install:") ? <Loader2 className="size-3.5 animate-spin"/> :
-                                    <ArrowUpCircle className="size-3.5 rotate-45"/>}
-                                Install
-                            </Button>
+                            <Tooltip delayDuration={250}>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="sm"
+                                        className="h-8 text-xs"
+                                        disabled={!pipAvailable || busy !== null || !installText.trim()}
+                                        onClick={() => void runAction("install", installText.trim())}
+                                        title="Install the package into the selected environment"
+                                    >
+                                        {busy && busy.startsWith("install:") ? <Loader2 className="size-3.5 animate-spin"/> :
+                                            <ArrowUpCircle className="size-3.5 rotate-45"/>}
+                                        Install
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom" sideOffset={4} className="max-w-[300px] text-xs leading-relaxed">Install the package into the selected environment</TooltipContent>
+                            </Tooltip>
                         </div>
 
                         {/* No-pip banner (conda envs): the list still works via
@@ -724,7 +847,17 @@ export function DependencyManagerDialog({
                                 {listError}
                             </p>
                         ) : filtered === null ? (
-                            <p className="text-xs text-muted-foreground py-6 text-center">Listing packages…</p>
+                            <div
+                                className="flex-1 min-h-0 overflow-y-auto rounded-md border text-xs p-2 space-y-2"
+                                aria-busy="true"
+                                aria-label="Listing packages…"
+                            >
+                                {/* Pending pip list: a table-shaped placeholder — header bar plus row bars in the same bordered container the loaded list uses, so the dialog does not reflow when data lands. */}
+                                <Skeleton className="h-6 w-full rounded-md"/>
+                                {Array.from({length: 8}).map((_, i) => (
+                                    <Skeleton key={i} className="h-8 w-full rounded-md"/>
+                                ))}
+                            </div>
                         ) : filtered.length === 0 ? (
                             <p className="text-xs text-muted-foreground py-6 text-center">
                                 {query ? `No package matches “${query}”.` : "No packages installed in this environment."}
@@ -830,7 +963,7 @@ export function DependencyManagerDialog({
             declares its dependencies in (requirements.txt / pyproject
             [project] / optional groups / [tool.uv]) + their declared
             entries, each badged with the manifest it came from.
-            (round 3: py-2 → py-1.5 — the ~60% rhythm.) */}
+            (py-2 → py-1.5 — the ~60% rhythm.) */}
                         <div className="shrink-0 rounded-md border px-2.5 py-1.5">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                 <p className="text-[10px] font-medium text-muted-foreground">Detected manifests</p>
@@ -937,6 +1070,14 @@ export function DependencyManagerDialog({
                     </div>
                 )}
             </ResizableDialogContent>
+            {/* The Locate… browser — the picked folder is validated
+                server-side by the locate API, then re-verified live
+                (python-check) in handleLocated before it is selected. */}
+            <VenvLocateDialog
+                open={venvLocateOpen}
+                onOpenChange={setVenvLocateOpen}
+                onLocated={(env: LocatedVenv) => void handleLocated(env)}
+            />
         </Dialog>
     );
 }

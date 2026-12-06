@@ -151,15 +151,15 @@ interface DataTableStyle {
 }
 
 /** Presentation bundle read per viewer mount AND re-read whenever the
- *  Settings dialog saves (the "praxis:settings-saved" event) — so
+ *  Settings dialog saves (the "praxam:settings-saved" event) — so
  *  toggling zebra / colored header / colored numbers applies to the
  *  ALREADY-OPEN table without a reload or remount. */
 function useDataTableStyle(): DataTableStyle {
     const [style, setStyle] = React.useState<DataTableStyle>(() => readTableStyle());
     React.useEffect(() => {
         const onChanged = () => setStyle(readTableStyle());
-        window.addEventListener("praxis:settings-saved", onChanged);
-        return () => window.removeEventListener("praxis:settings-saved", onChanged);
+        window.addEventListener("praxam:settings-saved", onChanged);
+        return () => window.removeEventListener("praxam:settings-saved", onChanged);
     }, []);
     return style;
 }
@@ -180,7 +180,7 @@ function readTableStyle(): DataTableStyle {
 
 /* ==================================================================== */
 /* the slideshow config bundle — read from Settings and */
-/* re-read on every "praxis:settings-saved" so interval / transition / */
+/* re-read on every "praxam:settings-saved" so interval / transition / */
 /* loop changes apply to an open gallery immediately.                  */
 
 /* ==================================================================== */
@@ -210,8 +210,8 @@ function useSlideshowStyle(): SlideshowStyle {
     const [style, setStyle] = React.useState<SlideshowStyle>(() => readSlideshowStyle());
     React.useEffect(() => {
         const onChanged = () => setStyle(readSlideshowStyle());
-        window.addEventListener("praxis:settings-saved", onChanged);
-        return () => window.removeEventListener("praxis:settings-saved", onChanged);
+        window.addEventListener("praxam:settings-saved", onChanged);
+        return () => window.removeEventListener("praxam:settings-saved", onChanged);
     }, []);
     return style;
 }

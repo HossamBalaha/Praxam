@@ -46,9 +46,9 @@ describe("parsePstatsLocation", () => {
         });
     });
 
-    it("splits Windows backslash paths (F:\\Praxis profiles)", () => {
-        const p = parsePstatsLocation("F:\\Praxis\\demo.py:12(work)");
-        expect(p.file).toBe("F:\\Praxis\\demo.py");
+    it("splits Windows backslash paths (F:\\Praxam profiles)", () => {
+        const p = parsePstatsLocation("F:\\Praxam\\demo.py:12(work)");
+        expect(p.file).toBe("F:\\Praxam\\demo.py");
         expect(p.module).toBe("demo.py");
         expect(p.line).toBe(12);
         expect(p.name).toBe("work");

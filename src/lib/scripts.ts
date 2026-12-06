@@ -14,18 +14,68 @@ import {SCRIPTS_DIR_NAME} from "@/lib/config";
  */
 let _activeProjectRoot: string | null = null;
 
+/** True when the user EXPLICITLY chose the default python_scripts/
+ *  project (File ▸ Open Project ▸ Default, or a reset) — the pointer
+ *  file records the choice so a refresh / app relaunch restores the
+ *  DEFAULT project too, not only custom ones (the old pointer was
+ *  DELETED on a default reset, which a fresh install is
+ *  indistinguishable from — both restored to "No project open"). */
+let _defaultProjectChosen = false;
+
+/** True while the user explicitly closed every project (File ▸ Close
+ *  All Projects) — the pointer file records the state as
+ *  {"active": "none"} so a relaunch lands on the clean "start unloaded"
+ *  screen instead of resurrecting the last project. The next explicit
+ *  project choice clears the flag. Reported by GET /api/projects as
+ *  `unloaded` so the client's restore-last-project logic stays quiet. */
+let _projectUnloaded = false;
+
+/** Whether the default project is the user's EXPLICIT choice (vs. a
+ *  fresh install that never picked anything). Reported by
+ *  GET /api/projects as `activeIsDefault` so the client's
+ *  restore-last-project logic can re-open the default project. */
+export function isDefaultProjectChosen(): boolean {
+    return _defaultProjectChosen;
+}
+
+/** Whether every project is explicitly CLOSED right now (File ▸ Close
+ *  All Projects / a fresh relaunch after one). */
+export function isProjectUnloaded(): boolean {
+    return _projectUnloaded;
+}
+
+/** Close every project (File ▸ Close All Projects): no active root, no
+ *  default-chosen flag, and a persisted {"active": "none"} pointer so a
+ *  server restart restores the unloaded state. The next explicit
+ *  switch (setActiveProjectRoot) reloads whichever project the user
+ *  picks. */
+export function unloadActiveProject(): void {
+    _activeProjectRoot = null;
+    _defaultProjectChosen = false;
+    _projectUnloaded = true;
+    invalidateFoldersCache();
+    void persistActiveProjectPointer("none");
+}
+
 /**
  * Set the active project root (server-side, module-level). Pass `null`
  * to reset to the default `python_scripts/` directory.
  */
 export function setActiveProjectRoot(root: string | null): void {
     _activeProjectRoot = root;
+    // An explicit project choice always clears the unloaded state —
+    // Close All Projects is a workspace state, not a sticky mode.
+    _projectUnloaded = false;
+    // An explicit switch to the default project is a CHOICE — remember
+    // it so a relaunch restores the default project as faithfully as a
+    // custom one (the "refresh loses my project" report).
+    _defaultProjectChosen = root === null;
     // the folders cache must never survive a project
     // switch — it would serve the previous project's listing.
     invalidateFoldersCache();
     // persist the choice so a server RESTART doesn't silently
     // drop the user back onto the default project (and then seed
-    // .praxis/settings.json into the WRONG folder — the root cause of
+    // .praxam/settings.json into the WRONG folder — the root cause of
     // "the folder is created but nothing in it" on long dev sessions).
     void persistActiveProjectPointer(root);
 }
@@ -36,31 +86,32 @@ export function setActiveProjectRoot(root: string | null): void {
 * `npm run dev` / standalone restart reset it to the default
 * python_scripts/. On the next page load GET /api/projects reported
 * active="" → the client switched to the DEFAULT project → the
-*.praxis seeding wrote settings.json into python_scripts/ (or into
+*.praxam seeding wrote settings.json into python_scripts/ (or into
 * the app cwd in earlier deployments — the empty-folder sightings) while the
-* project the user actually worked in got a.praxis/ at most from an
+* project the user actually worked in got a.praxam/ at most from an
 * aborted write. The pointer below is written on every switch and
 * re-validated on boot by restoreActiveProjectRoot. */
 
 function activeProjectPointerFile(): string {
-    return path.join(getDefaultScriptsRoot(), ".praxis", "active-project.json");
+    return path.join(getDefaultScriptsRoot(), ".praxam", "active-project.json");
 }
 
 /** Best-effort atomic pointer write (never throws). */
 async function persistActiveProjectPointer(root: string | null): Promise<void> {
     try {
         const file = activeProjectPointerFile();
-        if (root === null) {
-            // Reset to default = remove the pointer.
-            try {
-                await fs.unlink(file);
-            } catch {
-                /* absent — fine */
-            }
-            return;
-        }
+        // A reset to the DEFAULT project is written as {"active":
+        // "default"} instead of deleting the pointer — a deleted
+        // pointer is indistinguishable from a fresh install, which made
+        // a refresh land on "No project open" even though the user was
+        // working in the default project. Only a NEVER-chose install
+        // has no pointer at all. Close All Projects persists the
+        // sentinel "none" — a deliberate unloaded state (not a fresh
+        // install, not the default project) that survives restarts.
+        const payload = root === null
+            ? JSON.stringify({active: "default"}, null, 2) + "\n"
+            : JSON.stringify({active: root === "none" ? "none" : path.resolve(root)}, null, 2) + "\n";
         await fs.mkdir(path.dirname(file), {recursive: true});
-        const payload = JSON.stringify({active: path.resolve(root)}, null, 2) + "\n";
         const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
         await fs.writeFile(tmp, payload, "utf-8");
         await fs.rename(tmp, file);
@@ -78,7 +129,7 @@ let _restorePromise: Promise<void> | null = null;
  * same guards as POST /api/projects (forbidden roots, still exists).
  * Awaited by GET /api/projects and GET /api/project-settings (the
  * two first mount calls), so every later getScriptsRoot — folders,
- * code, runs, and the.praxis seeding — resolves to the project the
+ * code, runs, and the.praxam seeding — resolves to the project the
  * user actually has open.
  */
 export async function restoreActiveProjectRoot(): Promise<void> {
@@ -89,6 +140,21 @@ export async function restoreActiveProjectRoot(): Promise<void> {
             const text = await fs.readFile(activeProjectPointerFile(), "utf-8");
             const parsed = JSON.parse(text) as { active?: unknown };
             if (typeof parsed.active !== "string" || !parsed.active.trim()) return;
+            // The explicit DEFAULT choice — restore the flag (the root
+            // stays null, which IS the default) so GET /api/projects can
+            // report activeIsDefault and the client re-opens the default
+            // project on launch instead of "No project open".
+            if (parsed.active.trim() === "default") {
+                _defaultProjectChosen = true;
+                return;
+            }
+            // Close All Projects persists "none" — restore the unloaded
+            // flag so GET /api/projects reports it and the client stays
+            // on the clean start screen after a server restart.
+            if (parsed.active.trim() === "none") {
+                _projectUnloaded = true;
+                return;
+            }
             const abs = path.resolve(parsed.active.trim());
             // Same rejection set as POST /api/projects — a crafted pointer
             // must not activate the app dir / a forbidden root.
@@ -146,9 +212,9 @@ export function getDefaultScriptsRoot(): string {
     // STANDALONE DEPLOYMENT — `bun .next/standalone/server.js` runs with
     // cwd INSIDE the build snapshot (.next/standalone). A cwd-relative
     // root would point at the snapshot's COPIED python_scripts (the
-    // copy-standalone step), so the auto-created .praxis/ folder
+    // copy-standalone step), so the auto-created .praxam/ folder
     // (settings.json, appearance.json, projects.json…) landed in
-    // .next/standalone/python_scripts/.praxis — invisible next to the
+    // .next/standalone/python_scripts/.praxam — invisible next to the
     // real project and wiped by every rebuild. Climb out of the
     // snapshot (.next/standalone → repo root) and use the LIVE
     // python_scripts there when it exists; only when it doesn't (a
@@ -220,11 +286,11 @@ export function getProjectsParentRoot(): string {
  * project with a stray folder. The seed is gone;
  * the registry is the real fix.)
  *
- * Storage: `<default scripts root>/.praxis/projects.json` — a stable
+ * Storage: `<default scripts root>/.praxam/projects.json` — a stable
  * location that exists in every deployment mode, follows SCRIPTS_ROOT
  * (so it lands on the mounted Docker volume and survives container
  * restarts), and is invisible to every folder/project scan because
- * `.praxis` is a dot-directory. Writes are atomic (temp file + rename)
+ * `.praxam` is a dot-directory. Writes are atomic (temp file + rename)
  * so a crash mid-write can never truncate it.
  *
  * Tamper resistance: every consumer must re-validate a registry entry
@@ -237,7 +303,7 @@ const CREATED_PROJECTS_CACHE_TTL_MS = 5_000;
 let createdProjectsCache: { at: number; paths: Set<string> } | null = null;
 
 function createdProjectsFilePath(): string {
-    return path.join(getDefaultScriptsRoot(), ".praxis", "projects.json");
+    return path.join(getDefaultScriptsRoot(), ".praxam", "projects.json");
 }
 
 /** Parse + validate the registry file. Invalid entries are dropped. */
@@ -914,7 +980,7 @@ export async function listFolders(includeHidden = false): Promise<FolderInfo[]> 
     const folderDirs: string[] = [];
     for (const entry of entries) {
         if (!entry.isDirectory()) continue;
-        // hidden dot-directories (.praxis with the project
+        // hidden dot-directories (.praxam with the project
         // settings!) surface when the explorer's show-hidden toggle is on.
         if ((entry.name.startsWith(".") || entry.name === "node_modules") && !includeHidden) continue;
         folderDirs.push(path.join(/* turbopackIgnore: true */ scriptsRoot, entry.name));

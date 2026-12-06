@@ -16,10 +16,10 @@ import {deslugify, getScriptsRoot} from "@/lib/scripts";
  *   (findInterpreter — same pattern as /api/pip-list, including the
  *   importlib.metadata fallback for pip-less conda envs), parses
  *   requirements.txt AND pyproject.toml (naively) for declared deps, and
- *   reads the pinned interpreter from .praxis/interpreter.json.
+ *   reads the pinned interpreter from .praxam/interpreter.json.
  * - POST "freeze" writes requirements.txt (pip freeze) — or a single
  *   name==version merge when `package` is given; "lock" writes
- *   requirements.lock; "pin" writes .praxis/interpreter.json.
+ *   requirements.lock; "pin" writes .praxam/interpreter.json.
  * - POST "sync" installs the MISSING declared packages only. Each one
  *   gets a `--dry-run` resolvability probe first. Extras are NEVER
  *   removed — they are reported only. Plain JSON (not SSE): the route
@@ -307,7 +307,7 @@ async function computeEnv(
 
 /** The pinned interpreter file — GET reads it, POST "pin" writes it. */
 function interpreterPinPath(folderDir: string): string {
-    return path.join(folderDir, ".praxis", "interpreter.json");
+    return path.join(folderDir, ".praxam", "interpreter.json");
 }
 
 // ─── GET ─────────────────────────────────────────────────────────────────
@@ -429,7 +429,7 @@ export async function POST(request: Request) {
                 });
             } else {
                 const header =
-                    "# Frozen by Praxis env-sync on " + new Date().toISOString().slice(0, 10) + "\n";
+                    "# Frozen by Praxam env-sync on " + new Date().toISOString().slice(0, 10) + "\n";
                 if (body.target === "pyproject") {
                     // naive splice: replace/create the [project] dependencies list
                     const pyprojectPath = path.join(folderDir, "pyproject.toml");
@@ -442,7 +442,7 @@ export async function POST(request: Request) {
                     } else if (current && /\[project\]/.test(current)) {
                         content = current.replace(/\[project\]/, `[project]\n${depsBlock}`);
                     } else {
-                        const name = resolved.folderName.replace(/[^\w.-]+/g, "-").toLowerCase() || "praxis-project";
+                        const name = resolved.folderName.replace(/[^\w.-]+/g, "-").toLowerCase() || "praxam-project";
                         content = `[project]\nname = "${name}"\n${depsBlock}\n`;
                     }
                     await writeFile(pyprojectPath, content, "utf-8");
@@ -467,7 +467,7 @@ export async function POST(request: Request) {
                 );
             }
             const header =
-                "# Lock file by Praxis env-sync on " + new Date().toISOString().slice(0, 10) + "\n";
+                "# Lock file by Praxam env-sync on " + new Date().toISOString().slice(0, 10) + "\n";
             await writeFile(lockPath, header + lines.join("\n") + "\n", "utf-8");
             wrote = "requirements.lock";
             results.push({
@@ -492,9 +492,9 @@ export async function POST(request: Request) {
                     {status: 400}
                 );
             }
-            await mkdir(path.join(folderDir, ".praxis"), {recursive: true});
+            await mkdir(path.join(folderDir, ".praxam"), {recursive: true});
             await writeFile(interpreterPinPath(folderDir), JSON.stringify({path: pin}, null, 2) + "\n", "utf-8");
-            wrote = ".praxis/interpreter.json";
+            wrote = ".praxam/interpreter.json";
             results.push({name: pin, action: "pin", ok: true, note: "interpreter pinned"});
         } else if (action === "sync") {
             // Install the MISSING declared packages. A single `package` scopes

@@ -469,7 +469,7 @@ const IMAGE_TOOLS: ImageToolSpec[] = [
         label: "Watermark text",
         hint: "Drawn at full resolution on top of the pixels.",
         controls: [
-            {key: "text", label: "Text", kind: "text", def: "© Praxis", placeholder: "© your name"},
+            {key: "text", label: "Text", kind: "text", def: "© Praxam", placeholder: "© your name"},
             {key: "size", label: "Font size", kind: "range", def: 48, min: 8, max: 200, step: 1, unit: "px"},
             {key: "pos", label: "Position", kind: "select", def: "bottom-right", options: POSITION_OPTIONS},
             {key: "alpha", label: "Opacity", kind: "range", def: 70, min: 5, max: 100, step: 1, unit: "%"},
@@ -698,7 +698,7 @@ export function ImageStudio({toolId}: { toolId: string }) {
     const seedRef = React.useRef(1234);
     // preload channel — the file open in the viewer when the
     // toolbox was opened from the image view/edit UI
-    // (praxis:open-toolbox) loads automatically, no re-drop needed.
+    // (praxam:open-toolbox) loads automatically, no re-drop needed.
     const preload = useToolboxPreload();
 
     // fetch the preloaded file once.

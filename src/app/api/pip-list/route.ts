@@ -390,7 +390,7 @@ export async function POST(request: Request) {
                     {status: 500}
                 );
             }
-            const header = "# Pinned by Praxis Dependency Manager on " +
+            const header = "# Pinned by Praxam Dependency Manager on " +
                 new Date().toISOString().slice(0, 10) + "\n";
             const content = header + lines.join("\n") + "\n";
             await writeFile(path.join(getScriptsRoot(), "requirements.txt"), content, "utf-8");

@@ -63,7 +63,12 @@ export function AiTestPreviewDialog({
         <Dialog open={open} onOpenChange={(v) => {
             if (!v) onDiscard(); else onOpenChange(v);
         }}>
-            <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+            {/* ONE scrollbar, not two: the dialog itself NEVER scrolls
+                (overflow-hidden beats the DialogContent base's overflow-y-auto);
+                only the code preview scrolls — the old build let the modal and
+                the <pre> both grow scrollbars once the generated tests passed
+                ~55vh, so the test text sat between two nested vertical bars. */}
+            <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <FlaskConical className="size-4 text-cyan-500"/>
@@ -80,11 +85,13 @@ export function AiTestPreviewDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                {/* Live code preview — grows as tokens arrive. */}
+                {/* Live code preview — the ONLY scrollable region (flex-bounded
+                    by the dialog's max height; a floor keeps it visible on short
+                    viewports). */}
                 <div className="flex-1 min-h-0 overflow-hidden rounded-md border bg-muted/30">
           <pre
               ref={preRef}
-              className="h-full max-h-[55vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap break-words leading-relaxed"
+              className="h-full min-h-[180px] overflow-y-auto overflow-x-hidden p-3 text-xs font-mono whitespace-pre-wrap break-words leading-relaxed"
               aria-label="Generated test code"
           >
             {testCode ? (

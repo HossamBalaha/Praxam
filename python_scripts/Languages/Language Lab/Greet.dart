@@ -2,7 +2,7 @@
 // A tiny class + a loop: file-kind detection, Prism highlighting and
 // the brace re-indenter all exercise through this file.
 void main(List<String> args) {
-  final name = args.isNotEmpty ? args.first : 'Praxis';
+  final name = args.isNotEmpty ? args.first : 'Praxam';
   final counter = Counter(name);
   for (var i = 1; i <= 3; i++) {
     counter.tick();

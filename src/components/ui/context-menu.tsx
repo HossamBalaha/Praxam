@@ -6,10 +6,34 @@ import {CheckIcon, ChevronRightIcon, CircleIcon} from "lucide-react"
 
 import {cn} from "@/lib/utils"
 
+/* LIVE RIGHT-CLICK MIRRORING (the "everything must be mirrored" —
+   remote-desktop-grade — round): every context menu in the app
+   routes through this Root, so this is the single place that can
+   broadcast its open/close. The IDE page listens for the
+   "praxam:ctx-menu" frames, seals them into the collab mirror wire
+   (lib/collab-mirror.ts — the `contextMenu` action) and every
+   connected window in mirror mode replays the right-click at the same
+   relative viewport position (open) or dismisses (close). No session
+   live → no listener → a no-op. The dispatch is try/catch-wrapped so
+   the primitive stays SSR-safe. */
 function ContextMenu({
+                         onOpenChange,
                          ...props
                      }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-    return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+    return (
+        <ContextMenuPrimitive.Root
+            data-slot="context-menu"
+            {...props}
+            onOpenChange={(open) => {
+                onOpenChange?.(open)
+                try {
+                    window.dispatchEvent(new CustomEvent("praxam:ctx-menu", {detail: {open}}))
+                } catch {
+                    /* SSR / detached — ignore */
+                }
+            }}
+        />
+    )
 }
 
 function ContextMenuTrigger({

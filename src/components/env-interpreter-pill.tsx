@@ -6,7 +6,7 @@
  *
  * Shows WHICH Python the current folder will run with, plus the pinned
  * state: the Environment Sync tab can pin an interpreter per project
- * (.praxis/interpreter.json); this pill surfaces that state in the
+ * (.praxam/interpreter.json); this pill surfaces that state in the
  * footer (the spec's "interpreter pill in the status bar shows pinned
  * state") AND applies the pin automatically — when a pinned
  * interpreter differs from the active setting, the pill reports it
@@ -107,7 +107,7 @@ export function EnvInterpreterPill({
             onClick={() => onOpenDependencyManager?.()}
             title={
                 (isPinned
-                    ? `Interpreter pinned by this project (.praxis/interpreter.json): ${active}`
+                    ? `Interpreter pinned by this project (.praxam/interpreter.json): ${active}`
                     : `Active interpreter: ${active}`) +
                 " — click to open the Dependency manager (Environment Sync section)"
             }

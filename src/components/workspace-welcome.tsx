@@ -31,24 +31,30 @@ const HINTS: { keys: string; label: string }[] = [
  *  mount only — the welcome card renders before/without any file open.
  *  Goes through lib/tab-session.ts (the dedicated key + the one-time
  *  migration off the legacy shared layout key). */
-/** The session-restore toggle (Settings → Workspace): the launch is
- *  always clean now, so the setting gates whether the welcome card
- *  OFFERS the one-click reopen. Default ON (matches the setting). */
+/** The session-restore MODE (Settings → Nav): "auto" restores on
+ *  every reload (page.tsx's mount effect fires praxam:restore-session
+ *  before this card ever renders), "ask" starts clean and lets THIS
+ *  card offer the one-click reopen, "off" never offers. Only "ask"
+ *  shows the button. Legacy booleans fold the same way the settings
+ *  lib's migration folds them (true → "auto", false → "off"). */
 function sessionOfferEnabled(): boolean {
-    if (typeof window === "undefined") return true;
+    if (typeof window === "undefined") return false;
     try {
         const raw = window.localStorage.getItem(`${STORAGE_PREFIX}.settings`);
-        if (!raw) return true;
-        const parsed = JSON.parse(raw) as { sessionRestore?: boolean };
-        return parsed.sessionRestore !== false;
+        if (!raw) return false; // default mode is "auto" — no button
+        const parsed = JSON.parse(raw) as { sessionRestore?: unknown };
+        const mode = parsed.sessionRestore;
+        if (mode === true) return false; // legacy true → "auto"
+        if (mode === false) return false; // legacy false → "off"
+        return mode === "ask";
     } catch {
-        return true;
+        return false;
     }
 }
 
 export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWelcomeProps) {
     /* The reopen-session affordance: a saved session with ≥1 tab turns
-     * the button on (the click dispatches praxis:restore-session, which
+     * the button on (the click dispatches praxam:restore-session, which
      * page.tsx answers by restoring the tabs + the active file). */
     const [savedTabs, setSavedTabs] = React.useState(0);
     React.useEffect(() => {
@@ -68,7 +74,7 @@ export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWel
                 <h2 className="text-base font-semibold tracking-tight">No file open</h2>
                 <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
                     {noProjectLoaded
-                        ? "Praxis starts with no project loaded — open one to begin, then pick a file from the Explorer."
+                        ? "Praxam starts with no project loaded — open one to begin, then pick a file from the Explorer."
                         : "All editors are closed. Pick a file from the Explorer to continue — or use one of these:"}
                 </p>
 
@@ -79,7 +85,7 @@ export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWel
                     <Button
                         size="sm"
                         className="mt-4 gap-1.5"
-                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-project-picker"))}
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-project-picker"))}
                         title="Browse the filesystem for a project folder (File → Open project → Browse…)"
                         data-testid="welcome-open-project"
                     >
@@ -107,7 +113,7 @@ export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWel
                         size="sm"
                         variant="outline"
                         className="mt-2 gap-1.5"
-                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:restore-session"))}
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxam:restore-session"))}
                         title={`Reopen the ${savedTabs} tab${savedTabs === 1 ? "" : "s"} from your last session`}
                     >
                         <History className="size-3.5"/>
@@ -121,7 +127,7 @@ export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWel
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 w-full text-left">
                     <button
                         type="button"
-                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-from-url"))}
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-from-url"))}
                         className="group rounded-lg border bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer"
                         title="Import a GitHub repository, a subfolder or a gist into the workspace (shallow import)"
                     >
@@ -135,9 +141,9 @@ export function WorkspaceWelcome({onShowExplorer, noProjectLoaded}: WorkspaceWel
                     </button>
                     <button
                         type="button"
-                        onClick={() => window.dispatchEvent(new CustomEvent("praxis:publish-snapshot"))}
+                        onClick={() => window.dispatchEvent(new CustomEvent("praxam:publish-snapshot"))}
                         className="group rounded-lg border bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/60 transition-colors cursor-pointer"
-                        title="Encode the active workspace into a shareable URL hash that boots Praxis preloaded"
+                        title="Encode the active workspace into a shareable URL hash that boots Praxam preloaded"
                     >
             <span className="flex items-center gap-1.5 text-xs font-medium">
               <Link2 className="size-3.5 text-muted-foreground group-hover:text-foreground"/>

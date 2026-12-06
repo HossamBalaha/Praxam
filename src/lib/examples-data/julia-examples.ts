@@ -19,7 +19,7 @@ export const JULIA_EXAMPLES: FileExample[] = [
         `# Hello, Julia — println, @printf and interpolation.
 println("Hello from Julia!")
 
-name = "Praxis"
+name = "Praxam"
 println("Hello, ", name, "!")          # println joins with commas
 
 # $ interpolates inside double-quoted strings.

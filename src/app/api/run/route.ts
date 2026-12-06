@@ -218,7 +218,7 @@ function genericRunStream(cfg: {
                     truncated = true;
                     send({
                         type: "stderr",
-                        text: `\n[praxis] output truncated at ${formatBytes(cfg.maxOutputBytes)}.\n`
+                        text: `\n[praxam] output truncated at ${formatBytes(cfg.maxOutputBytes)}.\n`
                     });
                     return true;
                 }
@@ -248,7 +248,7 @@ function genericRunStream(cfg: {
                 // user stop keeps showing "Stopped".
                 send({
                     type: "stderr",
-                    text: `\n[praxis] run timed out after ${Math.round(cfg.timeoutMs / 1000)} s — the process was killed (hard timeout).\n`,
+                    text: `\n[praxam] run timed out after ${Math.round(cfg.timeoutMs / 1000)} s — the process was killed (hard timeout).\n`,
                 });
                 try {
                     child?.kill("SIGKILL");
@@ -917,7 +917,7 @@ export async function POST(request: NextRequest) {
                 // "Timed out" pill instead of the misleading "Stopped".
                 send({
                     type: "stderr",
-                    text: `\n[praxis] run timed out after ${Math.round(timeoutMs / 1000)} s — the process was killed (hard timeout).\n`,
+                    text: `\n[praxam] run timed out after ${Math.round(timeoutMs / 1000)} s — the process was killed (hard timeout).\n`,
                 });
                 try {
                     child?.kill("SIGKILL");

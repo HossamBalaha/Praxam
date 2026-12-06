@@ -21,7 +21,7 @@ import type {AiEndpoint} from "@/lib/settings";
  *  behind an in-flight stream). Run failures use this so the error
  *  context lands in the built-in chat instead of a blank external
  *  tab. */
-export const AI_PROMPT_EVENT = "praxis:ai-prompt";
+export const AI_PROMPT_EVENT = "praxam:ai-prompt";
 
 /** Send `question` to the app's integrated AI chat sidebar — the
  *  default route for every "Ask AI" affordance that has no explicit
@@ -53,13 +53,13 @@ interface AskAiButtonProps {
     /** When provided, the dropdown's FIRST item routes the question to
      *  the app's integrated AI (opens the AI Chat sidebar and sends it).
      *  When NOT provided, that item defaults to dispatching the
-     *  `praxis:ai-prompt` CustomEvent (see askIntegratedAi) — so run
+     *  `praxam:ai-prompt` CustomEvent (see askIntegratedAi) — so run
      *  failures reach the built-in chat even though their host (the
      *  output panel) passes no handler. The external endpoints stay in
      *  the same menu, and the button only renders when at least one
      *  external endpoint is enabled — exactly like before. */
     onIntegrated?: () => void;
-    /** Label for the integrated-AI menu item (e.g. "Praxis AI"). */
+    /** Label for the integrated-AI menu item (e.g. "Praxam AI"). */
     integratedLabel?: string;
     /** When true the button renders even with zero enabled external
      *  endpoints (the integrated item is then the whole menu). */
@@ -96,7 +96,7 @@ export async function askExternalAi(
 
 /**
  * A dropdown button that routes the question to the app's integrated
- * AI chat FIRST (the praxis:ai-prompt CustomEvent → AiChatSidebar),
+ * AI chat FIRST (the praxam:ai-prompt CustomEvent → AiChatSidebar),
  * and additionally offers every enabled external AI endpoint: the
  * external flow copies the question to clipboard and opens the chosen
  * assistant's website in a new tab (most services don't support
@@ -125,7 +125,7 @@ export function AskAiButton({
     const [copied, setCopied] = React.useState(false);
     const enabledEndpoints = endpoints.filter((e) => e.enabled);
 
-    // Default integrated route — the praxis:ai-prompt CustomEvent the
+    // Default integrated route — the praxam:ai-prompt CustomEvent the
     // AiChatSidebar listens for. Hosts that pass an explicit onIntegrated
     // (code viewer "Explain"/"Improve") keep their prop-injected handler;
     // hosts that pass nothing (the output panel's run-failure ask) get
@@ -160,7 +160,7 @@ export function AskAiButton({
                     variant={variant}
                     size={size}
                     className="gap-1.5 text-xs"
-                    title={title ?? `Ask an AI: routes the question to the integrated Praxis chat, or copies it to clipboard and opens the chosen external assistant in a new tab`}
+                    title={title ?? `Ask an AI: routes the question to the integrated Praxam chat, or copies it to clipboard and opens the chosen external assistant in a new tab`}
                 >
                     {copied ? (
                         <Check className="size-3.5 text-emerald-500"/>

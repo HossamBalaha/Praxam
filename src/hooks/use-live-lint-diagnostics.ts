@@ -66,7 +66,7 @@ export function useLiveLintDiagnostics(options: UseLiveLintDiagnosticsOptions): 
         }
         // Cancel any pending re-lint (a newer edit supersedes it).
         if (liveLintTimerRef.current) clearTimeout(liveLintTimerRef.current);
-        // Claim this round's sequence number.
+        // Claim the next sequence number.
         const seq = ++liveLintSeqRef.current;
         // The buffer to lint.
         const content = editContent;

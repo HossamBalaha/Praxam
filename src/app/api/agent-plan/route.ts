@@ -60,7 +60,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SYSTEM_PROMPT =
-    "You are a meticulous multi-file coding agent inside Praxis, a Python-first IDE. " +
+    "You are a meticulous multi-file coding agent inside Praxam, a Python-first IDE. " +
     "Given a task and the files of ONE project folder, you produce a short step plan and " +
     "small, surgical, verifiable per-file edits. You always reply with a single STRICT " +
     "JSON object and NOTHING else — no prose, no markdown fences, no commentary outside " +

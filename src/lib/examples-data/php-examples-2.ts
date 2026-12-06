@@ -36,7 +36,7 @@ echo number_format(1234567.891, 2), PHP_EOL;
 `),
     ex("php2-ex-002", "Strings in depth", "Interpolation forms, heredoc, explode/implode, str functions.", "Language Core", "strings",
         `<?php
-$name = "Praxis";
+$name = "Praxam";
 $round = 45;
 
 echo "Hello, {$name} round {$round}!", PHP_EOL;   // {$var} inside quotes
@@ -50,7 +50,7 @@ echo $text, PHP_EOL;
 
 $parts = explode(",", "alpha,beta,gamma");
 echo implode(" | ", $parts), PHP_EOL;
-echo strtoupper(substr("praxis", 0, 3)), PHP_EOL;
+echo strtoupper(substr("praxam", 0, 3)), PHP_EOL;
 echo str_pad($name, 10, "*", STR_PAD_BOTH), PHP_EOL;
 echo "length: ", mb_strlen("ünïcode"), PHP_EOL;
 `),
@@ -438,7 +438,7 @@ echo "cookie lifetime (php.ini): ", ini_get("session.cookie_lifetime"), PHP_EOL;
     ex("php2-ex-020", "JSON encode/decode", "Options, error handling, nested structures.", "Data Formats", "json",
         `<?php
 $data = [
-    "app" => "praxis",
+    "app" => "praxam",
     "round" => 45,
     "langs" => ["php", "powershell", "batch"],
     "meta" => ["beta" => true],
@@ -457,7 +457,7 @@ if (json_last_error() !== JSON_ERROR_NONE) {
 `),
     ex("php2-ex-021", "CSV read and write", "fgetcsv/fputcsv round trip.", "Data Formats", "csv",
         `<?php
-$path = sys_get_temp_dir() . "/praxis_rows.csv";
+$path = sys_get_temp_dir() . "/praxam_rows.csv";
 
 $handle = fopen($path, "w");
 fputcsv($handle, ["name", "score"]);
@@ -493,7 +493,7 @@ echo "first title: ", (string) $lib->book[0]->title, PHP_EOL;
 `),
     ex("php2-ex-023", "Filesystem operations", "file_put_contents, glob, copy, unlink.", "Files & IO", "filesystem",
         `<?php
-$dir = sys_get_temp_dir() . "/praxis_php";
+$dir = sys_get_temp_dir() . "/praxam_php";
 if (!is_dir($dir)) mkdir($dir);
 
 file_put_contents("{$dir}/a.txt", "alpha");
@@ -511,7 +511,7 @@ echo "exists after cleanup: ", var_export(is_dir($dir), true), PHP_EOL;
 `),
     ex("php2-ex-024", "Streams and file handles", "fgets/fwrite with a real handle.", "Files & IO", "streams",
         `<?php
-$path = sys_get_temp_dir() . "/praxis_lines.txt";
+$path = sys_get_temp_dir() . "/praxam_lines.txt";
 
 $w = fopen($path, "w");
 foreach (["one", "two", "three"] as $line) {
@@ -535,7 +535,7 @@ unlink($path);
 `),
     ex("php2-ex-025", "Directory iteration", "RecursiveDirectoryIterator tour.", "Files & IO", "iteration",
         `<?php
-$root = sys_get_temp_dir() . "/praxis_tree";
+$root = sys_get_temp_dir() . "/praxam_tree";
 @mkdir("{$root}/inner");
 file_put_contents("{$root}/top.txt", "t");
 file_put_contents("{$root}/inner/deep.txt", "d");
@@ -580,7 +580,7 @@ var_dump(hash_equals($known, $given));
 `),
     ex("php2-ex-027", "Hashing and encoding", "hash(), hash_hmac, base64.", "Security", "hashing",
         `<?php
-$msg = "praxis-session-1";
+$msg = "praxam-session-1";
 
 echo "md5: ", md5($msg), PHP_EOL;
 echo "sha256: ", hash("sha256", $msg), PHP_EOL;
@@ -778,13 +778,13 @@ final class Log {
     }
 }
 
-$log = new Log(min: 1, file: sys_get_temp_dir() . "/praxis_php.log");
+$log = new Log(min: 1, file: sys_get_temp_dir() . "/praxam_php.log");
 $log("DEBUG", "suppressed by the level");
 $log("INFO", "service started");
 $log("WARN", "disk at 91%");
 $log("ERROR", "mirror sync failed");
-echo "log file lines: ", count(file($log::LEVELS ? sys_get_temp_dir() . "/praxis_php.log" : "")) ?: 0, PHP_EOL;
-unlink(sys_get_temp_dir() . "/praxis_php.log");
+echo "log file lines: ", count(file($log::LEVELS ? sys_get_temp_dir() . "/praxam_php.log" : "")) ?: 0, PHP_EOL;
+unlink(sys_get_temp_dir() . "/praxam_php.log");
 `),
     ex("php2-ex-038", "A config loader", "JSON + validation + defaults merge.", "Projects", "config",
         `<?php
@@ -815,7 +815,7 @@ try {
 `),
     ex("php2-ex-039", "CSV report tool", "read + aggregate + tabular output.", "Projects", "report_tool",
         `<?php
-$path = sys_get_temp_dir() . "/praxis_report.csv";
+$path = sys_get_temp_dir() . "/praxam_report.csv";
 $handle = fopen($path, "w");
 fputcsv($handle, ["city", "temp"]);
 fputcsv($handle, ["Cairo", 34]);
@@ -841,7 +841,7 @@ unlink($path);
 declare(strict_types=1);
 
 // wordstats.php [file] --top=N
-$path = sys_get_temp_dir() . "/praxis_words.txt";
+$path = sys_get_temp_dir() . "/praxam_words.txt";
 file_put_contents($path, "go go is fun\ngo runs everywhere\nfun times\n");
 
 $text = file_get_contents($path);

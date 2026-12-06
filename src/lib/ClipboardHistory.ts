@@ -18,12 +18,12 @@
  *     clipboardHistoryMax, Settings ▸ History);
  *   ▸ gated by the clipboardHistoryEnabled setting (recordings are
  *     skipped entirely while off — nothing touches the disk);
- *   ▸ the storage key is praxis.clipboardHistory (plain localStorage,
+ *   ▸ the storage key is praxam.clipboardHistory (plain localStorage,
  *     text only — the settings row says so explicitly).
  *
  * The UI (ClipboardHistoryDialog) reads through GetClipboardHistory()
  * and subscribes through SubscribeClipboardHistory (plus the
- * praxis:clipboard-changed window event for anything else that wants
+ * praxam:clipboard-changed window event for anything else that wants
  * to react).
  */
 
@@ -43,7 +43,7 @@ export interface ClipboardHistoryItem {
 }
 
 /** The localStorage key the history persists under. */
-const STORAGE_KEY = "praxis.clipboardHistory";
+const STORAGE_KEY = "praxam.clipboardHistory";
 
 /** Per-entry text cap — a giant terminal dump never floods the store. */
 const ENTRY_TEXT_CAP = 64 * 1024;
@@ -100,7 +100,7 @@ function persist(): void {
 function notifyChanged(): void {
     for (const listener of listeners) listener();
     if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("praxis:clipboard-changed"));
+        window.dispatchEvent(new Event("praxam:clipboard-changed"));
     }
 }
 

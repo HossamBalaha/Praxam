@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {AlertTriangle, Braces, ChevronDown, ChevronRight, Code2, Search} from "lucide-react";
+import {AlertTriangle, Braces, ChevronDown, ChevronRight, Code2, FoldVertical, Search, UnfoldVertical} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {cn} from "@/lib/utils";
@@ -112,6 +112,38 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
         });
     };
 
+    /* ── Collapse-all / Expand-all ─────────────────────────────────
+     * Every expandable node's path is collected from the FULL document
+     * (the tree walk only visits visible nodes, so it cannot serve as
+     * the source). Collapse-all adds every object/array path to the
+     * collapsed set — one click folds the whole document instead of
+     * toggling node by node; Expand-all clears the set. */
+    const allExpandablePaths = React.useMemo(() => {
+        const paths: string[] = [];
+        const collect = (value: unknown, path: string) => {
+            if (value === null || typeof value !== "object") return;
+            paths.push(path);
+            if (Array.isArray(value)) {
+                value.forEach((v, i) => collect(v, `${path}[${i}]`));
+            } else {
+                for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+                    const childPath = /^[A-Za-z_$][\w$]*$/.test(k) ? `${path}.${k}` : `${path}['${k}']`;
+                    collect(v, childPath);
+                }
+            }
+        };
+        collect(parseValue, "$");
+        return paths;
+    }, [parseValue]);
+
+    const collapseAll = () => {
+        setCollapsed(new Set(allExpandablePaths));
+    };
+
+    const expandAll = () => {
+        setCollapsed(new Set());
+    };
+
     const format = (indent: boolean) => {
         if (parseError || isRecordStream || !onRewrite) return;
         onRewrite(JSON.stringify(parseValue, null, indent ? 2 : undefined));
@@ -184,6 +216,21 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                         title={isRecordStream ? "Record-stream files keep their layout" : "Collapse to one line"}>
                     Minify
                 </Button>
+                {mode === "tree" && !parseError && doc !== null && allExpandablePaths.length > 0 && (
+                    <>
+                        <div className="w-px h-5 bg-border mx-1"/>
+                        <Button variant="ghost" size="sm" className="h-7 gap-1.5 text-xs" onClick={collapseAll}
+                                disabled={allExpandablePaths.every((p) => collapsed.has(p))}
+                                title="Collapse every object and array in the tree">
+                            <FoldVertical className="size-3.5"/> Collapse all
+                        </Button>
+                        <Button variant="ghost" size="sm" className="h-7 gap-1.5 text-xs" onClick={expandAll}
+                                disabled={collapsed.size === 0}
+                                title="Expand every object and array in the tree">
+                            <UnfoldVertical className="size-3.5"/> Expand all
+                        </Button>
+                    </>
+                )}
                 {isRecordStream && !parseError && parseValue !== null && Array.isArray(parseValue) && (
                     <span
                         className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium"

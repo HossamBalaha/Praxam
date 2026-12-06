@@ -72,6 +72,11 @@ import {Collapsible, CollapsibleContent,} from "@/components/ui/collapsible";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {loadSettings} from "@/lib/settings";
+// term-sanitize — the shared terminal-output sanitizer (security):
+// program output is attacker-controlled text; only printable
+// characters + SGR color codes may reach the ANSI renderer, and React
+// HTML-escapes the result.
+import {sanitizeTerminalText} from "@/lib/term-sanitize";
 // Perf HUD — counts every render of the output panel into the
 // per-panel registry (Settings → Editor → performance HUD).
 import {reportPanelRender} from "@/lib/perf-metrics";
@@ -94,6 +99,18 @@ import {useToast} from "@/hooks/use-toast";
  * re-parses on every parent render, which is O(n) per SSE chunk during
  * streaming (O(n²) total for a long run). This wrapper decouples the
  * parse from the rest of the panel's render cycle.
+ *
+ * ESCAPING HARDENING: the text is SANITIZED before it reaches the
+ * ANSI parser — every escape sequence that is NOT an SGR color code
+ * (OSC 8 hyperlinks and other OSC/DCS/CSI payloads that Python 3.13's
+ * colorized tracebacks emit) plus stray C0 control characters (except
+ * \n, \r, \t) are stripped, so only printable text and color codes are
+ * ever rendered. React still HTML-escapes the result — this pass
+ * guarantees no raw control payload can corrupt the output DOM
+ * (the "can't collapse/expand after a failed run" report).
+ *
+ * The sanitizer itself is shared with the terminal panel — the
+ * implementation + its unit tests live in src/lib/term-sanitize.ts.
  */
 const MemoizedAnsi = React.memo(function MemoizedAnsi({
                                                           text,
@@ -102,7 +119,7 @@ const MemoizedAnsi = React.memo(function MemoizedAnsi({
     text: string;
     useClasses?: boolean;
 }) {
-    return <Ansi useClasses={useClasses}>{text}</Ansi>;
+    return <Ansi useClasses={useClasses}>{sanitizeTerminalText(text)}</Ansi>;
 });
 
 /* ------------------------------------------------------------------ */
@@ -171,6 +188,15 @@ interface OutputPanelProps {
     fileName?: string;
     /** Run ID of the in-flight stream (used by the stop button). */
     runId?: string | null;
+    /** Wall-clock start of THIS run (Date.now() at the click — the
+     *  page stamps it into the per-file running map). The live
+     *  "Running script…" elapsed readout counts FROM this timestamp so
+     *  the runId arriving a moment later (the SSE start event) can
+     *  never restart the count — the old key-switch (fileName → runId)
+     *  visibly re-counted the run from zero (the "does the Running
+     *  script… repeat the counting twice or more?" report). Null = no
+     *  startedAt known (fallback: the first tick becomes t₀). */
+    runStartedAt?: number | null;
     /** Called when the user clicks Stop. */
     onStop?: (runId: string) => void;
     /** Optional previous result of the same script (for diff view). */
@@ -633,7 +659,11 @@ function buildStdoutSegments(stdout: string): Segment[] {
     const lines = stdout.split("\n");
     const segments: Segment[] = [];
     let i = 0;
-    let segKey = 0;
+    // Fold keys are the 1-based START LINE of the run — STABLE across
+    // rebuilds. The old transient counter (segKey++) produced brand-new
+    // keys on every content update (streaming chunks, the error/finish
+    // state changes), so a fold the user expanded COLLAPSED AGAIN on the
+    // next update — "can't collapse and expand the output".
     while (i < lines.length) {
         const cur = lines[i];
         let j = i + 1;
@@ -645,7 +675,7 @@ function buildStdoutSegments(stdout: string): Segment[] {
                 count: run,
                 text: cur,
                 startLine: i + 1,
-                key: segKey++,
+                key: i + 1,
             });
         } else {
             for (let k = i; k < j; k++) {
@@ -684,7 +714,7 @@ function renderStdoutBlocks(
             const chunk = textBuf.splice(0, CV_CHUNK);
             blocks.push(
                 <div className="cv-line" key={`t-${blockIdx++}`}>
-                    <Ansi useClasses={false}>{chunk.join("\n")}</Ansi>
+                    <MemoizedAnsi text={chunk.join("\n")} useClasses={false}/>
                 </div>
             );
         }
@@ -724,15 +754,16 @@ function renderStdoutBlocks(
                         />
                         [ {seg.count} identical lines:{" "}
                         <span className="font-mono">
-              {seg.text || "(empty line)"}
+              {sanitizeTerminalText(seg.text) || "(empty line)"}
             </span>{" "}
                         ]
                     </button>
                     {expanded && (
                         <div className="pl-3 pt-1">
-                            <Ansi useClasses={false}>
-                                {Array.from({length: seg.count}, () => seg.text).join("\n")}
-                            </Ansi>
+                            <MemoizedAnsi
+                                text={Array.from({length: seg.count}, () => seg.text).join("\n")}
+                                useClasses={false}
+                            />
                         </div>
                     )}
                 </div>
@@ -757,6 +788,7 @@ export const OutputPanel = React.memo(function OutputPanel({
                                                                isRunning,
                                                                fileName,
                                                                runId,
+                                                               runStartedAt,
                                                                onStop,
                                                                previousResult,
                                                                onExportMd,
@@ -957,8 +989,15 @@ export const OutputPanel = React.memo(function OutputPanel({
         [result]
     );
 
-    const fullOutput = React.useMemo(
-        () =>
+    /* FULL OUTPUT (copy / export) — computed LAZILY on demand now: the
+     * memo used to rebuild this multi-megabyte string on EVERY coalesced
+     * streaming chunk (result changes every 120 ms), which kept the main
+     * thread churning on huge runs — one of the causes behind "the
+     * Explorer stops responding while a long-output script runs". The
+     * copy/export handlers (rare, user-initiated) build it at click
+     * time instead. */
+    const buildFullOutput = React.useCallback(
+        (): string =>
             result
                 ? (result.stdout.trimEnd() +
                     (result.stderr.trimEnd()
@@ -980,14 +1019,14 @@ export const OutputPanel = React.memo(function OutputPanel({
     // (stale label): this memo used [] deps, so changing the
     // cap in Settings mid-session kept rendering the STALE value until
     // the panel remounted. Every settings writer broadcasts the
-    // `praxis:settings-saved` window event (same channel code-viewer /
+    // `praxam:settings-saved` window event (same channel code-viewer /
     // file-viewer / data-file-browser use); a nonce bumped by that event
     // re-keys the memo so the label updates live.
     const [settingsNonce, setSettingsNonce] = React.useState(0);
     React.useEffect(() => {
         const onSettingsSaved = () => setSettingsNonce((n) => n + 1);
-        window.addEventListener("praxis:settings-saved", onSettingsSaved);
-        return () => window.removeEventListener("praxis:settings-saved", onSettingsSaved);
+        window.addEventListener("praxam:settings-saved", onSettingsSaved);
+        return () => window.removeEventListener("praxam:settings-saved", onSettingsSaved);
     }, []);
     const truncationCapLabel = React.useMemo(() => {
         void settingsNonce; // re-read trigger only
@@ -1009,14 +1048,25 @@ export const OutputPanel = React.memo(function OutputPanel({
     // line up with what the user sees in a normal run.
     // outputBufferLimit caps how many lines are RENDERED —
     // huge runs stay responsive; a notice shows what was dropped
-    // (copy/export still use the full text via fullOutput).
+    // (copy/export still use the full text, built lazily on click).
+    /* The CHARACTER ceiling — a pathological single-line output (one
+     * multi-megabyte line) would pass the LINE cap untouched and still
+     * tokenize megabytes per streaming chunk; the tail keeps the last
+     * MAX_RENDER_CHARS and says so. */
+    const MAX_RENDER_CHARS = 500_000;
     const applyRenderLimit = React.useCallback(
         (text: string): string => {
-            if (outputBufferLimit <= 0) return text;
-            const lines = text.split("\n");
-            if (lines.length <= outputBufferLimit) return text;
-            const dropped = lines.length - outputBufferLimit;
-            return `… ${dropped.toLocaleString()} earlier line${dropped === 1 ? "" : "s"} hidden (Settings → Editor → Output render limit) …\n` + lines.slice(-outputBufferLimit).join("\n");
+            if (outputBufferLimit > 0) {
+                const lines = text.split("\n");
+                if (lines.length > outputBufferLimit) {
+                    const dropped = lines.length - outputBufferLimit;
+                    return `… ${dropped.toLocaleString()} earlier line${dropped === 1 ? "" : "s"} hidden (Settings → Editor → Output render limit) …\n` + lines.slice(-outputBufferLimit).join("\n");
+                }
+            }
+            if (text.length > MAX_RENDER_CHARS) {
+                return `… ${(text.length - MAX_RENDER_CHARS).toLocaleString()} earlier characters hidden (Settings → Editor → Output render limit) …\n` + text.slice(-MAX_RENDER_CHARS);
+            }
+            return text;
         },
         [outputBufferLimit]
     );
@@ -1090,6 +1140,7 @@ export const OutputPanel = React.memo(function OutputPanel({
     );
 
     const handleCopy = async () => {
+        const fullOutput = buildFullOutput();
         if (!fullOutput) return;
         try {
             await navigator.clipboard.writeText(fullOutput);
@@ -1104,6 +1155,7 @@ export const OutputPanel = React.memo(function OutputPanel({
     // selected copies the whole output AND notifies —
     // an explicit feedback loop. Reuses handleCopy's clipboard logic.
     const handleCopyAll = async () => {
+        const fullOutput = buildFullOutput();
         if (!fullOutput) return;
         try {
             await navigator.clipboard.writeText(fullOutput);
@@ -1138,12 +1190,13 @@ export const OutputPanel = React.memo(function OutputPanel({
 
     /** Save the whole run (header + stdout + stderr) as a .txt file. */
     const handleSaveOutputFile = () => {
+        const fullOutput = buildFullOutput();
         if (!result || (!fullOutput && !result.error)) {
             toast({title: "Nothing to save — run a script first.", variant: "destructive"});
             return;
         }
         const lines: string[] = [];
-        lines.push(`# Praxis run output`);
+        lines.push(`# Praxam run output`);
         if (fileName) lines.push(`# File: ${fileName}`);
         if (result.interpreter) lines.push(`# Interpreter: ${result.interpreter}`);
         if (typeof result.durationMs === "number") lines.push(`# Duration: ${(result.durationMs / 1000).toFixed(2)}s`);
@@ -1218,8 +1271,9 @@ export const OutputPanel = React.memo(function OutputPanel({
 
     // live elapsed clock for the RUNNING body view (1a) — the
     // pill runs its own instance; this one feeds the "Running script…"
-    // header row. Both restart on a new runId/file.
-    const runningElapsedMs = useRunElapsed(isRunning, (runId ?? fileName) ?? undefined);
+    // header row. Both read the SAME runStartedAt timestamp the page
+    // stamped at the click, so neither restarts when the runId lands.
+    const runningElapsedMs = useRunElapsedSince(isRunning, runStartedAt ?? undefined);
 
     const onServer = !mounted;
     const activeTheme = onServer ? THEMES[0] : theme;
@@ -1282,7 +1336,7 @@ row into a vertical rail beside the body. */}
                             {formatRelativeCached(result.cachedAt)}
             </span>
                     )}
-                    <StatusPill result={result} isRunning={isRunning} theme={activeTheme} runKey={runId ?? fileName}/>
+                    <StatusPill result={result} isRunning={isRunning} theme={activeTheme} runStartedAt={runStartedAt ?? undefined}/>
                 </div>
                 {tabsPosition === "top" && (hasFigures || hasDataframes || hasVariables || hasCoverage || hasTests) && (
                     <span aria-hidden="true" className="w-px h-5 bg-border shrink-0 hidden sm:block"/>
@@ -1372,7 +1426,7 @@ row into a vertical rail beside the body. */}
                 )}
 
                 {/* Ask AI button — shown after every finished run, even with
-              zero enabled external endpoints: the integrated Praxis
+              zero enabled external endpoints: the integrated Praxam
               chat is always the target (showWithoutEndpoints), so the
               menu simply drops its external section when none are
               enabled instead of hiding the button. */}
@@ -1815,7 +1869,12 @@ diff is actually visible. */}
                                 }
                             }}
                             className={cn(
-                                "overflow-auto outline-none transition-shadow",
+                                // AUTO-WIDTH BODY: vertical scrolling only — the
+                                // panel never shows a horizontal axis. Long text
+                                // wraps (word wrap defaults ON); wide grids /
+                                // figures scroll INSIDE their own overflow-x
+                                // containers instead of the whole panel.
+                                "overflow-y-auto overflow-x-hidden outline-none transition-shadow",
                                 activeTheme.panelClass,
                                 tabsPosition === "left" && "flex-1 min-w-0",
                                 // notification deep-link arrival flash.
@@ -1953,7 +2012,16 @@ until the run finishes; a small notice is shown instead. */}
                                                 wrapOn ? "font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words" : "font-mono text-[0.8125rem] leading-relaxed whitespace-pre",
                                                 activeTheme.stdoutClass
                                             )}>
-                  <MemoizedAnsi text={result?.stdout ?? ""}/>
+                  {/* RENDER-LIMITED tail — the raw accumulated stdout
+                      used to stream here UNCAPPED, so every 120 ms
+                      coalesced chunk re-parsed the WHOLE buffer through
+                      the Ansi tokenizer (quadratic as the buffer grew);
+                      a long-output run then saturated the main thread
+                      and the Explorer's collapse/expand went dead. The
+                      same outputBufferLimit the finished view applies
+                      now bounds the LIVE tail too (the limit keeps the
+                      LAST lines — exactly what a live tail wants). */}
+                  <MemoizedAnsi text={stdoutText}/>
                                                 {result?.stderr?.trim() && (
                                                     <>
                                                         {"\n"}
@@ -1962,7 +2030,7 @@ until the run finishes; a small notice is shown instead. */}
                                                                 ? activeTheme.stderrClass
                                                                 : activeTheme.stderrErrorClass
                                                         )}>
-                        <MemoizedAnsi text={result.stderr}/>
+                        <MemoizedAnsi text={stderrText}/>
                       </span>
                                                     </>
                                                 )}
@@ -2181,9 +2249,7 @@ icon made the empty panel look centered. */
                                   {l.lineNum}
                                 </span>
                                         <mark className="rounded-sm bg-amber-400/30 px-0.5">
-                                            <Ansi useClasses={false}>
-                                                {l.text || "\u00A0"}
-                                            </Ansi>
+                                            <MemoizedAnsi text={l.text || "\u00A0"} useClasses={false}/>
                                         </mark>
                                     </div>
                                 ))
@@ -2239,9 +2305,7 @@ icon made the empty panel look centered. */
                                   {l.lineNum}
                                 </span>
                                         <mark className="rounded-sm bg-amber-400/30 px-0.5">
-                                            <Ansi useClasses={false}>
-                                                {l.text || "\u00A0"}
-                                            </Ansi>
+                                            <MemoizedAnsi text={l.text || "\u00A0"} useClasses={false}/>
                                         </mark>
                                     </div>
                                 ))
@@ -3201,7 +3265,7 @@ function CoverageView({
             : [];
 
     const jumpTo = (line: number) => {
-        window.dispatchEvent(new CustomEvent("praxis:goto-line", {detail: {line}}));
+        window.dispatchEvent(new CustomEvent("praxam:goto-line", {detail: {line}}));
     };
 
     return (
@@ -3572,36 +3636,38 @@ function TestsView({
 /*  Live elapsed-time readout                                          */
 
 /* ------------------------------------------------------------------ */
-/** Ticks once per second while `active` is true, restarting from zero
- *  whenever `key` changes (a new runId / file = a new run). Returns
- *  null while inactive so callers render nothing. The clock is LOCAL
- *  — the SSE start event's timestamp never reaches this component —
- *  so a mid-run remount restarts the count; the server's authoritative
- *  durationMs still lands in the finished pill. */
-function useRunElapsed(
+/** Ticks once per second while `active` is true, counting from the
+ *  page-stamped `startedAt` (Date.now() at the RUN CLICK — carried by
+ *  the per-file running map). Because the timestamp comes from the
+ *  page, the runId arriving a moment later (the SSE start event) can
+ *  never restart the count — the old key-switch (fileName → runId)
+ *  visibly re-counted a run from zero mid-stream. A missing startedAt
+ *  (older callers) falls back to "now" on the first tick. Returns
+ *  null while inactive so callers render nothing. */
+function useRunElapsedSince(
     active: boolean,
-    key: string | number | undefined
+    startedAt: number | undefined
 ): number | null {
     const [elapsedMs, setElapsedMs] = React.useState<number | null>(null);
-    const startedAtRef = React.useRef(0);
-    const keyRef = React.useRef<string | number | undefined>(undefined);
+    const baseRef = React.useRef<number | null>(null);
     React.useEffect(() => {
         if (!active) {
-            startedAtRef.current = 0;
-            keyRef.current = key;
+            baseRef.current = null;
             setElapsedMs(null);
             return;
         }
-        if (keyRef.current !== key || !startedAtRef.current) {
-            startedAtRef.current = Date.now();
-            keyRef.current = key;
+        // A NEW run (a fresh startedAt timestamp) re-arms the base —
+        // anything else (a re-render, the runId landing, a remount
+        // mid-run) keeps counting from the ORIGINAL start.
+        if (baseRef.current === null || (startedAt !== undefined && startedAt !== baseRef.current && startedAt > baseRef.current)) {
+            baseRef.current = startedAt ?? Date.now();
         }
-        setElapsedMs(Date.now() - startedAtRef.current);
+        setElapsedMs(Date.now() - baseRef.current);
         const t = setInterval(() => {
-            setElapsedMs(Date.now() - startedAtRef.current);
+            setElapsedMs(Date.now() - (baseRef.current ?? Date.now()));
         }, 1000);
         return () => clearInterval(t);
-    }, [active, key]);
+    }, [active, startedAt]);
     return elapsedMs;
 }
 
@@ -3613,19 +3679,20 @@ function StatusPill({
                         result,
                         isRunning,
                         theme,
-                        runKey,
+                        runStartedAt,
                     }: {
     result: RunResult | null;
     isRunning: boolean;
     theme: OutputTheme;
-    /** Identifies the current run (runId when known, else the file name)
-     *  so the live elapsed clock restarts on every new run. */
-    runKey?: string | null;
+    /** Wall-clock start of this run (page-stamped at the click); the
+     *  live elapsed counts from it without restarting when the runId
+     *  lands (the "counted twice" bug). */
+    runStartedAt?: number;
 }) {
     // Live elapsed readout (1a) — hook must run unconditionally at the
     // top of the component; it self-disables (returns null) when the run
     // is not active. mm:ss under an hour, h:mm:ss above.
-    const elapsedMs = useRunElapsed(isRunning, runKey ?? undefined);
+    const elapsedMs = useRunElapsedSince(isRunning, runStartedAt);
     // Pull a short interpreter label (e.g. "py3.11") out of the full
     // path so it can be shown next to the duration.
     const interpLabel = (() => {
@@ -3669,7 +3736,7 @@ function StatusPill({
     }
     if (result.killed || result.error === "timeout") {
         // Timeout vs user stop (1b): the run route now stamps a
-        // "[praxis] run timed out after N s" stderr marker when the hard
+        // "[praxam] run timed out after N s" stderr marker when the hard
         // timeout fires (a user Stop sends no marker), so this branch can
         // finally tell them apart. The old `killed ? "Stopped" : "Timed
         // out"` could NEVER show "Timed out" — both the timeout and the

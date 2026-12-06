@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {Activity} from "lucide-react";
+import {Activity, GripHorizontal} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {perfMetrics, type PerfMetricSnapshot,} from "@/lib/perf-metrics";
 
@@ -85,6 +85,14 @@ function HudRow({
     );
 }
 
+/** Clamp helper for drag bounds. */
+function clampNum(v: number, min: number, max: number): number {
+    return Math.min(Math.max(v, min), Math.max(min, max));
+}
+
+/** localStorage key for the HUD's persisted position. */
+const HUD_POS_KEY = "praxam.perf-hud.pos";
+
 export function PerfHud({open}: PerfHudProps) {
     const [snap, setSnap] = React.useState<PerfMetricSnapshot | null>(null);
 
@@ -97,6 +105,102 @@ export function PerfHud({open}: PerfHudProps) {
         setSnap(perfMetrics.getSnapshot());
         return unsubscribe;
     }, [open]);
+
+    /* ── Draggable: the header grip moves the panel anywhere on screen
+     * (the old fixed bottom-left spot could cover work). Position is
+     * clamped to the viewport and persisted so the HUD stays where
+     * the user dropped it across sessions. */
+    const panelRef = React.useRef<HTMLDivElement | null>(null);
+    const dragStateRef = React.useRef<{
+        pointerId: number;
+        offsetX: number;
+        offsetY: number;
+    } | null>(null);
+    // Position state: null = CSS default (bottom-9 left-2).
+    const [pos, setPos] = React.useState<{x: number; y: number} | null>(null);
+
+    // Restore the persisted position on mount (clamped to today's viewport).
+    React.useEffect(() => {
+        try {
+            const raw = window.localStorage.getItem(HUD_POS_KEY);
+            if (!raw) return;
+            const p = JSON.parse(raw) as {x?: unknown; y?: unknown};
+            if (typeof p.x !== "number" || typeof p.y !== "number") return;
+            setPos({
+                x: clampNum(p.x, 8, Math.max(8, window.innerWidth - 120)),
+                y: clampNum(p.y, 8, Math.max(8, window.innerHeight - 60)),
+            });
+        } catch { /* corrupted — keep the default spot */
+        }
+    }, []);
+
+    const persistPos = React.useCallback((x: number, y: number) => {
+        try {
+            window.localStorage.setItem(HUD_POS_KEY, JSON.stringify({x, y}));
+        } catch { /* storage failures must never break the HUD */
+        }
+    }, []);
+
+    // Keep the panel reachable when the window shrinks.
+    React.useEffect(() => {
+        const onResize = () => {
+            setPos((prev) => {
+                if (!prev) return prev;
+                const next = {
+                    x: clampNum(prev.x, 8, Math.max(8, window.innerWidth - 80)),
+                    y: clampNum(prev.y, 8, Math.max(8, window.innerHeight - 48)),
+                };
+                if (next.x !== prev.x || next.y !== prev.y) persistPos(next.x, next.y);
+                return next;
+            });
+        };
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, [persistPos]);
+
+    const onGripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        // Only the header bar drags — the rows stay selectable.
+        if ((e.target as HTMLElement).closest("button, input, a, [role=\"switch\"]")) return;
+        const el = panelRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const base = pos ?? {x: rect.left, y: rect.top};
+        dragStateRef.current = {
+            pointerId: e.pointerId,
+            offsetX: e.clientX - rect.left,
+            offsetY: e.clientY - rect.top,
+        };
+        setPos(base);
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch { /* capture unsupported — the move handlers still work */
+        }
+    };
+
+    const onGripPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = dragStateRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        const el = panelRef.current;
+        if (!el) return;
+        setPos({
+            x: clampNum(e.clientX - drag.offsetX, 8, Math.max(8, window.innerWidth - el.offsetWidth - 8)),
+            y: clampNum(e.clientY - drag.offsetY, 8, Math.max(8, window.innerHeight - el.offsetHeight - 8)),
+        });
+    };
+
+    const onGripPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = dragStateRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        dragStateRef.current = null;
+        try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch { /* already released */
+        }
+        setPos((prev) => {
+            if (prev) persistPos(prev.x, prev.y);
+            return prev;
+        });
+    };
 
     const topRenders = React.useMemo(() => {
         if (!snap) return [] as Array<[string, number]>;
@@ -111,11 +215,21 @@ export function PerfHud({open}: PerfHudProps) {
 
     return (
         <div
+            ref={panelRef}
             role="status"
             aria-label="Performance HUD"
+            style={pos ? {left: pos.x, top: pos.y, right: "auto", bottom: "auto"} : undefined}
             className="fixed bottom-9 left-2 z-[90] w-64 rounded-lg border bg-popover/95 backdrop-blur p-3 text-[11px] font-mono text-popover-foreground shadow-lg select-none"
         >
-            <div className="mb-2 flex items-center gap-1.5 border-b pb-2 font-semibold tracking-wide">
+            <div
+                className="mb-2 flex items-center gap-1.5 border-b pb-2 font-semibold tracking-wide cursor-grab active:cursor-grabbing touch-none"
+                onPointerDown={onGripPointerDown}
+                onPointerMove={onGripPointerMove}
+                onPointerUp={onGripPointerUp}
+                onPointerCancel={onGripPointerUp}
+                title="Drag to place the HUD anywhere — the position is remembered"
+            >
+                <GripHorizontal className="size-3 text-muted-foreground shrink-0" aria-hidden="true"/>
                 <Activity className="size-3 text-emerald-500"/>
                 <span>PERF HUD</span>
                 <span className="ml-auto text-[9px] font-normal text-muted-foreground">

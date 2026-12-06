@@ -22,7 +22,7 @@
 /* ------------------------------------------------------------------ */
 
 /** One grid payload as consumed by the grid viewer dialog and by the
- *  PRAXIS_OPEN_VARIABLE_GRID CustomEvent detail. `rows` cells are
+ *  PRAXAM_OPEN_VARIABLE_GRID CustomEvent detail. `rows` cells are
  *  strict-JSON scalars (null for NaN/None) capped at ~300 chars each;
  *  `rows`/`columns` are capped at ~2000/100 by the route. */
 export interface VariableGridPayload {

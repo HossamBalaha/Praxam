@@ -251,7 +251,7 @@ export function EnvSyncTab({folderSlug, folderName, interpreter}: EnvSyncTabProp
         const res = await post({action: "pin", pin: p});
         setActionBusy(null);
         if (res?.ok) {
-            toast({title: "Interpreter pinned", description: res.wrote ?? ".praxis/interpreter.json"});
+            toast({title: "Interpreter pinned", description: res.wrote ?? ".praxam/interpreter.json"});
             void load();
         }
     }, [pinPath, post, load, toast]);

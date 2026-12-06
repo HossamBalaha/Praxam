@@ -1,7 +1,6 @@
 # Web Studio
 
-Web design & development examples — the full frontend trio plus the
-typed language behind it:
+Web design & development examples — the full frontend trio plus the typed language behind it:
 
 | File               | What it shows                                                                                                                                             |
 |--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -11,8 +10,6 @@ typed language behind it:
 | `utils.ts`         | Typed utilities (generics, discriminated unions, `Money`). Runnable via tsx / Node ≥ 22.6 / deno.                                                         |
 | `Parser.ts`        | The deliberately-messy **Auto-format TypeScript** playground.                                                                                             |
 | `Stats.ts`         | Typed stats over sensor readings — a real runnable `.ts`.                                                                                                 |
-| `HelloNode.js`     | A Node CLI demo — run it with args (`--name Praxis --count 3`).                                                                                           |
+| `HelloNode.js`     | A Node CLI demo — run it with args (`--name Praxam --count 3`).                                                                                           |
 
-The viewer's view mode renders `LandingPage.html` live in a sandboxed
-iframe (full height, like the source pane); edit mode gives the
-textarea + live-preview split.
+The viewer's view mode renders `LandingPage.html` live in a sandboxed iframe (full height, like the source pane); edit mode gives the textarea + live-preview split.

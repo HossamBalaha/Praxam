@@ -40,7 +40,7 @@ export const TXT_2_EXAMPLES: FileExample[] = [
 
 DB_HOST=localhost
 DB_PORT=5432
-DB_NAME=praxis_book
+DB_NAME=praxam_book
 DB_USER=app
 DB_PASSWORD=
 DB_SCHEMA=public
@@ -74,7 +74,7 @@ EMAIL_SENDER=no-reply@example.test
 
 STORAGE_ACCESS_KEY=
 STORAGE_SECRET_KEY=
-STORAGE_BUCKET=praxis-datasets
+STORAGE_BUCKET=praxam-datasets
 
 # local development stubs (fake keys, safe to commit)
 SANDBOX_MODE=true
@@ -106,9 +106,9 @@ FLAG_CACHE_TTL_S=120
         `# staging overrides — sourced after the base .env
 
 APP_ENV=staging
-APP_HOST=staging.praxis.test
+APP_HOST=staging.praxam.test
 APP_PORT=8443
-APP_URL=https://staging.praxis.test
+APP_URL=https://staging.praxam.test
 
 # fake money, fake mail, fake time
 MOCK_PAYMENTS=true
@@ -141,7 +141,7 @@ LOG_TIMESTAMP=iso8601
 LOG_DESTINATION=stdout
 
 # rotation (files only)
-LOG_DIR=/var/log/praxis
+LOG_DIR=/var/log/praxam
 LOG_MAX_BYTES=10485760
 LOG_BACKUP_COUNT=7
 
@@ -162,13 +162,13 @@ max_request_kb = 2048
 [security]
 secret_key = change-me
 session_ttl_s = 3600
-allowed_hosts = praxis.test, staging.praxis.test
+allowed_hosts = praxam.test, staging.praxam.test
 csrf_enabled = true
 
 [sessions]
 backend = redis
 redis_url = redis://127.0.0.1:6379/0
-cookie_name = praxis_sid
+cookie_name = praxam_sid
 secure_cookies = true
 
 [paths]
@@ -256,7 +256,7 @@ compress = true
         `# application.properties — service defaults
 # java style: dotted keys, no sections
 
-app.name=praxis-gateway
+app.name=praxam-gateway
 app.version=1.4.2
 app.profile=production
 
@@ -264,25 +264,25 @@ server.port=8443
 server.compression=true
 server.max-connections=200
 
-db.url=jdbc:postgresql://db.internal:5432/praxis
+db.url=jdbc:postgresql://db.internal:5432/praxam
 db.pool.size=20
 db.timeout-ms=5000
 
 mail.host=smtp.internal
-mail.from=praxis@example.test
+mail.from=praxam@example.test
 mail.retry-attempts=3
 
 cache.type=redis
 cache.ttl-seconds=300
 
 logging.level.root=INFO
-logging.level.com.praxis=DEBUG
+logging.level.com.praxam=DEBUG
 `),
     ex("tx2-011", "Messages properties file", "Properties file of UI message strings with numbered placeholders.", "Config data", "properties_messages",
         `! messages.properties — UI strings (en is the default)
 ! bang comments are idiomatic in properties files
 
-window.title=Praxis Statistics Workbench
+window.title=Praxam Statistics Workbench
 window.width=1280
 window.height=800
 
@@ -312,10 +312,10 @@ upstream app_servers {
 
 server {
     listen 443 ssl;
-    server_name praxis.example.test;
+    server_name praxam.example.test;
 
-    ssl_certificate     /etc/ssl/praxis/fullchain.pem;
-    ssl_certificate_key /etc/ssl/praxis/privkey.pem;
+    ssl_certificate     /etc/ssl/praxam/fullchain.pem;
+    ssl_certificate_key /etc/ssl/praxam/privkey.pem;
 
     location / {
         proxy_pass http://app_servers;
@@ -325,7 +325,7 @@ server {
     }
 
     location /static/ {
-        root /var/www/praxis;
+        root /var/www/praxam;
         expires 7d;
     }
 }
@@ -362,12 +362,12 @@ export EDITOR=vim
 export VISUAL=$EDITOR
 export PAGER=less
 
-export PRAXIS_HOME=/opt/praxis
-export PRAXIS_DATA=/srv/praxis-data
-export PRAXIS_CACHE=/var/cache/praxis
+export PRAXAM_HOME=/opt/praxam
+export PRAXAM_DATA=/srv/praxam-data
+export PRAXAM_CACHE=/var/cache/praxam
 
-export PATH=$PATH:$PRAXIS_HOME/bin
-export MANPATH=$MANPATH:$PRAXIS_HOME/man
+export PATH=$PATH:$PRAXAM_HOME/bin
+export MANPATH=$MANPATH:$PRAXAM_HOME/man
 
 export LC_ALL=C.UTF-8
 export LANG=C.UTF-8
@@ -377,7 +377,7 @@ export PYTHONDONTWRITEBYTECODE=1
 export MPLBACKEND=Agg
 
 # secrets live in a separate, non-committed file:
-#   source ~/.praxis-secrets.env
+#   source ~/.praxam-secrets.env
 `),
     ex("tx2-015", "Plant growth CSV", "Synthetic plant growth measurements CSV with height and leaf count by fertilizer.", "Tabular", "plant_growth_csv",
         `# plant_growth.csv — synthetic demo dataset (random values, seed 114)
@@ -589,22 +589,22 @@ cycle,discharge_rate_c,temp_c,capacity_mah,internal_resistance_mohm
 10.0.0.14 - - [07/Nov/2026:09:00:01 +0000] "GET / HTTP/1.1" 200 5124 "-" "Mozilla/5.0"
 10.0.0.14 - - [07/Nov/2026:09:00:03 +0000] "GET /static/app.css HTTP/1.1" 200 8912 "-" "Mozilla/5.0"
 10.0.0.22 - - [07/Nov/2026:09:00:11 +0000] "GET /examples HTTP/1.1" 200 14300 "-" "Mozilla/5.0"
-10.0.0.22 - - [07/Nov/2026:09:00:12 +0000] "GET /api/examples HTTP/1.1" 200 2048 "-" "praxis-cli/1.2"
-10.0.0.31 - - [07/Nov/2026:09:00:19 +0000] "POST /api/run HTTP/1.1" 202 512 "-" "praxis-cli/1.2"
-10.0.0.31 - - [07/Nov/2026:09:00:24 +0000] "GET /api/run/8123 HTTP/1.1" 200 640 "-" "praxis-cli/1.2"
+10.0.0.22 - - [07/Nov/2026:09:00:12 +0000] "GET /api/examples HTTP/1.1" 200 2048 "-" "praxam-cli/1.2"
+10.0.0.31 - - [07/Nov/2026:09:00:19 +0000] "POST /api/run HTTP/1.1" 202 512 "-" "praxam-cli/1.2"
+10.0.0.31 - - [07/Nov/2026:09:00:24 +0000] "GET /api/run/8123 HTTP/1.1" 200 640 "-" "praxam-cli/1.2"
 10.0.0.14 - - [07/Nov/2026:09:00:31 +0000] "GET /favicon.ico HTTP/1.1" 200 1543 "-" "Mozilla/5.0"
 10.0.0.47 - - [07/Nov/2026:09:00:35 +0000] "GET /admin HTTP/1.1" 403 0 "-" "curl/8.4.0"
 10.0.0.47 - - [07/Nov/2026:09:00:36 +0000] "GET /admin HTTP/1.1" 403 0 "-" "curl/8.4.0"
-10.0.0.22 - - [07/Nov/2026:09:00:41 +0000] "GET /api/examples/missing HTTP/1.1" 404 96 "-" "praxis-cli/1.2"
+10.0.0.22 - - [07/Nov/2026:09:00:41 +0000] "GET /api/examples/missing HTTP/1.1" 404 96 "-" "praxam-cli/1.2"
 10.0.0.58 - - [07/Nov/2026:09:00:47 +0000] "GET /figures/sunshine.svg HTTP/1.1" 200 24011 "-" "Mozilla/5.0"
 10.0.0.58 - - [07/Nov/2026:09:00:48 +0000] "GET /figures/sunshine.png HTTP/1.1" 200 88120 "-" "Mozilla/5.0"
 10.0.0.14 - - [07/Nov/2026:09:00:52 +0000] "GET /docs/export HTTP/1.1" 200 7301 "-" "Mozilla/5.0"
-10.0.0.31 - - [07/Nov/2026:09:00:58 +0000] "POST /api/run HTTP/1.1" 500 128 "-" "praxis-cli/1.2"
+10.0.0.31 - - [07/Nov/2026:09:00:58 +0000] "POST /api/run HTTP/1.1" 500 128 "-" "praxam-cli/1.2"
 10.0.0.22 - - [07/Nov/2026:09:01:02 +0000] "GET /health HTTP/1.1" 200 16 "-" "kube-probe/1.29"
 `),
     ex("tx2-026", "Application error log", "Application error log with a locked account and a traceback-driven run failure.", "Logs", "error_log",
-        `2026-11-07 09:14:22,481 INFO  app.boot      starting praxis 1.4.2 (pid 4812)
-2026-11-07 09:14:22,745 INFO  app.boot      config loaded from /etc/praxis/app.env
+        `2026-11-07 09:14:22,481 INFO  app.boot      starting praxam 1.4.2 (pid 4812)
+2026-11-07 09:14:22,745 INFO  app.boot      config loaded from /etc/praxam/app.env
 2026-11-07 09:14:23,001 INFO  db.pool       pool ready (min=2 max=10)
 2026-11-07 09:15:40,118 WARN  auth.login    failed login user=alice from 10.0.0.47
 2026-11-07 09:15:41,004 WARN  auth.login    failed login user=alice from 10.0.0.47
@@ -624,22 +624,22 @@ ZeroDivisionError: division by zero
     ex("tx2-027", "Slow-query log", "Database slow-query log entries with query time, rows examined and the statements.", "Logs", "slow_query_log",
         `# slow query log — threshold 500 ms (synthetic entries)
 # Time: 2026-11-07T09:31:02.114Z
-# User@Host: praxis[praxis] @ app-2 [10.0.0.12]
+# User@Host: praxam[praxam] @ app-2 [10.0.0.12]
 # Query_time: 2.481  Lock_time: 0.000  Rows_sent: 120  Rows_examined: 98412
-use praxis_book;
+use praxam_book;
 SELECT example_id, label, category
 FROM examples
 WHERE created_at > '2026-10-01'
 ORDER BY created_at DESC;
 
 # Time: 2026-11-07T09:44:55.003Z
-# User@Host: praxis[praxis] @ app-1 [10.0.0.11]
+# User@Host: praxam[praxam] @ app-1 [10.0.0.11]
 # Query_time: 0.872  Lock_time: 0.001  Rows_sent: 1  Rows_examined: 15083
 SELECT COUNT(*) FROM runs
 WHERE status = 'failed' AND finished_at > '2026-11-01';
 
 # Time: 2026-11-07T10:02:17.660Z
-# User@Host: praxis[praxis] @ worker-1 [10.0.0.31]
+# User@Host: praxam[praxam] @ worker-1 [10.0.0.31]
 # Query_time: 1.344  Lock_time: 0.000  Rows_sent: 48  Rows_examined: 42501
 SELECT r.run_id, r.duration_ms, e.label
 FROM runs r JOIN examples e ON e.example_id = r.example_id
@@ -690,19 +690,19 @@ WHERE r.duration_ms > 30000;
 src/figures.c:88:9: warning: unused variable 'dpi'
 [  4/12] compile  src/export.c
 [  5/12] compile  src/main.c
-[  6/12] archive  build/libpraxis.a
-[  7/12] link     build/praxis
+[  6/12] archive  build/libpraxam.a
+[  7/12] link     build/praxam
 [  8/12] tests    test_parser
 [  9/12] tests    test_runner
 [ 10/12] tests    test_figures
 [ 11/12] tests    test_export
-[ 12/12] package  dist/praxis-1.4.2.tar.gz
+[ 12/12] package  dist/praxam-1.4.2.tar.gz
 1 warning generated.
 build finished in 41.2 s
 artifacts:
-  build/praxis                1.8 MB
-  build/libpraxis.a           0.4 MB
-  dist/praxis-1.4.2.tar.gz    0.9 MB
+  build/praxam                1.8 MB
+  build/libpraxam.a           0.4 MB
+  dist/praxam-1.4.2.tar.gz    0.9 MB
 `),
     ex("tx2-031", "Test runner output", "Test runner output showing two failures with assertion detail and the final tally.", "Logs", "test_runner_log",
         `$ pytest tests/ -q
@@ -730,33 +730,33 @@ FAILED tests/test_export.py::test_export_unicode
 1 warning, 2 failed, 3 skipped, 109 passed in 12.4 s
 `),
     ex("tx2-032", "Package install log", "Package install log of a wheel with dependencies resolved and one upgrade.", "Logs", "install_log",
-        `$ pip install praxis-toolkit
-Collecting praxis-toolkit==1.4.2
-  Downloading praxis_toolkit-1.4.2-py3-none-any.whl (214 kB)
-Collecting numpy>=1.24 (from praxis-toolkit==1.4.2)
+        `$ pip install praxam-toolkit
+Collecting praxam-toolkit==1.4.2
+  Downloading praxam_toolkit-1.4.2-py3-none-any.whl (214 kB)
+Collecting numpy>=1.24 (from praxam-toolkit==1.4.2)
   Downloading numpy-2.1.0-cp312-cp312-manylinux_2_17_x86_64.whl (16.1 MB)
-Collecting matplotlib>=3.7 (from praxis-toolkit==1.4.2)
+Collecting matplotlib>=3.7 (from praxam-toolkit==1.4.2)
   Downloading matplotlib-3.9.2-cp312-cp312-manylinux_2_17_x86_64.whl (8.2 MB)
 Collecting contourpy>=1.1 (from matplotlib>=3.7)
   Using cached contourpy-1.3.0-cp312-cp312-manylinux_2_17_x86_64.whl (312 kB)
-Installing collected packages: contourpy, numpy, matplotlib, praxis-toolkit
+Installing collected packages: contourpy, numpy, matplotlib, praxam-toolkit
   Attempting uninstall: numpy
     Found existing installation: numpy 1.26.4
     Uninstalling numpy-1.26.4
       Successfully uninstalled numpy-1.26.4
-Successfully installed contourpy-1.3.0 matplotlib-3.9.2 numpy-2.1.0 praxis-toolkit-1.4.2
-$ praxis --version
-praxis-toolkit 1.4.2 (numpy 2.1.0, matplotlib 3.9.2)
+Successfully installed contourpy-1.3.0 matplotlib-3.9.2 numpy-2.1.0 praxam-toolkit-1.4.2
+$ praxam --version
+praxam-toolkit 1.4.2 (numpy 2.1.0, matplotlib 3.9.2)
 `),
     ex("tx2-033", "Backup job log", "Nightly backup job log with file list, checksum verification and pruning.", "Logs", "backup_log",
-        `# backup job — host praxis-01, 2026-11-07 (synthetic entries)
+        `# backup job — host praxam-01, 2026-11-07 (synthetic entries)
 job: nightly-incremental
 policy: keep 7 daily, 4 weekly, 6 monthly
 start: 2026-11-07T01:00:00Z
 
-[01:00:01] snapshot lvm/praxis-01@nightly.2026-11-07 created
+[01:00:01] snapshot lvm/praxam-01@nightly.2026-11-07 created
 [01:00:04] changed since last run: 4123 files (1.8 GB)
-[01:00:07] upload data/db/praxis.sqlite         18.2 MB
+[01:00:07] upload data/db/praxam.sqlite         18.2 MB
 [01:00:09] upload data/derived/tables.csv       41.0 MB
 [01:00:11] upload figures/*.png                 12.4 MB
 [01:00:14] upload examples/*.txt                 0.9 MB
@@ -771,20 +771,20 @@ next run: 2026-11-08T01:00:00Z
 `),
     ex("tx2-034", "Email delivery log", "Transactional email delivery log with retries, a greylist and one bounce.", "Logs", "email_delivery_log",
         `# mail delivery log — transactional sender (synthetic entries)
-msg-0001  queued   08:01:02  from=no-reply@praxis.test  to=alice@example.test
+msg-0001  queued   08:01:02  from=no-reply@praxam.test  to=alice@example.test
 msg-0001  sent     08:01:03  relay=smtp-1  delay_ms=410
-msg-0002  queued   08:04:55  from=no-reply@praxis.test  to=bob@example.test
+msg-0002  queued   08:04:55  from=no-reply@praxam.test  to=bob@example.test
 msg-0002  sent     08:04:56  relay=smtp-2  delay_ms=380
-msg-0003  queued   08:12:30  from=no-reply@praxis.test  to=carol@example.test
+msg-0003  queued   08:12:30  from=no-reply@praxam.test  to=carol@example.test
 msg-0003  sent     08:12:31  relay=smtp-1  delay_ms=355
-msg-0004  queued   09:00:07  from=alerts@praxis.test    to=ops@praxis.test
+msg-0004  queued   09:00:07  from=alerts@praxam.test    to=ops@praxam.test
 msg-0004  sent     09:00:07  relay=smtp-1  delay_ms=95
-msg-0005  queued   09:22:41  from=no-reply@praxis.test  to=dan@example.test
+msg-0005  queued   09:22:41  from=no-reply@praxam.test  to=dan@example.test
 msg-0005  retried  09:22:42  relay=smtp-2  delay_ms=0  reason=greylist
 msg-0005  sent     09:27:43  relay=smtp-2  delay_ms=302001
-msg-0006  queued   09:44:10  from=no-reply@praxis.test  to=eve@example.test
+msg-0006  queued   09:44:10  from=no-reply@praxam.test  to=eve@example.test
 msg-0006  bounced  09:44:12  reason=mailbox_full  permanent=yes
-msg-0007  queued   10:02:19  from=alerts@praxis.test    to=ops@praxis.test
+msg-0007  queued   10:02:19  from=alerts@praxam.test    to=ops@praxam.test
 msg-0007  sent     10:02:19  relay=smtp-3  delay_ms=88
 
 summary: 7 messages, 5 sent, 1 retry-then-sent, 1 bounced
@@ -1508,7 +1508,7 @@ verification
 rollout: staged over 30 minutes, error rate flat
 `),
     ex("tx2-068", "Beta announcement list", "Beta announcement bullet list stating scope, limits and how to opt in.", "Releases", "beta_announcement",
-        `BETA ANNOUNCEMENT — praxis 1.1 beta 1
+        `BETA ANNOUNCEMENT — praxam 1.1 beta 1
 ======================================
 
 posting this to the usual channels on monday. facts only.
@@ -2282,7 +2282,7 @@ bias check: I reviewed the science, not the journal
 
 09:00  whiteboard: the three open threads
        1. thesis M2 pilot memo — due in 10 days
-       2. praxis v1.5 release — friday window
+       2. praxam v1.5 release — friday window
        3. paper review — due in 5 days
 09:40  sequence them: review first, memo second, release
        is mostly other people's work by now
@@ -2939,7 +2939,7 @@ present: on-call (dan), alice, bob, plus the class admin
 output: incident report in the drive by friday
 `),
     ex("tx2-125", "Workshop agenda", "Half-day workshop agenda with three blocks and a data clinic.", "Agendas", "agenda_workshop",
-        `AGENDA — workshop: statistics with praxis, half day
+        `AGENDA — workshop: statistics with praxam, half day
 ====================================================
 
 date: 2026-11-27, 09:00-13:00, lab 2, 16 seats
@@ -3036,18 +3036,18 @@ rules
 questions: carol, lab 2, tuesdays after 14:00
 `),
     ex("tx2-129", "Install notes", "Install notes for lab workstations with quirks and verification commands.", "Minutes & misc", "install_notes",
-        `INSTALL NOTES — lab workstations, praxis 1.5
+        `INSTALL NOTES — lab workstations, praxam 1.5
 =============================================
 
 tested on: ubuntu 24.04 lts, python 3.12, no sudo
 
 steps
-  1. git clone the lab fork into ~/tools/praxis
-  2. python3 -m venv ~/venvs/praxis; source it
-  3. pip install -r ~/tools/praxis/requirements.txt
+  1. git clone the lab fork into ~/tools/praxam
+  2. python3 -m venv ~/venvs/praxam; source it
+  3. pip install -r ~/tools/praxam/requirements.txt
      (numpy and matplotlib are large; about 4 minutes)
-  4. python -m praxis.selfcheck   — expect: all green
-  5. ln -s ~/tools/praxis/bin/praxis ~/bin/praxis
+  4. python -m praxam.selfcheck   — expect: all green
+  5. ln -s ~/tools/praxam/bin/praxam ~/bin/praxam
 
 known quirks
   * the campus proxy: set http_proxy before pip, unset
@@ -3057,8 +3057,8 @@ known quirks
   * do not install with sudo — the runner refuses root
 
 verifying
-  praxis --version                 -> 1.5.0
-  praxis example py-ba-001 --run   -> prints hello
+  praxam --version                 -> 1.5.0
+  praxam example py-ba-001 --run   -> prints hello
 
 problem? this file is versioned — send a patch, not a
 screenshot.
@@ -3089,14 +3089,14 @@ cables and misc
 audited by: hana + me, twice a year; next: 2027-05
 `),
     ex("tx2-131", "Contact list", "Internal contact list with roles, availability and escalation path.", "Minutes & misc", "contact_list",
-        `CONTACT LIST — project praxis (internal, do not publish)
+        `CONTACT LIST — project praxam (internal, do not publish)
 ==========================================================
 
 core team
-  alice chen      tech lead      alice@praxis.test    lab 2, tue-thu
-  bob alvarez     backend        bob@praxis.test      remote, utc-5
-  carol ito       examples/lib   carol@praxis.test    lab 2, daily
-  dan novak       infra/on-call  dan@praxis.test      lab 3, mon-wed
+  alice chen      tech lead      alice@praxam.test    lab 2, tue-thu
+  bob alvarez     backend        bob@praxam.test      remote, utc-5
+  carol ito       examples/lib   carol@praxam.test    lab 2, daily
+  dan novak       infra/on-call  dan@praxam.test      lab 3, mon-wed
 
 faculty and ethics
   prof. lindqvist  supervisor, methods    lindqvist@uni.test

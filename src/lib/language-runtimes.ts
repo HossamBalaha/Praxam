@@ -19,6 +19,7 @@
  * a powershell.exe fallback) and Batch (.bat /.cmd via cmd.exe).
  */
 import {spawn} from "node:child_process";
+import fsSync from "node:fs";
 import path from "node:path";
 
 /* ──────────────────────────────────────────────────────────────────
@@ -195,6 +196,126 @@ export function rPlan(absPath: string, args: string[], cwd: string): RunPlan {
 
 export function shellPlan(absPath: string, args: string[], cwd: string): RunPlan {
     return {command: "bash", argv: [absPath, ...args], cwd};
+}
+
+/* ── Windows-aware shell runs ──────────────────────────────────────
+ * The naive `spawn("bash", [absPath])` breaks on Windows: the bash
+ * that answers on PATH is usually the WSL launcher (C:\Windows\System32
+ * bash.exe), which cannot open a WINDOWS path like
+ * C:\Users\…\Data & Docs\Documents\BuildScript.sh — the exact
+ * "/bin/bash: C:\…BuildScript.sh: No such file or directory" report.
+ * The fixes, in order:
+ *  ▸ Git Bash (msys) opens C:/… forward-slash paths natively — prefer
+ *    it when installed (Program Files, LOCALAPPDATA\Programs\Git).
+ *  ▸ WSL-only machines get the /mnt/<drive>/… translation and run
+ *    through `wsl.exe --exec bash <path>` (the --exec form passes the
+ *    argv vector intact — no shell re-quoting, so spaces and "&" in
+ *    the project path stay literal).
+ *  ▸ Everything stays an ARGV ARRAY (never a shell string), so a
+ *    script path can never be interpreted as shell syntax — the
+ *    same injection-safety rule every other runtime plan follows. */
+
+/** Known Git Bash locations on Windows, checked with fs.existsSync. */
+const WINDOWS_GIT_BASH_CANDIDATES: string[] = [
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
+    "C:\\Program Files\\Git\\usr\\bin\\bash.exe",
+];
+
+/** Locate a Windows-native Git Bash, or "" when none is installed. */
+function findWindowsGitBash(): string {
+    if (process.platform !== "win32") return "";
+    // The env override wins — CI images and scoop/chocolatey installs
+    // can point straight at their bash.
+    // NOTE: every fs.existsSync below is a RUNTIME-ONLY Windows probe
+    // (Git Bash discovery, WSL detection). The paths come from env vars
+    // and a constant candidate list, so Turbopack's build-time tracer
+    // cannot statically scope them and would otherwise trace THE WHOLE
+    // PROJECT into the server output (the "Dynamic filesystem access"
+    // build warning on the runtime-check route). The turbopackIgnore
+    // directive opts each probe out of tracing — no behavior change.
+    const fromEnv = process.env.PRAXAM_GIT_BASH?.trim();
+    if (fromEnv) {
+        try {
+            if (fsSync.existsSync(/*turbopackIgnore: true*/ fromEnv)) return fromEnv;
+        } catch { /* fall through to the known locations */
+        }
+    }
+    for (const candidate of WINDOWS_GIT_BASH_CANDIDATES) {
+        try {
+            if (fsSync.existsSync(/*turbopackIgnore: true*/ candidate)) return candidate;
+        } catch { /* try the next one */
+        }
+    }
+    try {
+        const local = path.join(
+            process.env.LOCALAPPDATA ?? "",
+            "Programs",
+            "Git",
+            "bin",
+            "bash.exe"
+        );
+        if (local && fsSync.existsSync(/*turbopackIgnore: true*/ local)) return local;
+    } catch { /* no LOCALAPPDATA — give up on this branch */
+    }
+    return "";
+}
+
+/** Windows path → POSIX drive path (/mnt/c/Users/…) for WSL. */
+function toWslPath(winPath: string): string {
+    const normalized = winPath.replace(/\\/g, "/");
+    const drive = /^([A-Za-z]):\/(.*)$/.exec(normalized);
+    if (!drive) return normalized;
+    return `/mnt/${drive[1].toLowerCase()}/${drive[2]}`;
+}
+
+/** Whether wsl.exe exists (an WSL-capable Windows machine). */
+function wslAvailable(): boolean {
+    if (process.platform !== "win32") return false;
+    try {
+        // Runtime-only Windows probe — opted out of Turbopack's
+        // build-time fs tracing (see the note in findWindowsGitBash).
+        return fsSync.existsSync(/*turbopackIgnore: true*/ `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\wsl.exe`);
+    } catch {
+        return false;
+    }
+}
+
+/** Windows-aware shell plan (see the block comment above). POSIX
+ *  machines keep the direct `bash <script>` spawn. */
+export async function windowsAwareShellPlan(
+    absPath: string,
+    args: string[],
+    cwd: string
+): Promise<RunPlan> {
+    if (process.platform !== "win32") {
+        return shellPlan(absPath, args, cwd);
+    }
+    const gitBash = findWindowsGitBash();
+    if (gitBash) {
+        // Git Bash opens C:/… paths; forward slashes keep the path
+        // readable to the msys layer regardless of spaces or "&".
+        const posixPath = absPath.replace(/\\/g, "/");
+        return {
+            command: gitBash,
+            argv: [posixPath, ...args],
+            cwd,
+            note: `Running with Git Bash (${gitBash}) — the WSL bash on PATH cannot open Windows-side scripts.`,
+        };
+    }
+    if (wslAvailable()) {
+        // WSL-only machine: translate the path to /mnt/<drive>/… and
+        // exec through wsl.exe so the argv vector stays intact.
+        return {
+            command: "wsl.exe",
+            argv: ["--exec", "bash", toWslPath(absPath), ...args.map((a) => a.replace(/\\/g, "/"))],
+            cwd,
+            note: "No Git Bash found — running the script inside WSL (install Git for Windows for native .sh runs: gitforwindows.org).",
+        };
+    }
+    // No bash at all — hand back the plain plan so the run fails with
+    // the install hint rather than a silent wrong-flavor spawn.
+    return shellPlan(absPath.replace(/\\/g, "/"), args, cwd);
 }
 
 export function javaPlan(absPath: string, args: string[], cwd: string): RunPlan {
@@ -415,7 +536,7 @@ export const RUNTIME_DEFS: RuntimeDef[] = [
         label: "C (gcc)",
         languages: ["c"],
         detect: () => probe("gcc", ["--version"]),
-        plan: (p, args, cwd) => cPlan("gcc", p, path.join(cwd, "__praxis_c_binary"), args, cwd),
+        plan: (p, args, cwd) => cPlan("gcc", p, path.join(cwd, "__praxam_c_binary"), args, cwd),
         installHint: "Install gcc (build-essential / Xcode CLT) to compile and run .c files.",
     },
     {
@@ -423,7 +544,7 @@ export const RUNTIME_DEFS: RuntimeDef[] = [
         label: "C++ (g++)",
         languages: ["cpp"],
         detect: () => probe("g++", ["--version"]),
-        plan: (p, args, cwd) => cPlan("g++", p, path.join(cwd, "__praxis_cpp_binary"), args, cwd),
+        plan: (p, args, cwd) => cPlan("g++", p, path.join(cwd, "__praxam_cpp_binary"), args, cwd),
         installHint: "Install g++ (build-essential / Xcode CLT) to compile and run .cpp files.",
     },
     {
@@ -746,14 +867,14 @@ export async function resolveLanguageRun(
     if (language === "c" || language === "cpp") {
         const outDir = binaryDir && binaryDir.length > 0 ? binaryDir : cwd;
         const plan = language === "c"
-            ? cPlan("gcc", absPath, path.join(outDir, "praxis_c_binary"), args, cwd)
-            : cPlan("g++", absPath, path.join(outDir, "praxis_cpp_binary"), args, cwd);
+            ? cPlan("gcc", absPath, path.join(outDir, "praxam_c_binary"), args, cwd)
+            : cPlan("g++", absPath, path.join(outDir, "praxam_cpp_binary"), args, cwd);
         return {plan};
     }
     // rust compiles to the run temp dir, then runs the binary.
     if (language === "rust") {
         const outDir = binaryDir && binaryDir.length > 0 ? binaryDir : cwd;
-        return {plan: rustPlan(absPath, path.join(outDir, "praxis_rust_binary"), args, cwd)};
+        return {plan: rustPlan(absPath, path.join(outDir, "praxam_rust_binary"), args, cwd)};
     }
     if (language === "powershell") {
         const flavor = entry.psFlavor ?? "powershell";
@@ -761,6 +882,13 @@ export async function resolveLanguageRun(
     }
     if (language === "batch") {
         return {plan: batchPlan(absPath, args, cwd)};
+    }
+    // shell — the Windows-aware plan (Git Bash first, then a WSL
+    // /mnt translation; POSIX keeps the direct bash spawn). See the
+    // Windows-aware block near shellPlan for the full rationale.
+    if (language === "shell") {
+        const plan = await windowsAwareShellPlan(absPath, args, cwd);
+        return {plan, note: plan.note};
     }
     if (language === "zig") {
         return {plan: zigPlan(absPath, args, cwd), note: "zig run compiles first — a short startup pause is normal."};

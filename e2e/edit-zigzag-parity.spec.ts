@@ -1,5 +1,5 @@
 /**
- * Praxis — view↔edit spell-zigzag PARITY spec (the "some
+ * Praxam — view↔edit spell-zigzag PARITY spec (the "some
  * zigzags disappear when using the edits mode" report on .diff files).
  *
  * The spell API tokenizes words as MAXIMAL Latin/Cyrillic letter runs
@@ -34,7 +34,7 @@ async function ZigzagWords(page: Page): Promise<string[]> {
 
 test("PatchDemo.diff: identical zigzags in view mode AND edit mode (px / eb included)", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -42,8 +42,8 @@ test("PatchDemo.diff: identical zigzags in view mode AND edit mode (px / eb incl
     // the spell zigzags (which live on the grammar view's surface)
     // render, exactly as the user does before comparing modes.
     await page.evaluate(() => {
-        window.localStorage.setItem("praxis.diffFileLayout", "source");
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.localStorage.setItem("praxam.diffFileLayout", "source");
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
     await page.waitForTimeout(1_200);
 
@@ -77,7 +77,7 @@ test("PatchDemo.diff: identical zigzags in view mode AND edit mode (px / eb incl
 
 test("a CSS probe: 24px / e5e7eb zigzags also match across modes", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -101,7 +101,7 @@ test("a CSS probe: 24px / e5e7eb zigzags also match across modes", async ({page}
         }).catch(() => null);
     });
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
     await page.waitForTimeout(1_500);
 

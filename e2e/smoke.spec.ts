@@ -1,5 +1,5 @@
 /**
- * Praxis — serial end-to-end smoke tests.
+ * Praxam — serial end-to-end smoke tests.
  *
  * One dev server (see playwright.config.ts `webServer`), one browser,
  * tests in order. Response shapes below were read from the source:
@@ -60,7 +60,7 @@ async function fetchFolders(request: APIRequestContext): Promise<ApiFolder[]> {
 /**
  * Resolve the smoke-run target: the "Getting Started" folder plus a
  * hello-style script in it. Preference order: a literal "hello.py" →
- * any file whose name starts with "hello" (HelloPraxis.py in this
+ * any file whose name starts with "hello" (HelloPraxam.py in this
  * repo — a fast, dependency-free script) → the first .py file in the
  * folder. If "Getting Started" itself is missing, fall back to the
  * first folder that contains any .py file.
@@ -91,12 +91,12 @@ async function resolveRunTarget(request: APIRequestContext): Promise<{ folder: A
 async function loadApp(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      window.localStorage.setItem("praxis.tutorial-done", "1");
+      window.localStorage.setItem("praxam.tutorial-done", "1");
     } catch {
       /* storage blocked — the overlay treats that as done anyway */
     }
   });
-  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
+  await page.goto("/ide/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   // Client-rendered React: wait for the menu bar, then check for the
   // overlay (both mount in the same root commit).
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 30_000 });
@@ -158,7 +158,7 @@ async function runFromToolbar(page: Page): Promise<void> {
 /* Serial smoke suite                                                 */
 /* ────────────────────────────────────────────────────────────────── */
 
-test.describe("Praxis smoke", () => {
+test.describe("Praxam smoke", () => {
   test.describe.configure({ mode: "serial" });
 
   test("app shell loads", async ({ page, request }) => {
@@ -170,8 +170,8 @@ test.describe("Praxis smoke", () => {
     await loadApp(page);
 
     // Header/brand carries the app name; so does the document title.
-    await expect(page).toHaveTitle(/Praxis/);
-    await expect(page.getByRole("heading", { name: "Praxis" })).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveTitle(/Praxam/);
+    await expect(page.getByRole("heading", { name: "Praxam" })).toBeVisible({ timeout: 20_000 });
     // Menu bar rendered.
     await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible();
 
@@ -315,19 +315,19 @@ test.describe("Praxis smoke", () => {
     const outputPanel = page.locator(OUTPUT_PANEL);
     await expect(outputPanel).toBeVisible({ timeout: 20_000 });
     await expect(outputPanel).toContainText(
-      /\bOK\b|\bExit \d+|\bStopped\b|Timed out|Hello, Praxis!/,
+      /\bOK\b|\bExit \d+|\bStopped\b|Timed out|Hello, Praxam!/,
       { timeout: 90_000 }
     );
   });
 
   test("terminal exec API works", async ({ request }) => {
     const res = await request.post("/api/term", {
-      data: { action: "exec", cmd: "echo praxis-e2e-smoke" },
+      data: { action: "exec", cmd: "echo praxam-e2e-smoke" },
       timeout: 60_000,
     });
     expect(res.ok()).toBeTruthy();
     const body = await res.text();
-    expect(body, "the echoed command output should stream back").toContain("praxis-e2e-smoke");
+    expect(body, "the echoed command output should stream back").toContain("praxam-e2e-smoke");
   });
 
   test("run queue API works", async ({ request }) => {

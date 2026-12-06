@@ -1,12 +1,12 @@
 /**
  * pyright-lsp.ts — the Pyright language-server SIDECAR process manager.
  *
- * Praxis runs pyright as a child `pyright-langserver --stdio` process
+ * Praxam runs pyright as a child `pyright-langserver --stdio` process
  * and speaks JSON-RPC over its pipes (framing: src/lib/lsp-jsonrpc.ts).
  * This module owns EVERYTHING about that process's life:
  *
  *   ── Launch resolution (the availability ladder) ───────────────────
- *   1. $PRAXIS_PYRIGHT_PATH — an explicit .js entry (spawned through
+ *   1. $PRAXAM_PYRIGHT_PATH — an explicit .js entry (spawned through
  *      process.execPath, so it works on Windows where .cmd shims need
  *      a shell) or a direct executable.
  *   2. <projectRoot>/node_modules/pyright/langserver.index.js — the
@@ -28,7 +28,7 @@
  *   - No shell anywhere in the spawn (no injection, no .cmd parsing).
  *   - windowsHide: the sidecar never flashes a console window.
  *   - The initialize handshake carries processId, so pyright self-
- *     terminates if the Praxis server dies (no orphan sidecars).
+ *     terminates if the Praxam server dies (no orphan sidecars).
  *   - process exit / SIGINT / SIGTERM hooks SIGKILL the child.
  *   - Crash restarts back off (BACKOFF_MS) and stop after
  *     MAX_AUTO_RESTARTS consecutive failures (→ unavailable).
@@ -126,7 +126,7 @@ export interface PyrightLspManagerOptions {
     maxAutoRestarts?: number;
     /** TTL for a failed launch resolution. */
     negativeProbeTtlMs?: number;
-    /** Environment override (tests inject PRAXIS_PYRIGHT_PATH). */
+    /** Environment override (tests inject PRAXAM_PYRIGHT_PATH). */
     env?: NodeJS.ProcessEnv;
 }
 
@@ -234,7 +234,7 @@ export class PyrightLspManager {
      */
     public resolveLaunch(): LaunchPlan | null {
         // 1. The explicit override.
-        const envPath = (this.env.PRAXIS_PYRIGHT_PATH ?? "").trim();
+        const envPath = (this.env.PRAXAM_PYRIGHT_PATH ?? "").trim();
         if (envPath) {
             // A JS entry runs through the current Node/Bun binary — the
             // cross-platform way (no .cmd shim, no shell).
@@ -528,7 +528,7 @@ export class PyrightLspManager {
             // Record the state.
             this.state = "unavailable";
             // The reason the UI shows next to "Pyright: off".
-            this.stateReason = "pyright-langserver not found — install with `bun add -d pyright` or set PRAXIS_PYRIGHT_PATH";
+            this.stateReason = "pyright-langserver not found — install with `bun add -d pyright` or set PRAXAM_PYRIGHT_PATH";
             // Negative-cache for the TTL so requests stay cheap.
             this.negativeProbeUntil = Date.now() + this.negativeProbeTtlMs;
             // Not usable.
@@ -600,12 +600,12 @@ export class PyrightLspManager {
     private async handshake(pythonPath: string | null): Promise<boolean> {
         try {
             // The handshake request (id 1) — carry our pid so pyright
-            // self-terminates if Praxis dies.
+            // self-terminates if Praxam dies.
             const result = (await this.request(
                 "initialize",
                 {
                     processId: process.pid,
-                    clientInfo: {name: "praxis"},
+                    clientInfo: {name: "praxam"},
                     capabilities: {},
                     rootUri: null,
                     initializationOptions: {
@@ -859,7 +859,7 @@ export class PyrightLspManager {
                 // Next message.
                 continue;
             }
-            // window/logMessage and window/showMessage are ignored — Praxis
+            // window/logMessage and window/showMessage are ignored — Praxam
             // surfaces problems through its own panels, and answering
             // showMessageRequest requests is unnecessary.
         }
@@ -930,10 +930,10 @@ export class PyrightLspManager {
         // The killer: synchronous, best-effort.
         const killSidecars = () => {
             // The current singleton's child (if any).
-            const g = globalThis as unknown as { __praxisPyrightLsp?: PyrightLspManager };
+            const g = globalThis as unknown as { __praxamPyrightLsp?: PyrightLspManager };
             // Kill it.
             try {
-                g.__praxisPyrightLsp?.killChild();
+                g.__praxamPyrightLsp?.killChild();
             } catch {
                 /* best-effort */
             }
@@ -960,7 +960,7 @@ export class PyrightLspManager {
 // ── The globalThis singleton ─────────────────────────────────────────
 
 /** Where the singleton is pinned (survives Next.js HMR module reloads). */
-const SINGLETON_KEY = "__praxisPyrightLsp";
+const SINGLETON_KEY = "__praxamPyrightLsp";
 
 /** The process-wide sidecar manager (created lazily). */
 export function getPyrightLspManager(): PyrightLspManager {

@@ -418,7 +418,7 @@ export const MARKDOWN_BLOCKS: CodeBlockTemplate[] = [
         description: "License + version + build badges.",
         category: "Media",
         template:
-            "[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)\n[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)\n[![Version](https://img.shields.io/badge/version-0.2.0-green.svg)]()\n\n$0\n",
+            "[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)\n[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)\n[![Version](https://img.shields.io/badge/version-0.3.0-green.svg)]()\n\n$0\n",
     },
     {
         id: "md-quote",
@@ -593,7 +593,7 @@ export const YAML_BLOCKS: CodeBlockTemplate[] = [
         description: "Top-level keys with a nested list.",
         category: "Structure",
         template:
-            "{d:service_name}: praxis\n{d:version}: \"1.0\"\n{d:options}:\n  - alpha\n  - beta\n{d:settings}:\n  {d:debug}: false\n$0",
+            "{d:service_name}: praxam\n{d:version}: \"1.0\"\n{d:options}:\n  - alpha\n  - beta\n{d:settings}:\n  {d:debug}: false\n$0",
     },
 ];
 

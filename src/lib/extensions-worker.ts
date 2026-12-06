@@ -8,7 +8,7 @@
  *   (function () {
  *     "use strict";
  *     …RPC runtime (seq-keyed reply map + command dispatch table)…
- *     var praxis = { … };     // the API object handed to the code
+ *     var praxam = { … };     // the API object handed to the code
  *     /* extension code *…   // the manifest's `code`, verbatim
  *     post({ kind: "ready" }); // boot handshake
  *   })();
@@ -26,7 +26,7 @@
  *   host   -> worker: { kind:"reply",  seq, ok, value?, error? } (RPC answer)
  *   host   -> worker: { kind:"invoke", commandId }              (run command)
  *
- * Every praxis.* method returns a Promise that settles when the
+ * Every praxam.* method returns a Promise that settles when the
  * host's reply lands — or rejects after a 10 s timeout, so a dead
  * host bridge can never hang an extension forever.
  */
@@ -39,6 +39,7 @@ export type RpcFn =
     | "registerStatusBar"
     | "notify"
     | "insertText"
+    | "hasActiveEditor"
     | "getSelection"
     | "getDocument"
     | "setStorage"
@@ -151,7 +152,7 @@ self.onmessage = function (ev) {
 
 // The API surface extension code sees. Every method is an RPC
 // round-trip to the permission-checked host implementation.
-var praxis = {
+var praxam = {
   registerCommand: function (id, title, handler) {
     if (typeof handler === "function") handlers.set(id, handler);
     return call("registerCommand", [id, title]);
@@ -169,6 +170,9 @@ var praxis = {
   insertText: function (text) {
     return call("insertText", [text]);
   },
+  hasActiveEditor: function () {
+    return call("hasActiveEditor", []);
+  },
   getDocument: function () { return call("getDocument", []); },
   getSelection: function () { return call("getSelection", []); },
   setStorage: function (key, value) { return call("setStorage", [key, value]); },
@@ -183,13 +187,13 @@ var praxis = {
 
 /**
  * Build the full worker source for one manifest: the RPC runtime
- * first (so `praxis` exists), then the manifest's `code` verbatim
+ * first (so `praxam` exists), then the manifest's `code` verbatim
  * (plain JS, no imports), then the ready handshake that ends the
  * host's boot wait.
  */
 export function buildWorkerSource(manifest: ExtensionManifest): string {
     return [
-        "/* Praxis extension worker - generated source for " + manifest.id + " */",
+        "/* Praxam extension worker - generated source for " + manifest.id + " */",
         "(function () {",
         RUNTIME_BODY,
         "/* ---- extension code: " + manifest.id + " ---- */",

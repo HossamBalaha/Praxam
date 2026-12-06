@@ -27,7 +27,7 @@ public class hello_java {
     public static void main(String[] args) {
         System.out.println("Hello from Java!");          // println: newline included
 
-        String name = "Praxis";
+        String name = "Praxam";
         System.out.printf("Hello, %s!%n", name);          // printf: C-style format
 
         double pi = Math.PI;
@@ -287,7 +287,7 @@ import java.util.stream.Collectors;
 public class streams_lambdas {
     public static void main(String[] args) {
         List<String> words = List.of(
-            "Praxis", "ide", "Java", "streams", "lambda", "filter", "collect"
+            "Praxam", "ide", "Java", "streams", "lambda", "filter", "collect"
         );
 
         // filter → map → collect: the bread-and-butter chain.
@@ -330,7 +330,7 @@ public class files_exceptions {
             System.out.println("working dir: " + here);
 
             // A temp file we can actually read back.
-            Path note = Files.createTempFile("praxis", ".txt");
+            Path note = Files.createTempFile("praxam", ".txt");
             Files.writeString(note, "line one\\nline two\\n");
             List<String> lines = Files.readAllLines(note);
             System.out.println("read " + lines.size() + " lines: " + lines);

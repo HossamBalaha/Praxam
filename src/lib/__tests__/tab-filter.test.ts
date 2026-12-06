@@ -33,8 +33,8 @@ describe("fuzzyMatch", () => {
 
     it("rewards word-boundary starts", () => {
         // "pc" hits at p(0)+c(7, after '.') vs "pr" hitting p(0)+r(2 mid-word)
-        expect(fuzzyMatch("pc", "praxis_console.py") ?? -1).toBeGreaterThan(
-            fuzzyMatch("pr", "praxis_console.py") ?? -1
+        expect(fuzzyMatch("pc", "praxam_console.py") ?? -1).toBeGreaterThan(
+            fuzzyMatch("pr", "praxam_console.py") ?? -1
         );
     });
 

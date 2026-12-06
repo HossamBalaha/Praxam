@@ -37,7 +37,7 @@ import {cn} from "@/lib/utils";
  *
  * COVERAGE REPORT: GET /api/docstring-coverage?folder=… → per-file
  * coverage bars + pct badges, the overall stat, and the missing
- * symbols list whose Jump button dispatches the `praxis:goto-line`
+ * symbols list whose Jump button dispatches the `praxam:goto-line`
  * window event the editor listens for.
  */
 
@@ -750,7 +750,7 @@ export function DocstringStudio({
     /** The editor's goto-line listener gets the line through this event. */
     const jumpToLine = (line: number) => {
         try {
-            window.dispatchEvent(new CustomEvent("praxis:goto-line", {detail: {line}}));
+            window.dispatchEvent(new CustomEvent("praxam:goto-line", {detail: {line}}));
         } catch {
             /* older browsers */
         }

@@ -1,10 +1,15 @@
 import {describe, expect, it} from "vitest";
 import {parseSqlSchema} from "../sql-schema-parser";
 import {
+    ORM_FLAVORS,
     djangoModelsFromSchema,
+    eloquentModelsFromSchema,
+    generateOrmModels,
+    gormModelsFromSchema,
     prismaSchemaFromSchema,
     relationsReportFromSchema,
     sqlalchemyModelsFromSchema,
+    typeormEntitiesFromSchema,
 } from "../sql-orm";
 
 const DDL = `
@@ -77,5 +82,51 @@ describe("sql-orm — empty schema", () => {
         expect(sqlalchemyModelsFromSchema([])).toContain("no CREATE TABLE");
         expect(djangoModelsFromSchema([])).toContain("no CREATE TABLE");
         expect(prismaSchemaFromSchema([])).toContain("no CREATE TABLE");
+    });
+});
+
+describe("sql-orm — Eloquent (Laravel) models", () => {
+    it("generates classes with $table, $fillable, casts and relations", () => {
+        const code = eloquentModelsFromSchema(schema.tables);
+        expect(code).toContain("<?php");
+        expect(code).toContain("class Books extends Model");
+        expect(code).toContain('protected $table = "books";');
+        expect(code).toContain('protected $fillable = [');
+        expect(code).toContain("belongsTo(Authors::class");
+        expect(code).toContain("hasMany(Books::class");
+        // INTEGER columns pick up the native integer cast.
+        expect(code).toContain('"author_id" => "integer"');
+    });
+});
+
+describe("sql-orm — TypeORM entities", () => {
+    it("generates @Entity classes with @ManyToOne / @OneToMany pairs", () => {
+        const code = typeormEntitiesFromSchema(schema.tables);
+        expect(code).toContain('@Entity("books")');
+        expect(code).toContain("export class Books {");
+        expect(code).toContain("@PrimaryColumn(\"int\")");
+        expect(code).toContain("@ManyToOne(() => Authors");
+        expect(code).toContain("books!: Books[]");
+    });
+});
+
+describe("sql-orm — GORM structs", () => {
+    it("generates structs with column tags and TableName()", () => {
+        const code = gormModelsFromSchema(schema.tables);
+        expect(code).toContain("type Books struct {");
+        expect(code).toContain("gorm:\"column:author_id");
+        expect(code).toContain("primaryKey");
+        expect(code).toContain('func (Books) TableName() string { return "books" }');
+    });
+});
+
+describe("sql-orm — unified generator", () => {
+    it("routes every flavor and falls back to SQLAlchemy", () => {
+        for (const flavor of ORM_FLAVORS) {
+            const code = generateOrmModels(flavor, schema.tables);
+            expect(code.length).toBeGreaterThan(0);
+        }
+        expect(generateOrmModels("sqlalchemy", schema.tables)).toContain("class Books(Base):");
+        expect(generateOrmModels("eloquent", [])).toContain("no CREATE TABLE");
     });
 });

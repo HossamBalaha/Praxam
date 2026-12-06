@@ -40,7 +40,7 @@ export const FORMAT_TOOLS: TextToolSpec[] = [
         id: "fmt-json",
         label: "Beautify JSON",
         description: "Re-stringify JSON at a chosen indent — the viewer's own JSON engine.",
-        sample: '{"name":"praxis","tools":[1,2,3]}',
+        sample: '{"name":"praxam","tools":[1,2,3]}',
         options: [{
             key: "indent",
             label: "Indent",

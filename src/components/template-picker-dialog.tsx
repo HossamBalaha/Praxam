@@ -47,7 +47,7 @@ import {
  *
  * Create emits the choice TWO ways, always both:
  *   1. the onCreate callback prop ({ templateId, fileName });
- *   2. a window CustomEvent "PRAXIS_CREATE_FROM_TEMPLATE" with the same
+ *   2. a window CustomEvent "PRAXAM_CREATE_FROM_TEMPLATE" with the same
  *      { templateId, fileName } detail — so page.tsx can own creation
  *      (fetch templateById(templateId).template, renderTemplate(...) it
  *      with the naming-style settings, then POST /api/file-create) with
@@ -119,7 +119,7 @@ export interface TemplateFileNameCheck {
 
 /**
  * Live validation for the new file name — Windows-safe by design (the
- * app runs on F:\Praxis too): illegal characters, reserved device
+ * app runs on F:\Praxam too): illegal characters, reserved device
  * names, hidden-file rules, trailing dots/spaces, length, and
  * case-insensitive uniqueness against the target folder when known.
  * A missing extension is NOT an error — the recommended one is appended
@@ -372,10 +372,10 @@ export function TemplatePickerDialog({
         if (!selected || !nameCheck?.ok || creating) return;
         const detail = {templateId: selected.id, fileName: nameCheck.finalName};
         // Both channels, always: the callback for the prop-wired host, and
-        // the PRAXIS_CREATE_FROM_TEMPLATE CustomEvent for the event-wired
+        // the PRAXAM_CREATE_FROM_TEMPLATE CustomEvent for the event-wired
         // one (page.tsx listens with addEventListener and owns creation).
         onCreate?.(detail);
-        window.dispatchEvent(new CustomEvent("PRAXIS_CREATE_FROM_TEMPLATE", {detail}));
+        window.dispatchEvent(new CustomEvent("PRAXAM_CREATE_FROM_TEMPLATE", {detail}));
         onOpenChange(false);
     };
 
@@ -673,9 +673,9 @@ function Chip({
  * The RECOMMENDED wiring is explicit: page.tsx holds its own open state
  * and renders <TemplatePickerDialog open={…} onOpenChange={…}
  * onCreate={…} folderFiles={…} />. This host is the zero-wiring path:
- * mount it once anywhere and dispatch `PRAXIS_OPEN_TEMPLATE_PICKER`
+ * mount it once anywhere and dispatch `PRAXAM_OPEN_TEMPLATE_PICKER`
  * (detail: { folderFiles?, folderName?, forFileName? }) to open the
- * gallery. Create then emits the standard PRAXIS_CREATE_FROM_TEMPLATE
+ * gallery. Create then emits the standard PRAXAM_CREATE_FROM_TEMPLATE
  * CustomEvent — the same contract the explicit mount's onCreate
  * covers with a callback (callbacks can't travel through an event, so
  * event-opened pickers rely on the page-level listener).
@@ -701,8 +701,8 @@ export function TemplatePickerDialogHost() {
             });
             setOpen(true);
         };
-        window.addEventListener("PRAXIS_OPEN_TEMPLATE_PICKER", onOpen);
-        return () => window.removeEventListener("PRAXIS_OPEN_TEMPLATE_PICKER", onOpen);
+        window.addEventListener("PRAXAM_OPEN_TEMPLATE_PICKER", onOpen);
+        return () => window.removeEventListener("PRAXAM_OPEN_TEMPLATE_PICKER", onOpen);
     }, []);
 
     return (

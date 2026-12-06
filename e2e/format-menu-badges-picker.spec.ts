@@ -1,8 +1,8 @@
 /**
- * Praxis — verification probe: dynamic folder Format menu (issue 12),
+ * Praxam — verification probe: dynamic folder Format menu (issue 12),
  * markdown badge rendering (issue 7), folder-picker empty-state centering
  * (issue 4). Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/format-menu-badges-picker.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/format-menu-badges-picker.spec.ts
  */
 import {test, expect} from "@playwright/test";
 
@@ -32,7 +32,7 @@ test("dynamic folder Format menu", async ({page, request}) => {
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
         },
     });
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await page.getByText("No file open").waitFor({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
     await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);

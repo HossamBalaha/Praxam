@@ -20,7 +20,7 @@ export const SWIFT_EXAMPLES: FileExample[] = [
         `// Hello, Swift — print + \\(...) interpolation.
 print("Hello from Swift!")
 
-let name = "Praxis"                    // let = constant
+let name = "Praxam"                    // let = constant
 print("Hello, \\(name)!")              // \\(expr) interpolation
 
 var count = 42                        // var = variable
@@ -37,7 +37,7 @@ print(banner)
 
 // String repetition + concatenation.
 print(String(repeating: "-", count: 20))
-print("swift" + " " + "praxis")
+print("swift" + " " + "praxam")
 `),
 
     ex("swift-ex-002", "Optionals", "Optionals: ? vs !, if-let, ??, guard-let and optional chaining.", "Core concepts", "optionals_tour",
@@ -319,7 +319,7 @@ for outcome in outcomes {
 // defer: runs at scope exit, in reverse order.
 func scoped() -> String {
     defer { print("deferred cleanup") }
-    let path = NSTemporaryDirectory() + "praxis_swift.txt"
+    let path = NSTemporaryDirectory() + "praxam_swift.txt"
     try? "alpha\\nbeta\\ngamma\\n".write(toFile: path, atomically: true, encoding: .utf8)
     if let content = try? String(contentsOfFile: path, encoding: .utf8) {
         let lines = content.split(separator: "\\n")

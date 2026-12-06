@@ -1,6 +1,6 @@
 /**
  * lsp-mapping.ts — the PURE translators between raw LSP results and the
- * shapes Praxis's UI already speaks.
+ * shapes Praxam's UI already speaks.
  *
  * The routes in src/app/api/lsp/** call these after the sidecar answers;
  * every function here is deterministic and side-effect-free (only
@@ -8,10 +8,10 @@
  * without a server, a process, or a filesystem.
  *
  * What lives here:
- *   - position math: LSP is 0-based; every Praxis surface (wordAt,
+ *   - position math: LSP is 0-based; every Praxam surface (wordAt,
  *     jumpToLine, the Diagnostic type) is 1-based
  *   - uriToAbsolutePath / locateScriptPath: pyright answers with
- *     file:// uris; Praxis addresses files by (folderName, fileName)
+ *     file:// uris; Praxam addresses files by (folderName, fileName)
  *     inside the scripts root — this recovers that pairing, and flags
  *     locations that live OUTSIDE the project (stdlib, site-packages)
  *     so the UI can say "definition is in numpy" instead of jumping
@@ -99,13 +99,13 @@ export interface MappedRename {
 
 // ── Position math ────────────────────────────────────────────────────
 
-/** LSP (0-based) → Praxis (1-based) line. */
+/** LSP (0-based) → Praxam (1-based) line. */
 export function toOneBasedLine(line: number): number {
     // Shift by one, floored at 1.
     return Math.max(1, line + 1);
 }
 
-/** LSP (0-based) → Praxis (1-based) character. */
+/** LSP (0-based) → Praxam (1-based) character. */
 export function toOneBasedCol(character: number): number {
     // Shift by one, floored at 1.
     return Math.max(1, character + 1);

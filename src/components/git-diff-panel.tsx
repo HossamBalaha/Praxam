@@ -404,9 +404,9 @@ interface GitDiffPanelProps {
  *
  * Section 6 additions:
  *   ▸ ACTIVE-FILE FOCUS (1a) — the panel listens for the
- *     `praxis:git-diff-active` window event ({ folderSlug, fileSlug }
+ *     `praxam:git-diff-active` window event ({ folderSlug, fileSlug }
  *     or a ready { path }) AND the explorer's existing
- *     `praxis:open-git-diff` ({ folder, file }) dispatch: the focused
+ *     `praxam:open-git-diff` ({ folder, file }) dispatch: the focused
  *     file's repo-relative path is resolved via
  *     POST /api/git-command { action: "resolveActive" } and diffed
  *     even when it is NOT in the modified list (a clean file shows
@@ -415,7 +415,7 @@ interface GitDiffPanelProps {
  *   ▸ SYNC COMMANDS (1b) — Pull / Push / Fetch buttons + an overflow
  *     menu (stash push/pop/list/drop, merge…, rebase…, clone…, revert
  *     HEAD, abort) through POST /api/git-command; every success
- *     re-fetches git-status AND broadcasts `praxis:git-refresh` so
+ *     re-fetches git-status AND broadcasts `praxam:git-refresh` so
  *     the branch picker / log dialog can reload too.
  *   ▸ STAGE / DISCARD / STAGE HUNK (1c) — inside the diff header and
  *     at each hunk boundary.
@@ -430,7 +430,7 @@ interface GitDiffPanelProps {
  *     exported for the commit dialog's review area and the stash
  *     dialog's diff view.
  *   ▸ STASHES… — the overflow menu opens the stash stack dialog via
- *     the praxis:git-stash-open event (the dialog itself is mounted
+ *     the praxam:git-stash-open event (the dialog itself is mounted
  *     by the footer's branch picker, which outlives this tab).
  */
 export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}: GitDiffPanelProps) {
@@ -455,8 +455,8 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
 
     /* ── Active-file focus ─────────────────────────────────
      * Two events resolve to a focused path: the panel's own
-     * `praxis:git-diff-active` ({ folderSlug, fileSlug } | { path }) and
-     * the explorer's `praxis:open-git-diff` ({ folder, file }) — the
+     * `praxam:git-diff-active` ({ folderSlug, fileSlug } | { path }) and
+     * the explorer's `praxam:open-git-diff` ({ folder, file }) — the
      * latter is ALREADY dispatched by the file context menu today, so
      * the focus mode works without any page.tsx wiring. */
     React.useEffect(() => {
@@ -488,17 +488,17 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
             const file = d.fileSlug ?? d.file;
             if (folder && file) void resolveAndFocus(folder, file);
         };
-        window.addEventListener("praxis:git-diff-active", onActive);
-        window.addEventListener("praxis:open-git-diff", onActive);
+        window.addEventListener("praxam:git-diff-active", onActive);
+        window.addEventListener("praxam:open-git-diff", onActive);
         return () => {
-            window.removeEventListener("praxis:git-diff-active", onActive);
-            window.removeEventListener("praxis:open-git-diff", onActive);
+            window.removeEventListener("praxam:git-diff-active", onActive);
+            window.removeEventListener("praxam:open-git-diff", onActive);
         };
     }, []);
 
     /* ── Sync-command runner ───────────────────────────────
      * POSTs /api/git-command, toasts the result, re-fetches the status
-     * list AND broadcasts praxis:git-refresh (the branch picker + log
+     * list AND broadcasts praxam:git-refresh (the branch picker + log
      * dialog listen for it). */
     const runCommand = React.useCallback(
         async (body: Record<string, unknown>, title: string) => {
@@ -535,7 +535,7 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                             : (data.output || data.message || "Done.").slice(0, 600) || "Done.";
                 toast({title, description, variant: "success"});
                 onRefresh();
-                window.dispatchEvent(new Event("praxis:git-refresh"));
+                window.dispatchEvent(new Event("praxam:git-refresh"));
             } catch (err) {
                 toast({title, description: (err as Error).message, variant: "destructive"});
             } finally {
@@ -692,7 +692,7 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                                 // tab, which disappears once a push leaves the tree
                                 // clean). Quick push/pop stay here as one-click
                                 // actions; this item opens the full manager.
-                                window.dispatchEvent(new Event("praxis:git-stash-open"))
+                                window.dispatchEvent(new Event("praxam:git-stash-open"))
                             }
                         >
                             <Archive className="size-3.5"/> Stashes…
@@ -956,7 +956,7 @@ function DiffView({
                 toast({title, description: "The file list re-syncs.", variant: "success"});
                 setNonce((n) => n + 1);
                 onMutated?.();
-                window.dispatchEvent(new Event("praxis:git-refresh"));
+                window.dispatchEvent(new Event("praxam:git-refresh"));
             } catch (err) {
                 toast({title, description: (err as Error).message, variant: "destructive"});
             } finally {
@@ -1159,7 +1159,7 @@ function DiffRows({
 
     /* "Open in editor" — reconstruct BOTH full sides from the parsed
      * rows (context rows fill the unchanged lines between hunks) and
-     * hand them to the editor's DiffView surface via praxis:open-diff.
+     * hand them to the editor's DiffView surface via praxam:open-diff.
      * The left side (HEAD) is read-only history; the right side is the
      * working tree — editable + saveable when the panel knows the
      * project file. */
@@ -1178,7 +1178,7 @@ function DiffRows({
                 rightLines.push(r.newText ?? "");
             }
         }
-        window.dispatchEvent(new CustomEvent("praxis:open-diff", {
+        window.dispatchEvent(new CustomEvent("praxam:open-diff", {
             detail: {
                 title: `${path || "file"} — HEAD vs working tree`,
                 leftLabel: `${path || "file"} (HEAD)`,

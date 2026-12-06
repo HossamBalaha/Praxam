@@ -591,7 +591,7 @@ const PDF_STAMP_SPECS: PdfStampSpec[] = [
         label: "Footer Text Stamp",
         hint: "Small gray text centered at the bottom of every page.",
         position: "footer-center",
-        text: "Generated with Praxis",
+        text: "Generated with Praxam",
         size: 9,
         color: [0.45, 0.45, 0.45]
     },

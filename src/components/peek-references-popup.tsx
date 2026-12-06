@@ -24,7 +24,7 @@
  *   • reference in the CURRENT file → the viewer jumps internally
  *     (jumpToLine);
  *   • reference in another file → the host dispatches the
- *     praxis:open-reference window event; page.tsx's listener (see
+ *     praxam:open-reference window event; page.tsx's listener (see
  *     lib/peek-references' header for the 8-line wiring) performs the
  *     guarded file switch + line jump. Until that listener exists,
  *     same-file references still jump and the row shows where the hit

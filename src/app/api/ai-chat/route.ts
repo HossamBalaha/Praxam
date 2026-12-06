@@ -65,7 +65,7 @@ const MAX_CODE_CHARS = AI_REQUEST_LIMITS.maxContextCodeChars;
 const UPSTREAM_IDLE_TIMEOUT_MS = 60_000;
 
 const SYSTEM_PROMPT =
-    "You are a helpful coding assistant for Praxis, a Python IDE. The user is working on a Python file. Provide clear, concise explanations and code suggestions.";
+    "You are a helpful coding assistant for Praxam, a Python IDE. The user is working on a Python file. Provide clear, concise explanations and code suggestions.";
 
 interface ChatMessage {
     role: "system" | "user" | "assistant";

@@ -12,7 +12,7 @@ import {getScriptsRoot, safeFolderName} from "@/lib/scripts";
  *
  * this route used to return `ok: true` without
  * persisting anything (a placeholder that lied about success). Notes
- * are now stored on disk at `<project-root>/.praxis/notes.json`, keyed
+ * are now stored on disk at `<project-root>/.praxam/notes.json`, keyed
  * by the (deslugified) folder + file names, with an atomic
  * write-temp-then-rename save so concurrent writes can't corrupt the
  * file. The ScriptNotes component still mirrors to localStorage for
@@ -25,12 +25,12 @@ export const dynamic = "force-dynamic";
 const MAX_NOTES_CHARS = 100_000;
 
 function notesFilePath(): string {
-    // Fix: notes belong to the ACTIVE project's.praxis folder —
+    // Fix: notes belong to the ACTIVE project's.praxam folder —
     // `getActiveProjectRoot ?? process.cwd` wrote them to the APP's
     // cwd when no explicit project was open (the default python_scripts
     // workspace), splitting notes across two roots. getScriptsRoot is
     // the canonical resolver (active project → default workspace).
-    return path.join(getScriptsRoot(), ".praxis", "notes.json");
+    return path.join(getScriptsRoot(), ".praxam", "notes.json");
 }
 
 /** Validate the (folder, file) pair; returns the safe names or null. */

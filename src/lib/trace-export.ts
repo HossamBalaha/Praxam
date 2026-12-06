@@ -114,7 +114,7 @@ export function buildTraceCsv(rows: TraceStepRow[]): string {
 /** The Markdown report header both surfaces share. */
 function markdownHeader(title: string, fileName: string, trace: TraceLike): string[] {
     const lines: string[] = [];
-    lines.push(`# Praxis ${title} — ${fileName}`);
+    lines.push(`# Praxam ${title} — ${fileName}`);
     lines.push("");
     lines.push(`- Recorded: ${new Date().toLocaleString()}`);
     lines.push(`- File: ${fileName}`);
@@ -266,7 +266,7 @@ export function downloadBlobFile(blob: Blob, filename: string): void {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * round 3 — styled HTML, PNG image and PDF exports for the
+ * styled HTML, PNG image and PDF exports for the
  * Step-through tutor, the Time-travel debugger and the Line & Memory
  * Profile panel ("Tutor tab can export as HTML (good view)? image?
  * and PDF?"). All three builders are PURE (string / async blob
@@ -337,7 +337,7 @@ function standaloneHtmlShell(title: string, body: string): string {
 </head>
 <body>
 ${body}
-<footer>Exported from Praxis — self-contained document, opens offline in any browser.</footer>
+<footer>Exported from Praxam — self-contained document, opens offline in any browser.</footer>
 </body>
 </html>`;
 }
@@ -669,7 +669,7 @@ export async function buildPdfReport(
         y = pageH - margin;
     };
     const drawFooter = () => {
-        page.drawText(toWinAnsi(`Praxis export - ${docTitle}`), {
+        page.drawText(toWinAnsi(`Praxam export - ${docTitle}`), {
             x: margin, y: margin - 18, size: 7, font: sans,
             color: rgb(0.55, 0.58, 0.62),
         });

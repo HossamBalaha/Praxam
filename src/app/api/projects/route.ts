@@ -7,12 +7,15 @@ import {
     getDefaultScriptsRoot,
     getProjectsParentRoot,
     isActiveProjectDefault,
+    isDefaultProjectChosen,
+    isProjectUnloaded,
     listCreatedProjects,
     projectRootRejectionReason,
     registerCreatedProject,
     restoreActiveProjectRoot,
     scanPythonFiles,
     setActiveProjectRoot,
+    unloadActiveProject,
 } from "@/lib/scripts";
 import {SCRIPTS_DIR_NAME} from "@/lib/config";
 
@@ -63,7 +66,7 @@ export async function GET() {
     // after a server restart the module-level active root is
     // null — restore the persisted pointer BEFORE reporting `active`, so
     // the client lands on the project the user last had open (and the
-    // .praxis/settings.json seeding targets THAT project's folder).
+    // .praxam/settings.json seeding targets THAT project's folder).
     await restoreActiveProjectRoot();
     const parent = getProjectsParentRoot();
     const projects: ProjectInfo[] = [];
@@ -75,6 +78,7 @@ export async function GET() {
         return NextResponse.json({
             projects: [],
             active: isActiveProjectDefault() ? "" : (getActiveProjectRoot() ?? ""),
+            activeIsDefault: isDefaultProjectChosen() && isActiveProjectDefault(),
         });
     }
 
@@ -125,19 +129,42 @@ export async function GET() {
     // `active` is "" when the server is using the default python_scripts/
     // dir (so the client can treat empty string as "default"), or the
     // absolute path of the active custom project otherwise.
+    // `activeIsDefault` is true only when the user EXPLICITLY chose the
+    // default project (the pointer records the choice) — the client's
+    // restore-last-project logic then re-opens the default project on
+    // launch too, instead of landing on "No project open".
+    // `unloaded` is true after File ▸ Close All Projects — the client's
+    // restore-last-project logic stays quiet so the relaunch keeps the
+    // clean start screen until the user opens a project.
     return NextResponse.json({
         projects,
         active: isActiveProjectDefault() ? "" : (getActiveProjectRoot() ?? ""),
+        activeIsDefault: isDefaultProjectChosen() && isActiveProjectDefault(),
+        unloaded: isProjectUnloaded(),
     });
 }
 
 /** POST — set the active project root. */
 export async function POST(request: Request) {
-    let body: { path?: string };
+    let body: { path?: string; close?: boolean };
     try {
         body = await request.json();
     } catch {
         return NextResponse.json({error: "Invalid JSON body."}, {status: 400});
+    }
+
+    // Close All Projects (File ▸ Close All Projects): unload the active
+    // project server-side and persist the unloaded state so a relaunch
+    // keeps the clean start screen. The client resets its workspace
+    // (tabs, selection, tree) around this call.
+    if (body.close === true) {
+        unloadActiveProject();
+        return NextResponse.json({
+            ok: true,
+            projectPath: "",
+            projectName: "",
+            unloaded: true,
+        });
     }
 
     const requestedPath = (body.path ?? "").trim();

@@ -3,7 +3,7 @@ import {splitFrontMatter} from "@/lib/frontmatter";
 
 describe("splitFrontMatter", () => {
     it("splits a plain leading block", () => {
-        const src = '---\ntitle: "Sensor Report"\nauthor: "Praxis"\n---\n\n# Body\n';
+        const src = '---\ntitle: "Sensor Report"\nauthor: "Praxam"\n---\n\n# Body\n';
         const out = splitFrontMatter(src);
         expect(out.entries).not.toBeNull();
         expect(out.entries?.map((e) => e.key)).toEqual(["title", "author"]);
@@ -18,7 +18,7 @@ describe("splitFrontMatter", () => {
     });
 
     it("detects the fence after leading blank lines", () => {
-        const src = '\n---\ntitle: "Sensor Report"\nauthor: "Praxis Example Suite"\ndate: "2026-01-01"\noutput: html_document\n---\n\n## Overview\n';
+        const src = '\n---\ntitle: "Sensor Report"\nauthor: "Praxam Example Suite"\ndate: "2026-01-01"\noutput: html_document\n---\n\n## Overview\n';
         const out = splitFrontMatter(src);
         expect(out.entries?.length).toBe(4);
         expect(out.entries?.[3]).toEqual({key: "output", value: "html_document"});

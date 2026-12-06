@@ -16,7 +16,9 @@ import {
     isHttpWorkbenchSurface,
     liveDraftIds,
     nextActiveAfterClose,
+    nextDraftFileIdentity,
     nextUntitledDraft,
+    normalizeDraftSaveAsName,
     normalizeSaveAsName,
     pushClosedTab,
     realTabFor,
@@ -188,7 +190,7 @@ describe("routeSaveIntent (the ⌘S router)", () => {
     });
 
     it("routes non-Python kinds through the FileViewer event", () => {
-        // The FileViewer flushes on praxis:file-viewer-save.
+        // The FileViewer flushes on praxam:file-viewer-save.
         expect(routeSaveIntent(realTab("a/x.md", "x.md", true), "markdown")).toBe("file-viewer");
         expect(routeSaveIntent(realTab("a/x.md", "x.md"), "json")).toBe("file-viewer");
     });
@@ -208,7 +210,7 @@ describe("shouldGuardTabSwitch (the unsaved-changes guard)", () => {
     });
 
     it("never guards an untitled draft (edits are live-synced)", () => {
-        // The Round 3 rule: leaving a draft loses nothing.
+        // The rule: leaving a draft loses nothing.
         expect(shouldGuardTabSwitch(draftTab("untitled-http-1"), false)).toBe(false);
     });
 
@@ -301,5 +303,41 @@ describe("shouldConfirmClose", () => {
         // A draft is dirty by definition — its close still asks.
         expect(shouldConfirmClose(draftTab("untitled-http-1"), true)).toBe(true);
         expect(shouldConfirmClose(draftTab("untitled-http-1"), false)).toBe(false);
+    });
+});
+
+describe("nextDraftFileIdentity (the example-preview draft flow)", () => {
+    it("namespaces general draft ids and keeps the example's file name", () => {
+        // The draft keeps the example's own name (Bubbles.py stays Bubbles.py).
+        const one = nextDraftFileIdentity(1, "Bubbles.py");
+        expect(one.tabId).toBe("draft-file-1");
+        expect(one.fileName).toBe("Bubbles.py");
+        const two = nextDraftFileIdentity(2, "Readme.md");
+        expect(two.tabId).toBe("draft-file-2");
+        expect(two.fileName).toBe("Readme.md");
+    });
+
+    it("never collides with the HTTP draft id scheme", () => {
+        // untitled-http-N vs draft-file-N — distinct prefixes forever.
+        expect(nextDraftFileIdentity(1, "a.py").tabId).not.toBe(nextUntitledDraft(1).tabId);
+    });
+});
+
+describe("normalizeDraftSaveAsName (general drafts keep their extension)", () => {
+    it("appends the draft's own extension when the typed name has none", () => {
+        // "Bubbles" + a .py draft → Bubbles.py.
+        expect(normalizeDraftSaveAsName("Bubbles", ".py")).toBe("Bubbles.py");
+        expect(normalizeDraftSaveAsName("Bubbles", "py")).toBe("Bubbles.py");
+    });
+
+    it("keeps a typed extension verbatim (a draft may be saved as another type)", () => {
+        // Unlike the HTTP rule there is no forced suffix.
+        expect(normalizeDraftSaveAsName("Bubbles.txt", ".py")).toBe("Bubbles.txt");
+        expect(normalizeDraftSaveAsName("data.csv", ".py")).toBe("data.csv");
+    });
+
+    it("returns an empty name as-is so the dialog can retry", () => {
+        // Empty is "not a name yet" — never invent one.
+        expect(normalizeDraftSaveAsName("   ", ".py")).toBe("");
     });
 });

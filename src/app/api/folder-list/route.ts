@@ -33,6 +33,11 @@ import {
  * - dot-directories and FORBIDDEN_ROOT_NAMES stay hidden from the
  * LISTING (noise + footguns — their subtrees are still reachable
  * by typing a path, but POST /api/projects rejects them as roots);
+ * the ONE exception is `?showHidden=1`, used by the venv-locate
+ * browser because .venv/.virtualenvs are THE common venv locations
+ * on Linux — without them Ubuntu users must type paths by hand;
+ * FORBIDDEN_ROOT_NAMES stay hidden even then, and the ".." /
+ * "." entries never appear (readdir does not return them anyway);
  * - the response carries a precomputed breadcrumb (`crumbs`) so the
  * client never has to split/Join OS-specific separators, plus
  * `isAppDir` (the picker disables Open for the app's own folder)
@@ -74,6 +79,12 @@ export async function GET(request: Request) {
     const start = getProjectsParentRoot();
     const url = new URL(request.url);
     const requested = (url.searchParams.get("path") ?? "").trim();
+    // Hidden-folder policy: the project picker keeps dot-directories
+    // out of the listing, but the venv-locate browser passes
+    // showHidden=1 because dot-folders are where venvs actually live
+    // (.venv, .virtualenvs, .conda …). Default behavior (no param) is
+    // unchanged.
+    const showHidden = url.searchParams.get("showHidden") === "1";
 
     // absolute paths list anywhere; relative paths resolve
     // against the projects parent root; no path = the start directory.
@@ -132,7 +143,13 @@ export async function GET(request: Request) {
     const dirs: PickerDirInfo[] = [];
     for (const entry of entries) {
         if (!entry.isDirectory()) continue;
-        if (entry.name.startsWith(".")) continue;
+        // Dot-directories are noise for the project picker but the
+        // venv-locate browser needs them; the readdir call never
+        // returns "." or "..", and they stay excluded regardless.
+        if (entry.name.startsWith(".") && !showHidden) continue;
+        if (entry.name === "." || entry.name === "..") continue;
+        // Reserved names stay hidden even with showHidden=1 — they
+        // are never valid project roots AND never venv folders.
         if (FORBIDDEN_ROOT_NAMES.has(entry.name)) continue;
         const abs = path.join(resolved, entry.name);
         const {hasPy, count} = await scanPythonFiles(abs);

@@ -1,5 +1,5 @@
 /**
- * Praxis — Undo History + Clipboard History modal regression spec.
+ * Praxam — Undo History + Clipboard History modal regression spec.
  *
  * Covers the two new surfaces end to end in a REAL browser:
  *
@@ -37,13 +37,13 @@ async function skipTutorial(page: Page): Promise<void> {
 
 test("Undo History modal lists recorded states with Restore actions", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
 
     // Open the Python sample to build a real edit history.
     const filterBox = page.getByRole("textbox", {name: /Filter folders/}).first();
-    await filterBox.fill("HelloPraxis");
-    const fileRow = page.locator("[data-vrow]").filter({hasText: "HelloPraxis.py"}).first();
+    await filterBox.fill("HelloPraxam");
+    const fileRow = page.locator("[data-vrow]").filter({hasText: "HelloPraxam.py"}).first();
     await fileRow.waitFor({state: "visible", timeout: 15_000});
     await fileRow.click();
     await page.waitForTimeout(1_500);
@@ -86,13 +86,13 @@ test("Undo History modal lists recorded states with Restore actions", async ({pa
 
 test("Clipboard History floating panel shows the copied snippet, drags, and stays non-modal", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
 
     // Open the Python sample and enter edit mode.
     const filterBox = page.getByRole("textbox", {name: /Filter folders/}).first();
-    await filterBox.fill("HelloPraxis");
-    const fileRow = page.locator("[data-vrow]").filter({hasText: "HelloPraxis.py"}).first();
+    await filterBox.fill("HelloPraxam");
+    const fileRow = page.locator("[data-vrow]").filter({hasText: "HelloPraxam.py"}).first();
     await fileRow.waitFor({state: "visible", timeout: 15_000});
     await fileRow.click();
     await page.waitForTimeout(1_500);

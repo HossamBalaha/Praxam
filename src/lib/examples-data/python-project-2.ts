@@ -1479,7 +1479,7 @@ def ⟦fn:run_plugins⟧(⟦vr:text_value⟧: str, ⟦vr:plugin_names⟧: list) 
 
 print(f"registered plugins: {sorted(⟦vr:registry⟧)}")
 print("pipeline:")
-⟦fn:run_plugins⟧("Praxis Statistics", ["uppercase", "strip-vowels"])
+⟦fn:run_plugins⟧("Praxam Statistics", ["uppercase", "strip-vowels"])
 `),
     ex("py-pr2-038", "Deprecation shim module", "A compat shim that re-exports moved names behind warnings while the migration window lasts.", "Packaging markers", "deprecation_shim",
         `# -*- coding: utf-8 -*-

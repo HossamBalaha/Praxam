@@ -38,7 +38,7 @@ describe("runTimeoutMarkerLine", () => {
         // event right before SIGKILL (both the Python path at ~line 885 and
         // the generic-language path at ~line 246). run-all reuses it.
         expect(runTimeoutMarkerLine(60_000)).toBe(
-            "\n[praxis] run timed out after 60 s — the process was killed (hard timeout).\n"
+            "\n[praxam] run timed out after 60 s — the process was killed (hard timeout).\n"
         );
     });
 

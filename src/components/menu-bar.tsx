@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import {useMiddleMousePan} from "@/lib/middle-pan";
+import {useMenubarMirror, useSubmenuMirror} from "@/lib/use-menubar-mirror";
 import {
     Accessibility,
+    Activity,
     AlignLeft,
     Archive,
     ArrowDownAZ,
@@ -15,7 +17,6 @@ import {
     Bell,
     BellOff,
     Binary,
-    Blocks,
     Bookmark,
     BookmarkPlus,
     BookOpen,
@@ -70,6 +71,7 @@ import {
     FunctionSquare,
     Gauge,
     GitBranch,
+    GitCompareArrows,
     GitCommitHorizontal,
     Github,
     GitMerge,
@@ -77,6 +79,7 @@ import {
     GraduationCap,
     Hash,
     HelpCircle,
+    Rocket,
     Highlighter,
     History,
     Image as ImageIcon,
@@ -105,18 +108,19 @@ import {
     Palette,
     PanelBottom,
     Pause as PauseIcon,
-    PhoneOff,
     Pin,
     Play,
     Redo2,
     RefreshCw,
     Replace,
     RotateCcw,
+    Regex,
+    Network,
+    ArrowLeftRight,
     Save,
     Scissors,
     Search,
     Settings as SettingsIcon,
-    Share2,
     Shuffle,
     Sidebar as SidebarIcon,
     Sigma,
@@ -139,7 +143,6 @@ import {
     UnfoldVertical,
     Upload,
     UserRound,
-    Users,
     Volume2,
     VolumeX,
     Wand2,
@@ -184,6 +187,9 @@ import {capabilitiesForKind, capabilityHint} from "@/lib/file-capabilities";
 import {useTheme} from "next-themes";
 import {useToast} from "@/hooks/use-toast";
 import {askExternalAi} from "@/components/ask-ai-button";
+import {ExtensionsMenu} from "@/components/extensions-menu";
+import {CollaborateMenu} from "@/components/collaborate-menu";
+import {RecentProjectsMenu} from "@/components/recent-projects-menu";
 import {Tooltip, TooltipContent, TooltipTrigger,} from "@/components/ui/tooltip";
 import {AMBIENT_TRACK_COUNT, toggleAmbient, useAmbientState,} from "@/lib/ambient";
 import {formatFocusRemaining, useFocusTimerState,} from "@/lib/focus-state";
@@ -204,7 +210,34 @@ import {TOOLBOX_ICON as ToolboxIcon,} from "@/components/toolbox/toolbox-icons";
 /** Tooltip wrapper for menu items — a styled, fast-appearing tooltip
  * (250 ms) on hover, so EVERY option explains itself. Used across
  * menus (native title tooltips are kept
- * as the accessible fallback). */
+ * as the accessible fallback).
+ *
+ * ── TOOLTIP TOGGLE (Settings → Nav → "Menu tooltips") ──
+ * While the setting is off the wrapper renders its child bare — no
+ * styled card — and the pointerover interception below also suppresses
+ * the native title fallbacks (bar AND portaled popovers), so BOTH hover
+ * tooltip layers switch off together. The context itself is shared
+ * with ui/menubar.tsx (src/lib/menu-tooltips.ts) so the deep menu
+ * items follow the same toggle. */
+import {MenuTooltipsContext} from "@/lib/menu-tooltips";
+
+/* ── MIRRORED SUBMENU (the "everything must be mirrored" layer — the
+ *  remote-desktop round): a MenubarSub whose open state rides the
+ *  shared open-sub CHAIN store (lib/use-menubar-mirror.ts). LOCAL
+ *  hover-opens, hover-switches and closes broadcast the full open
+ *  chain so every connected window — the website, the desktop app,
+ *  whatever is in the room — sees the drill-down live; remote applies
+ *  write the store directly (Radix never calls onOpenChange for
+ *  programmatic changes, so there is no echo loop). `value` is the
+ *  GLOBALLY-unique wire id — one per submenu, nested chains included. */
+function MirroredSub({
+                         value,
+                         ...props
+                     }: React.ComponentProps<typeof MenubarSub> & {value: string}) {
+    const {open, onOpenChange} = useSubmenuMirror(value);
+    return <MenubarSub open={open} onOpenChange={onOpenChange} {...props} />;
+}
+
 function Tip({
                  tip,
                  side = "right",
@@ -214,6 +247,10 @@ function Tip({
     side?: "top" | "right" | "bottom" | "left";
     children: React.ReactElement;
 }) {
+    const tooltipsEnabled = React.useContext(MenuTooltipsContext);
+    if (!tooltipsEnabled) {
+        return children;
+    }
     return (
         <Tooltip delayDuration={250}>
             <TooltipTrigger asChild>{children}</TooltipTrigger>
@@ -238,7 +275,7 @@ interface MenuBarProps {
      *  into the workspace (the OpenFromUrlDialog). */
     onOpenFromUrl?: () => void;
     /** File ▸ Publish Snapshot Link — encodes the current workspace
-     *  into a shareable URL hash that boots Praxis preloaded. */
+     *  into a shareable URL hash that boots Praxam preloaded. */
     onPublishSnapshot?: () => void;
     onSave?: () => void;
     onSaveAll?: () => void;
@@ -246,6 +283,11 @@ interface MenuBarProps {
      *  renders as a solid blank area until another file is opened
      *  (VS Code's File → Close All Editors). */
     onCloseAllEditors?: () => void;
+    /** close every PROJECT (File ▸ Close All Projects): unload the
+     *  active project server-side and return the whole workspace to
+     *  the clean start screen — the Explorer landing state and the
+     *  guided welcome card — until a project is opened again. */
+    onCloseAllProjects?: () => void;
     onDownload?: () => void;
     onOpenSettings?: (tab?: string) => void;
     // Project switcher (moved here from the Explorer sidebar)
@@ -256,6 +298,12 @@ interface MenuBarProps {
     /** Opens the FolderPickerDialog — browse the projects directory
      *  tree and open any folder in it as the active project. */
     onBrowseProjectFolder?: () => void;
+    /** File ▸ Recent Projects — the MRU of projects PRAXAM itself
+     *  opened (select / create / upload / deep link / restore), newest
+     *  first, at most 10; distinct from the registered list. */
+    recentProjects?: { path: string; name: string; at: number }[];
+    /** Forget the recent-projects list (Recent Projects ▸ Clear). */
+    onClearRecentProjects?: () => void;
     // ─── Edit menu ─────────────────────────────────────────────────
     onUndo?: () => void;
     onRedo?: () => void;
@@ -266,11 +314,11 @@ interface MenuBarProps {
      *  palette (paste any past entry at the caret;). */
     onOpenClipboardHistory?: () => void;
     /** True while the sequenced EditorUndoHistory engine owns Ctrl+Z in
-     *  both editors (Edit ▸ "Praxis-Managed Undo History", the default);
+     *  both editors (Edit ▸ "Praxam-Managed Undo History", the default);
      *  false = the user switched to the browser's native undo. */
     undoHistoryManaged?: boolean;
     /** Flip the undo-history mode (writes the editorUndoHistory setting
-     *  and broadcasts praxis:settings-saved so both editors re-read it
+     *  and broadcasts praxam:settings-saved so both editors re-read it
      *  on the spot). */
     onToggleUndoHistory?: () => void;
     onCut?: () => void;
@@ -394,7 +442,7 @@ interface MenuBarProps {
      *  packages, outdated badges, upgrade/uninstall (dev-tool
      *  allowlist) + pin-to-requirements.txt. */
     onOpenDependencyManager?: () => void;
-    /** Opens the project dictionary manager (.praxis/spell-ignore.json
+    /** Opens the project dictionary manager (.praxam/spell-ignore.json
      *  — add / remove / clear the spell-check ignore list). */
     onOpenProjectDictionary?: () => void;
     /** Tools ▸ Workbenches — the new workbench surfaces. */
@@ -404,7 +452,12 @@ interface MenuBarProps {
     onOpenAstExplorer?: () => void;
     onOpenBytecodeInspector?: () => void;
     onOpenDocstringStudio?: () => void;
-    onOpenExtensions?: () => void;
+    /** Extensions ▸ items open the Extensions center dialog deep-linked
+     *  to one of its tabs (manage / examples / tutor / verify / test). */
+    onOpenExtensions?: (tab?: "manage" | "installed" | "examples" | "tutor" | "verify" | "test") => void;
+    /** Live count of INSTALLED plugins (built-ins excluded) for the
+     *  Extensions menu's disabled info item. */
+    extensionsInstalledCount?: number;
     onOpenTaskRunner?: () => void;
     historyCount?: number;
     // Git section (inside Tools) — opens the Commit dialog so the user
@@ -412,6 +465,14 @@ interface MenuBarProps {
     onOpenCommit?: () => void;
     // the commit-history browser (Git Log dialog).
     onOpenGitLog?: () => void;
+    /** Open the VISUAL Git graph (the DAG of branches, merges, stashes). */
+    onOpenGitGraph?: () => void;
+    /** Open Smart Paste (clipboard → DataFrame / dict / citation). */
+    onOpenSmartPaste?: () => void;
+    /** Open the Project Health score card. */
+    onOpenProjectHealth?: () => void;
+    /** Open the run diff timeline (last N runs compared). */
+    onOpenRunDiff?: () => void;
     // the side-by-side file comparison dialog.
     onOpenCompareFiles?: () => void;
     // "Cancel compare" — closes every open comparison dialog
@@ -455,6 +516,8 @@ interface MenuBarProps {
      *  (Chromium-family browsers, not yet installed); the desktop
      *  launcher (`bun run desktop`) is the browser-independent path. */
     onInstallApp?: () => void;
+    /** Run a GitHub update check right now (Help ▸ Check for Updates…). */
+    onCheckUpdates?: () => void;
     // ─── Brand ───────────────────────────────────────
     /** When true, the app logo renders at the LEFT of the menu bar
      * (no separate centered BrandHeader row — saves vertical
@@ -557,6 +620,11 @@ interface MenuBarProps {
     onOpenMergeEditor?: () => void;
     /** Git ▸ — dirty-file count badge on the menu. */
     gitDirtyCount?: number | null;
+    /** True when the scripts folder sits inside a git repository — the
+     *  repository-dependent Git actions stay disabled (with an honest
+     *  "when it is enabled" hint) until this flips true, the same
+     *  pattern the Tools menu uses for runnable files. */
+    gitIsRepo?: boolean;
     /** Go ▸ — Go to file (⌘T / the project dialog). */
     onGoToFile?: () => void;
     /** Go ▸ — Bookmarks dialog. */
@@ -580,15 +648,38 @@ interface MenuBarProps {
     onOpenTransformPipeline?: () => void;
     onOpenSqlWorkbench?: () => void;
     onOpenDevToolbox?: (tab?: string) => void;
-    /** Collaborate menu — the Live Share-style session controls.
-     *  collabActive drives the Share/End item pair + the peers badge. */
+    /** Collaborate menu passthroughs — consumed by CollaborateMenu
+     *  (collaborate-menu.tsx); kept on this interface so page.tsx has a
+     *  single prop surface for the whole menu bar. */
     collabActive?: boolean;
     collabPeers?: number;
     onCollabShareWorkspace?: () => void;
+    onCollabJoinSession?: () => void;
     onCollabCopyInvite?: () => void;
     onCollabEndSession?: () => void;
+    onOpenCollabHowItWorks?: () => void;
     onOpenSnippetManager?: () => void;
     onOpenJumpList?: () => void;
+    // The v0.3.1 feature surfaces (Tools / File / Window menus).
+    /** Open the embedded Regex Lab side panel (live match groups +
+     *  the Python re snippet against the current buffer/selection). */
+    onOpenRegexLab?: (source?: "selection" | "buffer") => void;
+    /** Open the Visual Dependency Graph (the interactive import map). */
+    onOpenDependencyGraph?: () => void;
+    /** Open the Workspace Sessions manager (named surface snapshots). */
+    onOpenWorkspaceSessions?: () => void;
+    /** Open the one-click static gallery publish dialog. */
+    onOpenGalleryPublish?: () => void;
+    /** Open the In-IDE Data Profiler (column profile deck). */
+    onOpenDataProfiler?: () => void;
+    /** Open the Notebook ⇄ Script refinery (both-way converter). */
+    onOpenNotebookRefinery?: () => void;
+    /** Open the Session Replay Studio (record + replay sessions). */
+    onOpenSessionReplay?: () => void;
+    /** True while the Session Replay Studio's recorder is capturing
+     *  (the Collaborate menu's REC hint — the recorder runs with the
+     *  studio dialog closed). */
+    sessionReplayRecording?: boolean;
     // Screenshots (Edit menu submenu + the navbar camera icon)
     /** Open the Screenshot Studio with a capture already firing
      *  ("window" = the picked window / workspace region, "code" = the
@@ -687,6 +778,7 @@ export function MenuBar({
                             onSave,
                             onSaveAll,
                             onCloseAllEditors,
+                            onCloseAllProjects,
                             onDownload,
                             onOpenSettings,
                             projects,
@@ -694,6 +786,8 @@ export function MenuBar({
                             onSelectProject,
                             onCreateProject,
                             onBrowseProjectFolder,
+                            recentProjects,
+                            onClearRecentProjects,
                             onUndo,
                             onRedo,
                             onOpenUndoHistory,
@@ -761,10 +855,15 @@ export function MenuBar({
                             onOpenBytecodeInspector,
                             onOpenDocstringStudio,
                             onOpenExtensions,
+                            extensionsInstalledCount,
                             onOpenTaskRunner,
                             historyCount,
                             onOpenCommit,
                             onOpenGitLog,
+                            onOpenGitGraph,
+                            onOpenSmartPaste,
+                            onOpenProjectHealth,
+                            onOpenRunDiff,
                             onOpenCompareFiles,
                             onCancelCompare,
                             compareOpen,
@@ -787,8 +886,9 @@ export function MenuBar({
                             onShowShortcuts,
                             onOpenTutorial,
                             onInstallApp,
+                            onCheckUpdates,
                             showBrandLogo = false,
-                            appName = "Praxis",
+                            appName = "Praxam",
                             tagline = "",
                             onToggleAiChat,
                             aiChatOpen,
@@ -840,6 +940,7 @@ export function MenuBar({
                             onOpenAiReview,
                             onOpenMergeEditor,
                             gitDirtyCount,
+                            gitIsRepo,
                             onGoToFile,
                             onOpenBookmarks,
                             onTerminalClear,
@@ -854,9 +955,19 @@ export function MenuBar({
                             collabActive,
                             collabPeers,
                             onCollabShareWorkspace,
+                            onCollabJoinSession,
                             onCollabCopyInvite,
                             onCollabEndSession,
+                            onOpenCollabHowItWorks,
                             onOpenSnippetManager,
+                            onOpenRegexLab,
+                            onOpenDependencyGraph,
+                            onOpenWorkspaceSessions,
+                            onOpenGalleryPublish,
+                            onOpenDataProfiler,
+                            onOpenNotebookRefinery,
+                            onOpenSessionReplay,
+                            sessionReplayRecording,
                             onOpenJumpList,
                             onScreenshot,
                             layoutPresetId,
@@ -900,7 +1011,7 @@ export function MenuBar({
      *  kind (Settings → Capture → "Make Default" writes
      *  defaultCaptureMode); the small chevron next to it opens the mode
      * picker for one-off kinds. The listener re-reads on
-     * praxis:settings-saved so a mid-session default change is honored
+     * praxam:settings-saved so a mid-session default change is honored
      * immediately — before this, the Make Default buttons wrote a value
      * nothing ever read (dead setting). */
     const [defaultShotMode, setDefaultShotMode] = React.useState<
@@ -912,8 +1023,8 @@ export function MenuBar({
             setDefaultShotMode(m === "code" || m === "selection" ? m : "window");
         };
         readDefaultShotMode();
-        window.addEventListener("praxis:settings-saved", readDefaultShotMode);
-        return () => window.removeEventListener("praxis:settings-saved", readDefaultShotMode);
+        window.addEventListener("praxam:settings-saved", readDefaultShotMode);
+        return () => window.removeEventListener("praxam:settings-saved", readDefaultShotMode);
     }, []);
     /* The EXTRA quick actions (command palette / distraction-free /
 * run queue / scheduler / go-to-file / bookmarks / dependency
@@ -936,6 +1047,78 @@ export function MenuBar({
     const quickActionsPanRef = useMiddleMousePan<HTMLDivElement>();
     // translated chrome (menu bar) — English fallback.
     const {t} = useChromeLanguage();
+    /* ── MENU TOOLTIPS toggle (Settings → Nav → "Menu tooltips", default
+     * ON): while off, the styled Tip cards render bare (the context in
+     * Tip above) AND the native title fallbacks inside this bar are
+     * suppressed on hover (the pointerover interception below). The
+     * choice follows the settings store live via praxam:settings-saved. */
+    const [menuTooltipsOn, setMenuTooltipsOn] = React.useState(
+        () => loadSettings().menuTooltips !== false
+    );
+    React.useEffect(() => {
+        const read = () => setMenuTooltipsOn(loadSettings().menuTooltips !== false);
+        read();
+        window.addEventListener("praxam:settings-saved", read);
+        // Document-level capture parking — covers the PORTALED menu
+        // popovers too (Radix renders submenus outside the bar div, so
+        // the bar-level handler below cannot see their native titles).
+        const parkPortaledTitles = (e: PointerEvent) => {
+            if (menuTooltipsOn) return;
+            const hovered = (e.target as HTMLElement | null)?.closest?.("[title]") ?? null;
+            if (hovered instanceof HTMLElement) {
+                const title = hovered.getAttribute("title") ?? "";
+                if (title) {
+                    hovered.setAttribute("data-praxam-title", title);
+                    hovered.removeAttribute("title");
+                }
+            }
+        };
+        document.addEventListener("pointerover", parkPortaledTitles, true);
+        // While ON, restore every parked title (bar + portaled popovers).
+        if (menuTooltipsOn) {
+            document.querySelectorAll<HTMLElement>("[data-praxam-title]").forEach((el) => {
+                const parked = el.getAttribute("data-praxam-title") ?? "";
+                if (parked) el.setAttribute("title", parked);
+                el.removeAttribute("data-praxam-title");
+            });
+        }
+        return () => {
+            window.removeEventListener("praxam:settings-saved", read);
+            document.removeEventListener("pointerover", parkPortaledTitles, true);
+        };
+    }, [menuTooltipsOn]);
+    /* ── LIVE MENU MIRRORING (the "when mirroring, menus are not
+     *    reflecting" fix — the remote-desktop-style layer under
+     *    Settings → Collaboration → Interaction mode = Mirror): the
+     *    menubar's open dropdown is CONTROLLED state driven by the
+     *    useMenubarMirror hook (local changes emit
+     *    "praxam:menubar-menu", remote peers drive it back through
+     *    "praxam:menubar-apply" — see lib/use-menubar-mirror.ts). */
+    const {menuBarValue, onMenuBarValueChange} = useMenubarMirror();
+    /** Pointerover interception: while tooltips are OFF, park the hovered
+     *  element's native title in data-praxam-title (no browser tooltip);
+     *  while ON, restore everything parked earlier. Runs on the CAPTURE
+     *  phase so the title is gone before the browser samples it. */
+    const handleMenuTooltipPointerOver = (e: React.PointerEvent<HTMLDivElement>) => {
+        const bar = e.currentTarget;
+        if (menuTooltipsOn) {
+            // Restore any previously suppressed titles.
+            bar.querySelectorAll<HTMLElement>("[data-praxam-title]").forEach((el) => {
+                const parked = el.getAttribute("data-praxam-title") ?? "";
+                if (parked) el.setAttribute("title", parked);
+                el.removeAttribute("data-praxam-title");
+            });
+            return;
+        }
+        const hovered = (e.target as HTMLElement | null)?.closest?.("[title]") ?? null;
+        if (hovered instanceof HTMLElement && bar.contains(hovered)) {
+            const title = hovered.getAttribute("title") ?? "";
+            if (title) {
+                hovered.setAttribute("data-praxam-title", title);
+                hovered.removeAttribute("title");
+            }
+        }
+    };
     // background-load the example library. `examples` is
     // null until the chunk lands; the Examples cascade below renders
     // then (optional chaining keeps the JSX null-safe).
@@ -969,7 +1152,7 @@ own "Nothing to export" guard still speaks). */
      switch. */
     const ambient = useAmbientState();
 
-    /* round 3 — the Focus timer's LIVE state (lib/focus-state),
+    /* The Focus timer's LIVE state (lib/focus-state),
      * so the Focus menu's session controls are DYNAMIC ("everything
      * here is dynamic"): Start shows the armed clock, the smart button
      * reads Start/Pause/Resume by mode, Stop shows the remaining time
@@ -1022,7 +1205,7 @@ own "Nothing to export" guard still speaks). */
             );
         }
         return (
-            <MenubarSub>
+            <MirroredSub value={`ai-${kind}-endpoints`}>
                 <MenubarSubTrigger
                     disabled={!onIntegrated}
                     className="gap-2 cursor-pointer"
@@ -1039,7 +1222,7 @@ own "Nothing to export" guard still speaks). */
                         title={integratedTitle}
                     >
                         <Sparkles className="size-3.5 text-purple-500"/>
-                        <span className="flex-1">Praxis AI (Built-In)</span>
+                        <span className="flex-1">Praxam AI (Built-In)</span>
                         <span className="text-[9px] text-muted-foreground">sidebar</span>
                     </MenubarItem>
                     <MenubarSeparator/>
@@ -1075,17 +1258,25 @@ own "Nothing to export" guard still speaks). */
                         <span className="flex-1">Copy Question Only</span>
                     </MenubarItem>
                 </MenubarSubContent>
-            </MenubarSub>
+            </MirroredSub>
         );
     };
 
     return (
+        <MenuTooltipsContext.Provider value={menuTooltipsOn}>
         <div
             className={cn(
                 "flex items-center gap-0.5 px-2 h-9 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 text-xs shrink-0",
                 className
             )}
             aria-label="Application menu bar"
+            /* ── NATIVE-TITLE suppression while Menu tooltips (Settings →
+               Nav) is off: on hover the target's title is parked in
+               data-praxam-title and removed so the browser's own tooltip
+               stays silent; the next hover after the setting returns ON
+               restores every parked title. The styled Tip cards are
+               separately gated by the context above. */
+            onPointerOverCapture={handleMenuTooltipPointerOver}
         >
             {/*
         ─── Menu bar ──────────────────────────────────────────────
@@ -1099,7 +1290,29 @@ own "Nothing to export" guard still speaks). */
         bookkeeping.
       */}
             <Menubar
-                className="flex items-center gap-0.5 h-full shrink-0 bg-transparent border-0 shadow-none rounded-none p-0">
+                /* Controlled menubar value — the live menu mirroring
+                 *   (see lib/use-menubar-mirror.ts): local changes emit
+                 *   "praxam:menubar-menu", remote peers drive the value
+                 *   back. Radix still owns the hover-switch + keyboard
+                 *   navigation. */
+                value={menuBarValue}
+                onValueChange={onMenuBarValueChange}
+                /* ── NARROW-SCREEN behavior (the "small screen — the
+                   options get messy / unreachable" report): the menu row
+                   used to be `shrink-0`, so below ~1040px the right-side
+                   menus (Git, Collaborate, Focus, Examples, Help) were
+                   simply CUT OFF — present in the DOM, unreachable with
+                   the pointer. The row now yields and becomes its own
+                   horizontally-scrollable strip — the SAME pattern the
+                   quick-actions cluster on the right already uses — so
+                   EVERY menu stays reachable on any width (wheel, drag,
+                   Shift+wheel; the scrollbar is a thin 1.5px bar, and a
+                   menu opened through the keyboard scrolls its trigger
+                   into view automatically). The sticky headers, editor
+                   toolbars and tab rows below already wrap (flex-wrap +
+                   min-w-0) — this was the last non-yielding row. */
+                className="flex h-full min-w-0 shrink items-center gap-0.5 overflow-x-auto bg-transparent border-0 shadow-none rounded-none p-0 pb-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5"
+                title="All the menus — scroll the row left/right (wheel or drag) on narrow screens">
                 {/* ─── brand logo merged INTO the navbar ─────────
 The centered BrandHeader row above the menu bar is gone (it
 reserved ~36px of vertical chrome on every screen for a logo
@@ -1130,7 +1343,11 @@ document outline keeps its <h1> via the sr-only heading. */}
                     </>
                 )}
                 {/* ─── File menu ─────────────────────────────────────────── */}
-                <MenubarMenu>
+                {/* Stable `value` per menu — the controlled-menubar contract the
+   live menu mirroring (praxam:menubar-menu / praxam:menubar-apply)
+   addresses menus by; Radix's own hover-switch + keyboard nav key
+   on the same values. */}
+                <MenubarMenu value="file">
                     <MenubarTrigger asChild title="File menu — new, save, download, settings">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuFile")}
@@ -1163,15 +1380,18 @@ write side. */}
                             Open
                         </MenubarLabel>
                         {/* Project switcher — moved here from the Explorer sidebar.
-Shows the active project name + a sub-menu of all projects
-so the user can switch without diving into the sidebar. */}
-                        <MenubarSub>
+Shows the active project name + a sub-menu of the projects
+PRAXAM ITSELF OPENED RECENTLY (the same MRU as File → Recent
+Projects) — the old list showed every REGISTERED project,
+which mixed in folders the app never actually opened.
+Use "Open Folder…" below to browse anywhere. */}
+                        <MirroredSub value="file-open-project">
                             <MenubarSubTrigger className="gap-2 cursor-pointer" title="Switch the active project">
                                 <Library className="size-3.5 text-muted-foreground"/>
                                 <span className="flex-1">Open Project</span>
                                 <span className="text-[9px] text-muted-foreground truncate max-w-[100px]">
                 {activeProject
-                    ? projects?.find((p) => p.path === activeProject)?.name ?? "Custom"
+                    ? recentProjects?.find((p) => p.path === activeProject)?.name ?? projects?.find((p) => p.path === activeProject)?.name ?? "Custom"
                     : "Default"}
               </span>
                             </MenubarSubTrigger>
@@ -1185,16 +1405,18 @@ so the user can switch without diving into the sidebar. */}
                                     <span className="flex-1 truncate">Default (python_scripts/)</span>
                                     {!activeProject && <Check className="size-3.5 text-emerald-500"/>}
                                 </MenubarItem>
-                                {projects?.map((p) => (
+                                {/* The MRU — only projects this app actually
+                                    opened, newest first (the registered-scan
+                                    list is reachable through Open Folder…). */}
+                                {recentProjects?.filter((p) => p.path).map((p) => (
                                     <MenubarItem
                                         key={p.path}
                                         onClick={() => onSelectProject?.(p.path)}
                                         className="gap-2 cursor-pointer"
-                                        title={`Switch to "${p.name}" (${p.scriptCount} scripts)`}
+                                        title={`Switch back to "${p.name}" — ${p.path}`}
                                     >
                                         <Library className="size-3.5 text-muted-foreground"/>
                                         <span className="flex-1 truncate">{p.name}</span>
-                                        <span className="text-[9px] text-muted-foreground">({p.scriptCount})</span>
                                         {activeProject === p.path && <Check className="size-3.5 text-emerald-500"/>}
                                     </MenubarItem>
                                 ))}
@@ -1209,7 +1431,16 @@ so the user can switch without diving into the sidebar. */}
                                     <span className="flex-1">Open Folder…</span>
                                 </MenubarItem>
                             </MenubarSubContent>
-                        </MenubarSub>
+                        </MirroredSub>
+                        {/* Recent Projects — the full MRU with relative times
+              and the Clear action (the Open Project submenu above shows
+              the same MRU; this one keeps its own file to stay under the
+              lint line budget). */}
+                        <RecentProjectsMenu
+                            recentProjects={recentProjects}
+                            onSelectProject={onSelectProject}
+                            onClearRecentProjects={onClearRecentProjects}
+                        />
                         {/* "Create new project…" is a TOP-LEVEL File
 menu item directly BELOW "Open project" — not nested
 inside it. */}
@@ -1223,7 +1454,7 @@ inside it. */}
                         </MenubarItem>
                         {/* Shallow GitHub import — repo / tree-ref / subpath / gist;
               "reload from source" is offered later for imported
-              folders (the .praxis/source.json sidecar). */}
+              folders (the .praxam/source.json sidecar). */}
                         <MenubarItem
                             onClick={onOpenFromUrl}
                             disabled={!onOpenFromUrl}
@@ -1262,13 +1493,27 @@ inside it. */}
                             <SquareX className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Close All Editors</span>
                         </MenubarItem>
+                        {/* Close All Projects — the full reset: unloads the
+              active project server-side (the choice persists across
+              reloads) and returns the workspace to the clean start
+              screen — the Explorer landing state and the guided
+              welcome card — exactly like a fresh launch. */}
+                        <MenubarItem
+                            onClick={onCloseAllProjects}
+                            disabled={!onCloseAllProjects}
+                            className="gap-2 cursor-pointer"
+                            title="Unload every project and return to the initial empty start screen (persists across reloads until you open a project)"
+                        >
+                            <SquareX className="size-3.5 text-rose-500"/>
+                            <span className="flex-1">Close All Projects</span>
+                        </MenubarItem>
                         <MenubarItem onClick={onDownload} disabled={!onDownload} className="gap-2 cursor-pointer"
                                      title="Download the current file to your computer">
                             <Download className="size-3.5 text-purple-500"/>
                             <span className="flex-1">Download Current File…</span>
                         </MenubarItem>
                         {/* Publish Snapshot — the whole workspace compressed into a
-              URL hash; opening the link boots Praxis with these files
+              URL hash; opening the link boots Praxam with these files
               preloaded (a shareable, offline "playground link"). */}
                         <MenubarItem
                             onClick={onPublishSnapshot}
@@ -1278,6 +1523,17 @@ inside it. */}
                         >
                             <Link2 className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Publish Snapshot Link…</span>
+                        </MenubarItem>
+                        {/* Publish Static Gallery — the one-click read-only HTML
+              publication: code, figures, zero server (no git needed). */}
+                        <MenubarItem
+                            onClick={onOpenGalleryPublish}
+                            disabled={!onOpenGalleryPublish}
+                            className="gap-2 cursor-pointer"
+                            title="Publish this project as ONE self-contained, syntax-highlighted, read-only gallery page — code and figures embedded, renders offline forever"
+                        >
+                            <Globe className="size-3.5 text-emerald-500"/>
+                            <span className="flex-1">Publish Static Gallery…</span>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem onClick={() => onOpenSettings?.()} disabled={!onOpenSettings}
@@ -1290,7 +1546,7 @@ inside it. */}
                 </MenubarMenu>
 
                 {/* ─── Edit menu ─────────────────────────────────────────── */}
-                <MenubarMenu>
+                <MenubarMenu value="edit">
                     <MenubarTrigger asChild title="Edit menu — undo, redo, cut, copy, paste, find, format">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuEdit")}
@@ -1327,7 +1583,7 @@ inside it. */}
                             title={undoHistoryManaged ? "The IDE's own sequenced history owns Ctrl+Z — every edit group is walked back in exact order. Uncheck to use the browser's default undo." : "The browser's default textarea undo is active — structured edits can clear it. Check to restore the IDE's sequenced history."}
                         >
                             <History className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Praxis-Managed Undo History</span>
+                            <span className="flex-1">Praxam-Managed Undo History</span>
                         </MenubarCheckboxItem>
                         {/* The visual undo TIMELINE : browse every
               recorded edit group and jump to any state directly —
@@ -1432,7 +1688,7 @@ inside it. */}
                         </MenubarItem>
                         {/* Lines & Case ▸ — the editor's line utilities
               (same actions as the editor right-click's Edit ▸). */}
-                        <MenubarSub>
+                        <MirroredSub value="edit-lines-case">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title="Comment, duplicate, move lines, convert case, trim whitespace, fold">
                                 <AlignLeft className="size-3.5 text-sky-500"/>
@@ -1492,7 +1748,7 @@ same undoable buffer writes. ── */}
                                     <FoldVertical className="size-3.5 text-muted-foreground"/>
                                     <span className="flex-1">Split Lines</span>
                                 </MenubarItem>
-                                <MenubarSub>
+                                <MirroredSub value="edit-surround-with">
                                     <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                        title="Wrap the selection (or the word at the caret) with delimiters">
                                         <Braces className="size-3.5 text-sky-500"/>
@@ -1517,7 +1773,7 @@ same undoable buffer writes. ── */}
                                             </MenubarItem>
                                         ))}
                                     </MenubarSubContent>
-                                </MenubarSub>
+                                </MirroredSub>
                                 <MenubarItem onClick={() => onEditorAction?.("sortLines")} disabled={!onEditorAction}
                                              className="gap-2 cursor-pointer"
                                              title="Sort the selected lines alphabetically">
@@ -1627,7 +1883,7 @@ same undoable buffer writes. ── */}
                                     <span className="flex-1">Unfold All Blocks</span>
                                 </MenubarItem>
                             </MenubarSubContent>
-                        </MenubarSub>
+                        </MirroredSub>
                         {/* Screenshots ▸ — the screenshot trio (window / whole-file code /
               screen region) plus the studio. Each opens the Screenshot
               Studio with the screenshot already firing; the studio offers
@@ -1666,7 +1922,7 @@ same undoable buffer writes. ── */}
           fullscreen), Navigate, an Editor ▸ submenu (every code-chrome
           toggle in one place), Zoom, and Refresh. Same items, same
           handlers, same shortcuts — only the grouping is new. */}
-                <MenubarMenu>
+                <MenubarMenu value="view">
                     <MenubarTrigger asChild title="View menu — panels, navigation, editor chrome, zoom, refresh">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuView")}
@@ -1772,7 +2028,7 @@ same undoable buffer writes. ── */}
               too. One navigation surface, no repeats. */}
                         {/* ── Editor ▸ (all code-chrome toggles in one submenu) ──── */}
                         <MenubarSeparator/>
-                        <MenubarSub>
+                        <MirroredSub value="view-editor">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title="Every editor-appearance toggle in one place — word wrap, minimap, line numbers, indent guides, sticky scroll, folding, ruler, whitespace, current-line highlight, spell check">
                                 <Code2 className="size-3.5 text-muted-foreground"/>
@@ -1891,7 +2147,7 @@ same undoable buffer writes. ── */}
                                     <span className="flex-1">Spell Check</span>
                                 </MenubarCheckboxItem>
                             </MenubarSubContent>
-                        </MenubarSub>
+                        </MirroredSub>
                         {/* ── Zoom ────────────────────────────────────────────────── */}
                         <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground px-2">
@@ -1932,7 +2188,7 @@ same undoable buffer writes. ── */}
           Named layout presets (Editor+Output / Editor+Terminal /
           Triple / Zen), per-panel visibility checks, split-pane toggle
           and reset — plus the navbar cycler's twin. */}
-                <MenubarMenu>
+                <MenubarMenu value="window">
                     <MenubarTrigger asChild title="Window menu — layout presets, panel visibility, reset">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuWindow")}
@@ -1958,6 +2214,18 @@ same undoable buffer writes. ── */}
                                 <span className="flex-1">{preset.label}</span>
                             </MenubarItem>
                         ))}
+                        {/* Workspace Sessions — named surface snapshots (open
+              tabs + panes + panels) restorable per activity. */}
+                        <MenubarSeparator/>
+                        <MenubarItem
+                            onClick={onOpenWorkspaceSessions}
+                            disabled={!onOpenWorkspaceSessions}
+                            className="gap-2 cursor-pointer"
+                            title="Save and restore named workspace sessions — open tabs, split panes, bottom panel and terminals, restorable per activity (e.g. Debugging, Paper writing)"
+                        >
+                            <FolderOpen className="size-3.5 text-emerald-500"/>
+                            <span className="flex-1">Workspace Sessions…</span>
+                        </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem onClick={onCycleLayoutPreset} disabled={!onCycleLayoutPreset}
                                      className="gap-2 cursor-pointer"
@@ -2009,9 +2277,9 @@ same undoable buffer writes. ── */}
                 {/* ─── Terminal menu ────────────────────────────
           Session management for the integrated terminal — new shell /
           Python sessions, clear / kill, send-selection, focus. The
-          commands reach the panel via the praxis:terminal-command
+          commands reach the panel via the praxam:terminal-command
           event. */}
-                <MenubarMenu>
+                <MenubarMenu value="terminal">
                     <MenubarTrigger asChild title="Terminal menu — sessions, clear / kill, send selection">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuTerminal")}
@@ -2076,7 +2344,7 @@ same undoable buffer writes. ── */}
           One jump surface for the favorites (starred files) AND the
           editor line bookmarks, plus add/remove on the current line.
           The full management dialog stays in Go ▸ Bookmarks… */}
-                <MenubarMenu>
+                <MenubarMenu value="bookmarks">
                     <MenubarTrigger asChild title="Bookmarks — jump to favorites and editor line bookmarks">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuBookmarks")}
@@ -2129,7 +2397,7 @@ The former separate Run and Go menus duplicated each other's
 neighborhood (and View ▸ Navigate repeated both); they are ONE
 menu now: Execution on top, Navigation below — every option
 appears exactly once. */}
-                <MenubarMenu>
+                <MenubarMenu value="run">
                     <MenubarTrigger asChild title="Run & Go menu — execute scripts, stop, debug, and navigate the project">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuRun")}
@@ -2236,7 +2504,7 @@ appears exactly once. */}
                         {/* interval scheduler for the current script. */}
                         <MenubarItem onClick={onOpenScheduler} disabled={!onOpenScheduler || !caps.canRun}
                                      className="gap-2 cursor-pointer"
-                                     title={caps.canRun ? "Re-run the current Python (.py) script on a fixed interval while a Praxis tab is open" : "Schedules run Python (.py) files"}>
+                                     title={caps.canRun ? "Re-run the current Python (.py) script on a fixed interval while a Praxam tab is open" : "Schedules run Python (.py) files"}>
                             <CalendarClock className="size-3.5 text-indigo-500"/>
                             <span className="flex-1">Scheduled Runs…</span>
                         </MenubarItem>
@@ -2327,7 +2595,7 @@ appears exactly once. */}
                 </MenubarMenu>
 
                 {/* ─── AI menu ──────────────────────────────────────────── */}
-                <MenubarMenu>
+                <MenubarMenu value="ai">
                     <MenubarTrigger asChild title="AI menu — chat, explain, improve, generate tests">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuAi")}
@@ -2412,7 +2680,7 @@ appears exactly once. */}
           The data tools finally get a discoverable home: profile the
           current file (column-stats band), chart preview, transform
           pipeline, the SQLite workbench and the format converters. */}
-                <MenubarMenu>
+                <MenubarMenu value="data">
                     <MenubarTrigger asChild title="Data menu — profile, chart preview, transform pipeline, SQL workbench, converters">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuData")}
@@ -2431,6 +2699,18 @@ appears exactly once. */}
                             <Sigma className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Profile This File</span>
                             <span className="text-[9px] text-muted-foreground">stats band</span>
+                        </MenubarItem>
+                        {/* the IN-IDE DATA PROFILER — the full column-profile
+              card deck (types, nulls, distributions, outliers). */}
+                        <MenubarItem
+                            onClick={onOpenDataProfiler}
+                            disabled={!onOpenDataProfiler}
+                            className="gap-2 cursor-pointer"
+                            title="The data profiler — the full column-profile card deck for any table: types, nulls, five-number summaries, distributions and outliers (drop a CSV, paste, or profile the open table)"
+                        >
+                            <BarChart3 className="size-3.5 text-sky-500"/>
+                            <span className="flex-1">Data Profiler…</span>
+                            <span className="text-[9px] text-muted-foreground">deck</span>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground px-2">
@@ -2471,52 +2751,53 @@ appears exactly once. */}
                 </MenubarMenu>
 
                 {/* ─── Tools menu (was Header action buttons) ───────────── */}
-                <MenubarMenu>
+                <MenubarMenu value="tools">
                     <MenubarTrigger asChild title="Tools menu — snippets, run history, accessibility, theme">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuTools")}
                         </Button>
                     </MenubarTrigger>
                     <MenubarContent align="start" className="w-64">
-                        {/* quick lint/format on the CURRENT file — these
-              dispatch the window events page.tsx already listens to
-              (same handlers as the editor's ⌘⇧F / lint flows). */}
+                        {/* The Tools menu reorganized as SUBMENUS (the flat list had
+                            grown past forty rows) — nothing removed, nothing duplicated. */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Code Quality
+                            Code
                         </MenubarLabel>
-                        <MenubarItem
-                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:format-current"))}
-                            disabled={!caps.canFormat}
-                            className="gap-2 cursor-pointer"
-                            title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current .py file with black/ruff (⌘⇧F)" : "Format the current file — valid in view and edit mode") : "Formatting targets the FORMATTABLE text kinds: .py (black/ruff), .md / .html / .json / .toml / .yaml / .css / .sql and the code family (.js, .ts, .m, .java, .c, .cpp, .r, .sh, .rb, .php, .go, .lua, .pl, .rs, .jl, .kt, .swift, .ps1, .bat…)"}
-                        >
-                            <Wand2 className="size-3.5 text-violet-500"/>
-                            <span className="flex-1">Format Current File</span>
-                            <kbd className="text-[9px] text-muted-foreground">⌘⇧F</kbd>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:lint-current"))}
-                            disabled={!caps.canLint}
-                            className="gap-2 cursor-pointer"
-                            title={caps.canLint ? "Lint the current file with ruff and show the issues in the Diagnostics tab" : "Linting targets Python (.py) files — ruff runs on Python source only"}
-                        >
-                            <FileSearch className="size-3.5 text-amber-500"/>
-                            <span className="flex-1">Lint Current File</span>
-                        </MenubarItem>
-                        {/* pytest over the whole scripts root. */}
-                        <MenubarItem onClick={onRunAllTests} disabled={!onRunAllTests} className="gap-2 cursor-pointer"
-                                     title="Run pytest over every test in the project and show a structured report">
-                            <FlaskConical className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Run All Tests…</span>
-                        </MenubarItem>
-                        <MenubarSeparator/>
-                        {/* Export ▸ — every format the current file (or a right-clicked
-              one) can take, plus compression into a .zip. */}
-                        <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Export & Share
-                        </MenubarLabel>
-                        {(onExportMd || onExportIpynb || onExportHtml) && (
-                            <MenubarSub>
+                        <MirroredSub value="tools-code-quality">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="Formatting, linting and the project test run">
+                                <Wand2 className="size-3.5 text-violet-500"/>
+                                <span className="flex-1">Code Quality</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-64">
+                                {/* lint/format the CURRENT file (⌘⇧F flow). */}
+                                                <MenubarItem
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:format-current"))}
+                                                    disabled={!caps.canFormat}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={caps.canFormat ? (selectedFileKind === "python" ? "Format the current .py file with black/ruff (⌘⇧F)" : "Format the current file — valid in view and edit mode") : "Formatting targets the FORMATTABLE text kinds: .py (black/ruff), .md / .html / .json / .toml / .yaml / .css / .sql and the code family (.js, .ts, .m, .java, .c, .cpp, .r, .sh, .rb, .php, .go, .lua, .pl, .rs, .jl, .kt, .swift, .ps1, .bat…)"}
+                                                >
+                                                    <Wand2 className="size-3.5 text-violet-500"/>
+                                                    <span className="flex-1">Format Current File</span>
+                                                    <kbd className="text-[9px] text-muted-foreground">⌘⇧F</kbd>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:lint-current"))}
+                                                    disabled={!caps.canLint}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={caps.canLint ? "Lint the current file with ruff and show the issues in the Diagnostics tab" : "Linting targets Python (.py) files — ruff runs on Python source only"}
+                                                >
+                                                    <FileSearch className="size-3.5 text-amber-500"/>
+                                                    <span className="flex-1">Lint Current File</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onRunAllTests} disabled={!onRunAllTests} className="gap-2 cursor-pointer"
+                                                             title="Run pytest over every test in the project and show a structured report">
+                                                    <FlaskConical className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">Run All Tests…</span>
+                                                </MenubarItem>
+                            </MenubarSubContent>
+                        </MirroredSub>
+                                                    <MirroredSub value="tools-export">
                                 <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                    title="Export the current script / its output">
                                     <FileOutput className="size-3.5 text-purple-500"/>
@@ -2582,7 +2863,7 @@ dialog (works offline, no server round-trip). */}
                                     )}
                                     {onExportLatex && exportCaps.has("latex") && (
                                         <MenubarItem onClick={onExportLatex} className="gap-2 cursor-pointer"
-                                                     title="A pdflatex/Overleaf-ready .tex with the source and output as listings (round-trips into Praxis itself)">
+                                                     title="A pdflatex/Overleaf-ready .tex with the source and output as listings (round-trips into Praxam itself)">
                                             <FileCode className="size-3.5 text-sky-500"/>
                                             <span className="flex-1">LaTeX Report (.tex)…</span>
                                         </MenubarItem>
@@ -2624,198 +2905,231 @@ dialog (works offline, no server round-trip). */}
                                         </MenubarItem>
                                     )}
                                 </MenubarSubContent>
-                            </MenubarSub>
-                        )}
+                            </MirroredSub>
+                        <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Utilities
+                            Analysis & Library
                         </MenubarLabel>
-                        <MenubarItem onClick={onOpenSnippets} disabled={!onOpenSnippets}
-                                     className="gap-2 cursor-pointer"
-                                     title="Open the snippets palette (Ctrl+/) — insert reusable code snippets">
-                            <Terminal className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Snippets…</span>
-                            <kbd className="text-[9px] text-muted-foreground">Ctrl+/</kbd>
-                        </MenubarItem>
-                        {/* the snippet MANAGER — full CRUD + import /
-              export packs (the palette only inserts). */}
-                        <MenubarItem onClick={onOpenSnippetManager} disabled={!onOpenSnippetManager}
-                                     className="gap-2 cursor-pointer"
-                                     title="Manage the snippet library — rename, edit, delete, import / export packs">
-                            <Scissors className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Snippet Manager…</span>
-                        </MenubarItem>
-                        {/* the offline developer toolbox and the
-              jump list (also in the navbar's right cluster). */}
-                        <MenubarItem onClick={() => onOpenDevToolbox?.()} disabled={!onOpenDevToolbox}
-                                     className="gap-2 cursor-pointer"
-                                     title="Offline developer toolbox — converters, encoders, hashes, UUID, time, color, cron, regex, diff, escape, faker">
-                            {/* the canonical toolbox glyph — same wrench as the top-bar
-              button and the dialog title (toolbox-icons.tsx). */}
-                            <ToolboxIcon className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Developer Toolbox…</span>
-                        </MenubarItem>
-                        <MenubarItem onClick={onOpenJumpList} disabled={!onOpenJumpList}
-                                     className="gap-2 cursor-pointer"
-                                     title="Jump — pinned tabs, favorites, recent files, folders and last runs in one overlay (⌘⇧J)">
-                            <CornerDownLeft className="size-3.5 text-sky-500"/>
-                            <span className="flex-1">Jump To…</span>
-                            <kbd className="text-[9px] text-muted-foreground">⌘⇧J</kbd>
-                        </MenubarItem>
-                        <MenubarItem onClick={onOpenHistory} disabled={!onOpenHistory} className="gap-2 cursor-pointer"
-                                     title="Open the run history drawer (⌘⇧H) — see past runs and re-open them">
-                            <History className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Run History…</span>
-                            {historyCount != null && historyCount > 0 && (
-                                <span
-                                    className="text-[9px] text-muted-foreground">{historyCount > 99 ? "99+" : historyCount}</span>
-                            )}
-                            <kbd className="text-[9px] text-muted-foreground">⌘⇧H</kbd>
-                        </MenubarItem>
-                        {/* the dependency manager — installed packages
-              of the selected environment, outdated check, and a one-click
-              pin to requirements.txt. */}
-                        <MenubarItem
-                            onClick={onOpenDependencyManager}
-                            disabled={!onOpenDependencyManager}
-                            className="gap-2 cursor-pointer"
-                            title="Installed packages of the selected environment — check outdated, update or remove any package, install new ones, pin requirements.txt"
-                        >
-                            <Package className="size-3.5 text-sky-500"/>
-                            <span className="flex-1">Dependency Manager…</span>
-                        </MenubarItem>
-                        {/* the project dictionary manager — the words added via
-              the spell popover's "Add to project dictionary";
-              add / remove / clear them all here. */}
-                        <MenubarItem
-                            onClick={onOpenProjectDictionary}
-                            disabled={!onOpenProjectDictionary}
-                            className="gap-2 cursor-pointer"
-                            title="Manage the project dictionary (.praxis/spell-ignore.json) — add, remove or clear the words spell-check skips"
-                        >
-                            <BookOpen className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Project Dictionary…</span>
-                        </MenubarItem>
+                        <MirroredSub value="tools-code-analysis">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="The dependency graph, the regex lab, the notebook refinery and file comparison">
+                                <Network className="size-3.5 text-violet-500"/>
+                                <span className="flex-1">Code Analysis</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-64">
+                                <MenubarItem onClick={onOpenRunDiff} disabled={!onOpenRunDiff}
+                                             className="gap-2 cursor-pointer"
+                                             title="The last N runs of the open file side by side — stdout diffs, figures and timing, regressions visible the moment they appear">
+                                    <GitCompareArrows className="size-3.5 text-sky-500"/>
+                                    <span className="flex-1">Run Diff Timeline…</span>
+                                </MenubarItem>
+                                <MenubarItem onClick={onOpenSmartPaste} disabled={!onOpenSmartPaste}
+                                             className="gap-2 cursor-pointer"
+                                             title="Convert the clipboard into what the script wants — CSV to a DataFrame literal, JSON to a dict, a URL to a citation comment (also offered automatically on paste)">
+                                    <ClipboardPaste className="size-3.5 text-amber-500"/>
+                                    <span className="flex-1">Smart Paste…</span>
+                                </MenubarItem>
+                                                <MenubarItem onClick={() => onOpenRegexLab?.("buffer")} disabled={!onOpenRegexLab}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="The Regex Lab — live-highlight match groups against the current buffer or selection and copy the equivalent Python re snippet">
+                                                    <Regex className="size-3.5 text-sky-500"/>
+                                                    <span className="flex-1">Regex Lab…</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenDependencyGraph} disabled={!onOpenDependencyGraph}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="The dependency graph — an interactive, node-based map of this project's file imports and module dependencies">
+                                                    <Network className="size-3.5 text-violet-500"/>
+                                                    <span className="flex-1">Dependency Graph…</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenNotebookRefinery} disabled={!onOpenNotebookRefinery}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="The Notebook ⇄ Script refinery — convert notebooks into sectioned scripts (markdown cells as docstrings) and scripts back into notebooks">
+                                                    <ArrowLeftRight className="size-3.5 text-amber-500"/>
+                                                    <span className="flex-1">Notebook ⇄ Script Refinery…</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenCompareFiles} disabled={!onOpenCompareFiles}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="Compare any two files side by side (line diff with +/- markers)">
+                                                    <Columns2 className="size-3.5 text-muted-foreground"/>
+                                                    <span className="flex-1">Compare Two Files…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onCancelCompare}
+                                                    disabled={!onCancelCompare || !compareOpen}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Close every open comparison dialog (files / clipboard / folders)"
+                                                >
+                                                    <XCircle className="size-3.5 text-muted-foreground"/>
+                                                    <span className="flex-1">Cancel Compare</span>
+                                                </MenubarItem>
+                            </MenubarSubContent>
+                        </MirroredSub>
+                        <MirroredSub value="tools-snippets-library">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="The snippet palette, the snippet manager and the project dictionary">
+                                <Scissors className="size-3.5 text-emerald-500"/>
+                                <span className="flex-1">Snippets &amp; Library</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-60">
+                                                <MenubarItem onClick={onOpenSnippets} disabled={!onOpenSnippets}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="Open the snippets palette (Ctrl+/) — insert reusable code snippets">
+                                                    <Terminal className="size-3.5 text-muted-foreground"/>
+                                                    <span className="flex-1">Snippets…</span>
+                                                    <kbd className="text-[9px] text-muted-foreground">Ctrl+/</kbd>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenSnippetManager} disabled={!onOpenSnippetManager}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="Manage the snippet library — rename, edit, delete, import / export packs, the community marketplace, encrypted sync and the snippet-to-extension promoter">
+                                                    <Scissors className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">Snippet Manager…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenProjectDictionary}
+                                                    disabled={!onOpenProjectDictionary}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Manage the project dictionary (.praxam/spell-ignore.json) — add, remove or clear the words spell-check skips"
+                                                >
+                                                    <BookOpen className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">Project Dictionary…</span>
+                                                </MenubarItem>
+                            </MenubarSubContent>
+                        </MirroredSub>
                         <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             Workbenches
                         </MenubarLabel>
-                        {/* The new workbench surfaces — full analytical / protocol /
-              inspection tools, each with its own dedicated editor
-              surface. */}
-                        <MenubarItem
-                            onClick={onOpenDuckdbWorkbench}
-                            disabled={!onOpenDuckdbWorkbench}
-                            className="gap-2 cursor-pointer"
-                            title="SQL workbench over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid. With one of those files active it targets it; otherwise it opens a picker listing every analytical file of the project"
-                        >
-                            <Database className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">DuckDB Workbench…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenApiClient}
-                            disabled={!onOpenApiClient}
-                            className="gap-2 cursor-pointer"
-                            /* Round 3 — the command opens an UNTITLED in-memory draft
-               (no folder needed, nothing written to disk until an
-               explicit Save As); with a .http/.rest file already
-               active it simply reports the open client. */
-                            title="Postman-style REST client — opens an untitled in-memory .http draft (never writes to disk); Save As (Ctrl/Cmd+S) picks the destination. Fully active whenever a .http/.rest file is open"
-                        >
-                            <Globe className="size-3.5 text-sky-500"/>
-                            <span className="flex-1">API Client (.http)…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenHexEditor}
-                            disabled={!onOpenHexEditor}
-                            className="gap-2 cursor-pointer"
-                            title="Binary inspector — hex + ASCII columns, offset navigation, search, guarded in-place byte editing"
-                        >
-                            <Binary className="size-3.5 text-violet-500"/>
-                            <span className="flex-1">Hex Editor…</span>
-                        </MenubarItem>
-                        {/* Python-only workbenches (AST Explorer / Bytecode Inspector /
-             Docstring Studio) gate on the OPEN file being Python — the
-             same per-kind discipline as the Run / Format / Data items
-             above: a dimmed item with a hint beats a panel that opens
-             empty for a non-Python file. */}
-                        <MenubarItem
-                            onClick={onOpenAstExplorer}
-                            disabled={!onOpenAstExplorer || selectedFileKind !== "python"}
-                            className="gap-2 cursor-pointer"
-                            title="Side panel with the file's abstract syntax tree — collapsible nodes with line spans; click a node to highlight its exact source range (Python files)"
-                        >
-                            <ListTree className="size-3.5 text-cyan-500"/>
-                            <span className="flex-1">AST Explorer…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenBytecodeInspector}
-                            disabled={!onOpenBytecodeInspector || selectedFileKind !== "python"}
-                            className="gap-2 cursor-pointer"
-                            title="See what CPython actually executes — dis output aligned with the source, plus a diff mode after edits (Python files)"
-                        >
-                            <Cpu className="size-3.5 text-amber-500"/>
-                            <span className="flex-1">Bytecode Inspector…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenDocstringStudio}
-                            disabled={!onOpenDocstringStudio || selectedFileKind !== "python"}
-                            className="gap-2 cursor-pointer"
-                            title="Generate or repair docstrings (Google / NumPy / Sphinx) with AI enrichment — plus a project-wide docstring coverage report (Python files)"
-                        >
-                            <BookOpen className="size-3.5 text-indigo-500"/>
-                            <span className="flex-1">Docstring Studio…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenTaskRunner}
-                            disabled={!onOpenTaskRunner}
-                            className="gap-2 cursor-pointer"
-                            title="Auto-detected npm scripts, Makefile / justfile targets and pyproject tasks — one-click run, pinned favorites, per-task output channels"
-                        >
-                            <ListChecks className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Task Runner Panel…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onOpenExtensions}
-                            disabled={!onOpenExtensions}
-                            className="gap-2 cursor-pointer"
-                            title="Sandboxed mini-plugins with a permission-scoped API — commands, status-bar items, snippets; ships with first-party examples"
-                        >
-                            <Blocks className="size-3.5 text-fuchsia-500"/>
-                            <span className="flex-1">Extensions…</span>
-                        </MenubarItem>
+                        <MirroredSub value="tools-workbenches">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="The SQL workbench, the API client, the hex editor and the Python workbenches">
+                                <DatabaseIcon className="size-3.5 text-emerald-500"/>
+                                <span className="flex-1">Workbenches</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-64">
+                                                <MenubarItem
+                                                    onClick={onOpenDuckdbWorkbench}
+                                                    disabled={!onOpenDuckdbWorkbench}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="SQL workbench over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid. With one of those files active it targets it; otherwise it opens a picker listing every analytical file of the project"
+                                                >
+                                                    <Database className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">DuckDB Workbench…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenApiClient}
+                                                    disabled={!onOpenApiClient}
+                                                    className="gap-2 cursor-pointer"
+                                                    /* the command opens an UNTITLED in-memory draft
+                                       (no folder needed, nothing written to disk until an
+                                       explicit Save As); with a .http/.rest file already
+                                       active it simply reports the open client. */
+                                                    title="Postman-style REST client — opens an untitled in-memory .http draft (never writes to disk); Save As (Ctrl/Cmd+S) picks the destination. Fully active whenever a .http/.rest file is open"
+                                                >
+                                                    <Globe className="size-3.5 text-sky-500"/>
+                                                    <span className="flex-1">API Client (.http)…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenHexEditor}
+                                                    disabled={!onOpenHexEditor}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Binary inspector — hex + ASCII columns, offset navigation, search, guarded in-place byte editing"
+                                                >
+                                                    <Binary className="size-3.5 text-violet-500"/>
+                                                    <span className="flex-1">Hex Editor…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenAstExplorer}
+                                                    disabled={!onOpenAstExplorer || selectedFileKind !== "python"}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Side panel with the file's abstract syntax tree — collapsible nodes with line spans; click a node to highlight its exact source range (Python files)"
+                                                >
+                                                    <ListTree className="size-3.5 text-cyan-500"/>
+                                                    <span className="flex-1">AST Explorer…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenBytecodeInspector}
+                                                    disabled={!onOpenBytecodeInspector || selectedFileKind !== "python"}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="See what CPython actually executes — dis output aligned with the source, plus a diff mode after edits (Python files)"
+                                                >
+                                                    <Cpu className="size-3.5 text-amber-500"/>
+                                                    <span className="flex-1">Bytecode Inspector…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenDocstringStudio}
+                                                    disabled={!onOpenDocstringStudio || selectedFileKind !== "python"}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Generate or repair docstrings (Google / NumPy / Sphinx) with AI enrichment — plus a project-wide docstring coverage report (Python files)"
+                                                >
+                                                    <BookOpen className="size-3.5 text-indigo-500"/>
+                                                    <span className="flex-1">Docstring Studio…</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenTaskRunner}
+                                                    disabled={!onOpenTaskRunner}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Auto-detected npm scripts, Makefile / justfile targets and pyproject tasks — one-click run, pinned favorites, per-task output channels"
+                                                >
+                                                    <ListChecks className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">Task Runner Panel…</span>
+                                                </MenubarItem>
+                            </MenubarSubContent>
+                        </MirroredSub>
                         <MenubarSeparator/>
-                        {/* the Git actions moved to their own top-level
-              "Git" menu (a proper menu with branch / diff / dirty badge
-              — they used to be buried here); Tools keeps the
-              non-git utilities. */}
-                        {/* Side-by-side comparison of any two files (kept in Tools
-              too — it is a file utility, but belongs naturally here
-              as well). */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Compare
+                            Utilities
                         </MenubarLabel>
-                        <MenubarItem onClick={onOpenCompareFiles} disabled={!onOpenCompareFiles}
-                                     className="gap-2 cursor-pointer"
-                                     title="Compare any two files side by side (line diff with +/- markers)">
-                            <Columns2 className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Compare Two Files…</span>
-                        </MenubarItem>
-                        {/* explicit cancel - dims while no comparison is open. */}
-                        <MenubarItem
-                            onClick={onCancelCompare}
-                            disabled={!onCancelCompare || !compareOpen}
-                            className="gap-2 cursor-pointer"
-                            title="Close every open comparison dialog (files / clipboard / folders)"
-                        >
-                            <XCircle className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Cancel Compare</span>
-                        </MenubarItem>
-                        <MenubarSeparator/>
-                        {/* Accessibility sub-menu — moved here from the Header's ♿ dropdown. */}
-                        <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Appearance & Access
-                        </MenubarLabel>
-                        <MenubarSub>
+                        <MirroredSub value="tools-environment">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="The dependency manager, run history, developer toolbox and the jump list">
+                                <Package className="size-3.5 text-sky-500"/>
+                                <span className="flex-1">Environment</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-60">
+                                <MenubarItem onClick={onOpenProjectHealth} disabled={!onOpenProjectHealth}
+                                             className="gap-2 cursor-pointer"
+                                             title="One glance at the project's condition — test coverage, TODO density and dependency staleness, scored locally on demand">
+                                    <Activity className="size-3.5 text-emerald-500"/>
+                                    <span className="flex-1">Project Health…</span>
+                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={onOpenDependencyManager}
+                                                    disabled={!onOpenDependencyManager}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Installed packages of the selected environment — check outdated, update or remove any package, install new ones, pin requirements.txt"
+                                                >
+                                                    <Package className="size-3.5 text-sky-500"/>
+                                                    <span className="flex-1">Dependency Manager…</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenHistory} disabled={!onOpenHistory} className="gap-2 cursor-pointer"
+                                                             title="Open the run history drawer (⌘⇧H) — see past runs and re-open them">
+                                                    <History className="size-3.5 text-muted-foreground"/>
+                                                    <span className="flex-1">Run History…</span>
+                                                    {historyCount != null && historyCount > 0 && (
+                                                        <span
+                                                            className="text-[9px] text-muted-foreground">{historyCount > 99 ? "99+" : historyCount}</span>
+                                                    )}
+                                                    <kbd className="text-[9px] text-muted-foreground">⌘⇧H</kbd>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={() => onOpenDevToolbox?.()} disabled={!onOpenDevToolbox}
+                                                             className="gap-2 cursor-pointer"
+                                                             title="Offline developer toolbox — converters, encoders, hashes, UUID, time, color, cron, regex, diff, escape, faker">
+                                                    {/* the canonical toolbox glyph — same wrench as the top-bar
+                                      button and the dialog title (toolbox-icons.tsx). */}
+                                                    <ToolboxIcon className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">Developer Toolbox…</span>
+                                                </MenubarItem>
+                                                <MenubarItem onClick={onOpenJumpList} disabled={!onOpenJumpList}                                                                     className="gap-2 cursor-pointer"                                                                title="Jump — pinned tabs, favorites, recent files, folders and last runs in one overlay (⌘⇧J)">                                                       <CornerDownLeft className="size-3.5 text-sky-500"/>                                                     <span className="flex-1">Jump To…</span>                                                        <kbd className="text-[9px] text-muted-foreground">⌘⇧J</kbd>                                                 </MenubarItem>
+                            </MenubarSubContent>
+                        </MirroredSub>
+                        <MirroredSub value="tools-appearance-access">
+                            <MenubarSubTrigger className="gap-2 cursor-pointer"
+                                               title="Accessibility options and the interface theme picker">
+                                <Accessibility className="size-3.5 text-muted-foreground"/>
+                                <span className="flex-1">Appearance &amp; Access</span>
+                            </MenubarSubTrigger>
+                            <MenubarSubContent className="w-64">
+                                                <MirroredSub value="tools-accessibility">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title="Accessibility options — high contrast, font size, screen reader, motion, etc.">
                                 <Accessibility className="size-3.5 text-muted-foreground"/>
@@ -2927,12 +3241,9 @@ dialog (works offline, no server round-trip). */}
                                     <span className="flex-1">Open Full Settings…</span>
                                 </MenubarItem>
                             </MenubarSubContent>
-                        </MenubarSub>
-                        {/* Interface theme picker — a submenu listing every built-in
-              theme (the navbar dropdown's twin). next-themes' class is
-              driven by the theme's family inside onSetUiTheme. */}
-                        <MenubarSeparator/>
-                        <MenubarSub>
+                        </MirroredSub>
+                                <MenubarSeparator/>
+                                                <MirroredSub value="tools-interface-theme">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title="Pick the interface theme — Light, Dark, One Dark, Monokai, Dracula, Nord, Gruvbox, Solarized, Tokyo Night, Rosé Pine, Catppuccin, GitHub, Ayu, Kanagawa, Sepia, High Contrast…">
                                 {isDark ? <Moon className="size-3.5 text-indigo-500"/> :
@@ -2961,15 +3272,25 @@ dialog (works offline, no server round-trip). */}
                                     </MenubarItem>
                                 ))}
                             </MenubarSubContent>
-                        </MenubarSub>
+                        </MirroredSub>
+                            </MenubarSubContent>
+                        </MirroredSub>
                     </MenubarContent>
+                    
                 </MenubarMenu>
+
+                {/* ─── Extensions menu — the dedicated plugin center (own
+          file: menu-bar.tsx stays under the lint line budget). */}
+                <ExtensionsMenu
+                    onOpenExtensions={onOpenExtensions}
+                    extensionsInstalledCount={extensionsInstalledCount}
+                />
 
                 {/* ─── Git menu — the dedicated version control tab ──
           Previously two items buried at the bottom of Tools; now a
           proper menu (VS Code / JetBrains parity) with the dirty-file
           count as a badge on the trigger itself. */}
-                <MenubarMenu>
+                <MenubarMenu value="git">
                     <MenubarTrigger asChild title="Git menu — commit, history, branches, diffs">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuGit")}
@@ -2982,26 +3303,44 @@ dialog (works offline, no server round-trip). */}
                         </Button>
                     </MenubarTrigger>
                     <MenubarContent align="start" className="w-64">
+                        {/* The repository-availability line — the honest state when
+                            the project is not inside a git repository (the same
+                            "when it is enabled" contract the Tools menu carries). */}
+                        {!gitIsRepo && (
+                            <MenubarLabel className="text-[10px] leading-relaxed tracking-wide text-amber-600 dark:text-amber-400">
+                                No git repository detected — the actions below need one. Open a
+                                project inside a repository (or run git init in the scripts
+                                folder); they enable the moment a repository is found.
+                            </MenubarLabel>
+                        )}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             Repository
                         </MenubarLabel>
-                        <MenubarItem onClick={onOpenCommit} disabled={!onOpenCommit} className="gap-2 cursor-pointer"
-                                     title="Stage and commit modified files — opens the Commit dialog with a message + file checklist">
+                        <MenubarItem onClick={onOpenCommit} disabled={!onOpenCommit || !gitIsRepo} className="gap-2 cursor-pointer"
+                                     title={gitIsRepo ? "Stage and commit modified files — opens the Commit dialog with a message + file checklist" : "Needs a git repository — opens once the project sits inside one (run git init or open a repository project)"}>
                             <GitCommitHorizontal className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Commit…</span>
                         </MenubarItem>
                         {/* the commit-history browser — list of commits,
               per-commit changed files + full patch. */}
-                        <MenubarItem onClick={onOpenGitLog} disabled={!onOpenGitLog} className="gap-2 cursor-pointer"
-                                     title="Browse the commit history — every commit's message, changed files and full diff">
+                        <MenubarItem onClick={onOpenGitLog} disabled={!onOpenGitLog || !gitIsRepo} className="gap-2 cursor-pointer"
+                                     title={gitIsRepo ? "Browse the commit history — every commit's message, changed files and full diff" : "Needs a git repository — the history browser opens once one is detected"}>
                             <History className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">Commit History…</span>
                         </MenubarItem>
+                        {/* the VISUAL DAG — branch lanes, merge forks and
+                            the stash stack as a graph (the navigable
+                            companion of the textual log). */}
+                        <MenubarItem onClick={onOpenGitGraph} disabled={!onOpenGitGraph || !gitIsRepo} className="gap-2 cursor-pointer"
+                                     title={gitIsRepo ? "The repository as a visual DAG — branch lanes, merge forks, refs badges and the stash stack; click a commit for its message, files and patch" : "Needs a git repository — the graph renders the repository's history"}>
+                            <Network className="size-3.5 text-violet-500"/>
+                            <span className="flex-1">Graph View…</span>
+                        </MenubarItem>
                         {/* branch picker (was only reachable from the
               footer chip). */}
-                        <MenubarItem onClick={onOpenBranchPicker} disabled={!onOpenBranchPicker}
+                        <MenubarItem onClick={onOpenBranchPicker} disabled={!onOpenBranchPicker || !gitIsRepo}
                                      className="gap-2 cursor-pointer"
-                                     title="List / create / checkout / delete branches">
+                                     title={gitIsRepo ? "List / create / checkout / delete branches" : "Needs a git repository — branches exist only inside one"}>
                             <GitBranch className="size-3.5 text-sky-500"/>
                             <span className="flex-1">Branches…</span>
                         </MenubarItem>
@@ -3009,20 +3348,21 @@ dialog (works offline, no server round-trip). */}
               diff preview (the dialog the branch picker and the diff
               panel's overflow menu also open). */}
                         <MenubarItem
-                            onClick={() => window.dispatchEvent(new Event("praxis:git-stash-open"))}
+                            onClick={() => window.dispatchEvent(new Event("praxam:git-stash-open"))}
+                            disabled={!gitIsRepo}
                             className="gap-2 cursor-pointer"
-                            title="Stash stack — push, pop, apply or drop stashes with a diff preview"
+                            title={gitIsRepo ? "Stash stack — push, pop, apply or drop stashes with a diff preview" : "Needs a git repository — stashes live in the repository"}
                         >
                             <Archive className="size-3.5 text-amber-500"/>
                             <span className="flex-1">Stashes…</span>
                         </MenubarItem>
                         {/* open the Git Diff bottom tab (was only
               reachable by clicking the tab itself). */}
-                        <MenubarItem onClick={onOpenGitDiff} disabled={!onOpenGitDiff} className="gap-2 cursor-pointer"
-                                     title="Open the Git Diff tab — side-by-side diff of every modified file">
+                        <MenubarItem onClick={onOpenGitDiff} disabled={!onOpenGitDiff || !gitIsRepo} className="gap-2 cursor-pointer"
+                                     title={gitIsRepo ? "Open the Git Diff tab — side-by-side diff of every modified file" : "Needs a git repository — the diff tab lists the repository's modified files"}>
                             <Columns2 className="size-3.5 text-violet-500"/>
                             <span className="flex-1">View Changes…</span>
-                            {gitDirtyCount != null && gitDirtyCount > 0 && (
+                            {gitIsRepo && gitDirtyCount != null && gitDirtyCount > 0 && (
                                 <span
                                     className="text-[9px] text-muted-foreground">{gitDirtyCount > 99 ? "99+" : gitDirtyCount} modified</span>
                             )}
@@ -3031,9 +3371,13 @@ dialog (works offline, no server round-trip). */}
               hunk-by-hunk through the AI chat with one-click fixes. */}
                         <MenubarItem
                             onClick={onOpenAiReview}
-                            disabled={!onOpenAiReview || (gitDirtyCount ?? 0) === 0}
+                            disabled={!onOpenAiReview || !gitIsRepo || (gitDirtyCount ?? 0) === 0}
                             className="gap-2 cursor-pointer"
-                            title="Scan the working diff hunk-by-hunk and leave inline AI comments (bug risk, style, missing test) with one-click apply-fix"
+                            title={!gitIsRepo
+                                ? "Needs a git repository — the review scans the repository's working diff"
+                                : (gitDirtyCount ?? 0) === 0
+                                    ? "Enabled when there are modified files to review — edit a file first"
+                                    : "Scan the working diff hunk-by-hunk and leave inline AI comments (bug risk, style, missing test) with one-click apply-fix"}
                         >
                             <Sparkles className="size-3.5 text-violet-500"/>
                             <span className="flex-1">Review Changes With AI…</span>
@@ -3042,9 +3386,9 @@ dialog (works offline, no server round-trip). */}
               files; here for the current file on demand. */}
                         <MenubarItem
                             onClick={onOpenMergeEditor}
-                            disabled={!onOpenMergeEditor}
+                            disabled={!onOpenMergeEditor || !gitIsRepo}
                             className="gap-2 cursor-pointer"
-                            title="Resolve this file's conflict markers in the three-way merge editor (Ours / Base / Theirs columns, per-chunk accept)"
+                            title={gitIsRepo ? "Resolve this file's conflict markers in the three-way merge editor (Ours / Base / Theirs columns, per-chunk accept)" : "Needs a git repository — conflict markers come from a merge inside one"}
                         >
                             <GitMerge className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Resolve In Merge Editor…</span>
@@ -3077,86 +3421,38 @@ dialog (works offline, no server round-trip). */}
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem disabled className="text-[10px] text-muted-foreground">
-                            {gitDirtyCount != null && gitDirtyCount > 0
-                                ? `${gitDirtyCount} file${gitDirtyCount === 1 ? "" : "s"} with uncommitted changes`
-                                : "Working tree clean"}
+                            {!gitIsRepo
+                                ? "No repository — version control actions are disabled"
+                                : gitDirtyCount != null && gitDirtyCount > 0
+                                    ? `${gitDirtyCount} file${gitDirtyCount === 1 ? "" : "s"} with uncommitted changes`
+                                    : "Working tree clean"}
                         </MenubarItem>
                     </MenubarContent>
                 </MenubarMenu>
 
-                {/* ─── Collaborate menu — Live Share-style session controls ──
-A room-based presence + ops channel (SSE): guest cursors /
-selections / presence avatars, follow mode and shared terminal
-output. The session card itself (roster, invite link, guest
-permission) lives in the CollabSession dialog; Settings →
-Collaboration carries the display name / cursor color / guest
-permission defaults. */}
-                <MenubarMenu>
-                    <MenubarTrigger asChild title="Collaborate menu — live share sessions, invite links, guest permissions">
-                        <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium gap-1.5"
-                                role="menuitem">
-                            <Users className="size-3.5 text-emerald-500"/>
-                            {t("menuCollaborate")}
-                            {collabActive && (
-                                <span
-                                    className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-medium text-emerald-600 dark:text-emerald-400">
-                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse"/>
-                                    {typeof collabPeers === "number" ? collabPeers : 0} peer{collabPeers === 1 ? "" : "s"}
-              </span>
-                            )}
-                        </Button>
-                    </MenubarTrigger>
-                    <MenubarContent align="start" className="w-64">
-                        <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Live session
-                        </MenubarLabel>
-                        <MenubarItem
-                            onClick={onCollabShareWorkspace}
-                            disabled={!onCollabShareWorkspace || !!collabActive}
-                            className="gap-2 cursor-pointer"
-                            title="Start a live session for this workspace — share the invite link and collaborate in real time (cursors, selections, follow mode)"
-                        >
-                            <Share2 className="size-3.5 text-emerald-500"/>
-                            <span className="flex-1">Share Workspace…</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onCollabCopyInvite}
-                            disabled={!onCollabCopyInvite || !collabActive}
-                            className="gap-2 cursor-pointer"
-                            title="Copy the invite link for the active session to the clipboard"
-                        >
-                            <Link2 className="size-3.5 text-sky-500"/>
-                            <span className="flex-1">Copy Invite Link</span>
-                        </MenubarItem>
-                        <MenubarItem
-                            onClick={onCollabEndSession}
-                            disabled={!onCollabEndSession || !collabActive}
-                            className="gap-2 cursor-pointer"
-                            title="End the live session and disconnect every guest"
-                        >
-                            <PhoneOff className="size-3.5 text-red-500"/>
-                            <span className="flex-1">End Session</span>
-                        </MenubarItem>
-                        <MenubarSeparator/>
-                        <MenubarItem
-                            onClick={() => onOpenSettings?.("collaboration")}
-                            disabled={!onOpenSettings}
-                            className="gap-2 cursor-pointer"
-                            title="Display name, cursor color and guest permissions (read-only vs edit)"
-                        >
-                            <SettingsIcon className="size-3.5 text-muted-foreground"/>
-                            <span className="flex-1">Collaboration Settings…</span>
-                        </MenubarItem>
-                    </MenubarContent>
-                </MenubarMenu>
+                {/* ─── Collaborate menu — Live Share-style session
+controls. Extracted to collaborate-menu.tsx (the same pattern as
+ExtensionsMenu) so this file stays under the lint line budget. */}
+                <CollaborateMenu
+                    collabActive={collabActive}
+                    collabPeers={collabPeers}
+                    onCollabShareWorkspace={onCollabShareWorkspace}
+                    onCollabJoinSession={onCollabJoinSession}
+                    onCollabCopyInvite={onCollabCopyInvite}
+                    onCollabEndSession={onCollabEndSession}
+                    onOpenCollabHowItWorks={onOpenCollabHowItWorks}
+                    onOpenSettingsTab={(tab) => onOpenSettings?.(tab)}
+                    onOpenSessionReplay={onOpenSessionReplay}
+                    sessionReplayRecording={sessionReplayRecording}
+                />
 
                 {/* ─── Focus menu — concentration, ambient sounds & statistics ──
-Timer commands are dispatched as `praxis:focus-command` window
+Timer commands are dispatched as `praxam:focus-command` window
 events handled by the <FocusSessions /> widget; ambient sounds
 drive the SHARED engine (lib/ambient) directly — they play with
 or without a timer. EVERY option carries a
 styled tooltip (the Tip wrapper) plus a native title fallback. */}
-                <MenubarMenu>
+                <MenubarMenu value="focus">
                     <MenubarTrigger asChild title="Focus menu — concentration timers, ambient sounds, breaks and study statistics">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuFocus")}
@@ -3169,7 +3465,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <Tip
                             tip="The classic Pomodoro technique — 25 min focus, 5 min short breaks. ARMS the session: the clock waits for your Start click.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {
                                     detail: {
                                         command: "start",
                                         preset: "pomodoro"
@@ -3186,7 +3482,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <Tip
                             tip="The 52/17 rule (DeskTime productivity study) — 52 min focus, 17 min breaks. ARMS the session — press Start in the widget to count.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {
                                     detail: {
                                         command: "start",
                                         preset: "classic5217"
@@ -3203,7 +3499,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <Tip
                             tip="One 90-minute ultradian deep-work cycle followed by a 20-minute recovery break. ARMS the session — press Start to count.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {
                                     detail: {
                                         command: "start",
                                         preset: "deepwork"
@@ -3220,7 +3516,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <Tip
                             tip="Arm a session with your custom durations (Settings → Focus, or Focus settings… below) — the countdown waits for Start.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {
                                     detail: {
                                         command: "start",
                                         preset: "custom"
@@ -3234,7 +3530,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             </MenubarItem>
                         </Tip>
                         {/* The explicit START — nothing counts down until this (or the
-              widget's Start button) is clicked. round 3: the
+              widget's Start button) is clicked: the
               item is now DYNAMIC — it shows the armed clock while
               waiting, becomes a live "Countdown running" row with a
               pulsing dot while counting (clicking would restart the
@@ -3246,7 +3542,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 ? `START the armed ${focusPhaseLabel} countdown (${focusClock}) — the timer never starts by itself.`
                                 : "Nothing is armed yet — pick a preset above first (the timer never starts by itself)."}>
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "begin"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "begin"}}))}
                                 className="gap-2 cursor-pointer"
                                 disabled={focusRunning || !focusArmed}
                                 title={focusRunning
@@ -3282,7 +3578,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             Session Control
                         </MenubarLabel>
-                        {/* The smart button — round 3: the label
+                        {/* The smart button — the label
               follows the mode (Start when armed · Pause while running ·
               Resume while held; disabled when idle), so its state is
               visible without clicking. */}
@@ -3295,7 +3591,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                         ? `START the armed ${focusPhaseLabel} countdown (${focusClock}).`
                                         : "Nothing to start, pause or resume — arm a preset above first."}>
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "pause-resume"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "pause-resume"}}))}
                                 className="gap-2 cursor-pointer"
                                 disabled={!focusActive}
                                 title={focusRunning
@@ -3325,7 +3621,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 )}
                             </MenubarItem>
                         </Tip>
-                        {/* round 3 — Skip is only meaningful
+                        {/* Skip is only meaningful
                             mid-session; it now disables itself while
                             idle and names the phase it would end. */}
                         <Tip
@@ -3333,7 +3629,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 ? `Skip the remaining ${focusClock} of this ${focusPhaseLabel} — the next phase starts immediately. A skipped focus block does not count toward the statistics.`
                                 : "Skip to the next phase — arm or start a session first."}>
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "skip"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "skip"}}))}
                                 className="gap-2 cursor-pointer"
                                 disabled={!focusActive}
                                 title={focusActive ? `Skip this ${focusPhaseLabel} phase` : "Arm or start a session first"}
@@ -3342,14 +3638,14 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 <span className="flex-1">{focusActive ? `Skip ${focusPhaseLabel === "focus" ? "Focus" : "Break"}` : "Skip Phase"}</span>
                             </MenubarItem>
                         </Tip>
-                        {/* round 3 — Stop is DYNAMIC too: it shows
+                        {/* Stop is DYNAMIC too: it shows
                             the remaining time while a session is live and
                             disables itself when there is nothing to stop. */}
                         <Tip tip={focusActive
                             ? `Stop and reset the ${focusPhaseLabel} session (${focusClock} left) — zen mode lifts, the tab title restores.`
                             : "No session is running — arm a preset above to start one."}>
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "stop"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "stop"}}))}
                                 className="gap-2 cursor-pointer"
                                 disabled={!focusActive}
                                 title={focusActive ? `Stop the session (${focusClock} left)` : "No session running"}
@@ -3391,7 +3687,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             tip={`Open the Ambient Mixer — all ${AMBIENT_TRACK_COUNT} sounds on one draggable panel: toggle any combination, drag per-track volume sliders, set the master volume, or pick a one-click blend (Rainy café, Deep forest, …). No timer needed, and nothing else is blocked while it is open.`}>
                             <MenubarItem
                                 onClick={() =>
-                                    window.dispatchEvent(new CustomEvent("praxis:ambient-mixer"))
+                                    window.dispatchEvent(new CustomEvent("praxam:ambient-mixer"))
                                 }
                                 className="gap-2 cursor-pointer"
                                 title={`Open the Ambient Mixer — mix any combination of the ${AMBIENT_TRACK_COUNT} sounds with per-track volume sliders (no timer needed)`}
@@ -3411,7 +3707,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         </MenubarLabel>
                         <Tip tip="Show the floating draggable timer — it stays on top of the IDE while you work.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "show"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "show"}}))}
                                 className="gap-2 cursor-pointer"
                                 title="Show the floating draggable timer (it stays on top of the IDE while you work)"
                             >
@@ -3421,7 +3717,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         </Tip>
                         <Tip tip="Hide the floating timer — sessions keep running in the background.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "hide"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "hide"}}))}
                                 className="gap-2 cursor-pointer"
                                 title="Hide the floating timer (sessions keep running)"
                             >
@@ -3432,7 +3728,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <Tip
                             tip="Open the floating Focus widget on its settings page — focus/break durations, auto-chain, chime, zen mode and the daily goal.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "settings"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "settings"}}))}
                                 className="gap-2 cursor-pointer"
                                 title="Focus / break durations, auto-start, chime and the working-on label (the ambient mixer has its own modal above)"
                             >
@@ -3442,7 +3738,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         </Tip>
                         <Tip tip="Today's focus blocks and minutes, day streak and all-time totals.">
                             <MenubarItem
-                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:focus-command", {detail: {command: "stats"}}))}
+                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail: {command: "stats"}}))}
                                 className="gap-2 cursor-pointer"
                                 title="Today's focus blocks and minutes, day streak and all-time totals"
                             >
@@ -3458,7 +3754,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
           folder (or the first folder). File names + identifiers honor
           Settings → Editor → Naming style; the same library powers the
           Explorer's right-click "New example…" submenu. */}
-                <MenubarMenu>
+                <MenubarMenu value="examples">
                     <MenubarTrigger asChild title="Examples menu — create ready-to-run example files (Python, Markdown, text, …)">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuExamples")}
@@ -3480,7 +3776,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
               e.g. YAML lists CI / CD · Containers & services · …
               directly. Every leaf list is 3–28 items. */}
                         {examples?.exampleGroups().map((group) => (
-                            <MenubarSub key={group.label}>
+                            <MirroredSub key={group.label} value={`examples-${group.label}`}>
                                 <MenubarSubTrigger
                                     className="gap-2 cursor-pointer"
                                     title={`Ready-made ${group.label} examples, grouped by category and subcategory`}
@@ -3492,7 +3788,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 </MenubarSubTrigger>
                                 <MenubarSubContent className="w-60 max-h-[440px] overflow-y-auto">
                                     {examples?.exampleMenuNodes(group).map((node) => (
-                                        <MenubarSub key={node.label}>
+                                        <MirroredSub key={node.label} value={`examples-${group.label}-${node.label}`}>
                                             <MenubarSubTrigger
                                                 className="gap-2 cursor-pointer"
                                                 title={
@@ -3507,7 +3803,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                             <MenubarSubContent className="w-56 max-h-[420px] overflow-y-auto">
                                                 {node.subcategories
                                                     ? node.subcategories.map((sub) => (
-                                                        <MenubarSub key={sub.label}>
+                                                        <MirroredSub key={sub.label} value={`examples-${group.label}-${node.label}-${sub.label}`}>
                                                             <MenubarSubTrigger
                                                                 className="gap-2 cursor-pointer"
                                                                 title={`${sub.examples.length} ${sub.label} examples`}
@@ -3523,17 +3819,17 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                                                                      onCreateExample={onCreateExample}/>
                                                                 ))}
                                                             </MenubarSubContent>
-                                                        </MenubarSub>
+                                                        </MirroredSub>
                                                     ))
                                                     : node.examples?.map((ex) => (
                                                         <ExampleMenuItem key={ex.id} ex={ex}
                                                                          onCreateExample={onCreateExample}/>
                                                     ))}
                                             </MenubarSubContent>
-                                        </MenubarSub>
+                                        </MirroredSub>
                                     ))}
                                 </MenubarSubContent>
-                            </MenubarSub>
+                            </MirroredSub>
                         ))}
                         <MenubarSeparator/>
                         <MenubarItem disabled className="text-[10px] text-muted-foreground">
@@ -3543,7 +3839,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                 </MenubarMenu>
 
                 {/* ─── Help menu ─────────────────────────────────────────── */}
-                <MenubarMenu>
+                <MenubarMenu value="help">
                     <MenubarTrigger asChild title="Help menu — shortcuts, trainer, tutorial, install, about, GitHub">
                         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-medium" role="menuitem">
                             {t("menuHelp")}
@@ -3576,7 +3872,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             onClick={onInstallApp}
                             disabled={!onInstallApp}
                             className="gap-2 cursor-pointer"
-                            title="Install Praxis as a standalone app (own window, own taskbar entry, offline-capable). Needs a Chromium-family browser — for a desktop window on any browser use: bun run desktop"
+                            title="Install Praxam as a standalone app (own window, own taskbar entry, offline-capable). Needs a Chromium-family browser — for a desktop window on any browser use: bun run desktop"
                         >
                             <Download className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">Install As App…</span>
@@ -3585,25 +3881,68 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
               from https://hossambalaha.github.io/ at build time of this
               dialog (content distilled into the AboutAuthorDialog
               component below). */}
+                        <MenubarItem
+                            onClick={onCheckUpdates}
+                            disabled={!onCheckUpdates}
+                            className="gap-2 cursor-pointer"
+                            title="Check the GitHub releases for a newer version of Praxam (cadence configurable in Settings → Advanced)"
+                        >
+                            <Rocket className="size-3.5 text-emerald-500"/>
+                            <span className="flex-1">Check for Updates…</span>
+                        </MenubarItem>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             About
                         </MenubarLabel>
                         <MenubarItem
                             onClick={() => setAboutOpen(true)}
                             className="gap-2 cursor-pointer"
-                            title="About the author of Praxis — Hossam Magdy Balaha"
+                            title="About the author of Praxam — Hossam Magdy Balaha"
                         >
                             <UserRound className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">About The Author…</span>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem
-                            onClick={() => window.open("https://github.com/HossamBalaha/Praxis", "_blank", "noopener,noreferrer")}
+                            onClick={() => window.open("https://github.com/HossamBalaha/Praxam", "_blank", "noopener,noreferrer")}
                             className="gap-2 cursor-pointer"
                             title="Open the project's GitHub repository in a new tab"
                         >
                             <Github className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">View On GitHub</span>
+                            <ExternalLink className="size-3 text-muted-foreground"/>
+                        </MenubarItem>
+                        {/* The ReadTheDocs site — the full user + developer
+              documentation built from docs/ (Sphinx + Furo, MyST
+              Markdown): getting started, feature tours, per-subsystem
+              guides, settings, shortcuts and the reference set. */}
+                        <MenubarItem
+                            onClick={() => window.open("https://praxam.readthedocs.io/", "_blank", "noopener,noreferrer")}
+                            className="gap-2 cursor-pointer"
+                            title="Open the full documentation (readthedocs.io) — guides, settings, shortcuts and the whole reference set, in a new tab"
+                        >
+                            <BookOpen className="size-3.5 text-sky-500"/>
+                            <span className="flex-1">Read The Docs</span>
+                            <ExternalLink className="size-3 text-muted-foreground"/>
+                        </MenubarItem>
+                        {/* Support the project — the optional coffee QR
+                            dialog. Praxam is free (CC BY-NC 4.0) and fully
+                            offline; this is the one, clearly-optional
+                            way to say thanks — the dialog carries the
+                            phone-scannable QR (public/support/
+                            qr-code.png) beside the link. */}
+                        <MenubarItem
+                            onClick={() => {
+                                try {
+                                    window.dispatchEvent(new CustomEvent("praxam:open-support"));
+                                } catch {
+                                    window.open("https://www.buymeacoffee.com/hossammbalaha", "_blank", "noopener,noreferrer");
+                                }
+                            }}
+                            className="gap-2 cursor-pointer"
+                            title="Support the project — the optional coffee QR + link (the app is free and stays free)"
+                        >
+                            <Coffee className="size-3.5 text-amber-500"/>
+                            <span className="flex-1">Support The Project ☕</span>
                             <ExternalLink className="size-3 text-muted-foreground"/>
                         </MenubarItem>
                     </MenubarContent>
@@ -4239,6 +4578,7 @@ the menu bar so the user always sees which project is active. */}
           author…). Rendered here so it shares the MenuBar's state. */}
             <AboutAuthorDialog open={aboutOpen} onOpenChange={setAboutOpen}/>
         </div>
+        </MenuTooltipsContext.Provider>
     );
 }
 
@@ -4335,7 +4675,7 @@ export function ShortcutsDialog({open, onOpenChange}: ShortcutsDialogProps) {
                         Keyboard Shortcuts
                     </DialogTitle>
                     <DialogDescription>
-                        Every shortcut in Praxis. Modifier keys: ⌘ = Cmd (macOS) / Ctrl (Windows/Linux). ⇧ = Shift. ⌥ =
+                        Every shortcut in Praxam. Modifier keys: ⌘ = Cmd (macOS) / Ctrl (Windows/Linux). ⇧ = Shift. ⌥ =
                         Alt/Option. ↵ = Enter. Rebind shortcuts in Settings → Shortcuts.
                     </DialogDescription>
                 </DialogHeader>
@@ -4453,7 +4793,7 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                         About The Author
                     </DialogTitle>
                     <DialogDescription>
-                        The developer behind Praxis.
+                        The developer behind Praxam.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-1 text-sm">

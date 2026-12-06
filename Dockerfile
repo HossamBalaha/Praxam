@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Praxis — Bun-first production image.
+# Praxam — Bun-first production image.
 #
 # Why Bun:
 #   - bun install is the package manager (bun.lock is the single lockfile)
@@ -34,5 +34,9 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-EXPOSE 3000
+EXPOSE 3333
+# The standalone Next server defaults to port 3000 when PORT is unset —
+# pin it to 3333 so the container listens exactly where docker-compose's
+# `127.0.0.1:3333:3333` mapping (and the app-wide port rule) expects.
+ENV PORT=3333
 CMD ["bun", ".next/standalone/server.js"]

@@ -2,7 +2,7 @@
 """Greet — an argparse CLI for the Run-with-args box.
 
 Try (Run ▸ "Run with arguments…"):
-    --name Praxis --count 3
+    --name Praxam --count 3
     --name "fellow traveler" --count 1 --uppercase
 """
 import argparse

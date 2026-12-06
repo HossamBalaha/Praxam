@@ -732,6 +732,12 @@ export function HexEditor({folderSlug, fileSlug, fileName, totalSize}: HexEditor
                     </Button>
                 </div>
             ) : (
+                // AUTO-FIT height (was a fixed h-[480px]): the grid now
+                // tracks the viewport (58vh, floored at 260px so the
+                // virtualization window always has rows) instead of a
+                // constant pixel box. VIEWPORT_H stays 480 — it only
+                // sizes the pre-rendered row window, and being >= the
+                // container can never blank a region.
                 <div
                     ref={containerRef}
                     role="grid"
@@ -739,7 +745,7 @@ export function HexEditor({folderSlug, fileSlug, fileName, totalSize}: HexEditor
                     tabIndex={0}
                     onKeyDown={onGridKeyDown}
                     onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-                    className="h-[480px] overflow-y-auto rounded-md border bg-muted/30 p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent"
+                    className="h-[min(480px,58vh)] min-h-[260px] overflow-y-auto rounded-md border bg-muted/30 p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent"
                 >
                     {loading && !chunk ? (
                         <div className="space-y-2" aria-label="Loading bytes">

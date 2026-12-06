@@ -26,7 +26,7 @@ export const CPP_EXAMPLES: FileExample[] = [
 int main() {
     std::cout << "Hello from C++!\\n";
 
-    std::string name = "Praxis";
+    std::string name = "Praxam";
     std::cout << "Hello, " << name << "!\\n";
 
     // Manipulators stick until changed (setw does not).
@@ -316,7 +316,7 @@ int main() {
 #include <vector>
 
 int main() {
-    const std::string path = "/tmp/praxis_demo.txt";
+    const std::string path = "/tmp/praxam_demo.txt";
 
     {   // Write — the stream closes at the closing brace (RAII).
         std::ofstream out(path);

@@ -1,7 +1,7 @@
 /**
- * Praxis — Round 3 fix verification (serial e2e).
+ * Praxam — regression fix verification (serial e2e).
  *
- * Three regressions from the Round 3 audit, each proven from the UI
+ * Three regressions from the audit, each proven from the UI
  * with real geometry reads (not source greps):
  *
  *   1. Show-less preview — the collapsed ("Show less") code preview
@@ -103,12 +103,12 @@ async function fetchCode(request: APIRequestContext, folderSlug: string, fileSlu
 async function loadApp(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      window.localStorage.setItem("praxis.tutorial-done", "1");
+      window.localStorage.setItem("praxam.tutorial-done", "1");
     } catch {
       /* Storage blocked — the overlay treats that as done anyway. */
     }
   });
-  await page.goto("/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
+  await page.goto("/ide/?project=default", { timeout: 60_000 }); // start-unloaded: load the default project explicitly
   await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -143,7 +143,7 @@ async function httpFilesOnDisk(request: APIRequestContext): Promise<string[]> {
 }
 
 /* ─── 1. Show-less preview geometry. ─ */
-test.describe.serial("Round 3 — regression verification", () => {
+test.describe.serial("Regression verification", () => {
   test("Show Less: one shared clip, zero scrollbars, overlays glued to the words", async ({ page, request }) => {
     // A cold dev server compiles routes on demand — allow twice the
     // suite default so first-boot compile never counts as a failure.
@@ -273,7 +273,7 @@ test.describe.serial("Round 3 — regression verification", () => {
     // Dispatch the app's own split contract with three explicit targets
     // (the same payload the tab bar's multi-select Split sends).
     await page.evaluate((targets) => {
-      window.dispatchEvent(new CustomEvent("praxis:split-editor", { detail: { targets } }));
+      window.dispatchEvent(new CustomEvent("praxam:split-editor", { detail: { targets } }));
     }, pyFiles.map((f) => ({
       folderSlug: seedFolder!.slug,
       fileSlug: f.slug,
@@ -330,12 +330,12 @@ test.describe.serial("Round 3 — regression verification", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await loadApp(page);
 
-    // Self-heal: drop any e2e-round3.http left behind by a previous
+    // Self-heal: drop any e2e-save-locate.http left behind by a previous
     // (failed) run so the baseline below is clean and re-runs are
     // deterministic.
     for (const folder of await fetchFolders(request)) {
       for (const file of folder.files ?? []) {
-        if (file.name === "e2e-round3.http") {
+        if (file.name === "e2e-save-locate.http") {
           await request.post("/api/file-delete", { data: { folder: folder.slug, file: file.slug } });
         }
       }
@@ -387,23 +387,23 @@ test.describe.serial("Round 3 — regression verification", () => {
     // a chosen name into the first folder.
     await page.locator("button[title^=\"Pick a folder and file name\"]").click();
     await expect(picker).toBeVisible({ timeout: 10_000 });
-    await picker.locator("#untitled-save-name").fill("e2e-round3.http");
+    await picker.locator("#untitled-save-name").fill("e2e-save-locate.http");
     await picker.getByRole("button", { name: "Save" }).click();
 
     // The draft became a REAL tab of the saved file.
-    await expect(page.getByRole("button", { name: /e2e-round3\.http/ }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /e2e-save-locate\.http/ }).first()).toBeVisible({ timeout: 15_000 });
 
     // Exactly ONE new .http file is on disk — the explicit save.
     await expect.poll(async () => httpFilesOnDisk(request), { timeout: 15_000 }).toEqual([...beforeFiles, expect.any(String)] as string[]);
     const afterFiles = await httpFilesOnDisk(request);
-    expect(afterFiles.filter((name) => name.endsWith("e2e-round3.http")).length).toBe(1);
+    expect(afterFiles.filter((name) => name.endsWith("e2e-save-locate.http")).length).toBe(1);
 
     // Cleanup: remove the file created by the explicit save (the delete
     // route takes folder + file SLUGS, deslugged server-side).
     const folders = await fetchFolders(request);
-    const owner = folders.find((f) => (f.files ?? []).some((x) => x.name === "e2e-round3.http"));
+    const owner = folders.find((f) => (f.files ?? []).some((x) => x.name === "e2e-save-locate.http"));
     expect(owner, "the saved draft's folder should be listed").toBeTruthy();
-    const savedSlug = (owner!.files ?? []).find((x) => x.name === "e2e-round3.http")?.slug ?? "";
+    const savedSlug = (owner!.files ?? []).find((x) => x.name === "e2e-save-locate.http")?.slug ?? "";
     expect(savedSlug, "the saved draft's slug should resolve").toBeTruthy();
     const res = await request.post("/api/file-delete", {
       data: { folder: owner!.slug, file: savedSlug },

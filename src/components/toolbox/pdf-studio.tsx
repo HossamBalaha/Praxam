@@ -104,6 +104,19 @@ function Note({children}: { children: React.ReactNode }) {
     return <p className="text-[11px] leading-relaxed text-muted-foreground">{children}</p>;
 }
 
+/** The loading state skeleton — shape-matched pulsing bars with an
+ *  honest status label, never a bare "Loading…" text line (the universal
+ *  skeleton rule: a data-fetch state must look like the content it is
+ *  fetching, and screen readers get a live status). */
+function BusySkeleton() {
+    return (
+        <div role="status" aria-busy="true" aria-label="Loading the PDF document…">
+            <div className="h-3 w-2/3 animate-pulse rounded bg-accent"/>
+            <div className="mt-1.5 h-3 w-1/2 animate-pulse rounded bg-accent"/>
+        </div>
+    );
+}
+
 function Err({children}: { children: React.ReactNode }) {
     return <p className="rounded-md bg-red-500/10 p-2 text-xs text-red-600 dark:text-red-400">{children}</p>;
 }
@@ -328,7 +341,7 @@ function MultiDrop({
 
 /** Load one PDF: bytes + page count (validated through pdf-lib).
  * consumes the toolbox preload context — when the dialog
- *  was opened from a PDF's view UI (praxis:open-toolbox), that PDF
+ *  was opened from a PDF's view UI (praxam:open-toolbox), that PDF
  *  is fetched and set as the loaded file automatically. */
 function usePdfDoc() {
     const [file, setFile] = React.useState<File | null>(null);
@@ -526,7 +539,7 @@ export function PdfExtractTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-3">
                 <PageRangeInput value={range} onChange={setRange} pageCount={pageCount}/>
                 <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy} onClick={() => void run()}>
@@ -577,7 +590,7 @@ export function PdfDeleteTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-3">
                 <PageRangeInput value={range} onChange={setRange} pageCount={pageCount}/>
                 <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || !range || busy}
@@ -628,7 +641,7 @@ export function PdfRotateTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Check checked={all} onChange={setAll} label="All pages"/>
                 {!all && <PageRangeInput value={range} onChange={setRange} pageCount={pageCount}/>}
@@ -687,7 +700,7 @@ export function PdfReverseTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy} onClick={() => void run()}>
                 {busy ? <Loader2 className="size-3.5 animate-spin"/> : null}
                 {busy ? "Reversing…" : "Reverse page order"}
@@ -731,7 +744,7 @@ export function PdfMoveTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <NumField label="From" value={from} onChange={setFrom} min={1} max={pageCount ?? undefined}/>
                 <NumField label="To" value={to} onChange={setTo} min={1} max={pageCount ?? undefined}/>
@@ -783,7 +796,7 @@ export function PdfBlankTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <NumField label="Position" value={at} onChange={setAt} min={1} max={(pageCount ?? 0) + 1}/>
                 <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy} onClick={() => void run()}>
@@ -848,7 +861,7 @@ export function PdfNumbersTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div className="flex items-center gap-1.5 text-xs">
                     <span className="text-muted-foreground">Corner</span>
@@ -924,7 +937,7 @@ export function PdfWatermarkTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Field label="Text" value={text} onChange={setText} placeholder="CONFIDENTIAL"/>
                 <div className="flex items-center gap-1.5 text-xs">
@@ -1032,10 +1045,10 @@ export function PdfMetadataTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="Title" value={title} onChange={setTitle} placeholder="Quarterly Report"/>
-                <Field label="Author" value={author} onChange={setAuthor} placeholder="Praxis"/>
+                <Field label="Author" value={author} onChange={setAuthor} placeholder="Praxam"/>
                 <Field label="Subject" value={subject} onChange={setSubject} placeholder="Q3 finances"/>
                 <Field label="Keywords" value={keywords} onChange={setKeywords} placeholder="finance, q3, internal"/>
                 <Field label="Creator" value={creator} onChange={setCreator} placeholder="tool that made it"/>
@@ -1084,7 +1097,7 @@ export function PdfClearMetaTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy} onClick={() => void run()}>
                 {busy ? <Loader2 className="size-3.5 animate-spin"/> : null}
                 {busy ? "Clearing…" : "Clear all metadata"}
@@ -1150,7 +1163,7 @@ export function PdfImagesTool() {
 
 export function PdfTextTool() {
     const [text, setText] = React.useState(
-        "Praxis — Text → PDF\n\nEvery explicit line break is kept.\nLong paragraphs are word-wrapped to the page and spill onto as many letter pages as needed.\n"
+        "Praxam — Text → PDF\n\nEvery explicit line break is kept.\nLong paragraphs are word-wrapped to the page and spill onto as many letter pages as needed.\n"
     );
     const [fontSize, setFontSize] = React.useState(11);
     const [mono, setMono] = React.useState(true);
@@ -1237,7 +1250,7 @@ export function PdfInfoTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex items-center gap-2">
                 <Button
                     size="sm"
@@ -1319,7 +1332,7 @@ export function PdfSplitTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <NumField label="Pages per chunk" value={n} onChange={setN} min={1} max={pageCount ?? 999}/>
                 <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy}
@@ -1363,7 +1376,7 @@ export function PdfSplitTool() {
 export function PdfCoverTool() {
     const {file, setFile, bytes, pageCount, error, loading} = usePdfDoc();
     const [title, setTitle] = React.useState("Quarterly Report");
-    const [subtitle, setSubtitle] = React.useState("Prepared in the Praxis toolbox");
+    const [subtitle, setSubtitle] = React.useState("Prepared in the Praxam toolbox");
     const [author, setAuthor] = React.useState("");
     const [busy, setBusy] = React.useState(false);
     const [runError, setRunError] = React.useState<string | null>(null);
@@ -1400,7 +1413,7 @@ export function PdfCoverTool() {
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Field label="Title" value={title} onChange={setTitle} placeholder="Quarterly Report"/>
                 <Field label="Subtitle" value={subtitle} onChange={setSubtitle} placeholder="optional"/>
@@ -1476,7 +1489,7 @@ export function PdfExtractImagesTool() {
                 description: "Written next to the source file (or the project root) — find them in the explorer.",
                 variant: "success",
             });
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
         } catch (err) {
             toast({title: "Save all failed", description: (err as Error).message, variant: "destructive"});
         } finally {
@@ -1490,7 +1503,7 @@ export function PdfExtractImagesTool() {
             {preloaded && file &&
               <Note>Loaded from the open file <span className="font-mono">{file.name}</span>.</Note>}
             {error && <Err>{error}</Err>}
-            {loading && <Note>Loading…</Note>}
+            {loading && <BusySkeleton/>}
             <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!bytes || busy} onClick={() => void run()}>
                     {busy ? <Loader2 className="size-3.5 animate-spin"/> : <ImageIcon className="size-3.5"/>}

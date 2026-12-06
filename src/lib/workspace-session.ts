@@ -14,7 +14,7 @@
  * and `splitWidths` (horizontal + vertical split ratios and the
  * right-rail width).
  *
- * Storage: localStorage "praxis.session" — small, JSON;
+ * Storage: localStorage "praxam.session" — small, JSON;
  * entries with a stale version are dropped wholesale.
  */
 
@@ -53,7 +53,7 @@ export interface SplitPaneSnapshot {
     orientation: "right" | "down";
     targets: SplitTargetSnapshot[];
     /** Per-pane shares of the pane GROUP, in percent (sums to ~100) —
-     *  written by the Round 3 multi-pane gutter drag. Absent in older
+     *  written by the multi-pane gutter drag. Absent in older
      *  snapshots (and on length mismatch) → the page falls back to equal
      *  shares. */
     sizes?: number[];
@@ -113,9 +113,9 @@ export interface WorkspaceSession {
     savedAt: number;
 }
 
-const KEY = "praxis.session";
+const KEY = "praxam.session";
 // One-time migration from the older key (state is preserved).
-const LEGACY_KEY = "praxis.session.v1";
+const LEGACY_KEY = "praxam.session.v1";
 
 /** Max persisted dirty buffers (LRU by savedAt when over cap). */
 const MAX_DIRTY = 12;
@@ -243,7 +243,7 @@ export function loadWorkspaceSession(): WorkspaceSession | null {
                         targets: parsed.splitPane.targets.filter(
                             (t) => t && typeof t.folderSlug === "string" && typeof t.fileSlug === "string"
                         ),
-                        /* Round 3 — keep the persisted per-pane shares ONLY as
+                        /* keep the persisted per-pane shares ONLY as
                            sanitized sane numbers; the page additionally drops
                            them on a length mismatch with the surviving targets
                            and rebuilds equal shares. */

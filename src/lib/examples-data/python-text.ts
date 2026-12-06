@@ -490,7 +490,7 @@ def ${f("is_palindrome_two_pointer")}(text: str) -> bool:
     return True
 
 
-${v("tests")} = ["racecar", "A man, a plan, a canal: Panama", "hello", "Was it a car or a cat I saw?", "praxis"]
+${v("tests")} = ["racecar", "A man, a plan, a canal: Panama", "hello", "Was it a car or a cat I saw?", "praxam"]
 for ${v("text")} in ${v("tests")}:
     ${v("simple")} = ${f("is_palindrome_chars")}(${v("text")})
     ${v("pointer")} = ${f("is_palindrome_two_pointer")}(${v("text")})

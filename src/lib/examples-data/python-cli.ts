@@ -66,7 +66,7 @@ import argparse
 ⟦vr:default_flags⟧ = ⟦vr:parser⟧.parse_args([])
 print(f"explicit: count={⟦vr:explicit_flags⟧.count} suffix={⟦vr:explicit_flags⟧.suffix!r}")
 print(f"defaults: count={⟦vr:default_flags⟧.count} suffix={⟦vr:default_flags⟧.suffix!r}")
-⟦vr:banner_line⟧ = (f"praxis{⟦vr:explicit_flags⟧.suffix} " * ⟦vr:explicit_flags⟧.count).strip()
+⟦vr:banner_line⟧ = (f"praxam{⟦vr:explicit_flags⟧.suffix} " * ⟦vr:explicit_flags⟧.count).strip()
 print(f"banner: {⟦vr:banner_line⟧}")
 `),
     ex("py-cli-003", "Positional Types And Metavars", "Positional arguments are required in the order they are declared. type converts each raw word before your code runs, while metavar only renames the placeholder shown in the usage line.", "argparse basics", "cli_positional_types",
@@ -458,7 +458,7 @@ The --help screen is assembled from four pieces: prog, description, per-argument
 import argparse
 
 ⟦vr:parser⟧ = argparse.ArgumentParser(
-    prog="praxis-notes",
+    prog="praxam-notes",
     description="Collect short notes from the command line.",
     epilog="Notes are plain text; no database involved.",
 )
@@ -658,7 +658,7 @@ import pathlib
 
 CONFIG_JSON = """
 {
-  "⟦ky:banner_text⟧": "praxis",
+  "⟦ky:banner_text⟧": "praxam",
   "⟦ky:repeats⟧": 4
 }
 """

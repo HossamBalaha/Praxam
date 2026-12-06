@@ -184,7 +184,7 @@ indent_style = tab
 `),
     other("other-ex-json-config", "JSON config file", "Layered config with a section per environment.", "Data", "JSON datasets", "config", ".json", `{
   "app": {
-    "name": "praxis-demo",
+    "name": "praxam-demo",
     "version": 2,
     "features": ["figures", "notes", "ai"]
   },

@@ -2592,7 +2592,7 @@ arznei
 arzneimittel
 arzt
 arztes
-arztpraxis
+arztpraxam
 arztrechnungen
 arzttermin
 as
@@ -32230,7 +32230,7 @@ prallte
 pranger
 prasselt
 pratt
-praxis
+praxam
 pray
 precious
 precrime

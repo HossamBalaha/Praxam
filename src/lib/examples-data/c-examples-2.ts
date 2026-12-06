@@ -275,7 +275,7 @@ int main(void) {
         `#include <stdio.h>
 
 int main(void) {
-    FILE *f = fopen("praxis_scores.txt", "w+");
+    FILE *f = fopen("praxam_scores.txt", "w+");
     if (!f) { perror("open"); return 1; }
 
     fprintf(f, "%s %d %d\\n", "ada", 92, 96);
@@ -288,7 +288,7 @@ int main(void) {
         printf("%-8s math=%d verbal=%d avg=%.1f\\n", name, math, verbal, (math + verbal) / 2.0);
 
     fclose(f);
-    remove("praxis_scores.txt");
+    remove("praxam_scores.txt");
     return 0;
 }
 `),
@@ -296,20 +296,20 @@ int main(void) {
         `#include <stdio.h>
 
 int main(void) {
-    FILE *f = fopen("praxis_log.txt", "w");
+    FILE *f = fopen("praxam_log.txt", "w");
     fputs("level=INFO msg=boot\\n", f);
     fputs("level=WARN msg=disk\\n", f);
     fputs("level=ERROR msg=sync\\n", f);
     fclose(f);
 
-    f = fopen("praxis_log.txt", "r");
+    f = fopen("praxam_log.txt", "r");
     char line[128], level[8], msg[32];
     while (fgets(line, sizeof line, f)) {
         if (sscanf(line, "level=%7s msg=%31s", level, msg) == 2)
             printf("[%s] %s\\n", level, msg);
     }
     fclose(f);
-    remove("praxis_log.txt");
+    remove("praxam_log.txt");
     return 0;
 }
 `),
@@ -843,7 +843,7 @@ int by_score(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
-    const char *file = argc > 1 ? argv[1] : "praxis_grades.txt";
+    const char *file = argc > 1 ? argv[1] : "praxam_grades.txt";
 
     FILE *f = fopen(file, "w");
     fputs("ada 92\\nalan 81\\ngrace 96\\nlinus 88\\n", f);

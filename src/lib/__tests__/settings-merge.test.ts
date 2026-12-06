@@ -79,7 +79,7 @@ describe("mergeProjectSettings — map-shaped settings merge per key", () => {
     // "export EVERYTHING" — the export-section map is a
     // per-key-merged map too: a seeded project file carrying the DEFAULT
     // EMPTY map (any Settings ▸ Export save mirrors the draft into
-    // .praxis/settings.json) must never resurrect sections the user
+    // .praxam/settings.json) must never resurrect sections the user
     // unticked browser-locally.
     it("a seeded EMPTY project exportSections map never wipes the browser's unticks", () => {
         const out = mergeProjectSettings(base(), {exportSections: {}});

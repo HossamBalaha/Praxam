@@ -1608,7 +1608,7 @@ Namespace-based uuid3 (md5) and uuid5 (sha1) turn the same name into the same id
 import math
 import uuid
 
-⟦vr:names⟧ = ["praxis.example", "docs.praxis.example", "api.praxis.example"]
+⟦vr:names⟧ = ["praxam.example", "docs.praxam.example", "api.praxam.example"]
 
 
 def ⟦fn:stable_ids⟧(⟦vr:name⟧: str) -> tuple[str, str]:

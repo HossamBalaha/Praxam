@@ -291,7 +291,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-line-dialog"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-line-dialog"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Go to line dialog and jump to a line number"
                                         >
@@ -300,7 +300,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">⌃G</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-symbol"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-symbol"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Goto Symbol palette — jump to a function, class, or block in this file (⌘R)"
                                         >
@@ -346,7 +346,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 const sel = effective ? editContent.slice(effective.start, effective.end) : "";
                                                 if (sel.trim()) {
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:new-file-from-selection", {
+                                                        new CustomEvent("praxam:new-file-from-selection", {
                                                             detail: {code: sel},
                                                         })
                                                     );
@@ -361,7 +361,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                         </ContextMenuItem>
                                         <ContextMenuSeparator/>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new Event("praxis:split-editor"))}
+                                            onClick={() => window.dispatchEvent(new Event("praxam:split-editor"))}
                                             className="gap-2 cursor-pointer"
                                             title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                         >
@@ -375,7 +375,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Download</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:reveal-current"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:reveal-current"))}
                                             className="gap-2 cursor-pointer"
                                             title="Reveal this file in the Explorer's file tree (expands its folder and highlights the row)"
                                         >
@@ -383,7 +383,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Reveal In Explorer</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-local-history"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-local-history"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the local file history panel — every save created a snapshot you can diff and roll back to"
                                         >
@@ -486,7 +486,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:rename-symbol"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:rename-symbol"))}
                                             className="gap-2 cursor-pointer"
                                             title="Rename the symbol under the caret (word-boundary replace across the whole project)"
                                         >
@@ -495,7 +495,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-declaration"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-declaration"))}
                                             className="gap-2 cursor-pointer"
                                             title="Jump to the def/class of the symbol under the caret (searches the whole project)"
                                         >
@@ -504,7 +504,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">⌘⇧B</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:find-usages"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:find-usages"))}
                                             className="gap-2 cursor-pointer"
                                             title="Find every occurrence of the symbol across the project"
                                         >
@@ -552,7 +552,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             </ContextMenuSubTrigger>
                                             <ContextMenuSubContent className="w-60">
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Open the refactor palette (Ctrl+Shift+R) — every AST transform with a preview and apply"
                                                 >
@@ -561,7 +561,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="text-[10px] text-muted-foreground">⌃⇧R</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette", {detail: {transform: "organize_imports"}}))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette", {detail: {transform: "organize_imports"}}))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Group + sort imports (stdlib / third-party / local) and remove the unused ones"
                                                 >
@@ -569,7 +569,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="flex-1">Organize Imports</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette", {detail: {transform: "inline_variable"}}))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette", {detail: {transform: "inline_variable"}}))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Inline the variable assignment at the caret (all usages replaced)"
                                                 >
@@ -577,7 +577,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="flex-1">Inline Variable…</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette", {detail: {transform: "move_symbol"}}))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette", {detail: {transform: "move_symbol"}}))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Move the def/class under the caret to another module — imports rewritten everywhere"
                                                 >
@@ -585,7 +585,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="flex-1">Move Symbol To Module…</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette", {detail: {transform: "change_signature"}}))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette", {detail: {transform: "change_signature"}}))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Add / remove / reorder parameters across every call site"
                                                 >
@@ -593,7 +593,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="flex-1">Change Signature…</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-refactor-palette", {detail: {transform: "loop_to_comprehension"}}))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-refactor-palette", {detail: {transform: "loop_to_comprehension"}}))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Convert the for-loop at the caret into a comprehension (and back)"
                                                 >
@@ -601,7 +601,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     <span className="flex-1">Loop ⇄ Comprehension</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
-                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-docstring-studio"))}
+                                                    onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-docstring-studio"))}
                                                     className="gap-2 cursor-pointer"
                                                     title="Generate or repair the docstring for the def/class at the caret (Google / NumPy / Sphinx styles, AI enrichment)"
                                                 >
@@ -623,7 +623,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-ast-explorer"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-ast-explorer"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the AST Explorer — the file's syntax tree with clickable node-to-source highlights (Tools ▸ AST Explorer)"
                                         >
@@ -631,7 +631,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">AST Explorer…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-bytecode"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-bytecode"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Bytecode Inspector — dis output side-by-side with the source, with a bytecode diff mode (Tools ▸ Bytecode Inspector)"
                                         >
@@ -639,7 +639,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Show Bytecode…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-hypothesis"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-hypothesis"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Property tests workbench — scaffold @given strategies from this file's defs, run with shrink analysis (Tests panel ▸ Property tests)"
                                         >
@@ -702,7 +702,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 const text = range ? editContent.slice(range.start, range.end).trim() : "";
                                                 if (text) {
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:save-snippet", {
+                                                        new CustomEvent("praxam:save-snippet", {
                                                             detail: {code: text, fileName},
                                                         })
                                                     );
@@ -1196,7 +1196,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                             </ContextMenuItem>
                                             <ContextMenuItem
-                                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-line-dialog"))}
+                                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-line-dialog"))}
                                                 className="gap-2 cursor-pointer"
                                                 title="Open the Go to line dialog and jump to a line number"
                                             >
@@ -1204,7 +1204,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 <span className="flex-1">Go To Line…</span>
                                             </ContextMenuItem>
                                             <ContextMenuItem
-                                                onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-symbol"))}
+                                                onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-symbol"))}
                                                 className="gap-2 cursor-pointer"
                                                 title="Open the Goto Symbol palette — jump to a function, class, or block in this file (⌘R)"
                                             >
@@ -1219,7 +1219,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             </ContextMenuItem>
                                             {/* ── split-view twin. ── */}
                                             <ContextMenuItem
-                                                onClick={() => window.dispatchEvent(new Event("praxis:split-editor"))}
+                                                onClick={() => window.dispatchEvent(new Event("praxam:split-editor"))}
                                                 className="gap-2 cursor-pointer"
                                                 title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                             >
@@ -1294,7 +1294,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:rename-symbol"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:rename-symbol"))}
                                             className="gap-2 cursor-pointer"
                                             title="Rename the selected symbol (word-boundary replace across the whole project)"
                                         >
@@ -1303,7 +1303,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:goto-declaration"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:goto-declaration"))}
                                             className="gap-2 cursor-pointer"
                                             title="Jump to the def/class of the selected symbol (searches the whole project)"
                                         >
@@ -1312,7 +1312,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="text-[10px] text-muted-foreground">⌘⇧B</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:find-usages"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:find-usages"))}
                                             className="gap-2 cursor-pointer"
                                             title="Find every occurrence of the selected symbol across the project"
                                         >
@@ -1333,7 +1333,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-ast-explorer"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-ast-explorer"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the AST Explorer — the file's syntax tree with clickable node-to-source highlights (Tools ▸ AST Explorer)"
                                         >
@@ -1341,7 +1341,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">AST Explorer…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-bytecode"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-bytecode"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Bytecode Inspector — dis output side-by-side with the source, with a bytecode diff mode (Tools ▸ Bytecode Inspector)"
                                         >
@@ -1349,7 +1349,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Show Bytecode…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-hypothesis"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-hypothesis"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the Property tests workbench — scaffold @given strategies from this file's defs, run with shrink analysis (Tests panel ▸ Property tests)"
                                         >
@@ -1432,7 +1432,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Download</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:reveal-current"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:reveal-current"))}
                                             className="gap-2 cursor-pointer"
                                             title="Reveal this file in the Explorer's file tree (expands its folder and highlights the row)"
                                         >
@@ -1440,7 +1440,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <span className="flex-1">Reveal In Explorer</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => window.dispatchEvent(new CustomEvent("praxis:open-local-history"))}
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:open-local-history"))}
                                             className="gap-2 cursor-pointer"
                                             title="Open the local file history panel — every save created a snapshot you can diff and roll back to"
                                         >
@@ -1454,7 +1454,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 const text = sel ? sel.toString().trim() : "";
                                                 if (text) {
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:new-file-from-selection", {
+                                                        new CustomEvent("praxam:new-file-from-selection", {
                                                             detail: {code: text},
                                                         })
                                                     );

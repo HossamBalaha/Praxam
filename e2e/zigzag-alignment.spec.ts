@@ -1,5 +1,5 @@
 /**
- * Praxis — zigzag-alignment regression spec (this round's view-mode
+ * Praxam — zigzag-alignment regression spec (the view-mode
  * fix): the CodeViewSurface spell chips (the wavy "zigzags") and the gutter
  * metric they position from must land ON the glyphs, not a gutter-width to
  * the left.
@@ -87,7 +87,7 @@ async function createProbeFile(page: Page, name: string, content: string): Promi
         }
     }, {folder: folderSlug, probe: name});
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
 }
 
@@ -151,7 +151,7 @@ for (const [name, content] of [
 ] as Array<[string, string]>) {
     test(`the view-mode spell zigzags align pixel-perfect with the glyphs (${name})`, async ({page}) => {
         test.setTimeout(120_000);
-        await page.goto("/?project=default");
+        await page.goto("/ide/?project=default");
         await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
         await skipTutorial(page);
         await createProbeFile(page, name, content);

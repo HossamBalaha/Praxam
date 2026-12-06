@@ -92,7 +92,7 @@ import {
  * - Conversation search — filter + <mark> highlighting over history.
  * - Export — the conversation downloads as one Markdown file (Blob
  * URL, same pattern as the run-history CSV export).
- * - Listens for the app-wide `praxis:ai-prompt` CustomEvent (the
+ * - Listens for the app-wide `praxam:ai-prompt` CustomEvent (the
  * Ask-AI button's integrated route for run failures dispatches it)
  * and auto-sends its `detail.text`, opening the sidebar via the
  * onOpenChange prop — no page.tsx wiring needed.
@@ -925,7 +925,7 @@ export function AiChatSidebar({
     }, [isStreaming, toast]);
 
     /* ----------------------------------------------------------------
-     *  `praxis:ai-prompt` — app-wide CustomEvent that routes a question
+     *  `praxam:ai-prompt` — app-wide CustomEvent that routes a question
      *  into the integrated chat. Dispatched by AskAiButton's integrated
      *  item (the run-failure "Ask AI about error" flow hands the full
      *  failure context — error text + source excerpt — to THIS sidebar
@@ -956,8 +956,8 @@ export function AiChatSidebar({
                 .map((m) => ({role: m.role, content: m.content}));
             void sendCore(text, historyForApi);
         };
-        window.addEventListener("praxis:ai-prompt", onAiPrompt);
-        return () => window.removeEventListener("praxis:ai-prompt", onAiPrompt);
+        window.addEventListener("praxam:ai-prompt", onAiPrompt);
+        return () => window.removeEventListener("praxam:ai-prompt", onAiPrompt);
     }, [onOpenChange, isStreaming, sendCore]);
 
     /* ----------------------------------------------------------------
@@ -1909,9 +1909,9 @@ const MessageBubble = React.memo(function MessageBubble({
                                     /* — path:line citation chips. The model is told to cite
                                        as `path:line`; linkifyCitations (pure, in
                                        ai-chat-utils) rewrites those PROSE occurrences into
-                                       markdown links with the #praxis-cite/ href, which this
+                                       markdown links with the #praxam-cite/ href, which this
                                        renderer intercepts and turns into a button that
-                                       dispatches the "praxis:open-file-line" CustomEvent
+                                       dispatches the "praxam:open-file-line" CustomEvent
                                        (detail { path, line }). Code fences / inline code are
                                        never rewritten. */
                                     a: ({node: _n, href, ...p}) => {
@@ -1923,7 +1923,7 @@ const MessageBubble = React.memo(function MessageBubble({
                                                     type="button"
                                                     onClick={() => {
                                                         window.dispatchEvent(
-                                                            new CustomEvent("praxis:open-file-line", {
+                                                            new CustomEvent("praxam:open-file-line", {
                                                                 detail: {path: cite.path, line: cite.line},
                                                             })
                                                         );

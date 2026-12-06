@@ -33,7 +33,7 @@ export function formatElapsedRun(ms: number): string {
 
 /** Human byte size for the truncation notice. Mirrors the SERVER's
  *  formatBytes() phrasing exactly ("2 MB", "2.5 MB", "500 KB") so the
- *  panel pill and the `[praxis] output truncated at …` stderr line the
+ *  panel pill and the `[praxam] output truncated at …` stderr line the
  *  route already emits agree with each other. Non-positive / NaN input
  *  falls back to the historical "2 MB" default (the old hard-coded
  *  notice) instead of rendering nonsense. */
@@ -52,7 +52,7 @@ export function formatByteCap(bytes: number): string {
  * a server-side timeout apart from a user-initiated stop — the end
  * event's `killed` flag alone is true for both, which used to leave
  * the "Timed out" pill branch permanently dead. */
-export const RUN_TIMEOUT_MARKER_RE = /\[praxis\] run timed out after \d+ s/;
+export const RUN_TIMEOUT_MARKER_RE = /\[praxam\] run timed out after \d+ s/;
 
 /** True when the finished run died by TIMEOUT rather than by the user
  * clicking Stop. `error === "timeout"` is kept for compatibility with
@@ -74,7 +74,7 @@ export function isTimeoutRun(
  * and the em dash — so the two channels can never drift apart; the
  * unit test pins this against RUN_TIMEOUT_MARKER_RE. */
 export function runTimeoutMarkerLine(timeoutMs: number): string {
-    return `\n[praxis] run timed out after ${Math.round(timeoutMs / 1000)} s — the process was killed (hard timeout).\n`;
+    return `\n[praxam] run timed out after ${Math.round(timeoutMs / 1000)} s — the process was killed (hard timeout).\n`;
 }
 
 /* ── run-all (batch) completion alert ──────────────────────────────

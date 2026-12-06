@@ -1,5 +1,5 @@
 /**
- * Praxis — Settings ▸ HISTORY tab spec (the "I don't see
+ * Praxam — Settings ▸ HISTORY tab spec (the "I don't see
  * configs/settings for the undo and copy histories" report).
  *
  * The undo engine's behavior (managed mode / grouping timeout / max
@@ -32,7 +32,7 @@ async function skipTutorial(page: Page): Promise<void> {
 
 test("Settings ▸ History carries the undo + clipboard configuration", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
 
     // Open the settings dialog through the keyboard shortcut.
@@ -61,7 +61,7 @@ test("Settings ▸ History carries the undo + clipboard configuration", async ({
         const active = tabs.find((t) => (t as HTMLElement).offsetParent !== null);
         return (active?.textContent ?? "");
     });
-    expect(labels).toContain("Praxis-managed undo");
+    expect(labels).toContain("Praxam-managed undo");
     expect(labels).toContain("Grouping timeout (ms)");
     expect(labels).toContain("Max history size (states)");
     expect(labels).toContain("Clipboard history");
@@ -96,7 +96,7 @@ test("Settings ▸ History carries the undo + clipboard configuration", async ({
     await page.getByRole("button", {name: /Save/i}).first().click();
     await page.waitForTimeout(900);
     const stored = await page.evaluate(() => {
-        const raw = window.localStorage.getItem("praxis.settings");
+        const raw = window.localStorage.getItem("praxam.settings");
         if (!raw) return null;
         const parsed = JSON.parse(raw) as {undoGroupingMs?: number; undoHistoryMax?: number};
         return {undoGroupingMs: parsed.undoGroupingMs, undoHistoryMax: parsed.undoHistoryMax};
@@ -118,7 +118,7 @@ test("Settings ▸ History carries the undo + clipboard configuration", async ({
 
 test("the clipboard panel's Settings… link opens Settings on the History tab", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default");
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
 
     // Open the floating panel FIRST (the real user flow: no modal in

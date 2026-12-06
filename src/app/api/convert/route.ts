@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
 
     // Write the input to a temp file — avoids any quoting/escaping issues.
     const tmp = await import("node:fs/promises").then((fs) =>
-        fs.mkdtemp("praxis-convert-")
+        fs.mkdtemp("praxam-convert-")
     );
     const srcPath = `${tmp}/input.${from}`;
     const nodeFs = await import("node:fs/promises");

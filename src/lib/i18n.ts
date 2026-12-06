@@ -1,7 +1,7 @@
 /**
  * — i18n scaffold + Arabic (RTL) support.
  *
- * Praxis ships English as the interface language. This module adds a
+ * Praxam ships English as the interface language. This module adds a
  * lightweight dictionary layer with TWO goals:
  *
  * 1. Arabic chrome — the top-level menu bar, the bottom-panel tabs
@@ -18,7 +18,7 @@
  * pattern. Arabic was chosen first for the author's audience.
  *
  * The selected language persists in localStorage
- * ("praxis.language") and is mirrored into the Settings object
+ * ("praxam.language") and is mirrored into the Settings object
  * (language: "en" | "ar") so the Settings dialog can edit it.
  *
  * ─── KEY WIRING STATUS ──────────────────────────────────────────────
@@ -51,6 +51,7 @@ export interface ChromeStrings {
     menuAi: string;
     menuData: string;
     menuTools: string;
+    menuExtensions: string;
     menuGit: string;
     menuCollaborate: string;
     menuFocus: string;
@@ -126,6 +127,7 @@ const EN: ChromeStrings = {
     menuAi: "AI",
     menuData: "Data",
     menuTools: "Tools",
+    menuExtensions: "Extensions",
     menuGit: "Git",
     menuCollaborate: "Collaborate",
     menuFocus: "Focus",
@@ -161,7 +163,7 @@ const EN: ChromeStrings = {
     aiChatTuningHint: "Custom knobs ride every request to the model.",
     aiChatTuningReset: "Reset",
     askAiLabel: "Ask AI",
-    askAiIntegrated: "Praxis AI (built-in)",
+    askAiIntegrated: "Praxam AI (built-in)",
     askAiExternalLabel: "External AI endpoints",
     askAiCopyOnly: "Copy question only",
     askAiOpensSidebar: "opens in sidebar",
@@ -180,6 +182,7 @@ const AR: ChromeStrings = {
     menuAi: "الذكاء",
     menuData: "بيانات",
     menuTools: "أدوات",
+    menuExtensions: "الإضافات",
     menuGit: "جِت",
     menuCollaborate: "تعاون",
     menuFocus: "تركيز",
@@ -236,7 +239,7 @@ export function isRTL(lang: Language): boolean {
     return lang === "ar";
 }
 
-const STORAGE_KEY = "praxis.language";
+const STORAGE_KEY = "praxam.language";
 
 /** Read the persisted language (client only; "en" default + fallback). */
 export function loadLanguage(): Language {

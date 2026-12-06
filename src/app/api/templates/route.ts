@@ -34,7 +34,7 @@ Description
 """
 
 if __name__ == "__main__":
-    print("Hello, Praxis!")
+    print("Hello, Praxam!")
 `,
     },
     {
@@ -288,7 +288,7 @@ logging.basicConfig(
     format="%(levelname)-8s %(name)s: %(message)s",
 )
 
-log = logging.getLogger("praxis.demo")
+log = logging.getLogger("praxam.demo")
 
 
 def main():
@@ -456,7 +456,7 @@ from pathlib import Path
 
 def main():
     payload = {"theme": "dark", "levels": [1, 5, 9]}
-    target = Path(tempfile.gettempdir()) / "praxis_roundtrip.json"
+    target = Path(tempfile.gettempdir()) / "praxam_roundtrip.json"
 
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     loaded = json.loads(target.read_text(encoding="utf-8"))

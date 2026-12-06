@@ -164,8 +164,8 @@ set -euo pipefail
 ⟦vr:env_file⟧=".env"
 if [ ! -f "$⟦vr:env_file⟧" ]; then
   cat > "$⟦vr:env_file⟧" <<'EOF'
-# Praxis book environment
-BOOK_TITLE=Praxis Statistics
+# Praxam book environment
+BOOK_TITLE=Praxam Statistics
 CHAPTERS_DIR=chapters
 BUILD_DIR=build
 EOF
@@ -462,7 +462,7 @@ echo "artefacts: $⟦vr:cov_data⟧ and $⟦vr:cov_xml⟧"
 set -euo pipefail
 
 DRY_RUN=1        # flip to 0 when a docker daemon is reachable
-⟦vr:image_tag⟧="praxis-book:latest"
+⟦vr:image_tag⟧="praxam-book:latest"
 
 cat > Dockerfile <<'EOF'
 FROM python:3.12-slim

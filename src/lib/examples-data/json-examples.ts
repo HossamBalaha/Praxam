@@ -194,7 +194,7 @@ export const JSON_EXAMPLES: FileExample[] = [
     ex("js-ex-008", "Study metadata record", "Author, license, keyword and timestamp metadata for a published data study.", "Data files", "study_metadata",
         `
 {
-  "identifier": "praxis-study-014",
+  "identifier": "praxam-study-014",
   "title": "Sleep restriction and sustained attention",
   "authors": [
     {"name": "Ferreira, Ana", "role": "principal investigator"},
@@ -202,7 +202,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   ],
   "license": "CC-BY-4.0",
   "keywords": ["sleep", "attention", "reaction time", "within subjects"],
-  "funder": "Praxis Internal Grant 2023-07",
+  "funder": "Praxam Internal Grant 2023-07",
   "created": "2023-11-02",
   "modified": "2024-05-28",
   "embargo_until": null,
@@ -312,7 +312,7 @@ export const JSON_EXAMPLES: FileExample[] = [
       {"field": "per_page", "issue": "must be between 1 and 200"}
     ],
     "request_id": "req-2a07be",
-    "documentation": "https://api.praxis.example/errors#VALIDATION_FAILED"
+    "documentation": "https://api.praxam.example/errors#VALIDATION_FAILED"
   }
 }
 `),
@@ -335,7 +335,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "received_at": "2024-06-01T09:14:02Z",
   "repository": {
     "id": 9012,
-    "full_name": "praxis/stats-book",
+    "full_name": "praxam/stats-book",
     "default_branch": "main"
   },
   "pusher": {"name": "anaf", "id": 441},
@@ -362,7 +362,7 @@ export const JSON_EXAMPLES: FileExample[] = [
     ex("js-ex-017", "Chat completion request", "A chat completion request with system and user messages plus sampling knobs.", "API payloads", "chat_request",
         `
 {
-  "model": "praxis-chat-2",
+  "model": "praxam-chat-2",
   "messages": [
     {
       "role": "system",
@@ -385,7 +385,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "id": "chatcmpl-7742",
   "object": "chat.completion",
   "created": 1717230000,
-  "model": "praxis-chat-2",
+  "model": "praxam-chat-2",
   "choices": [
     {
       "index": 0,
@@ -761,7 +761,7 @@ export const JSON_EXAMPLES: FileExample[] = [
         `
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://praxis.example/schemas/book-config.schema.json",
+  "$id": "https://praxam.example/schemas/book-config.schema.json",
   "title": "Book configuration",
   "description": "Validates the per-chapter book config object.",
   "type": "object",
@@ -856,7 +856,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "description": "Level, discharge and water temperature recorded hourly since 2019.",
   "creator": {
     "@type": "Organization",
-    "name": "Hydrology Lab, Praxis University"
+    "name": "Hydrology Lab, Praxam University"
   },
   "temporalCoverage": "2019-01-01/2023-12-31",
   "spatialCoverage": {
@@ -881,7 +881,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "jobTitle": "Research Software Engineer",
   "affiliation": {
     "@type": "Organization",
-    "name": "Praxis University"
+    "name": "Praxam University"
   },
   "orcid": "https://orcid.org/0000-0002-1825-0097",
   "knowsAbout": ["statistics", "LaTeX", "Python"],
@@ -893,7 +893,7 @@ export const JSON_EXAMPLES: FileExample[] = [
         `
 {
   "@context": {
-    "book": "https://praxis.example/vocab/",
+    "book": "https://praxam.example/vocab/",
     "author": {"@id": "book:author", "@type": "@id"},
     "chapter": "book:chapter",
     "exercise": "book:exercise",
@@ -1088,7 +1088,7 @@ export const JSON_EXAMPLES: FileExample[] = [
       "label": "Work e-mail",
       "type": "email",
       "required": true,
-      "placeholder": "you@praxis.example"
+      "placeholder": "you@praxam.example"
     },
     {
       "name": "dataset",

@@ -1,4 +1,4 @@
-# Praxis PowerShell demo
+# Praxam PowerShell demo
 param(
     [string]$Target = "console"
 )

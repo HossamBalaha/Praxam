@@ -1,14 +1,14 @@
 /**
- * Praxis — second-round UI fixes spec (batch pill + open-file output
+ * Praxam — UI fixes spec (batch pill + open-file output
  * auto-fill + comment continuation + expanded-by-default viewer + centered
  * Developer Toolbox). Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/ui-fixes-batch-pill.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/ui-fixes-batch-pill.spec.ts
  */
 import {test, expect} from "@playwright/test";
 
 test("batch pill tracks a dismissed Run All and reopens its dialog; the open file's output auto-fills", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     // Dismiss the first-launch tutorial overlay (its backdrop intercepts clicks).
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
@@ -71,7 +71,7 @@ test("batch pill tracks a dismissed Run All and reopens its dialog; the open fil
 
 test("Enter inside a full-line comment continues the comment on the new line", async ({page}) => {
     test.setTimeout(60_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
     await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
@@ -108,7 +108,7 @@ test("Enter inside a full-line comment continues the comment on the new line", a
 
 test("long files open fully expanded (Show full code ON by default) and the Developer Toolbox opens dead-center", async ({page}) => {
     test.setTimeout(60_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
     await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);

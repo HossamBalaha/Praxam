@@ -143,20 +143,20 @@ describe("loadCustomShortcuts / saveCustomShortcuts", () => {
 
     it("persists as JSON under a prefixed custom-shortcuts key", () => {
         saveCustomShortcuts({"file.save": "⌘⇧S"});
-        const written = storage.getItem("praxis-custom-shortcuts");
+        const written = storage.getItem("praxam-custom-shortcuts");
         expect(written).not.toBeNull();
         expect(JSON.parse(written!)).toEqual({"file.save": "⌘⇧S"});
     });
 
     it("degrades to {} on malformed JSON", () => {
-        storage.setItem("praxis-custom-shortcuts", "{not json");
+        storage.setItem("praxam-custom-shortcuts", "{not json");
         expect(loadCustomShortcuts()).toEqual({});
     });
 
     it("degrades to {} when the stored value is JSON but not an object", () => {
-        storage.setItem("praxis-custom-shortcuts", "[1,2,3]");
+        storage.setItem("praxam-custom-shortcuts", "[1,2,3]");
         expect(loadCustomShortcuts()).toEqual({});
-        storage.setItem("praxis-custom-shortcuts", '"a string"');
+        storage.setItem("praxam-custom-shortcuts", '"a string"');
         expect(loadCustomShortcuts()).toEqual({});
     });
 });

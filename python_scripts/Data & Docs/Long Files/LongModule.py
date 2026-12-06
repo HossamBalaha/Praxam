@@ -543,7 +543,7 @@ def transform_40(reading: Reading) -> Reading:
 class Stage01:
   """Pipeline stage 01 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.1.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -562,7 +562,7 @@ class Stage01:
 class Stage02:
   """Pipeline stage 02 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.2.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -581,7 +581,7 @@ class Stage02:
 class Stage03:
   """Pipeline stage 03 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.3.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -600,7 +600,7 @@ class Stage03:
 class Stage04:
   """Pipeline stage 04 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.4.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -619,7 +619,7 @@ class Stage04:
 class Stage05:
   """Pipeline stage 05 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.5.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -638,7 +638,7 @@ class Stage05:
 class Stage06:
   """Pipeline stage 06 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.6.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -657,7 +657,7 @@ class Stage06:
 class Stage07:
   """Pipeline stage 07 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.7.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -676,7 +676,7 @@ class Stage07:
 class Stage08:
   """Pipeline stage 08 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.8.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -695,7 +695,7 @@ class Stage08:
 class Stage09:
   """Pipeline stage 09 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.9.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -714,7 +714,7 @@ class Stage09:
 class Stage10:
   """Pipeline stage 10 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.10.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -733,7 +733,7 @@ class Stage10:
 class Stage11:
   """Pipeline stage 11 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.11.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -752,7 +752,7 @@ class Stage11:
 class Stage12:
   """Pipeline stage 12 of the long module."""
 
-  version: str = f'1.{i}.0'
+  version: str = "1.12.0"
 
   def __init__(self, gain: float) -> None:
     self.gain = gain
@@ -771,7 +771,8 @@ class Stage12:
 def run_pipeline(seed: float, stages: int = 12) -> list[Reading]:
   """Drive every stage over one seed reading."""
   r = Reading(station=1, value=seed)
-  chain = [Stage(i, 1.0 + i / 50.0) for i in range(1, stages + 1)]
+  stageClasses = [Stage01, Stage02, Stage03, Stage04, Stage05, Stage06, Stage07, Stage08, Stage09, Stage10, Stage11, Stage12]
+  chain = [stageClasses[i - 1](1.0 + i / 50.0) for i in range(1, stages + 1)]
   for stage in chain:
     r = stage.apply(r)
   return [r]

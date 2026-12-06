@@ -1,7 +1,7 @@
 /**
  * ui-themes.ts — the app-wide INTERFACE theme registry.
  *
- * Praxis used to ship exactly two looks (light + dark via next-themes).
+ * Praxam used to ship exactly two looks (light + dark via next-themes).
  *. This registry
  * drives:
  * ▸ the menu-bar theme dropdown (a palette button + chevron listing
@@ -41,7 +41,7 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
     // ─── LIGHT family ───────────────────────────────────────
     {
         id: "light",
-        label: "Praxis Light",
+        label: "Praxam Light",
         family: "light",
         hint: "The classic light workspace — clean paper white.",
         swatch: {bg: "#ffffff", panel: "#f5f5f5", accent: "#10b981", fg: "#24292f"},
@@ -183,7 +183,7 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
     // ─── DARK family ───────────────────────────────────────
     {
         id: "dark",
-        label: "Praxis Dark",
+        label: "Praxam Dark",
         family: "dark",
         hint: "The classic dark workspace — charcoal surfaces.",
         swatch: {bg: "#0a0a0a", panel: "#1a1a1a", accent: "#10b981", fg: "#fafafa"},

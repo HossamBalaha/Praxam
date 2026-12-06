@@ -125,7 +125,7 @@ describe("password generator", () => {
 describe("text tools", () => {
     it("slugify folds accents and separators", () => {
         expect(slugify("Über schnelle Bäume!")).toBe("uber-schnelle-baume");
-        expect(slugify("  Hello, Praxis World?  ")).toBe("hello-praxis-world");
+        expect(slugify("  Hello, Praxam World?  ")).toBe("hello-praxam-world");
         expect(slugify("API_V2 reference")).toBe("api-v2-reference");
     });
     it("transformLines sorts, uniques, numbers", () => {
@@ -135,7 +135,7 @@ describe("text tools", () => {
         expect(out).toBe("1 a\n2 b");
     });
     it("reverseText handles chars, words and lines", () => {
-        expect(reverseText("Praxis", "chars")).toBe("sixarP");
+        expect(reverseText("Praxam", "chars")).toBe("maxarP");
         expect(reverseText("the quick brown", "words")).toBe("brown quick the");
         expect(reverseText("one\ntwo", "lines")).toBe("two\none");
     });

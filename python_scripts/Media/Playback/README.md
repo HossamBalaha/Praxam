@@ -1,8 +1,6 @@
 # Playback
 
-The `<video>` and `<audio>` renderers — video files open the Video
-tools, audio files the dedicated **Audio tools** (waveform player +
-Audio studio) since.
+The `<video>` and `<audio>` renderers — video files open the Video tools, audio files the dedicated **Audio tools** (waveform player + Audio studio) since.
 
 | File               | Format              | Length |
 |--------------------|---------------------|--------|
@@ -20,7 +18,6 @@ Audio studio) since.
 | `AmbientNoise.ogg` | OGG (Vorbis)        | ~60 s  |
 | `LongAmbient.ogg`  | OGG (Vorbis)        | ~90 s  |
 
-The long entries (30 s → 90 s) exercise the ±10 s skips, the A–B
-loop window and the level meter over sustained playback.
+The long entries (30 s → 90 s) exercise the ±10 s skips, the A–B loop window and the level meter over sustained playback.
 
 All clips are synthesized (test sources and sines) — safe for work.

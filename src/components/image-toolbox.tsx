@@ -384,15 +384,15 @@ export function ImageToolbox({
     }, [blink, compareSrc]);
 
     // the navbar's "Cancel compare" broadcasts
-    // praxis:cancel-compare — clear OUR side-by-side state too so the
+    // praxam:cancel-compare — clear OUR side-by-side state too so the
     // second image hides without an extra manual click down here.
     React.useEffect(() => {
         const onCancel = () => {
             setCompareSlug("");
             setBlink(false);
         };
-        window.addEventListener("praxis:cancel-compare", onCancel);
-        return () => window.removeEventListener("praxis:cancel-compare", onCancel);
+        window.addEventListener("praxam:cancel-compare", onCancel);
+        return () => window.removeEventListener("praxam:cancel-compare", onCancel);
     }, []);
 
     // Slideshow: advance through the gallery — the
@@ -414,8 +414,8 @@ export function ImageToolbox({
                 loop: s.slideshowLoop !== false,
             });
         };
-        window.addEventListener("praxis:settings-saved", onChanged);
-        return () => window.removeEventListener("praxis:settings-saved", onChanged);
+        window.addEventListener("praxam:settings-saved", onChanged);
+        return () => window.removeEventListener("praxam:settings-saved", onChanged);
     }, []);
     React.useEffect(() => {
         if (!slideshow || gallery.length < 2) return;

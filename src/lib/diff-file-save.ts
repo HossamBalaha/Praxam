@@ -13,7 +13,7 @@
  *
  * Also ships `deslugifyClient` — the browser-side twin of
  * lib/scripts.ts deslugify (base64url → utf-8, no Node Buffer) so a
- * host holding a fileSlug (the praxis:open-diff detail's rightFile)
+ * host holding a fileSlug (the praxam:open-diff detail's rightFile)
  * can recover the real fileName before calling the writer.
  */
 
@@ -65,7 +65,7 @@ export async function saveDiffFileWrite(
 /**
  * Browser-side deslugify (base64url → utf-8) — the twin of
  * lib/scripts.ts deslugify without Node's Buffer. Use it when a host
- * holds the praxis:open-diff detail's `rightFile.fileSlug` and needs
+ * holds the praxam:open-diff detail's `rightFile.fileSlug` and needs
  * the real fileName for /api/file-write.
  */
 export function deslugifyClient(slug: string): string {

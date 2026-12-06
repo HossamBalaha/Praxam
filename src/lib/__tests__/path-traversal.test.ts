@@ -51,7 +51,7 @@ import {afterAll, beforeAll, describe, expect, it} from "vitest";
  * while the app returns "C:\tmp\..." — every string comparison then
  * failed (7 red tests on Windows, green on POSIX). path.resolve makes
  * both sides identical on every platform. */
-const TMP_BASE = path.resolve(`/tmp/praxis-pathtest-${process.pid}`);
+const TMP_BASE = path.resolve(`/tmp/praxam-pathtest-${process.pid}`);
 /** The pinned scripts root — everything the app may touch lives INSIDE. */
 const SCRIPTS_ROOT = path.join(TMP_BASE, "root");
 /** A sibling directory OUTSIDE the scripts root, with real files to steal. */

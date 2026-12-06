@@ -1,7 +1,7 @@
 // tags: node, getting-started
 /** HelloNode — a JavaScript file the IDE runs with `node`.
  *
- * Expects one Run with args like:  --name Praxis --count 3
+ * Expects one Run with args like:  --name Praxam --count 3
  * (no args defaults). Prints to the Output panel exactly like a
  * Python run: live stdout via SSE, exit code in the history.
  */
@@ -9,7 +9,7 @@ const {parseArgs} = require("node:util");
 
 const {values} = parseArgs({
   options: {
-    name: {type: "string", default: "Praxis"},
+    name: {type: "string", default: "Praxam"},
     count: {type: "string", default: "3"},
   },
 });

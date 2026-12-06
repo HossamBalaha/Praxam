@@ -28,7 +28,7 @@ echo Done.
 `),
     ex("bat-ex-002", "Variables and percent expansion", "SET, %=, delayed expansion off, arithmetic preview.", "Basics", "variables",
         `@echo off
-set NAME=Praxis
+set NAME=Praxam
 set /a COUNT=6
 set /a COUNT+=1
 
@@ -216,7 +216,7 @@ endlocal
     ex("bat-ex-012", "For /F parsing text", "Tokens, delims, skip and file parsing.", "Loops", "for_parse",
         `@echo off
 rem Parse a demo CSV line set (file created + deleted each run).
-set DATA=%TEMP%\\praxis_rows.txt
+set DATA=%TEMP%\\praxam_rows.txt
 > "%DATA%" echo alpha,1,10
 >> "%DATA%" echo beta,2,20
 >> "%DATA%" echo gamma,3,30
@@ -237,7 +237,7 @@ del "%DATA%"
         `@echo off
 rem Run a command FOR US and parse its stdout lines.
 rem Here: a tiny generator script echoing structured lines.
-set GEN=%TEMP%\\praxis_gen.cmd
+set GEN=%TEMP%\\praxam_gen.cmd
 > "%GEN%" echo echo CPU: 42
 >> "%GEN%" echo echo RAM: 87
 
@@ -251,7 +251,7 @@ for /F "tokens=2 delims=:" %%v in ('echo weight: 71') do echo parsed: %%v
     ex("bat-ex-014", "For over directories", "/D walks directories; /R recurses files.", "Loops", "for_dirs",
         `@echo off
 rem Build a tiny tree, then walk it.
-set ROOT=%TEMP%\\praxis_tree
+set ROOT=%TEMP%\\praxam_tree
 mkdir "%ROOT%\\inner" 2>nul
 mkdir "%ROOT%\\outer" 2>nul
 echo data > "%ROOT%\\top.txt"
@@ -290,7 +290,7 @@ endlocal
 `),
     ex("bat-ex-016", "Echo and output redirection", "> >> 2>nul, con vs nul, echo a blank line.", "IO & Redirection", "redirection",
         `@echo off
-set OUT=%TEMP%\\praxis_out.txt
+set OUT=%TEMP%\\praxam_out.txt
 
 rem > overwrites; >> appends; 2>nul drops stderr.
 > "%OUT%" echo line one
@@ -318,7 +318,7 @@ echo BETA
 echo gamma | find "gamma"
 
 rem Count lines containing a string (the /c prefix on find).
-set LINES=%TEMP%\\praxis_f.txt
+set LINES=%TEMP%\\praxam_f.txt
 > "%LINES%" echo one
 >> "%LINES%" echo two
 >> "%LINES%" echo two again
@@ -332,7 +332,7 @@ echo BETA appears below via case-insensitive echo | find /i "beta"
 `),
     ex("bat-ex-018", "Findstr patterns", "findstr /i /r /c — the regex workhorse.", "IO & Redirection", "findstr",
         `@echo off
-set SRC=%TEMP%\\praxis_log.txt
+set SRC=%TEMP%\\praxam_log.txt
 > "%SRC%" echo INFO boot ok
 >> "%SRC%" echo WARN disk 91
 >> "%SRC%" echo ERROR sync failed
@@ -356,7 +356,7 @@ del "%SRC%"
 `),
     ex("bat-ex-019", "Type and more", "Reading files to the console one screen at a time.", "IO & Redirection", "type_more",
         `@echo off
-set F=%TEMP%\\praxis_story.txt
+set F=%TEMP%\\praxam_story.txt
 > "%F%" echo chapter one
 >> "%F%" echo chapter two
 >> "%F%" echo chapter three
@@ -370,12 +370,12 @@ type "%F%" | more
 echo ---
 
 rem Wildcard typing — every matching file in order.
-type "%TEMP%\\praxis_story.txt"
+type "%TEMP%\\praxam_story.txt"
 del "%F%"
 `),
     ex("bat-ex-020", "Files: create, copy, rename, delete", "copy /y, move, ren, del, attrib basics.", "Files", "file_ops",
         `@echo off
-set D=%TEMP%\\praxis_files
+set D=%TEMP%\\praxam_files
 mkdir "%D%" 2>nul
 
 rem Create with redirection, then copy.
@@ -396,7 +396,7 @@ echo cleanup done
 `),
     ex("bat-ex-021", "Directories", "mkdir, rmdir /s /q, dir switches /b /s /a:d.", "Files", "dir_ops",
         `@echo off
-set R=%TEMP%\\praxis_dirs
+set R=%TEMP%\\praxam_dirs
 mkdir "%R%\\one\\two" 2>nul
 
 rem Nested creation in one call (2>nul = tolerate existing).
@@ -416,7 +416,7 @@ echo tree removed
 `),
     ex("bat-ex-022", "Wildcards and for-file work", "Batch-renaming every matching file with a for loop.", "Files", "wildcards",
         `@echo off
-set W=%TEMP%\\praxis_wild
+set W=%TEMP%\\praxam_wild
 mkdir "%W%" 2>nul
 > "%W%\\note1.txt" echo one
 > "%W%\\note2.txt" echo two
@@ -436,7 +436,7 @@ echo wildcard rename done
 `),
     ex("bat-ex-023", "File existence and attributes", "if exist on files/folders, checking dirs needs a trailing \\*.", "Files", "existence",
         `@echo off
-set P=%TEMP%\\praxis_exists
+set P=%TEMP%\\praxam_exists
 mkdir "%P%" 2>nul
 > "%P%\\x.txt" echo content
 
@@ -478,7 +478,7 @@ echo stamp var: %STAMP:~0,30%
 `),
     ex("bat-ex-025", "String replacement and substrings", "The ~start,length and :old=new expansions.", "Strings", "string_ops",
         `@echo off
-set MSG=Praxis IDE 
+set MSG=Praxam IDE 
 
 rem Substrings: ~offset,length.
 echo first six: %MSG:~0,6%
@@ -486,7 +486,7 @@ echo last four: %MSG:~-4%
 echo middle 2..9: %MSG:~2,8%
 
 rem Replacement: :old=new.
-echo lowered: %MSG:Praxis=PRAXIS%
+echo lowered: %MSG:Praxam=PRAXAM%
 echo spaced: %MSG: =_%
 
 rem Chain them (rename in a variable).
@@ -507,7 +507,7 @@ echo upper: %UP%
 set WORD=PowerShell
 call :strlen WORD
 echo length of "%WORD%" is %RESULT%
-set LONGER=Praxis IDE multi-language
+set LONGER=Praxam IDE multi-language
 call :strlen LONGER
 echo length of that is %RESULT%
 goto :eof
@@ -529,7 +529,7 @@ goto :eof
     ex("bat-ex-027", "Parsing paths", "~f ~d ~p ~n ~x expansions in for loops.", "Strings", "path_parse",
         `@echo off
 rem The ~ modifiers decompose a filename inside for /f or for loops.
-for %%f in ("%TEMP%\\praxis_paths.txt") do (
+for %%f in ("%TEMP%\\praxam_paths.txt") do (
     echo full:  %%~ff
     echo drive: %%~df
     echo path:  %%~pf
@@ -538,9 +538,9 @@ for %%f in ("%TEMP%\\praxis_paths.txt") do (
 )
 
 rem Write a demo file first so the loop has a real target.
-type nul > "%TEMP%\\praxis_paths.txt"
-for %%f in ("%TEMP%\\praxis_paths.txt") do echo name+ext: %%~nxf
-del "%TEMP%\\praxis_paths.txt"
+type nul > "%TEMP%\\praxam_paths.txt"
+for %%f in ("%TEMP%\\praxam_paths.txt") do echo name+ext: %%~nxf
+del "%TEMP%\\praxam_paths.txt"
 
 rem Combine: rebuild a path from parts.
 for %%f in ("C:\\work\\data.csv") do (
@@ -578,7 +578,7 @@ if /I not "%CONFIRM%"=="YES" (
 )
 
 echo proceeding with the (sandbox) cleanup...
-set TARGET=%TEMP%\\praxis_guard
+set TARGET=%TEMP%\\praxam_guard
 mkdir "%TARGET%" 2>nul
 > "%TARGET%\\f.txt" echo junk
 rmdir /s /q "%TARGET%"
@@ -588,7 +588,7 @@ exit /b 0
     ex("bat-ex-030", "Colors and title", "color / title / prompt cosmetics.", "Interaction", "cosmetics",
         `@echo off
 rem title names the console window.
-title Praxis Batch Demo
+title Praxam Batch Demo
 
 rem color XY sets background + foreground (0F = black on white).
 rem Kept to a safe scheme and restored at the end.
@@ -656,7 +656,7 @@ exit /b 0
 `),
     ex("bat-ex-033", "Logging helper", "A :log subroutine stamping every line to a file.", "Errors", "logging",
         `@echo off
-set LOG=%TEMP%\\praxis_batch.log
+set LOG=%TEMP%\\praxam_batch.log
 type nul > "%LOG%"
 
 call :log "starting the batch"
@@ -686,11 +686,11 @@ if errorlevel 1 (
 echo findstr present
 
 rem Same pattern for a domain tool (missing here, by design).
-where praxis_nonexistent >nul 2>&1
+where praxam_nonexistent >nul 2>&1
 if errorlevel 1 (
-    echo praxis_nonexistent not installed - skipping that section
+    echo praxam_nonexistent not installed - skipping that section
 ) else (
-    echo praxis_nonexistent found
+    echo praxam_nonexistent found
 )
 
 rem Version check with output capture.
@@ -780,7 +780,7 @@ tasklist /fi "IMAGENAME eq cmd.exe" 2>nul | find /c "cmd.exe"
 
 rem taskkill /im NAME /f force-kills; /pid targets one.
 rem Dry-run against something that cannot exist:
-taskkill /im praxis_nonexistent.exe /f >nul 2>&1
+taskkill /im praxam_nonexistent.exe /f >nul 2>&1
 if errorlevel 1 echo (refused to kill a nonexistent process - correct)
 
 rem The safe order of checks: filter first, ask questions later.
@@ -858,13 +858,13 @@ schtasks /query /fo list 2>nul | findstr /i "TaskName" | findstr /n "." | findst
 rem Creating one would be: schtasks /create /tn NAME /tr COMMAND /sc daily
 rem (Intentionally NOT run here; deletion:)
 echo (creation and deletion left as the documented commands)
-schtasks /delete /tn praxis_nonexistent /f >nul 2>&1
+schtasks /delete /tn praxam_nonexistent /f >nul 2>&1
 if errorlevel 1 echo deleting a nonexistent task correctly failed
 `),
     ex("bat-ex-045", "Robocopy mirror dry run", "The serious copy tool with /L (list-only) mode.", "Projects", "robocopy",
         `@echo off
-set SRC=%TEMP%\\praxis_robo_src
-set DST=%TEMP%\\praxis_robo_dst
+set SRC=%TEMP%\\praxam_robo_src
+set DST=%TEMP%\\praxam_robo_dst
 mkdir "%SRC%" 2>nul
 > "%SRC%\\one.txt" echo one
 > "%SRC%\\two.txt" echo two
@@ -886,7 +886,7 @@ rmdir /s /q "%SRC%" & rmdir /s /q "%DST%"
     ex("bat-ex-046", "Backup rotation script", "A timestamped copy with oldest-pruning — the classic admin loop.", "Projects", "backup_rotate",
         `@echo off
 setlocal
-set ROOT=%TEMP%\\praxis_backups
+set ROOT=%TEMP%\\praxam_backups
 mkdir "%ROOT%" 2>nul
 
 rem Two fake historical backups + today's.
@@ -913,7 +913,7 @@ endlocal
         `@echo off
 rem build_tool.bat — arg (or default), validate, stage, verify.
 setlocal
-set TARGET=%TEMP%\\praxis_build
+set TARGET=%TEMP%\\praxam_build
 set /a STEPS=0
 
 call :stage prepare
@@ -942,14 +942,14 @@ if exist "%~dp0%~n0.bat" (
 )
 
 rem Write next to itself rather than the CALLER's cwd.
-type nul > "%TEMP%\\praxis_selfloc_marker.txt"
+type nul > "%TEMP%\\praxam_selfloc_marker.txt"
 echo wrote marker to TEMP (safe stand-in for the script folder)
-del "%TEMP%\\praxis_selfloc_marker.txt"
+del "%TEMP%\\praxam_selfloc_marker.txt"
 `),
     ex("bat-ex-049", "Chained scripts and libraries", "call other .bat files as modules; exit /b vs exit.", "Projects", "call_chains",
         `@echo off
 rem A library script (written + called + cleaned up this run).
-set LIB=%TEMP%\\praxis_mathlib.bat
+set LIB=%TEMP%\\praxam_mathlib.bat
 > "%LIB%" echo :double
 >> "%LIB%" echo exit /b %%1*2
 

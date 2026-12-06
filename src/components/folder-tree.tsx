@@ -78,6 +78,7 @@ import {
     FoldVertical,
     Funnel,
     Gem,
+    GripVertical,
     GitBranch,
     GitCompare,
     Github,
@@ -121,6 +122,7 @@ import {
     Search,
     Shield,
     Sigma,
+    SlidersHorizontal,
     Sparkles,
     SquareSigma,
     SquareTerminal,
@@ -267,6 +269,8 @@ interface FolderTreeProps {
     selectedFolderSlug: string;
     selectedFileSlug: string;
     onSelectFile: (folderSlug: string, fileSlug: string) => void;
+    /** Called when the user CLICKS a folder header or a nested subfolder row — the page makes that folder the current folder (the Publish actions' target) WITHOUT opening any file. */
+    onSelectFolder?: (folderSlug: string) => void;
     /** Refreshes the folder tree. Returns a promise when the caller
      *  is async — mutations that set a selection afterwards want to
      *  AWAIT the refresh first (see handleCreateFile) so the page's
@@ -305,9 +309,14 @@ interface FolderTreeProps {
     // They're now in the top MenuBar (File → Open project). The "+"
     // toolbar button in the sidebar still exposes "Upload ZIP as new
     // project…" for convenience. The "Create new project…" dialog is
-    // triggered via the `praxis:create-project` window event.
+    // triggered via the `praxam:create-project` window event.
     /** Available projects (top-level directories under the app root). */
     projects?: { name: string; path: string; scriptCount: number }[];
+    /** The projects PRAXAM itself opened recently (the MRU, newest
+     *  first) — the landing state's "Your projects" list prefers this
+     *  over the registered `projects` scan so it only ever shows what
+     *  this app actually opened. */
+    recentProjects?: { path: string; name: string; at: number }[];
     /** The active project's absolute path (empty = default python_scripts/). */
     activeProject?: string;
     /** "start unloaded": true while NO project is loaded — the
@@ -460,7 +469,7 @@ const TREE_EXPANDED_KEY = `${STORAGE_PREFIX}.tree-expanded`;
 
 /**
  * Module-level Set of handled event nonces — used to deduplicate
- * `praxis:new-folder` / `praxis:new-file` / `praxis:create-project`
+ * `praxam:new-folder` / `praxam:new-file` / `praxam:create-project`
  * events across the multiple FolderTree instances (desktop + mobile
  * drawer) that page.tsx mounts. Without this, both instances would
  * open their dialogs in response to a single menu-bar click.
@@ -970,7 +979,7 @@ function saveAppearanceLocal(map: AppearanceMap) {
 /* ─── Project-folder appearance sync ──────────────────────────────────────
 
 Every save is DUAL-WRITTEN: localStorage (instant, offline) and
-`.praxis/appearance.json` in the ACTIVE project folder (debounced
+`.praxam/appearance.json` in the ACTIVE project folder (debounced
 POST — the icon/color picker fires once per click, so batching
 keeps the writes to one per burst). On load the project folder is
 fetched FIRST; when it holds at least one customization it WINS
@@ -1225,7 +1234,7 @@ function formatRelativeTime(ms: number): string {
 /* ──────────────────────────────────────────────────────────────────── */
 
 /** localStorage key for the user's saved column widths (overrides only). */
-const EXPLORER_DETAILS_WIDTHS_KEY = "praxis.explorerDetailsColWidths";
+const EXPLORER_DETAILS_WIDTHS_KEY = "praxam.explorerDetailsColWidths";
 
 /** One column of the details table. */
 interface DetailsColumnSpec {
@@ -2037,6 +2046,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                              selectedFolderSlug,
                                                              selectedFileSlug,
                                                              onSelectFile,
+                                                             onSelectFolder,
                                                              onRefresh,
                                                              favorites,
                                                              onToggleFavorite,
@@ -2050,11 +2060,12 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onDataFileBrowserOpen,
                                                              showLastRunStatus,
                                                              lastRunStatus,
-                                                             projects: _projects,
+                                                             projects,
+                                                             recentProjects,
                                                              activeProject,
                                                              noProjectLoaded = false,
                                                              onOpenDefaultProject,
-                                                             onSelectProject: _onSelectProject,
+                                                             onSelectProject,
                                                              onUploadZip,
                                                              uploadingZip,
                                                              onOpenFolderPicker,
@@ -2097,6 +2108,62 @@ export const FolderTree = React.memo(function FolderTree({
     // optional chaining keeps them null-safe until then).
     const examples = useExamples();
     const [filter, setFilter] = React.useState("");
+    // ── Advanced Search (the draggable popup below the search box) ──
+    // Independent constraints applied ON TOP of the simple query:
+    // name-contains, an extension list ("csv, tsv" or ".csv .tsv"),
+    // description/tags contains, and a case-sensitivity toggle. Empty
+    // fields are ignored; the popup is draggable like the ambient mixer.
+    const [advancedOpen, setAdvancedOpen] = React.useState(false);
+    const [advanced, setAdvanced] = React.useState<{
+        name: string;
+        ext: string;
+        text: string;
+        caseSensitive: boolean;
+    }>({name: "", ext: "", text: "", caseSensitive: false});
+    // The popup's position (pointer-dragged, clamped to the viewport).
+    const [advancedPos, setAdvancedPos] = React.useState<{x: number; y: number} | null>(null);
+    const advancedPanelRef = React.useRef<HTMLDivElement | null>(null);
+    const advancedDragRef = React.useRef<{
+        pointerId: number;
+        offsetX: number;
+        offsetY: number;
+    } | null>(null);
+    const onAdvancedGripDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if ((e.target as HTMLElement).closest("button, input, a, [role=\"switch\"]")) return;
+        const el = advancedPanelRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const base = advancedPos ?? {x: rect.left, y: rect.top};
+        advancedDragRef.current = {
+            pointerId: e.pointerId,
+            offsetX: e.clientX - rect.left,
+            offsetY: e.clientY - rect.top,
+        };
+        setAdvancedPos(base);
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch { /* capture unsupported */
+        }
+    };
+    const onAdvancedGripMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = advancedDragRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        const el = advancedPanelRef.current;
+        if (!el) return;
+        setAdvancedPos({
+            x: Math.min(Math.max(8, e.clientX - drag.offsetX), Math.max(8, window.innerWidth - el.offsetWidth - 8)),
+            y: Math.min(Math.max(8, e.clientY - drag.offsetY), Math.max(8, window.innerHeight - el.offsetHeight - 8)),
+        });
+    };
+    const onAdvancedGripUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = advancedDragRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        advancedDragRef.current = null;
+        try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch { /* already released */
+        }
+    };
     // ── explicit collapse override while a SEARCH is active ──
     // Both render sites below force folders open while a filter is
     // active (`|| !!filter || folderFilterActive`) so matches stay
@@ -2106,12 +2173,25 @@ export const FolderTree = React.memo(function FolderTree({
     // filter auto-expansion (until the filter text changes again or
     // Expand-all is clicked).
     const [filterCollapseOverride, setFilterCollapseOverride] = React.useState(false);
+    // Per-key manual collapse DURING a search — the set of folders and
+    // subfolders the user explicitly collapsed while the filter's
+    // auto-expansion holds everything else open (the "i can't collapse
+    // and expand the inner files after searching" report: clicking a
+    // folder header toggled `expanded`, but the render ignored it while
+    // `filterAutoExpand` kept the row force-open). Keys: top-level
+    // folder slugs and `${slug}::${dir}` subfolder keys. Cleared when
+    // the search text changes (a fresh query re-opens everything) and
+    // by Expand-all; the pre-search `expanded` layout returns when the
+    // search clears, because these toggles never touch it.
+    const [filterManualCollapse, setFilterManualCollapse] = React.useState<Set<string>>(() => new Set<string>());
     const filterRef = React.useRef(filter);
     React.useEffect(() => {
-        // any NEW search text re-enables auto-expansion.
+        // any NEW search text re-enables auto-expansion and forgets the
+        // per-key manual collapses of the previous query.
         if (filterRef.current !== filter) {
             filterRef.current = filter;
             setFilterCollapseOverride(false);
+            setFilterManualCollapse(new Set());
         }
     }, [filter]);
     // ─── multi-select — Ctrl/Cmd click toggles a file into
@@ -2136,11 +2216,23 @@ export const FolderTree = React.memo(function FolderTree({
     // matches stay visible (see the filterCollapseOverride note above).
     const filterAutoExpand =
         (!!filter.trim() || folderFilter !== null) && !filterCollapseOverride;
+    // The folder-scoped find rides the same auto-expansion driver, so a
+    // new scoped query also forgets the per-key manual collapses of the
+    // previous query (same reset the global search input gets).
+    const folderFilterTextRef = React.useRef(folderFilterText);
+    const folderFilterRef = React.useRef(folderFilter);
+    React.useEffect(() => {
+        if (folderFilterTextRef.current !== folderFilterText || folderFilterRef.current !== folderFilter) {
+            folderFilterTextRef.current = folderFilterText;
+            folderFilterRef.current = folderFilter;
+            setFilterManualCollapse(new Set());
+        }
+    }, [folderFilterText, folderFilter]);
     const folderFilterInputRef = React.useRef<HTMLInputElement | null>(null);
 
     // ─── per-item icon + color overrides ─────────────
     // Project-folder-first load, with one source of truth:
-    //   ▸ the ACTIVE project's .praxis/appearance.json is fetched
+    //   ▸ the ACTIVE project's .praxam/appearance.json is fetched
     //     first; when it holds at least one customization it WINS;
     //   ▸ when the project has NO customization yet but THIS BROWSER's
     //     localStorage does, the local map is MIGRATED into the project
@@ -2190,7 +2282,7 @@ export const FolderTree = React.memo(function FolderTree({
                 const pfl = projectMap.files ? Object.keys(projectMap.files).length : 0;
                 toast({
                     title: "Explorer appearance loaded from the project folder",
-                    description: `${pf} folder and ${pfl} file customizations — read from .praxis/appearance.json (they override this browser's local settings).`,
+                    description: `${pf} folder and ${pfl} file customizations — read from .praxam/appearance.json (they override this browser's local settings).`,
                 });
                 return;
             }
@@ -2209,7 +2301,7 @@ export const FolderTree = React.memo(function FolderTree({
                         setAppearance(localMap);
                         toast({
                             title: "Explorer appearance migrated into the project folder",
-                            description: `${localCount} customization(s) were copied from this browser's localStorage into .praxis/appearance.json — the project folder is now the single source for every browser and machine.`,
+                            description: `${localCount} customization(s) were copied from this browser's localStorage into .praxam/appearance.json — the project folder is now the single source for every browser and machine.`,
                             variant: "success",
                         });
                         return;
@@ -2400,7 +2492,12 @@ export const FolderTree = React.memo(function FolderTree({
     // files in different folders no longer share one star.
     // sorts by the EFFECTIVE mode (alpha/mtime/size/type) and
     // direction from the Sort ▸ submenu.
-    const sortedFilesByFolder = React.useMemo(() => {
+    // FILTER CORRECTNESS (the ".csv shows everything" report): this map
+    // holds the RAW (unfiltered) sorted files. The map the tree actually
+    // renders from — sortedFilesByFolder, built AFTER the filter memo —
+    // intersects it with `filtered`, so a search eliminates non-matching
+    // files everywhere (tree rows, flat views, context-menu fallbacks).
+    const sortedAllFilesByFolder = React.useMemo(() => {
         const map = new Map<string, Array<FolderTreeProps["folders"][number]["files"][number]>>();
         const dir = effectiveSortAsc ? 1 : -1;
         for (const folder of folders) {
@@ -2487,6 +2584,21 @@ export const FolderTree = React.memo(function FolderTree({
     }, [selectedFolderSlug, selectedFileSlug, folders]);
 
     const toggleFolder = (slug: string) => {
+        // While a SEARCH auto-expands every folder, an explicit click
+        // must still collapse/re-open the row: the persisted `expanded`
+        // set is left alone (so the pre-search layout returns when the
+        // search clears) and the toggle rides the per-key manual set —
+        // `filterAutoExpand` would force the row open regardless of
+        // `expanded`, which is exactly the dead-chevron bug.
+        if (filterAutoExpand) {
+            setFilterManualCollapse((prev) => {
+                const next = new Set(prev);
+                if (next.has(slug)) next.delete(slug);
+                else next.add(slug);
+                return next;
+            });
+            return;
+        }
         setExpanded((prev) => {
             const next = new Set(prev);
             if (next.has(slug)) next.delete(slug);
@@ -2518,7 +2630,7 @@ export const FolderTree = React.memo(function FolderTree({
      *
      *  Exposed via `revealCurrentRef` so external triggers (the command
      *  palette's "Reveal current file in Explorer" action, dispatched
-     *  via the `praxis:reveal-current` window event) can call the same
+     *  via the `praxam:reveal-current` window event) can call the same
      *  function the sidebar's 🎯 button uses. */
     const revealCurrentRef = React.useRef<(() => void) | null>(null);
     const revealCurrent = () => {
@@ -2567,7 +2679,7 @@ export const FolderTree = React.memo(function FolderTree({
         window.setTimeout(() => attemptReveal(true), 50);
         window.setTimeout(() => attemptReveal(false), 250);
     };
-    // Keep revealCurrentRef in sync so the `praxis:reveal-current` event
+    // Keep revealCurrentRef in sync so the `praxam:reveal-current` event
     // listener (registered once on mount) always calls the latest version.
     revealCurrentRef.current = revealCurrent;
 
@@ -2717,7 +2829,7 @@ export const FolderTree = React.memo(function FolderTree({
                 toast({variant: "destructive" as const, title: data.error ?? "Could not resolve path."});
                 return;
             }
-            window.dispatchEvent(new CustomEvent("praxis:term-cd", {detail: {cwd: String(data.absPath)}}));
+            window.dispatchEvent(new CustomEvent("praxam:term-cd", {detail: {cwd: String(data.absPath)}}));
         } catch (e) {
             toast({
                 variant: "destructive" as const,
@@ -2754,7 +2866,7 @@ export const FolderTree = React.memo(function FolderTree({
 
     /** "Debug with pdb…" — the file right-click twin of the navbar's
      *  Run ▸ Debug: resolve the containing directory, then dispatch
-     *  praxis:term-cd with `python3 -m pdb <file>` so an INTERACTIVE
+     *  praxam:term-cd with `python3 -m pdb <file>` so an INTERACTIVE
      *  pdb session starts inside the integrated terminal (b/n/s/c
      *  commands work because stdin is the live shell). */
     const handleDebugInTerminal = React.useCallback(async (folderSlug: string, sub: string | undefined, fileName: string) => {
@@ -2768,7 +2880,7 @@ export const FolderTree = React.memo(function FolderTree({
                 return;
             }
             window.dispatchEvent(
-                new CustomEvent("praxis:term-cd", {
+                new CustomEvent("praxam:term-cd", {
                     detail: {cwd: String(data.absPath), command: `python3 -m pdb "${fileName}"`},
                 })
             );
@@ -2786,7 +2898,7 @@ export const FolderTree = React.memo(function FolderTree({
 
     // ─── "Run in Terminal" / "AI ▸" file actions ───────────
     /** PyCharm-style "Run file in Terminal": resolve the containing
-     *  directory, then dispatch praxis:term-cd with an optional
+     *  directory, then dispatch praxam:term-cd with an optional
      *  `command` — the terminal cds there (or starts a shell rooted
      *  there) and executes the file in the shell session, so
      *  stdin/stdout are fully interactive.
@@ -2811,7 +2923,7 @@ export const FolderTree = React.memo(function FolderTree({
                 return;
             }
             window.dispatchEvent(
-                new CustomEvent("praxis:term-cd", {
+                new CustomEvent("praxam:term-cd", {
                     detail: {cwd: String(data.absPath), command},
                 })
             );
@@ -2941,7 +3053,7 @@ export const FolderTree = React.memo(function FolderTree({
     // ─── Right-click "Export ▸" — FULL navbar parity ──────────────────
     // The file Export submenu offers EXACTLY the formats the navbar's
     // Tools ▸ Export offers (same labels, same handlers). The tree just
-    // dispatches a praxis:export window event with the right-clicked
+    // dispatches a praxam:export window event with the right-clicked
     // file as the explicit target; the page runs the very handler the
     // navbar uses. When the file is the OPEN one, its latest run output,
     // figures and notes join the export; otherwise the source is read
@@ -3086,7 +3198,7 @@ export const FolderTree = React.memo(function FolderTree({
     // ─── "Search in folder…" (scoped full-text) ───────────────────────
     // Server change: /api/full-text-search?folder=<slug>. A
     // dialog with query input + results; clicking a hit selects the file
-    // and dispatches praxis:goto-line so the editor scrolls to the match.
+    // and dispatches praxam:goto-line so the editor scrolls to the match.
     interface SearchHit {
         folder: string;
         folderSlug: string;
@@ -3163,8 +3275,12 @@ export const FolderTree = React.memo(function FolderTree({
         }
     }, []);
     const handleExpandAllFolders = React.useCallback(() => {
-        // expanding all re-enables the search auto-expansion too.
+        // expanding all re-enables the search auto-expansion too and
+        // forgets every per-key manual collapse the user made during
+        // the search (a stale key would keep a folder shut that
+        // "Expand all" promised to open).
         setFilterCollapseOverride(false);
+        setFilterManualCollapse(new Set());
         // "Expand all" opens SUBFOLDERS too — top-level slugs alone
         // would leave a multi-level tree with bare chevrons. The
         // subfolder set is read through the functional updater (its
@@ -3271,7 +3387,7 @@ export const FolderTree = React.memo(function FolderTree({
 
     // ─── "Run with… interpreter" ──────────────────────────────────────
     // Small dialog prefilled with the configured interpreter; confirming
-    // dispatches praxis:run-with — page.tsx runs the file with the
+    // dispatches praxam:run-with — page.tsx runs the file with the
     // override (doRun's one-shot interpreter).
     const [runWithTarget, setRunWithTarget] = React.useState<{
         folderSlug: string;
@@ -3282,7 +3398,7 @@ export const FolderTree = React.memo(function FolderTree({
     const handleRunWithConfirm = React.useCallback(() => {
         if (!runWithTarget) return;
         const interp = runWithInterpreter.trim();
-        window.dispatchEvent(new CustomEvent("praxis:run-with", {
+        window.dispatchEvent(new CustomEvent("praxam:run-with", {
             detail: {folder: runWithTarget.folderSlug, file: runWithTarget.fileSlug, interpreter: interp || undefined},
         }));
         setRunWithTarget(null);
@@ -3370,7 +3486,7 @@ export const FolderTree = React.memo(function FolderTree({
     // Both dispatch window events page.tsx already knows how to answer:
     // selecting the file, then opening the corresponding panel/tab.
     const handleCompareLocalHistory = React.useCallback((folderSlug: string, fileSlug: string) => {
-        window.dispatchEvent(new CustomEvent("praxis:open-local-history", {
+        window.dispatchEvent(new CustomEvent("praxam:open-local-history", {
             detail: {
                 folder: folderSlug,
                 file: fileSlug
@@ -3378,7 +3494,7 @@ export const FolderTree = React.memo(function FolderTree({
         }));
     }, []);
     const handleCompareGitHead = React.useCallback((folderSlug: string, fileSlug: string) => {
-        window.dispatchEvent(new CustomEvent("praxis:open-git-diff", {detail: {folder: folderSlug, file: fileSlug}}));
+        window.dispatchEvent(new CustomEvent("praxam:open-git-diff", {detail: {folder: folderSlug, file: fileSlug}}));
     }, []);
 
     // ─── File Properties dialog state ───────────────────────────────
@@ -3880,7 +3996,7 @@ export const FolderTree = React.memo(function FolderTree({
     // nested-folder expansion state. Keys are
     // `folderSlug::dirPath`. Persisted like the folder set so reloads
     // restore the tree.
-    const TREE_FOLDERS_EXPANDED_KEY = "praxis.tree.foldersExpanded";
+    const TREE_FOLDERS_EXPANDED_KEY = "praxam.tree.foldersExpanded";
     const [expandedFolders, setExpandedFolders] = React.useState<Set<string>>(() => {
         // window guard — the top-level `expanded` initializer has
         // one; without it this ran on the server too and only survived
@@ -3894,6 +4010,20 @@ export const FolderTree = React.memo(function FolderTree({
         }
     });
     const toggleFolderExpanded = React.useCallback((key: string) => {
+        // While a SEARCH auto-expands every subfolder, an explicit chevron
+        // click must still collapse/re-open the row — the same per-key
+        // manual set the top-level headers use (see toggleFolder); the
+        // persisted `expandedFolders` set is left untouched so the
+        // pre-search layout returns when the search clears.
+        if (filterAutoExpand) {
+            setFilterManualCollapse((prev) => {
+                const next = new Set(prev);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+            });
+            return;
+        }
         setExpandedFolders((prev) => {
             const next = new Set(prev);
             if (next.has(key)) next.delete(key);
@@ -3904,7 +4034,7 @@ export const FolderTree = React.memo(function FolderTree({
             }
             return next;
         });
-    }, [setExpandedFolders]);
+    }, [setExpandedFolders, filterAutoExpand]);
     const expandFolderPath = React.useCallback((folderSlug: string, dir: string) => {
         // Expand every ANCESTOR of dir too, so the new folder is visible.
         setExpandedFolders((prev) => {
@@ -4088,7 +4218,7 @@ export const FolderTree = React.memo(function FolderTree({
     // IMPORTANT: page.tsx renders TWO FolderTree instances — one for
     // desktop (always-mounted) and one for the mobile drawer
     // (conditionally mounted). Both register listeners, so a single
-    // `praxis:new-file` event would otherwise open the dialog TWICE.
+    // `praxam:new-file` event would otherwise open the dialog TWICE.
     // We deduplicate via the module-level `seenMenuEventNonces` Set
     // (declared at the top of this file): the event carries a unique
     // `detail.nonce`, and only the FIRST listener that sees it acts;
@@ -4131,15 +4261,15 @@ export const FolderTree = React.memo(function FolderTree({
             // sidebar's 🎯 button.
             revealCurrentRef.current?.();
         };
-        window.addEventListener("praxis:new-folder", openNewFolder);
-        window.addEventListener("praxis:new-file", openNewFile);
-        window.addEventListener("praxis:create-project", openCreateProject);
-        window.addEventListener("praxis:reveal-current", revealCurrent);
+        window.addEventListener("praxam:new-folder", openNewFolder);
+        window.addEventListener("praxam:new-file", openNewFile);
+        window.addEventListener("praxam:create-project", openCreateProject);
+        window.addEventListener("praxam:reveal-current", revealCurrent);
         return () => {
-            window.removeEventListener("praxis:new-folder", openNewFolder);
-            window.removeEventListener("praxis:new-file", openNewFile);
-            window.removeEventListener("praxis:create-project", openCreateProject);
-            window.removeEventListener("praxis:reveal-current", revealCurrent);
+            window.removeEventListener("praxam:new-folder", openNewFolder);
+            window.removeEventListener("praxam:new-file", openNewFile);
+            window.removeEventListener("praxam:create-project", openCreateProject);
+            window.removeEventListener("praxam:reveal-current", revealCurrent);
         };
     }, [selectedFolderSlug]);
 
@@ -4372,7 +4502,7 @@ export const FolderTree = React.memo(function FolderTree({
 
     /* ─── drag a SUBFOLDER to another folder ────────────────
      The subfolder rows are now draggable (payload MIME
-     `application/praxis-folder`); dropping one on a folder header or
+     `application/praxam-folder`); dropping one on a folder header or
      another subfolder row moves the WHOLE directory tree via the new
      /api/folder-move route. Guards here (cycle / same-place) are also
      enforced server-side — this is just the friendly early-out. */
@@ -4680,10 +4810,10 @@ export const FolderTree = React.memo(function FolderTree({
                 return;
             }
             const blob = await res.blob();
-            const zipped = Number(res.headers.get("X-Praxis-Entries") ?? files.length);
+            const zipped = Number(res.headers.get("X-Praxam-Entries") ?? files.length);
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = `praxis-selection-${zipped}-files.zip`;
+            a.download = `praxam-selection-${zipped}-files.zip`;
             document.body.appendChild(a);
             a.click();
             a.remove();
@@ -4808,6 +4938,9 @@ export const FolderTree = React.memo(function FolderTree({
             // the plain click becomes the NEW shift anchor (standard
             // explorer behavior — the anchor is wherever you last clicked).
             multiAnchorRef.current = key;
+            // A file selection takes over the subfolder highlight —
+            // exactly ONE row may read as selected at a time.
+            setSelectedSubfolderKey((prev) => (prev === null ? prev : null));
             onSelectFile(folderSlug, fileSlug);
         },
         [onSelectFile, selectedFolderSlug, selectedFileSlug]
@@ -5169,6 +5302,17 @@ export const FolderTree = React.memo(function FolderTree({
     // (highlighted with a drop-zone style).
     const [dragOverFolder, setDragOverFolder] = React.useState<string | null>(null);
 
+    // ─── Subfolder SELECTION state (the "when I click a folder it must
+    // READ as selected" layer). Clicking a NESTED subfolder row selects
+    // it visually — the same emerald treatment the top-level folder
+    // headers carry — so the exact folder the user clicked is the one
+    // that reads as selected (the click already makes its enclosing
+    // top-level folder the CURRENT folder for the scoped actions; this
+    // is the visual twin for the subfolder row itself). Cleared when
+    // another selection takes over (a top-level folder header, a file
+    // row, a collapse of that subfolder's own header click elsewhere).
+    const [selectedSubfolderKey, setSelectedSubfolderKey] = React.useState<string | null>(null);
+
     // Pending import — set when files are dropped. We do an initial
     // dry-run import with overwrite:false to discover which files already
     // exist on disk. If any conflicts are found, we show the conflict
@@ -5395,29 +5539,99 @@ export const FolderTree = React.memo(function FolderTree({
         return all.slice(0, count);
     }, [folders, recentFilesCount]);
 
-    // Filter folders + files by the search query (fuzzy match on names
-    // so "mdv" matches "Mean and Variance.py"; substring on description
-    // + tags since those are explicit keywords, not free text). Uses
-    // the deferred filter so rapid typing doesn't block the input.
+    // Filter folders + files by the search query. THREE modes:
+    //   1. EXTENSION MODE — a query that IS an extension pattern
+    //      (".csv" / "*.csv") switches to a STRICT filter: only files
+    //      whose name ends with that extension pass, folders are shown
+    //      ONLY when they still carry a matching file, and everything
+    //      else is filtered OUT (the "filter .csv but other files still
+    //      exist" report — the old fuzzy match kept nearly every
+    //      folder because a subsequence of ".csv" hides in most names).
+    //   2. Otherwise the classic FUZZY match on names ("mdv" matches
+    //      "Mean and Variance.py"; substring on description + tags
+    //      since those are explicit keywords, not free text).
+    //   3. The ADVANCED SEARCH fields (below the search box) apply on
+    //      top of either mode when they are filled.
+    // Uses the deferred filter so rapid typing doesn't block the input.
+    const advancedActive =
+        advanced.name.trim() !== "" ||
+        advanced.ext.trim() !== "" ||
+        advanced.text.trim() !== "";
     const filtered = React.useMemo(() => {
-        const q = deferredFilter.trim().toLowerCase();
-        if (!q) return folders;
+        const rawQuery = deferredFilter.trim();
+        // The Advanced Search constraints (case-sensitivity toggle applies
+        // to the name/text fields; extensions are matched lowercased).
+        const advName = advanced.caseSensitive ? advanced.name.trim() : advanced.name.trim().toLowerCase();
+        const advText = advanced.caseSensitive ? advanced.text.trim() : advanced.text.trim().toLowerCase();
+        const advExts = advanced.ext
+            .split(/[\s,;]+/)
+            .map((e) => (e.trim().startsWith(".") ? e.trim().toLowerCase() : "." + e.trim().toLowerCase()))
+            .filter((e) => e.length > 1);
+        const query = rawQuery.toLowerCase();
+        // Extension pattern detection: ".csv", "*.csv" — "csv" alone is NOT
+        // one (too many false positives); the dot (or star) is required.
+        const extPattern = /^[.*]/.test(rawQuery) && /^(?:\*?\.)?[a-z0-9][a-z0-9._-]*$/i.test(rawQuery)
+            ? rawQuery.replace(/^\*/, "").toLowerCase()
+            : null;
+        const matchesFile = (f: TreeFile): boolean => {
+            if (extPattern && !f.name.toLowerCase().endsWith(extPattern)) return false;
+            if (!extPattern && rawQuery) {
+                const nameHit = fuzzyMatch(query, f.name);
+                const descHit = (f.description ?? "").toLowerCase().includes(query);
+                const tagHit = (f.tags ?? []).some((t) => t.includes(query));
+                if (!nameHit && !descHit && !tagHit) return false;
+            }
+            // Advanced constraints — every filled field must pass (AND).
+            if (advName) {
+                const n = advanced.caseSensitive ? f.name : f.name.toLowerCase();
+                if (!n.includes(advName)) return false;
+            }
+            if (advExts.length > 0 && !advExts.some((e) => f.name.toLowerCase().endsWith(e))) return false;
+            if (advText) {
+                const hay = advanced.caseSensitive
+                    ? `${f.description ?? ""} ${(f.tags ?? []).join(" ")}`
+                    : `${f.description ?? ""} ${(f.tags ?? []).join(" ")}`.toLowerCase();
+                if (!hay.includes(advText)) return false;
+            }
+            return true;
+        };
+        if (!rawQuery && !advancedActive) return folders;
         return folders
             .map((c) => {
-                const folderMatches = fuzzyMatch(q, c.name);
-                const matchingFiles = c.files.filter(
-                    (f) =>
-                        fuzzyMatch(q, f.name) ||
-                        (f.description ?? "").toLowerCase().includes(q) ||
-                        (f.tags ?? []).some((t) => t.includes(q))
-                );
+                // Extension mode never counts a folder's own name as a
+                // match — only its FILES prove it stays in the list.
+                const folderMatches = !extPattern && rawQuery ? fuzzyMatch(query, c.name) : false;
+                const matchingFiles = c.files.filter(matchesFile);
                 if (folderMatches || matchingFiles.length > 0) {
                     return {...c, files: folderMatches ? c.files : matchingFiles};
                 }
                 return null;
             })
             .filter(Boolean) as TreeFolder[];
-    }, [folders, deferredFilter]);
+    }, [folders, deferredFilter, advanced, advancedActive]);
+
+    // The FILTER-AWARE sorted map every rendering surface consumes.
+    // `filtered` already swapped each surviving folder's `files` for the
+    // matching subset — this memo re-keys those subsets through the SAME
+    // sort order as the raw map (favorite pinning + the effective sort
+    // mode/direction), so the tree, the flat/kind/details views and the
+    // "open the first file" fallbacks all see IDENTICAL, filtered lists.
+    // With no query/advanced constraints the map is the raw one verbatim
+    // (zero extra allocations on the common path).
+    const sortedFilesByFolder = React.useMemo(() => {
+        const rawQuery = deferredFilter.trim();
+        if (!rawQuery && !advancedActive) return sortedAllFilesByFolder;
+        const map = new Map<string, Array<FolderTreeProps["folders"][number]["files"][number]>>();
+        for (const folder of filtered) {
+            const sorted = sortedAllFilesByFolder.get(folder.slug);
+            if (!sorted) continue;
+            // Keep the folder's filtered file set, in the shared sort order
+            // (favorites first, then the effective mode/direction).
+            const allowed = new Set(folder.files.map((f) => f.slug));
+            map.set(folder.slug, sorted.filter((f) => allowed.has(f.slug)));
+        }
+        return map;
+    }, [filtered, advancedActive, deferredFilter, sortedAllFilesByFolder]);
 
     // ───
     // project dir should be on the same level of the folders and not in
@@ -5578,7 +5792,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  AVOIDED crossing saves a full reconcile of the tree). The scroll
      *  listener itself is already rAF-coalesced; this widens the window
      *  it defends. */
-    /* round 3: 900 → 1200 — the user still reports occasional
+    /* 900 → 1200 — the user still reports occasional
      * vertical-scroll lag in the explorer; each band crossing re-renders
      * this whole (large) component, so widening the hysteresis further
      * directly removes crossings during long flicks (~50 extra mounted
@@ -5596,7 +5810,8 @@ export const FolderTree = React.memo(function FolderTree({
             // box is showing.
             const folderFilterActive = folderFilter === folder.slug;
             const isExpanded =
-                expanded.has(folder.slug) || filterAutoExpand || folderFilterActive;
+                (expanded.has(folder.slug) || filterAutoExpand || folderFilterActive) &&
+                !filterManualCollapse.has(folder.slug);
             // the files this folder DISPLAYS — the folder filter keeps only
             // name matches (with bubbling).
             const allFiles = sortedFilesByFolder.get(folder.slug) ?? [];
@@ -5650,10 +5865,23 @@ export const FolderTree = React.memo(function FolderTree({
                 // subfolders, so a just-created subfolder renders immediately).
                 const dirPaths = [
                     ...new Set([
-                        ...(folder.dirs ?? []),
                         ...folderFiles
                             .filter((f) => !!f.dir)
                             .map((f) => f.dir as string),
+                        // While a filter is active, an empty subfolder row is
+                        // NOISE (the ".csv search shows empty Archives/"
+                        // report): only folders that still carry a MATCHING
+                        // file — or their ancestors, so nested matches stay
+                        // reachable — join the listing. With no filter the
+                        // folder's own `dirs` (which include empty
+                        // subfolders) keep rendering as before.
+                        ...(filterAutoExpand || (folderFilterActive && folderFilterText.trim())
+                            ? (folder.dirs ?? []).filter((d) =>
+                                folderFiles.some(
+                                    (f) => f.dir === d || (f.dir ?? "").startsWith(d + "/")
+                                )
+                            )
+                            : (folder.dirs ?? [])),
                     ]),
                 ].sort((a, b) => a.localeCompare(b, "en", {sensitivity: "base"}));
                 // Immediate children of `parent` ("" = folder root).
@@ -5670,7 +5898,8 @@ export const FolderTree = React.memo(function FolderTree({
                     // matches stay visible — unless the user explicitly
                     // collapsed all (the override).
                     const isOpen =
-                        expandedFolders.has(folderKey) || filterAutoExpand || folderFilterActive;
+                        (expandedFolders.has(folderKey) || filterAutoExpand || folderFilterActive) &&
+                        !filterManualCollapse.has(folderKey);
                     // Precomputed per-row derived stats  — the row
                     // renderer used to run THREE O(folderFiles) passes per
                     // mounted subfolder row PER RENDER (direct filter,
@@ -5745,6 +5974,7 @@ export const FolderTree = React.memo(function FolderTree({
         treeOrder,
         expanded,
         expandedFolders,
+        filterManualCollapse,
         filterAutoExpand,
         folderFilter,
         folderFilterText,
@@ -6273,12 +6503,12 @@ appear"). */}
                                         {/* Open in split view — select the file
                                       (which swaps the main editor) and toggle the
                                       read-only split pane (the same
-                                      praxis:split-editor event the EditorTabs
+                                      praxam:split-editor event the EditorTabs
                                       Split button / Ctrl+\\ dispatch). */}
                                         <ContextMenuItem
                                             onClick={() => {
                                                 onSelectFile(folderSlug, file.slug);
-                                                window.dispatchEvent(new Event("praxis:split-editor"));
+                                                window.dispatchEvent(new Event("praxam:split-editor"));
                                             }}
                                             className="gap-2 cursor-pointer"
                                             title="Open this file, then show it side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
@@ -6351,7 +6581,7 @@ appear"). */}
                                             <ContextMenuItem
                                                 onClick={() =>
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:open-tasks", {
+                                                        new CustomEvent("praxam:open-tasks", {
                                                             detail: {folder: folderSlug, file: file.name},
                                                         })
                                                     )
@@ -6367,7 +6597,7 @@ appear"). */}
                                             <ContextMenuItem
                                                 onClick={() =>
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:run-coverage", {
+                                                        new CustomEvent("praxam:run-coverage", {
                                                             detail: {folder: folderSlug, file: file.slug},
                                                         })
                                                     )
@@ -6689,7 +6919,7 @@ appear"). */}
                                             <ContextMenuItem
                                                 onClick={() =>
                                                     window.dispatchEvent(
-                                                        new CustomEvent("praxis:sql-workbench", {
+                                                        new CustomEvent("praxam:sql-workbench", {
                                                             detail: {
                                                                 folderSlug: folderSlug,
                                                                 fileSlug: file.slug,
@@ -7074,7 +7304,7 @@ appear"). */}
                                     <ContextMenuItem
                                         onClick={() =>
                                             window.dispatchEvent(
-                                                new CustomEvent("praxis:open-merge-editor", {
+                                                new CustomEvent("praxam:open-merge-editor", {
                                                     detail: {folder: folderSlug, file: file.slug, fileName: file.name},
                                                 })
                                             )
@@ -7088,7 +7318,7 @@ appear"). */}
                                     <ContextMenuItem
                                         onClick={() =>
                                             window.dispatchEvent(
-                                                new CustomEvent("praxis:compare-clipboard", {
+                                                new CustomEvent("praxam:compare-clipboard", {
                                                     detail: {folder: folderSlug, file: file.slug},
                                                 })
                                             )
@@ -7102,7 +7332,7 @@ appear"). */}
                                     <ContextMenuItem
                                         onClick={() =>
                                             window.dispatchEvent(
-                                                new CustomEvent("praxis:compare-files", {
+                                                new CustomEvent("praxam:compare-files", {
                                                     detail: {folder: folderSlug, file: file.slug},
                                                 })
                                             )
@@ -7907,7 +8137,7 @@ inside folders. */}
                                             });
                                             const switched = await switchRes.json();
                                             if (!switchRes.ok) throw new Error(switched.error ?? "switch failed");
-                                            window.dispatchEvent(new CustomEvent("praxis:project-switched", {detail: {path: switched.projectPath}}));
+                                            window.dispatchEvent(new CustomEvent("praxam:project-switched", {detail: {path: switched.projectPath}}));
                                             onRefresh?.();
                                         } catch (err) {
                                             toast({
@@ -7929,7 +8159,7 @@ inside folders. */}
                         <ContextMenuItem
                             onClick={() =>
                                 window.dispatchEvent(
-                                    new CustomEvent("praxis:folder-compare", {detail: {folderSlug: folderSlug}})
+                                    new CustomEvent("praxam:folder-compare", {detail: {folderSlug: folderSlug}})
                                 )
                             }
                             className="gap-2 cursor-pointer"
@@ -7966,7 +8196,7 @@ inside folders. */}
                         <ContextMenuItem
                             onClick={() =>
                                 window.dispatchEvent(
-                                    new CustomEvent("praxis:scaffold", {detail: {folderSlug, sub}})
+                                    new CustomEvent("praxam:scaffold", {detail: {folderSlug, sub}})
                                 )
                             }
                             className="gap-2 cursor-pointer"
@@ -8207,7 +8437,21 @@ inside folders. */}
                                 data-vrow={row.key}
                                 role="button"
                                 tabIndex={0}
-                                onClick={() => toggleFolder(folder.slug)}
+                                onClick={() => {
+                                    // Toggle the folder's expansion as before.
+                                    toggleFolder(folder.slug);
+                                    // ALSO make this folder the current folder (the Publish
+                                    // actions' target) WITHOUT opening any file — except the
+                                    // synthetic PROJECT-ROOT entry, which is not a real
+                                    // subfolder selection.
+                                    if (!folder.isRoot) {
+                                        onSelectFolder?.(folder.slug);
+                                    }
+                                    // The header itself carries the selected-folder
+                                    // highlight — a subfolder row must not keep one too
+                                    // (exactly ONE selected row at a time).
+                                    setSelectedSubfolderKey((prev) => (prev === null ? prev : null));
+                                }}
                                 // Shift+click on the folder header must not extend the
                                 // browser's text selection either — same
                                 // preventDefault-on-mousedown guard as the file rows.
@@ -8227,7 +8471,13 @@ inside folders. */}
                                 onKeyDown={(e) => {
                                     if (e.key === "Enter" || e.key === " ") {
                                         e.preventDefault();
+                                        // Keyboard activation mirrors the click: toggle the
+                                        // expansion and select the folder as current (the
+                                        // synthetic PROJECT-ROOT entry is skipped).
                                         toggleFolder(folder.slug);
+                                        if (!folder.isRoot) {
+                                            onSelectFolder?.(folder.slug);
+                                        }
                                     }
                                 }}
                                 onDragOver={(e) => {
@@ -8253,7 +8503,7 @@ inside folders. */}
                                     // the tree moves its whole directory here via
                                     // /api/folder-move (its custom MIME type distinguishes
                                     // it from file drags and OS imports).
-                                    const folderDrag = e.dataTransfer?.getData("application/praxis-folder");
+                                    const folderDrag = e.dataTransfer?.getData("application/praxam-folder");
                                     if (folderDrag) {
                                         try {
                                             const payload = JSON.parse(folderDrag) as {
@@ -8276,7 +8526,7 @@ inside folders. */}
                                     // itself MOVE to this folder (VS Code Explorer
                                     // behavior). The custom MIME type is what
                                     // distinguishes them from OS-file imports.
-                                    const dragData = e.dataTransfer?.getData("application/praxis-files");
+                                    const dragData = e.dataTransfer?.getData("application/praxam-files");
                                     if (dragData) {
                                         try {
                                             const files = JSON.parse(dragData) as ClipboardFileRef[];
@@ -8295,14 +8545,15 @@ inside folders. */}
                                 title={`Click to expand/collapse. Drag files from your computer and drop here to import them into "${folder.name}" — drag a file OR a subfolder from another folder here to MOVE it.`}
                                 className={cn(
                                     "w-full flex items-center gap-1 pl-2 py-1 text-xs hover:bg-accent/40 group cursor-pointer",
-                                    isSelectedFolder && "bg-accent/20",
+                                    isSelectedFolder &&
+                                        "bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/60 hover:bg-emerald-500/20",
                                     dragOverFolder === folder.slug && "ring-2 ring-emerald-500 ring-inset bg-emerald-500/5"
                                 )}
                             >
                                 {row.isExpanded ? (
-                                    <ChevronDown className="size-3 text-muted-foreground shrink-0"/>
+                                    <ChevronDown className={cn("size-3 shrink-0", isSelectedFolder ? "text-emerald-500" : "text-muted-foreground")}/>
                                 ) : (
-                                    <ChevronRight className="size-3 text-muted-foreground shrink-0"/>
+                                    <ChevronRight className={cn("size-3 shrink-0", isSelectedFolder ? "text-emerald-500" : "text-muted-foreground")}/>
                                 )}
                                 <FolderIconComponent
                                     className="size-3.5 shrink-0"
@@ -8341,7 +8592,10 @@ inside folders. */}
                     shrink-0 keeps the badge at the right edge. */}
                                 <div className="min-w-0 flex-1 overflow-hidden">
                   <span
-                      className="truncate block text-left font-medium"
+                      className={cn(
+                          "truncate block text-left font-medium",
+                          isSelectedFolder && "text-emerald-700 dark:text-emerald-300"
+                      )}
                       style={appearanceTextColor(folderAppearance) ? {color: appearanceTextColor(folderAppearance)} : undefined}
                       title={folder.name}
                   >
@@ -8362,7 +8616,7 @@ inside folders. */}
                     seamless selection highlight. */}
                                 <div className={cn(
                                     "shrink-0 flex items-center gap-1.5 pl-2 pr-1.5 bg-card",
-                                    isSelectedFolder && "bg-accent/20",
+                                    isSelectedFolder && "bg-emerald-500/10",
                                     "group-hover:bg-accent/40",
                                     dragOverFolder === folder.slug && "bg-emerald-500/5",
                                 )}>
@@ -8568,11 +8822,29 @@ inside folders. */}
                                 role="button"
                                 tabIndex={0}
                                 aria-expanded={row.isOpen}
-                                onClick={() => toggleFolderExpanded(folderKey)}
+                                onClick={() => {
+                                    // Toggle the subfolder's expansion as before.
+                                    toggleFolderExpanded(folderKey);
+                                    // ALSO make the enclosing TOP-LEVEL folder the current
+                                    // folder (the Publish actions' target) WITHOUT opening
+                                    // any file — the subfolder's composite key is not a
+                                    // selectable folder slug, so we pass folder.slug.
+                                    onSelectFolder?.(folder.slug);
+                                    // And mark THIS subfolder row as the selected one —
+                                    // the emerald highlight lands on the exact folder the
+                                    // user clicked (nested selection must READ as selected,
+                                    // not just silently retarget the current folder).
+                                    setSelectedSubfolderKey((prev) => (prev === folderKey ? null : folderKey));
+                                }}
                                 onKeyDown={(e) => {
                                     if (e.key === "Enter" || e.key === " ") {
                                         e.preventDefault();
+                                        // Keyboard activation mirrors the click: toggle the
+                                        // subfolder, select its enclosing top-level folder and
+                                        // highlight this row.
                                         toggleFolderExpanded(folderKey);
+                                        onSelectFolder?.(folder.slug);
+                                        setSelectedSubfolderKey((prev) => (prev === folderKey ? null : folderKey));
                                     }
                                 }}
                                 // drag-and-drop works on SUBFOLDER rows too — same
@@ -8586,7 +8858,7 @@ inside folders. */}
                                 onDragStart={(e) => {
                                     try {
                                         e.dataTransfer.setData(
-                                            "application/praxis-folder",
+                                            "application/praxam-folder",
                                             JSON.stringify({folderSlug: folder.slug, dirPath: dirPath})
                                         );
                                         // Plain-text fallback: the human-readable path.
@@ -8619,7 +8891,7 @@ inside folders. */}
                                     setDragOverFolder(null);
                                     // SUBFOLDER drags first — dropping one folder row onto
                                     // another nests it inside this subfolder.
-                                    const folderDrag = e.dataTransfer?.getData("application/praxis-folder");
+                                    const folderDrag = e.dataTransfer?.getData("application/praxam-folder");
                                     if (folderDrag) {
                                         try {
                                             const payload = JSON.parse(folderDrag) as {
@@ -8641,7 +8913,7 @@ inside folders. */}
                                     }
                                     // Internal drag next — the custom MIME type
                                     // distinguishes tree drags from OS-file imports.
-                                    const dragData = e.dataTransfer?.getData("application/praxis-files");
+                                    const dragData = e.dataTransfer?.getData("application/praxam-files");
                                     if (dragData) {
                                         try {
                                             const files = JSON.parse(dragData) as ClipboardFileRef[];
@@ -8660,6 +8932,8 @@ inside folders. */}
                                 className={cn(
                                     "w-full flex items-center gap-1.5 py-1 text-xs font-medium hover:bg-accent/40 cursor-pointer select-none text-foreground/90",
                                     treeRowFolderPadClass(depth),
+                                    selectedSubfolderKey === folderKey &&
+                                        "bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/50 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300",
                                     dragOverFolder === folderKey && "ring-2 ring-emerald-500 ring-inset bg-emerald-500/5"
                                 )}
                                 title={`${folder.name}/${dirPath} — ${directCount + descendantCount} file${directCount + descendantCount === 1 ? "" : "s"}. Drag files from your computer and drop here to import them into "${name}" — drag a file from another folder here to MOVE it — or DRAG THIS ROW onto another folder/subfolder to move the whole subfolder.`}
@@ -8817,7 +9091,7 @@ inside folders. */}
                                             ];
                                     try {
                                         e.dataTransfer.setData(
-                                            "application/praxis-files",
+                                            "application/praxam-files",
                                             JSON.stringify(files)
                                         );
                                         // Plain-text fallback so dropping outside the tree
@@ -9045,18 +9319,184 @@ the left edge of the main area carries an expand button. */}
                 </div>
             </div>
 
-            {/* Search filter */}
-            <div className="px-2 py-2 border-b shrink-0">
+            {/* Search filter — the X clears it (Esc clears too); the
+                Advanced Search toggle below opens the draggable popup
+                with name / extension / description constraints. */}
+            <div className="px-2 py-2 border-b shrink-0 space-y-1.5">
                 <div className="relative">
                     <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-muted-foreground"/>
                     <Input
                         value={filter}
                         onChange={(e) => setFilter(e.target.value)}
-                        placeholder="Filter folders & scripts…"
-                        className="h-7 pl-7 pr-2 text-xs"
+                        onKeyDown={(e) => {
+                            // Escape clears the filter (and the advanced
+                            // constraints when none were typed).
+                            if (e.key === "Escape" && filter) {
+                                e.stopPropagation();
+                                setFilter("");
+                            }
+                        }}
+                        placeholder="Filter folders & scripts… (.csv filters by extension)"
+                        className={cn(
+                            "h-7 pl-7 pr-7 text-xs",
+                            // A dot/star query = EXTENSION mode — a subtle
+                            // tint so the mode switch is visible.
+                            /^[.*]/.test(filter.trim()) && "border-emerald-500/50 bg-emerald-500/5"
+                        )}
+                        aria-label="Filter folders and scripts"
                     />
+                    {/* X — clear the filter (and the advanced fields too,
+                        so the tree returns to the full listing). */}
+                    {(filter !== "" || advancedActive) && (
+                        <button
+                            type="button"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                            onClick={() => {
+                                setFilter("");
+                                setAdvanced({name: "", ext: "", text: "", caseSensitive: false});
+                            }}
+                            aria-label="Clear the filter and the advanced search"
+                            title="Clear the filter and the advanced search (Escape)"
+                        >
+                            <X className="size-3.5"/>
+                        </button>
+                    )}
                 </div>
+                {/* Advanced Search — opens the DRAGGABLE popup with the
+                    extra constraints; the chip highlights while any
+                    field is active. */}
+                <button
+                    type="button"
+                    className={cn(
+                        "flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-[10px] transition-colors",
+                        advancedActive
+                            ? "text-emerald-600 dark:text-emerald-400 font-medium"
+                            : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => setAdvancedOpen((v) => !v)}
+                    aria-pressed={advancedOpen}
+                    aria-expanded={advancedOpen}
+                    title="Name / extension / description constraints applied on top of the search — the popup is draggable"
+                >
+                    <SlidersHorizontal className="size-3"/>
+                    Advanced Search
+                    {advancedActive && (
+                        <span className="ml-auto rounded-full bg-emerald-500/15 px-1.5 text-[9px] font-semibold">
+                            active
+                        </span>
+                    )}
+                    <ChevronDown
+                        className={cn("size-3 transition-transform", advancedActive ? "" : "ml-auto", advancedOpen && "rotate-180")}
+                    />
+                </button>
             </div>
+
+            {/* ── Advanced Search popup — a DRAGGABLE floating panel
+                (header grip, pointer-capture drag) with the constraint
+                fields. It lives INSIDE the tree but floats above the
+                workspace, so it can be moved anywhere while the results
+                stay visible in the tree below. */}
+            {advancedOpen && (
+                <div
+                    ref={advancedPanelRef}
+                    role="dialog"
+                    aria-label="Advanced search"
+                    style={advancedPos ? {left: advancedPos.x, top: advancedPos.y} : undefined}
+                    className="fixed left-3 top-24 z-[70] w-72 rounded-lg border bg-popover/95 shadow-xl backdrop-blur select-none"
+                >
+                    {/* Header — the drag grip. */}
+                    <div
+                        className="flex items-center gap-1.5 border-b px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none"
+                        onPointerDown={onAdvancedGripDown}
+                        onPointerMove={onAdvancedGripMove}
+                        onPointerUp={onAdvancedGripUp}
+                        onPointerCancel={onAdvancedGripUp}
+                        title="Drag to place the advanced search anywhere"
+                    >
+                        <GripVertical className="size-3.5 text-muted-foreground"/>
+                        <SlidersHorizontal className="size-3.5 text-emerald-500"/>
+                        <span className="text-xs font-semibold">Advanced Search</span>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="ml-auto size-6"
+                            onClick={() => setAdvancedOpen(false)}
+                            aria-label="Close the advanced search"
+                            title="Close the advanced search (the fields keep applying)"
+                        >
+                            <X className="size-3.5"/>
+                        </Button>
+                    </div>
+                    <div className="space-y-2 p-2.5">
+                        <label className="block">
+                            <span className="text-[10px] font-medium text-muted-foreground">Name contains</span>
+                            <Input
+                                value={advanced.name}
+                                onChange={(e) => setAdvanced((prev) => ({...prev, name: e.target.value}))}
+                                placeholder="e.g. sensor"
+                                className="mt-0.5 h-7 text-xs"
+                                aria-label="File name contains"
+                                spellCheck={false}
+                            />
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] font-medium text-muted-foreground">Extension(s)</span>
+                            <Input
+                                value={advanced.ext}
+                                onChange={(e) => setAdvanced((prev) => ({...prev, ext: e.target.value}))}
+                                placeholder="csv, tsv  ·  .py .sql"
+                                className="mt-0.5 h-7 text-xs"
+                                aria-label="File extensions to match"
+                                spellCheck={false}
+                            />
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] font-medium text-muted-foreground">Description / tags contain</span>
+                            <Input
+                                value={advanced.text}
+                                onChange={(e) => setAdvanced((prev) => ({...prev, text: e.target.value}))}
+                                placeholder="e.g. plotting"
+                                className="mt-0.5 h-7 text-xs"
+                                aria-label="Description or tags contain"
+                                spellCheck={false}
+                            />
+                        </label>
+                        <div className="flex items-center justify-between pt-0.5">
+                            <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                                <input
+                                    type="checkbox"
+                                    checked={advanced.caseSensitive}
+                                    onChange={(e) => setAdvanced((prev) => ({...prev, caseSensitive: e.target.checked}))}
+                                    className="size-3 accent-emerald-500"
+                                    aria-label="Case sensitive advanced search"
+                                />
+                                Case sensitive
+                            </label>
+                            <div className="flex gap-1">
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 px-2 text-[10px]"
+                                    onClick={() => setAdvanced({name: "", ext: "", text: "", caseSensitive: false})}
+                                    disabled={!advancedActive}
+                                    title="Reset every advanced field"
+                                >
+                                    Reset
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 px-2 text-[10px]"
+                                    onClick={() => setAdvancedOpen(false)}
+                                    title="Close the popup — the fields keep applying"
+                                >
+                                    Done
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Option buttons — toolbar row below the search filter */}
             <div className="flex items-center gap-0.5 px-2 py-1 border-b shrink-0">
@@ -9232,16 +9672,16 @@ dialog as File → Open project → Browse for folder… */}
                     </DropdownMenuContent>
                 </DropdownMenu>
                 {/* show-hidden toggle — surfaces dot-directories
-              (.praxis with the project settings) and dot-files. */}
+              (.praxam with the project settings) and dot-files. */}
                 <Button
                     variant="ghost"
                     size="icon"
                     className="size-6"
-                    onClick={() => window.dispatchEvent(new Event("praxis:toggle-hidden-files"))}
+                    onClick={() => window.dispatchEvent(new Event("praxam:toggle-hidden-files"))}
                     title={
                         showHidden
-                            ? "Hidden files are SHOWN (incl. .praxis). Click to hide dot-files again."
-                            : "Show hidden files — dot-directories like .praxis (the project settings) and dot-files"
+                            ? "Hidden files are SHOWN (incl. .praxam). Click to hide dot-files again."
+                            : "Show hidden files — dot-directories like .praxam (the project settings) and dot-files"
                     }
                     aria-pressed={showHidden}
                 >
@@ -9348,7 +9788,7 @@ flex-1 — no percentages anywhere. */}
                             <FolderTreeIcon className="size-5 mx-auto text-muted-foreground/60"/>
                             <p className="font-medium text-foreground/80">No project open</p>
                             <p className="leading-relaxed">
-                                Praxis starts unloaded — open a project to browse its files.
+                                Praxam starts unloaded — open a project to browse its files.
                             </p>
                             <div className="flex flex-col items-center gap-1.5 pt-1">
                                 {onOpenDefaultProject && (
@@ -9389,8 +9829,63 @@ flex-1 — no percentages anywhere. */}
                                     </Button>
                                 )}
                             </div>
+                            {/* Recently opened by PRAXAM — the landing
+                                state prefers the MRU over the registered
+                                scan so "Your projects" only ever lists
+                                projects this app actually opened (File →
+                                Open Project lists the same MRU). Falls
+                                back to the registered list only when no
+                                recents exist yet. */}
+                            {(recentProjects ?? []).length > 0 ? (
+                                <div className="pt-2 space-y-1 text-left">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                                        Recently opened
+                                    </p>
+                                    <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                                        {(recentProjects ?? []).map((p) => (
+                                            <button
+                                                key={p.path}
+                                                type="button"
+                                                className="flex w-full items-center gap-1.5 rounded-md border border-transparent px-2 py-1.5 text-left text-[11px] transition-colors hover:border-border hover:bg-muted/50"
+                                                onClick={() => onSelectProject?.(p.path)}
+                                                title={`Switch back to "${p.name}" — ${p.path}`}
+                                            >
+                                                <FolderTreeIcon className="size-3 shrink-0 text-emerald-500"/>
+                                                <span className="min-w-0 flex-1 truncate font-medium">
+                                                    {p.name}
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : (projects ?? []).length > 0 ? (
+                                <div className="pt-2 space-y-1 text-left">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                                        Your projects
+                                    </p>
+                                    <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                                        {(projects ?? []).map((p) => (
+                                            <button
+                                                key={p.path || p.name}
+                                                type="button"
+                                                className="flex w-full items-center gap-1.5 rounded-md border border-transparent px-2 py-1.5 text-left text-[11px] transition-colors hover:border-border hover:bg-muted/50"
+                                                onClick={() => onSelectProject?.(p.path)}
+                                                title={`${p.path || p.name} — ${p.scriptCount} script${p.scriptCount === 1 ? "" : "s"}`}
+                                            >
+                                                <FolderTreeIcon className="size-3 shrink-0 text-emerald-500"/>
+                                                <span className="min-w-0 flex-1 truncate font-medium">
+                                                    {p.name}
+                                                </span>
+                                                <span className="shrink-0 text-[9px] text-muted-foreground">
+                                                    {p.scriptCount} file{p.scriptCount === 1 ? "" : "s"}
+                                                </span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : null}
                             <p className="text-[10px] text-muted-foreground/70 leading-relaxed">
-                                File → Open project lists every registered project too.
+                                File → Open project lists the projects Praxam opened recently — Open Folder… browses anywhere.
                             </p>
                         </div>
                     )}
@@ -9707,7 +10202,7 @@ default menu. */}
                                         onClick={() => {
                                             setExpandedFolders(new Set());
                                             try {
-                                                window.localStorage.setItem("praxis.tree.foldersExpanded", "[]");
+                                                window.localStorage.setItem("praxam.tree.foldersExpanded", "[]");
                                             } catch { /* ignore */
                                             }
                                         }}
@@ -9722,7 +10217,7 @@ default menu. */}
                                             setExpandedFolders(new Set());
                                             setExpanded(new Set());
                                             try {
-                                                window.localStorage.setItem("praxis.tree.foldersExpanded", "[]");
+                                                window.localStorage.setItem("praxam.tree.foldersExpanded", "[]");
                                                 window.localStorage.setItem(TREE_EXPANDED_KEY, "[]");
                                             } catch { /* ignore */
                                             }
@@ -10199,7 +10694,7 @@ scrollbar. Now sm:max-w-2xl,
 a 10-across icon grid, and the two color sections side by
 side — the whole picker fits without scrolling on normal
 screens (max-h/overflow kept as a small-viewport fallback).
-Persisted in localStorage under praxis.appearance (legacy
+Persisted in localStorage under praxam.appearance (legacy
 single-color entries keep tinting both). */}
             <Dialog open={!!appearanceTarget} onOpenChange={(o) => {
                 if (!o) setAppearanceTarget(null);
@@ -11337,7 +11832,7 @@ on the extension (.py → coding declaration,.md → H1, etc.). */}
             {/* ─── "Search in folder…" dialog ───────────────────
           Scoped full-text search (/api/full-text-search?folder=…).
           Clicking a hit selects the file and dispatches
-          praxis:goto-line so the editor scrolls to the match. */}
+          praxam:goto-line so the editor scrolls to the match. */}
             <Dialog
                 open={folderSearch != null}
                 onOpenChange={(o) => {
@@ -11393,7 +11888,7 @@ on the extension (.py → coding declaration,.md → H1, etc.). */}
                                     className="w-full text-left rounded-md border bg-muted/30 hover:bg-muted/60 px-2.5 py-1.5 transition-colors"
                                     onClick={() => {
                                         onSelectFile(hit.folderSlug, hit.fileSlug);
-                                        window.dispatchEvent(new CustomEvent("praxis:goto-line", {detail: {line: hit.line}}));
+                                        window.dispatchEvent(new CustomEvent("praxam:goto-line", {detail: {line: hit.line}}));
                                         setFolderSearch(null);
                                     }}
                                     title={`Open ${hit.file} at line ${hit.line}`}

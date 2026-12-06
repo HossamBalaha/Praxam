@@ -13,7 +13,7 @@ import path from "node:path";
  * to the built-in pass when the binary is missing or fails. A formatter
  * that is not installed must NEVER surface as an error page.
  *
- * WINDOWS RULES (F:\Praxis + bun):
+ * WINDOWS RULES (F:\Praxam + bun):
  * ▸ every spawn uses an ARGUMENT ARRAY — never a shell string, and
  *   never `shell: true` (the classic argv-injection foot-gun);
  * ▸ `prettier`/`rubocop` installed through npm/bundler on Windows are

@@ -2,9 +2,9 @@
 
 /**
  * line-profile-panel — the ADVANCED, PERSISTENT output surface of Run ▸
- * Line & Memory Profile (rework, round 2).
+ * Line & Memory Profile (rework).
  *
- * Round 1 gave the profiler an instant-open dialog. The user's follow-up:
+ * The profiler's instant-open dialog landed first; the follow-up:
  * "Line and Memory Profile needs to be more advanced than that. Also,
  * every time I click on it, it starts from scratch — why not add a new
  * tab below the replay or tutor, and when I click Line and Memory
@@ -98,14 +98,14 @@ function timeAgo(at: number): string {
     return `${Math.floor(sec / 86400)}d ago`;
 }
 
-/* ── round 3 — the slowest-lines table's EXCEL-GRADE columns ──
+/* ── The slowest-lines table's EXCEL-GRADE columns ──
  * "Slowest lines make the columns fit automatically and let me be
  * allowed to drag and fit the columns myself like excel": every column
  * has an id, a floor/ceiling and an AUTO width measured from the
  * actual cell text (canvas measureText — no layout thrash); the Source
  * column absorbs the remainder so the table always FILLS the panel.
  * A drag on a column border switches that column to MANUAL (persisted
- * at praxis.profileColWidths.v1, Excel-style); double-clicking a grip
+ * at praxam.profileColWidths.v1, Excel-style); double-clicking a grip
  * or pressing "Auto-fit" returns it to measured. */
 
 /** The slowest-lines table columns. */
@@ -121,7 +121,7 @@ const PROFILE_TABLE_COLUMNS = [
 type ProfileColumnId = (typeof PROFILE_TABLE_COLUMNS)[number]["Id"];
 
 /** localStorage pocket for the manually dragged column widths. */
-const PROFILE_COL_KEY = "praxis.profileColWidths.v1";
+const PROFILE_COL_KEY = "praxam.profileColWidths.v1";
 
 /** Load the persisted manual widths (partial — missing = auto). */
 function loadManualColumnWidths(): Partial<Record<ProfileColumnId, number>> {
@@ -276,7 +276,7 @@ footer { margin-top:34px; color:#484f58; font-size:10.5px; border-top:1px solid 
 <h2>Slowest lines</h2>
 ${slowest.length === 0 ? `<p class="empty">(no per-line timings)</p>` : `<table><thead><tr><th class="num">#</th><th class="num">Line</th><th class="num">Time</th><th>Share</th><th>Source</th></tr></thead><tbody>${slowRows}</tbody></table>`}
 ${memory.length > 0 ? `<h2>Memory by function (tracemalloc)</h2><table><thead><tr><th>Function</th><th class="num">Bytes</th><th>Share</th><th class="num">Allocs</th></tr></thead><tbody>${memRows}</tbody></table>` : ""}
-<footer>Exported from Praxis — self-contained document, opens offline in any browser.</footer>
+<footer>Exported from Praxam — self-contained document, opens offline in any browser.</footer>
 </body>
 </html>`;
 }
@@ -333,7 +333,7 @@ function buildProfilePdfSections(run: LineProfileRun): Array<{
 function buildProfileMarkdown(run: LineProfileRun): string {
     const result = run.result;
     const lines: string[] = [];
-    lines.push(`# Praxis Line & Memory Profile — ${run.fileName}`);
+    lines.push(`# Praxam Line & Memory Profile — ${run.fileName}`);
     lines.push("");
     lines.push(`- Recorded: ${new Date(run.startedAt).toLocaleString()}`);
     lines.push(`- File: ${run.fileName}`);
@@ -462,7 +462,7 @@ export function LineProfilePanel({
         return (us - prevRow.us) / prevRow.us;
     };
 
-    /* ── round 3 — "Show in large area" (the same CSS promotion
+    /* ── "Show in large area" (the same CSS promotion
      * the Tutor and Time-travel debugger use) + the Excel-grade
      * slowest-lines columns. */
     const [expanded, setExpanded] = React.useState(false);
@@ -517,7 +517,7 @@ export function LineProfilePanel({
     );
 
     /** MANUAL widths (null = auto) — dragged per column, persisted at
-     *  praxis.profileColWidths.v1 so the user's layout survives page
+     *  praxam.profileColWidths.v1 so the user's layout survives page
      *  reloads, exactly like an Excel sheet's saved column widths. */
     const [manualWidths, setManualWidths] = React.useState<Partial<Record<ProfileColumnId, number>>>(() =>
         typeof window === "undefined" ? {} : loadManualColumnWidths()
@@ -603,7 +603,7 @@ export function LineProfilePanel({
                 const blob = await renderHtmlToPngBlob(buildProfileHtml(selected));
                 downloadBlobFile(blob, `${base}-profile.png`);
             } catch (err) {
-                console.error("[praxis] profile PNG export failed", err);
+                console.error("[praxam] profile PNG export failed", err);
                 return;
             }
         } else {
@@ -615,7 +615,7 @@ export function LineProfilePanel({
                 );
                 downloadBlobFile(blob, `${base}-profile.pdf`);
             } catch (err) {
-                console.error("[praxis] profile PDF export failed", err);
+                console.error("[praxam] profile PDF export failed", err);
                 return;
             }
         }
@@ -623,7 +623,7 @@ export function LineProfilePanel({
 
     return (
         <>
-            {/* Large-area backdrop (round 3) — click anywhere to
+            {/* Large-area backdrop — click anywhere to
                 exit, exactly like the Tutor / Time-travel debugger. */}
             {expanded && (
                 <div
@@ -691,7 +691,7 @@ export function LineProfilePanel({
                         </Button>
                     )}
                     {/* export options for the selected run — the Tutor
-                        tab's family (round 3: styled HTML / PNG / PDF on
+                        tab's family (styled HTML / PNG / PDF on
                         top of MD / CSV / JSON). The content layers at
                         z-[90] so it opens ABOVE the z-[81] large-area
                         panel. */}
@@ -734,7 +734,7 @@ export function LineProfilePanel({
                             Clear
                         </Button>
                     )}
-                    {/* round 3 — show in large area (like the Tutor
+                    {/* Show in large area (like the Tutor
                         tab): the whole report at 90% of the screen. */}
                     <Button
                         variant="outline"
@@ -899,7 +899,7 @@ export function LineProfilePanel({
                             </div>
 
                             {/* slowest lines — bars + jump + delta +
-                                (round 3) AUTO-FIT columns with
+                                AUTO-FIT columns with
                                 Excel-style drag-to-resize grips and an
                                 Auto-fit reset. */}
                             {hasLine && (

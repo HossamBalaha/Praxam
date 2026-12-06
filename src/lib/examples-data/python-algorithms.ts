@@ -543,7 +543,7 @@ def ${f("lcs_string")}(a: str, b: str) -> str:
     return "".join(reversed(${v("result")}))
 
 
-${v("old")} = "praxis ide"
+${v("old")} = "praxam ide"
 ${v("new")} = "practical ideas"
 print(f"a: {${v("old")}!r}")
 print(f"b: {${v("new")}!r}")
@@ -574,7 +574,7 @@ def ${f("edit_distance")}(a: str, b: str) -> int:
     return ${v("previous")}[-1]
 
 
-${v("tests")} = [("kitten", "sitting"), ("flaw", "lawn"), ("praxis", "practical"), ("", "abc")]
+${v("tests")} = [("kitten", "sitting"), ("flaw", "lawn"), ("praxam", "practical"), ("", "abc")]
 for ${v("a")}, ${v("b")} in ${v("tests")}:
     print(f"distance({${v("a")}!r:>11}, {${v("b")}!r:>12}) = {${f("edit_distance")}(${v("a")}, ${v("b")})}")
 `;

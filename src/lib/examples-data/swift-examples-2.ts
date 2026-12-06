@@ -286,7 +286,7 @@ let tally = "go go is fun".split(separator: " ").reduce(into: [:]) { $0["\\($1)"
 print(tally)
 `),
     ex("swift2-ex-011", "Strings and characters", "Unicode-aware iteration and slices.", "Strings", "strings_swift",
-        `let s = "Praxis IDE"
+        `let s = "Praxam IDE"
 
 print(s.count, s.uppercased(), s.lowercased())
 print(s.hasPrefix("Prax"), s.hasSuffix("IDE"))
@@ -345,7 +345,7 @@ if let result = minMax([8, 3, 9, 1]) {
     print("destructured \\(lo)..\\(hi)")
 }
 
-let pair = (name: "praxis", round: 45)
+let pair = (name: "praxam", round: 45)
 print(pair.0, pair.name, pair.1)
 
 let swapped = (pair.1, pair.0)
@@ -421,7 +421,7 @@ extension String {
 
 print(7.times3, 99.clamp(to: 0...10))
 print([1, 2, 3].mean, [4, 5].squared())
-print("praxis".shouted)
+print("praxam".shouted)
 print([1, 2, 3].squared().mean)
 `),
     ex("swift2-ex-017", "Error handling", "throws, try?, try! discipline.", "Errors", "errors_swift",
@@ -490,7 +490,7 @@ if case .failure(.badPort(let p)) = bad { print("port was \\(p)") }
 layered()
 
 func withTempFile() {
-    let path = "/tmp/praxis_swift.txt"
+    let path = "/tmp/praxam_swift.txt"
     FileManager.default.createFile(atPath: path, contents: Data("x".utf8))
     defer {
         try? FileManager.default.removeItem(atPath: path)
@@ -572,7 +572,7 @@ struct AppConfig: Codable {
     struct Meta: Codable { let beta: Bool }
 }
 
-let original = AppConfig(app: "praxis", round: 45,
+let original = AppConfig(app: "praxam", round: 45,
                          langs: ["swift", "powershell", "batch"],
                          meta: .init(beta: true))
 
@@ -592,7 +592,7 @@ print(back?.app ?? "-", back?.langs.count ?? -1)
         `import Foundation
 
 let fm = FileManager.default
-let root = NSTemporaryDirectory() + "praxis_swift"
+let root = NSTemporaryDirectory() + "praxam_swift"
 
 try? fm.createDirectory(atPath: root + "/inner", withIntermediateDirectories: true)
 fm.createFile(atPath: root + "/a.txt", contents: Data("alpha".utf8))
@@ -631,13 +631,13 @@ print("command line args: \\(CommandLine.arguments.count)")
     ex("swift2-ex-026", "DispatchQueue", "Serial + concurrent dispatch.", "Concurrency", "dispatch_swift",
         `import Foundation
 
-let serial = DispatchQueue(label: "praxis.serial")
+let serial = DispatchQueue(label: "praxam.serial")
 serial.sync { print("sync one") }
 serial.async { print("async two") }
 serial.sync { print("sync three") }
 
 let group = DispatchGroup()
-let queue = DispatchQueue(label: "praxis.concurrent", attributes: .concurrent)
+let queue = DispatchQueue(label: "praxam.concurrent", attributes: .concurrent)
 
 for id in 1...3 {
     group.enter()

@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import {CommandDialog, CommandEmpty, CommandInput, CommandItem, CommandList,} from "@/components/ui/command";
-import {Braces, FunctionSquare, Loader2} from "lucide-react";
+import {Braces, FunctionSquare} from "lucide-react";
+import {Skeleton} from "@/components/ui/skeleton";
 
 interface ProjectSymbol {
     folder: string;
@@ -126,9 +127,14 @@ export function SymbolSearchDialog({
                 </CommandEmpty>
                 <div className="p-2">
                     {loading && (
-                        <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-                            <Loader2 className="size-3 animate-spin"/>
-                            Searching symbols…
+                        <div className="space-y-1" aria-busy="true" aria-label="Searching symbols…">
+                            {/* Pending symbol search: rows mirror result rows — icon square + text bar. */}
+                            {Array.from({length: 6}).map((_, i) => (
+                                <div key={i} className="flex items-center gap-2 h-9 px-2">
+                                    <Skeleton className="size-4 shrink-0 rounded-md"/>
+                                    <Skeleton className="h-4 flex-1 rounded-md"/>
+                                </div>
+                            ))}
                         </div>
                     )}
                     {!loading && !query.trim() && (

@@ -48,7 +48,7 @@ print "$record->{name} has @{$record->{roles}}\\n";
 
 # Nested construction without sigil soup.
 my $conf = {
-    app => "praxis",
+    app => "praxam",
     ports => [8080, 8443],
     db   => { host => "localhost", port => 5432 },
 };
@@ -206,7 +206,7 @@ print "by length: @by_len\\n";
         `use strict;
 use warnings;
 
-my $s = "praxis ide";
+my $s = "praxam ide";
 
 printf("[%s] [%6s] [%-6s]\\n", $s, "ab", "ab");
 printf("%.3f%%\\n", 99.456);
@@ -390,8 +390,8 @@ for my $key (qw(HOME USER PATH)) {
     print "ENV{$key} = $short\\n";
 }
 
-$ENV{PRAXIS_SESSION} = "session-1";
-print "set in this process: $ENV{PRAXIS_SESSION}\\n";
+$ENV{PRAXAM_SESSION} = "session-1";
+print "set in this process: $ENV{PRAXAM_SESSION}\\n";
 
 print "module search dirs: ", scalar @INC, "\\n";
 print "first INC entries are real: ", (-d $INC[-1] ? "yes" : "no"), "\\n";
@@ -401,7 +401,7 @@ print "program name: $0\\n";
         `use strict;
 use warnings;
 
-my $path = "/tmp/praxis_perl.txt";
+my $path = "/tmp/praxam_perl.txt";
 
 open my $out, ">", $path or die "cannot write $path: $!";
 print $out "line one\\n";
@@ -431,7 +431,7 @@ print "exists: ", (-e $path ? "yes" : "no"), "\\n";
         `use strict;
 use warnings;
 
-my $dir = "/tmp/praxis_perl_probe";
+my $dir = "/tmp/praxam_perl_probe";
 mkdir $dir unless -d $dir;
 my $file = "$dir/a.txt";
 open my $fh, ">", $file;
@@ -455,7 +455,7 @@ print "cleaned: ", (-e $file ? "no" : "yes"), "\\n";
         `use strict;
 use warnings;
 
-my $root = "/tmp/praxis_perl_dir";
+my $root = "/tmp/praxam_perl_dir";
 mkdir $root unless -d $root;
 
 for my $name (qw(a.txt b.md)) {
@@ -479,7 +479,7 @@ print "exists after cleanup: ", (-d $root ? "yes" : "no"), "\\n";
         `use strict;
 use warnings;
 
-my $root = "/tmp/praxis_perl_glob";
+my $root = "/tmp/praxam_perl_glob";
 mkdir $root unless -d $root;
 for my $n (qw(one two three)) {
     open my $fh, ">", "$root/$n.txt";
@@ -591,7 +591,7 @@ print "alarm exists: ", (exists $SIG{ALRM} ? "sig hash ready" : "no"), "\\n";
         `use strict;
 use warnings;
 
-my $path = "/tmp/praxis_perl_edit.txt";
+my $path = "/tmp/praxam_perl_edit.txt";
 open my $fh, ">", $path;
 print $fh "color: red\\nsize: big\\n";
 close $fh;
@@ -751,7 +751,7 @@ my $actions = {
     echo => sub { print "echo: $_[0]\\n" },
     upper => sub { print uc($_[0]), "\\n" },
 };
-for my $line ("echo|praxis", "upper|quiet") {
+for my $line ("echo|praxam", "upper|quiet") {
     my ($cmd, $arg) = split /\\|/, $line;
     $actions->{$cmd}->($arg);
 }
@@ -778,7 +778,7 @@ sub clamp {
 check("inside", clamp(5, 0, 10) == 5);
 check("below",   clamp(-3, 0, 10) == 0);
 check("above",   clamp(99, 0, 10) == 10);
-check("concat",  "prax" . "is" eq "praxis");
+check("concat",  "prax" . "is" eq "praxam");
 check("regex",   "2024-06-15" =~ /^\\d{4}-\\d{2}-\\d{2}$/);
 
 print "$pass passed, $fail failed\\n";
@@ -827,18 +827,18 @@ sub log_line {
     print $LOG $line if $LOG;
 }
 
-open $LOG, ">", "/tmp/praxis_perl.log";
+open $LOG, ">", "/tmp/praxam_perl.log";
 log_line("DEBUG", "suppressed by the level");
 log_line("INFO", "service started");
 log_line("WARN", "disk at 91%");
 log_line("ERROR", "mirror sync failed");
 close $LOG;
 
-open my $verify, "<", "/tmp/praxis_perl.log";
+open my $verify, "<", "/tmp/praxam_perl.log";
 my @lines = <$verify>;
 close $verify;
 print "file lines: ", scalar @lines, "\\n";
-unlink "/tmp/praxis_perl.log";
+unlink "/tmp/praxam_perl.log";
 `),
     ex("perl2-ex-035", "A config loader", "KV parse, defaults, validation.", "Projects", "config_perl",
         `use strict;
@@ -1066,7 +1066,7 @@ sub to_json {
 }
 
 my $data = {
-    app => "praxis",
+    app => "praxam",
     round => 45,
     langs => ["perl", "powershell", "batch"],
     meta => { beta => 1 },

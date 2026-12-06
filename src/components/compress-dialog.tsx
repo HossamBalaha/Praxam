@@ -23,11 +23,11 @@ import {cn} from "@/lib/utils";
 /*                                                                      */
 /*  Opened from:                                                        */
 /*   • the Explorer's right-click menus (file / folder / subfolder)      */
-/*     via the praxis:compress window event, and                        */
+/*     via the praxam:compress window event, and                        */
 /*   • the navbar's Tools ▸ Export ▸ "Compress … to ZIP…" items.        */
 /* ------------------------------------------------------------------ */
 
-export const COMPRESS_EVENT = "praxis:compress";
+export const COMPRESS_EVENT = "praxam:compress";
 
 export interface CompressRequest {
     kind: "file" | "folder";
@@ -196,7 +196,7 @@ export function CompressDialog() {
             setOpen(false);
             // If the archive landed inside the project, refresh the tree so
             // it shows up immediately (the page listens for this event).
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
         } catch (err) {
             toast({title: "Compression failed", description: (err as Error).message, variant: "destructive"});
         } finally {

@@ -92,7 +92,7 @@ interface RenamePreviewDialogProps {
     /**
      * Optional: called after the rename's writes land — the parent can
      * refresh + reselect the open editor tab. When omitted the dialog
-     * still dispatches the `praxis:refresh-folders` window event, which
+     * still dispatches the `praxam:refresh-folders` window event, which
      * page.tsx already handles.
      */
     onApplied?: (info: RenameAppliedInfo) => void;
@@ -428,12 +428,12 @@ function RenamePreviewForm({
                 armMultiFileUndoHotkey();
             }
 
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
             // Extra, grep-able hook for the page: everything the apply did,
             // in one event (the optional onApplied callback covers the same
             // ground for callers that prefer props).
             window.dispatchEvent(
-                new CustomEvent("praxis:rename-applied", {
+                new CustomEvent("praxam:rename-applied", {
                     detail: {oldName: symbol, newName: trimmed, filesChanged, occurrences: occurrencesApplied},
                 })
             );

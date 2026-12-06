@@ -9,7 +9,7 @@
  * entirely: they are stored in a JSON file next to the home
  * directory (never inside the repo, never in the app bundle):
  *
- * ~/.praxis/ai-keys.json { "<baseUrlSlug>": "<key>", … }
+ * ~/.praxam/ai-keys.json { "<baseUrlSlug>": "<key>", … }
  *
  * with 0600 permissions. The client stores only the endpoint URL; at
  * request time the server routes resolve the key from this file (see
@@ -18,18 +18,18 @@
  * raw key either.
  *
  * Scope note: this is a single-user, localhost-first tool — the
- * keyring is not multi-tenant. If you expose Praxis on a LAN with
- * PRAXIS_ACCESS_TOKEN set, the token protects the keyring route too.
+ * keyring is not multi-tenant. If you expose Praxam on a LAN with
+ * PRAXAM_ACCESS_TOKEN set, the token protects the keyring route too.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** Directory that holds the keyring (~/.praxis). */
+/** Directory that holds the keyring (~/.praxam). */
 function keyringDir(): string {
-    const override = process.env.PRAXIS_KEYRING_DIR;
+    const override = process.env.PRAXAM_KEYRING_DIR;
     if (override && override.trim()) return override.trim();
-    return path.join(os.homedir(), ".praxis");
+    return path.join(os.homedir(), ".praxam");
 }
 
 /** Full path of the keyring file. */

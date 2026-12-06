@@ -34,10 +34,10 @@ def main() -> None:
         ${applyNamingStyle(s.variables, "args")} = ${applyNamingStyle(s.functions, "parse_args")}()
     else:
         # No CLI arguments were passed — run the demo with defaults so
-        # the script stays runnable inside Praxis (add names in the
+        # the script stays runnable inside Praxam (add names in the
         # Args box above to drive the real parser).
         print("no CLI args — demo run (pass names via the Args box)")
-        ${applyNamingStyle(s.variables, "args")} = ${applyNamingStyle(s.functions, "parse_args")}(["Praxis", "World"])
+        ${applyNamingStyle(s.variables, "args")} = ${applyNamingStyle(s.functions, "parse_args")}(["Praxam", "World"])
     for ${applyNamingStyle(s.variables, "name")} in ${applyNamingStyle(s.variables, "args")}.${applyNamingStyle(s.variables, "names")}:
         ${applyNamingStyle(s.variables, "greeting")} = f"Hello, {${applyNamingStyle(s.variables, "name")}}{${applyNamingStyle(s.variables, "args")}.${applyNamingStyle(s.variables, "punctuation")}}"
         if ${applyNamingStyle(s.variables, "args")}.${applyNamingStyle(s.variables, "shout")}:
@@ -300,7 +300,7 @@ print(f"cache entries: {${f("count_paths_fast")}.cache_info().currsize}")
 """Structured logging in 20 lines."""
 import logging
 
-${v("logger")} = logging.getLogger("praxis.demo")
+${v("logger")} = logging.getLogger("praxam.demo")
 ${v("logger")}.setLevel(logging.DEBUG)
 
 ${v("handler")} = logging.StreamHandler()
@@ -334,7 +334,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 ${v("log_path")} = Path("${fn(s)("app")}.log")
-${v("logger")} = logging.getLogger("praxis.file")
+${v("logger")} = logging.getLogger("praxam.file")
 ${v("logger")}.setLevel(logging.INFO)
 
 ${v("handler")} = RotatingFileHandler(${v("log_path")}, maxBytes=2048, backupCount=2)
@@ -575,7 +575,7 @@ def ${f("slugify")}(title: str, separator: str = "-") -> str:
 
 
 ${v("titles")} = [
-    "Hello, Praxis World!",
+    "Hello, Praxam World!",
     "  Über-cool   features  ",
     "Café & Croissants (2026)",
     "Capitalized WORDS    everywhere",

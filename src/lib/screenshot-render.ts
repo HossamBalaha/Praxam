@@ -32,7 +32,7 @@ export interface CodeShotSpec {
     /** Render the bottom footer strip (line/char note + watermark,
      *  default true). The height budget shrinks accordingly. */
     showFooter?: boolean;
-    /** Custom footer watermark (default "Praxis — Theory into practice").
+    /** Custom footer watermark (default "Praxam — Theory into practice").
      *  Empty string removes it — a Composer-level option so a report
      *  shot can carry its own attribution. */
     watermark?: string;
@@ -468,7 +468,7 @@ export function renderCodeToPng(spec: CodeShotSpec): CodeShotResult {
         }
     });
 
-    // Footer: line count (or clip note) + Praxis watermark.
+    // Footer: line count (or clip note) + Praxam watermark.
     // the note used to start at x = PAD_L (14px), which lands
     // INSIDE the line-number gutter panel — the gutter panel painted
     // over it, so the “xx lines · xx chars” note was hidden behind the
@@ -480,10 +480,10 @@ export function renderCodeToPng(spec: CodeShotSpec): CodeShotResult {
         ctx.font = small;
         const footerY = height - FOOTER_H + 8;
         const lineNote = clipped
-            ? `${shown.length.toLocaleString()} of ${lines.length.toLocaleString()} lines (clipped) · Praxis`
-            : `${lines.length.toLocaleString()} lines · ${spec.content.length.toLocaleString()} chars · Praxis`;
+            ? `${shown.length.toLocaleString()} of ${lines.length.toLocaleString()} lines (clipped) · Praxam`
+            : `${lines.length.toLocaleString()} lines · ${spec.content.length.toLocaleString()} chars · Praxam`;
         ctx.fillText(lineNote, lineNumbers ? gutterW : PAD_L, footerY);
-        const watermark = spec.watermark !== undefined ? spec.watermark : "Praxis — Theory into practice";
+        const watermark = spec.watermark !== undefined ? spec.watermark : "Praxam — Theory into practice";
         if (watermark) {
             const wmW = ctx.measureText(watermark).width;
             ctx.fillText(watermark, Math.max(lineNumbers ? gutterW : PAD_L, width - PAD_R - wmW), footerY);

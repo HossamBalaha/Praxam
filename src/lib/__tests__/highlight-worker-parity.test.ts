@@ -4,7 +4,7 @@
  * produce token trees IDENTICAL to the main-thread singleton's, and
  * the worker module must LOAD without crashing.
  *
- * Why this exists (the bugs this round fixed):
+ * Why this exists (the bugs it fixed):
  *   ▸ the worker's REGISTRY registered grammars OUT OF DEPENDENCY
  *     ORDER — markdown (extends markup, embeds yaml) ran BEFORE either
  *     dependency, the partial grammar crashed the module at import

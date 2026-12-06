@@ -297,7 +297,7 @@ export const WorkerHighlightBlock = React.memo(function WorkerHighlightBlock({
                               </span>
                           )}
                           <div
-                              className="animate-pulse praxis-shimmer"
+                              className="animate-pulse praxam-shimmer"
                               style={{
                                   height: `${(lineHeightPx || fontSize * lineHeight)}px`,
                                   width: `${38 + ((i * 53) % 55)}%`,

@@ -29,7 +29,7 @@ import {STORAGE_PREFIX} from "@/lib/config";
  * refresh the entry dropdown when files appear/disappear.
  *
  * Console lines arrive as window.message events with
- * { source: "praxis-preview", kind, … } — posted by the injected
+ * { source: "praxam-preview", kind, … } — posted by the injected
  * script. Args are rendered as strings only (JSON.stringify + 300-char
  * truncation); nothing from the page is ever evaluated here.
  */
@@ -289,7 +289,7 @@ export function LivePreviewPanel({
             const data: unknown = event.data;
             if (!data || typeof data !== "object") return;
             const record = data as Record<string, unknown>;
-            if (record.source !== "praxis-preview") return;
+            if (record.source !== "praxam-preview") return;
             const line = logLineFromEvent(record);
             if (!line) return;
             setLogs((prev) => {

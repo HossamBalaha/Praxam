@@ -1,6 +1,6 @@
 /**
- * Praxis — ROUND-3 "export EVERYTHING + dynamic controls"
- * verification spec. Covers this round's user-reported issues:
+ * Praxam — "export EVERYTHING + dynamic controls"
+ * verification spec. Covers the user-reported issues:
  *
  *   1. Settings ▸ EXPORT — the new tab: every section checkbox is
  *      ON by default (source / output / figures / notes / TODOs /
@@ -24,7 +24,7 @@
  *      download lands (the reported expanded-view export breakage).
  *
  * Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/export-everything.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/export-everything.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 import * as fs from "node:fs";
@@ -45,7 +45,7 @@ async function skipTutorial(page: Page): Promise<void> {
     }
 }
 
-/** Dismiss the "Settings loaded from .praxis/settings.json" notice. */
+/** Dismiss the "Settings loaded from .praxam/settings.json" notice. */
 async function dismissSettingsLoaded(page: Page): Promise<void> {
     const loadedDialog = page.getByRole("dialog").filter({hasText: "Settings loaded from"});
     if (await loadedDialog.count()) {
@@ -116,7 +116,7 @@ async function openScratchFileWithTodoAndNote(page: Page): Promise<void> {
 
     // Seed the ScriptNotes pocket — the Notes tab's storage.
     await page.evaluate(({folder, file}) => {
-        window.localStorage.setItem(`praxis.notes.${folder}.${file}`, "export-everything probe note");
+        window.localStorage.setItem(`praxam.notes.${folder}.${file}`, "export-everything probe note");
     }, {folder: folderSlug, file: fileSlug});
 }
 
@@ -157,7 +157,7 @@ const ALL_SECTION_IDS = [
 
 test("Settings > Export: every section checkbox defaults ON and the reset works", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await dismissSettingsLoaded(page);
 
@@ -189,7 +189,7 @@ test("Settings > Export: every section checkbox defaults ON and the reset works"
 
 test("Standalone HTML export bundles the tab sections (notes + TODOs)", async ({page}) => {
     test.setTimeout(150_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openScratchFileWithTodoAndNote(page);
 
@@ -214,17 +214,17 @@ test("Standalone HTML export bundles the tab sections (notes + TODOs)", async ({
 
 test("Settings > Export gate is honored: unticked Notes ship nothing", async ({page}) => {
     test.setTimeout(150_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openScratchFileWithTodoAndNote(page);
 
     // Untick Notes through the persisted settings store, then reload so
     // the page picks the map up (the dialog path is covered above).
     await page.evaluate(() => {
-        const raw = window.localStorage.getItem("praxis.settings");
+        const raw = window.localStorage.getItem("praxam.settings");
         const settings = raw ? JSON.parse(raw) : {};
         settings.exportSections = {...(settings.exportSections ?? {}), notes: false};
-        window.localStorage.setItem("praxis.settings", JSON.stringify(settings));
+        window.localStorage.setItem("praxam.settings", JSON.stringify(settings));
     });
     await page.reload();
     await skipTutorial(page);
@@ -241,17 +241,17 @@ test("Settings > Export gate is honored: unticked Notes ship nothing", async ({p
 
     // Restore the all-on default for the rest of the suite.
     await page.evaluate(() => {
-        const raw = window.localStorage.getItem("praxis.settings");
+        const raw = window.localStorage.getItem("praxam.settings");
         const settings = raw ? JSON.parse(raw) : {};
         delete settings.exportSections;
-        window.localStorage.setItem("praxis.settings", JSON.stringify(settings));
+        window.localStorage.setItem("praxam.settings", JSON.stringify(settings));
     });
     await removeScratchFile(page);
 });
 
 test("Focus menu session controls are dynamic (armed clock, live countdown, stop state)", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
 
     // Arm the Pomodoro preset — the countdown itself waits for Start.
@@ -291,7 +291,7 @@ test("Focus menu session controls are dynamic (armed clock, live countdown, stop
 
 test("Profile tab: Excel-grade columns (auto-fit + drag grips) and the large-area expand", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openFirstPythonFile(page);
 
@@ -326,13 +326,13 @@ test("Profile tab: Excel-grade columns (auto-fit + drag grips) and the large-are
     await expect(panel.getByRole("button", {name: "Show in large area"})).toBeVisible();
 
     // The export family trigger is on the tab (HTML / PNG / PDF like
-    // the tutor — round 3).
+    // the Profile and Tutor surfaces).
     await expect(panel.getByRole("button", {name: "Export the selected profile run"})).toBeVisible();
 });
 
 test("Tutor: the EXPANDED large-area view can still export (styled HTML lands)", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await skipTutorial(page);
     await openFirstPythonFile(page);
 
@@ -348,7 +348,7 @@ test("Tutor: the EXPANDED large-area view can still export (styled HTML lands)",
     await section.getByRole("button", {name: "Show in large area"}).click();
     await expect(section.getByRole("button", {name: "Exit the large area"})).toBeVisible();
 
-    // The Export menu OPENS above the z-[81] panel (the round-3 fix)
+    // The Export menu OPENS above the z-[81] large-area overlay
     // and offers the full family.
     await section.getByRole("button", {name: "Export the recorded run"}).click();
     const htmlItem = page.getByRole("menuitem", {name: "Styled HTML report (.html)"});

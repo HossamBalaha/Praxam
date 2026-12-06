@@ -46,7 +46,7 @@ export function MermaidDiagram({code, className}: MermaidDiagramProps) {
                     securityLevel: "strict",
                     theme: resolvedTheme === "dark" ? "dark" : "default",
                 });
-                const id = `praxis-mermaid-${Date.now().toString(36)}-${(renderSeq += 1)}`;
+                const id = `praxam-mermaid-${Date.now().toString(36)}-${(renderSeq += 1)}`;
                 const result = await mermaid.render(id, code);
                 if (!cancelled) setSvg(result.svg);
             } catch (e) {

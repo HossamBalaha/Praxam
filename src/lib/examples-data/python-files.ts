@@ -129,7 +129,7 @@ print(f"unique    : {len(${v("counts")})}")
 """List the files next to this script with pathlib."""
 from pathlib import Path
 
-# Under the Praxis run wrapper __file__ is a placeholder; fall back
+# Under the Praxam run wrapper __file__ is a placeholder; fall back
 # to the script's working directory (its chapter folder) then.
 ${applyNamingStyle(s.variables, "here")} = Path(__file__).resolve().parent
 if not ${applyNamingStyle(s.variables, "here")}.is_dir():
@@ -154,7 +154,7 @@ print(f"python files: {len(${applyNamingStyle(s.variables, "py_files")})}")
 import json
 
 ${applyNamingStyle(s.variables, "config")} = {
-    "${applyNamingStyle(s.dictKeys, "app_name")}": "praxis demo",
+    "${applyNamingStyle(s.dictKeys, "app_name")}": "praxam demo",
     "${applyNamingStyle(s.dictKeys, "version")}": 1,
     "${applyNamingStyle(s.dictKeys, "features")}": ["figures", "notes", "ai"],
     "${applyNamingStyle(s.dictKeys, "limits")}": {"${applyNamingStyle(s.dictKeys, "max_rows")}": 1000, "${applyNamingStyle(s.dictKeys, "timeout_seconds")}": 30},
@@ -328,7 +328,7 @@ print("note: only unpickle files YOU wrote — pickle can execute code.")
 """Base64: bytes in, URL-safe text out."""
 import base64
 
-${v("message")} = "praxis: files & I/O examples".encode("utf-8")
+${v("message")} = "praxam: files & I/O examples".encode("utf-8")
 ${v("encoded")} = base64.b64encode(${v("message")}).decode("ascii")
 ${v("decoded")} = base64.b64decode(${v("encoded")}).decode("utf-8")
 
@@ -496,7 +496,7 @@ print("(demo tree removed)")
 import tempfile
 from pathlib import Path
 
-${v("scratch")} = Path(tempfile.mkdtemp(prefix="praxis-"))
+${v("scratch")} = Path(tempfile.mkdtemp(prefix="praxam-"))
 print(f"scratch dir   : {${v("scratch")}}")
 
 with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", dir=${v("scratch")}, delete=False) as ${v("handle")}:

@@ -89,7 +89,7 @@ export function PdfTools({src, fileName, folderSlug, fileSlug, onLoaded}: PdfToo
 
     const jumpToPage = (page: number) => {
         setActivePage(page);
-        const iframe = document.getElementById("praxis-pdf-iframe") as HTMLIFrameElement | null;
+        const iframe = document.getElementById("praxam-pdf-iframe") as HTMLIFrameElement | null;
         if (iframe) {
             // #page=N works in Chromium's and Firefox's built-in PDF viewers.
             iframe.src = `${src.split("#")[0]}#page=${page}`;
@@ -216,7 +216,7 @@ horizontal space. */}
                     )}
                     <div className="flex-1 min-h-0 grid place-items-center overflow-auto p-2">
                         <iframe
-                            id="praxis-pdf-iframe"
+                            id="praxam-pdf-iframe"
                             src={`${src}#page=${activePage}`}
                             title={fileName}
                             onLoad={onLoaded}

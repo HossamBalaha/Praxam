@@ -1,8 +1,8 @@
 /**
- * Praxis — editing-round regression spec: the FileViewer editor's
+ * Praxam — editing regression spec: the FileViewer editor's
  * undo pipeline (markdown / text / json / yaml / sql / shell … — every
  * non-Python editable kind). Pins the four user-reported behaviors this
- * round rebuilt:
+ * rebuilt:
  *
  *   1. ONE Ctrl+Z reverts ONE edit group — NOT a 30-keystroke-old
  *      checkpoint ("ctrl z return very old content"). Typing a word,
@@ -21,7 +21,7 @@
  *      contamination behind the "hallucinate" sightings).
  *
  * Run ad hoc:
- *   PRAXIS_E2E_SERVER=prod bunx playwright test e2e/editor-undo-quality.spec.ts
+ *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/editor-undo-quality.spec.ts
  */
 import {test, expect, type Page, type Locator} from "@playwright/test";
 
@@ -86,7 +86,7 @@ async function createProbeFile(page: Page, name: string, content: string): Promi
         }
     }, {folder: folderSlug, probe: name});
     await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+        window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
     }, undefined);
 }
 
@@ -94,7 +94,7 @@ async function createProbeFile(page: Page, name: string, content: string): Promi
  *  narrows the tree to the file's row — deterministic at ANY tree size
  *  (a folder expand + scroll walk hit the windowed row list: rows deep
  *  in a large tree render outside the window and never "become
- *  visible"). The create helper dispatches `praxis:refresh-folders`,
+ *  visible"). The create helper dispatches `praxam:refresh-folders`,
  *  but a SILENT refresh COALESCES (1500 ms) with one that just
  *  completed — the page-boot refresh or a watcher echo can swallow it
  *  and leave the tree without the new row — so this helper re-dispatches
@@ -105,7 +105,7 @@ async function openProbeRow(page: Page, name: string): Promise<void> {
     await filterBox.fill(name);
     for (let attempt = 0; !(await fileRow.isVisible()) && attempt < 5; attempt++) {
         await page.evaluate(() => {
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
         }, undefined);
         await fileRow.waitFor({state: "visible", timeout: 2_500}).catch(() => null);
     }
@@ -140,7 +140,7 @@ async function caretToEnd(editor: Locator): Promise<void> {
 
 test("one Ctrl+Z reverts one edit group and the caret returns to the earlier location", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -191,7 +191,7 @@ test("one Ctrl+Z reverts one edit group and the caret returns to the earlier loc
 
 test("fast typing right after Enter keeps every letter in order", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -215,7 +215,7 @@ test("fast typing right after Enter keeps every letter in order", async ({page})
 
 test("switching files drops the undo history — no cross-file Ctrl+Z", async ({page}) => {
     test.setTimeout(120_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -238,7 +238,7 @@ test("switching files drops the undo history — no cross-file Ctrl+Z", async ({
     const rowB = page.locator("[data-vrow]").filter({hasText: PROBE_B}).first();
     for (let attempt = 0; !(await rowB.isVisible()) && attempt < 5; attempt++) {
         await page.evaluate(() => {
-            window.dispatchEvent(new CustomEvent("praxis:refresh-folders"));
+            window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
         }, undefined);
         await rowB.waitFor({state: "visible", timeout: 2_500}).catch(() => null);
     }
@@ -268,7 +268,7 @@ test("switching files drops the undo history — no cross-file Ctrl+Z", async ({
 
 test("Ctrl+Z past an exhausted stack is a no-op — the native undo never fires", async ({page}) => {
     test.setTimeout(90_000);
-    await page.goto("/?project=default"); // start-unloaded: load the default project explicitly
+    await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
@@ -300,7 +300,7 @@ test("Ctrl+Z past an exhausted stack is a no-op — the native undo never fires"
 
     // A redo afterwards restores the ONE legitimately-undone group — the
     // redo stack holds the REAL timeline (the pre-fix native-undo leak
-    // let PHANTOM states in instead, which is what this round pins
+    // let PHANTOM states in instead, which is what this spec pins
     // against). Redoing past ITS exhaustion is equally inert: exactly
     // the one undone group returns, nothing older.
     await editor.press("Control+y");

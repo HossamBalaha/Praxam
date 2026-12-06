@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {saveLocalHistorySnapshot} from "../list/route-helpers";
+import {isSafeFileSlug, isSafeFolderSlug, saveLocalHistorySnapshot,} from "../list/route-helpers";
 import {ensureSnapshotScheduler, schedulerStatus,} from "@/lib/local-history-scheduler";
 
 export const runtime = "nodejs";
@@ -35,6 +35,15 @@ export async function POST(request: Request) {
         if (!folder || !file || content === undefined) {
             return NextResponse.json(
                 {ok: false, error: "Missing folder, file, or content"},
+                {status: 400}
+            );
+        }
+        // Containment guard (audit H1): a slug that decodes to "..",
+        // an absolute path or a separator-laden fragment must never
+        // reach the path builder below.
+        if (!isSafeFolderSlug(folder) || !isSafeFileSlug(file)) {
+            return NextResponse.json(
+                {ok: false, error: "Invalid folder or file slug"},
                 {status: 400}
             );
         }

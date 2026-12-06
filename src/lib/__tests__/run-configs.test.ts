@@ -2,7 +2,7 @@
  * run-configs.test.ts — unit tests for src/lib/run-configs.ts.
  *
  * Saved run configurations (args/env/stdin/interpreter per script) persist
- * in localStorage under "praxis.runconfigs.<folderSlug>/<fileSlug>".
+ * in localStorage under "praxam.runconfigs.<folderSlug>/<fileSlug>".
  * Covered:
  *   - loadRunConfigs/saveRunConfigs round-trip through a mocked
  *     window.localStorage
@@ -70,7 +70,7 @@ function cfg(id: string, overrides: Partial<RunConfig> = {}): RunConfig {
     };
 }
 
-const KEY = "praxis.runconfigs.GettingStarted/HelloPraxis";
+const KEY = "praxam.runconfigs.GettingStarted/HelloPraxam";
 
 let storage: Storage;
 
@@ -85,7 +85,7 @@ afterEach(() => {
 
 describe("loadRunConfigs / saveRunConfigs", () => {
     it("returns the empty bundle for a script with nothing stored", () => {
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis")).toEqual({
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam")).toEqual({
             configs: [],
             defaultId: null,
         });
@@ -99,12 +99,12 @@ describe("loadRunConfigs / saveRunConfigs", () => {
             ],
             defaultId: "rc-2",
         };
-        saveRunConfigs("GettingStarted", "HelloPraxis", data);
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis")).toEqual(data);
+        saveRunConfigs("GettingStarted", "HelloPraxam", data);
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam")).toEqual(data);
     });
 
     it("stores per script — other script keys are untouched", () => {
-        saveRunConfigs("GettingStarted", "HelloPraxis", {
+        saveRunConfigs("GettingStarted", "HelloPraxam", {
             configs: [cfg("rc-1")],
             defaultId: "rc-1",
         });
@@ -112,7 +112,7 @@ describe("loadRunConfigs / saveRunConfigs", () => {
             configs: [cfg("rc-9")],
             defaultId: null,
         });
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis").configs).toHaveLength(1);
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam").configs).toHaveLength(1);
         expect(loadRunConfigs("DataAnalysis", "DescriptiveStats").configs[0].id).toBe("rc-9");
         // Stored under the documented prefixed key.
         expect(storage.getItem(KEY)).not.toBeNull();
@@ -120,7 +120,7 @@ describe("loadRunConfigs / saveRunConfigs", () => {
 
     it("degrades to the empty bundle on malformed JSON", () => {
         storage.setItem(KEY, "{definitely not json");
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis")).toEqual({
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam")).toEqual({
             configs: [],
             defaultId: null,
         });
@@ -134,7 +134,7 @@ describe("loadRunConfigs / saveRunConfigs", () => {
                 defaultId: "b",
             })
         );
-        const loaded = loadRunConfigs("GettingStarted", "HelloPraxis");
+        const loaded = loadRunConfigs("GettingStarted", "HelloPraxam");
         expect(loaded.configs.map((c) => c.id)).toEqual(["b"]);
         expect(loaded.defaultId).toBe("b");
     });
@@ -144,18 +144,18 @@ describe("loadRunConfigs / saveRunConfigs", () => {
             KEY,
             JSON.stringify({configs: [cfg("b")], defaultId: "ghost"})
         );
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis").defaultId).toBeNull();
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam").defaultId).toBeNull();
     });
 
     it("nulls defaultId when it is not a string", () => {
         storage.setItem(KEY, JSON.stringify({configs: [cfg("b")], defaultId: 7}));
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis").defaultId).toBeNull();
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam").defaultId).toBeNull();
     });
 
     it("caps the loaded config list at 20 entries", () => {
         const configs = Array.from({length: 25}, (_, i) => cfg(`rc-${i}`));
         storage.setItem(KEY, JSON.stringify({configs, defaultId: "rc-0"}));
-        const loaded = loadRunConfigs("GettingStarted", "HelloPraxis");
+        const loaded = loadRunConfigs("GettingStarted", "HelloPraxam");
         expect(loaded.configs).toHaveLength(20);
         expect(loaded.configs[0].id).toBe("rc-0");
         expect(loaded.configs[19].id).toBe("rc-19");
@@ -163,8 +163,8 @@ describe("loadRunConfigs / saveRunConfigs", () => {
 
     it("caps the SAVED config list at 20 entries too", () => {
         const configs = Array.from({length: 25}, (_, i) => cfg(`rc-${i}`));
-        saveRunConfigs("GettingStarted", "HelloPraxis", {configs, defaultId: null});
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis").configs).toHaveLength(20);
+        saveRunConfigs("GettingStarted", "HelloPraxam", {configs, defaultId: null});
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam").configs).toHaveLength(20);
     });
 
     it("defaultId is validated against the CAPPED list (edge-case fix)", () => {
@@ -172,12 +172,12 @@ describe("loadRunConfigs / saveRunConfigs", () => {
         // defaultId must now be dropped with it (used to survive the cap).
         const configs = Array.from({length: 22}, (_, i) => cfg(`rc-${i}`));
         storage.setItem(KEY, JSON.stringify({configs, defaultId: "rc-21"}));
-        const loaded = loadRunConfigs("GettingStarted", "HelloPraxis");
+        const loaded = loadRunConfigs("GettingStarted", "HelloPraxam");
         expect(loaded.configs.map((c) => c.id)).not.toContain("rc-21");
         expect(loaded.defaultId).toBeNull();
         // A default pointing INSIDE the capped list still resolves.
         storage.setItem(KEY, JSON.stringify({configs, defaultId: "rc-5"}));
-        expect(loadRunConfigs("GettingStarted", "HelloPraxis").defaultId).toBe("rc-5");
+        expect(loadRunConfigs("GettingStarted", "HelloPraxam").defaultId).toBe("rc-5");
     });
 });
 

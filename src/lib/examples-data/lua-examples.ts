@@ -20,7 +20,7 @@ export const LUA_EXAMPLES: FileExample[] = [
         `-- Hello, Lua — print, format and the .. operator.
 print("Hello from Lua!")
 
-local name = "Praxis"
+local name = "Praxam"
 print("Hello, " .. name .. "!")          -- .. concatenates
 
 -- string.format is the C-style printf twin.
@@ -251,7 +251,7 @@ local ok2, err = pcall(risky, -1)
 print("ok2:", ok2, "err:", err)
 
 -- Reading + writing files.
-local path = "/tmp/praxis_lua_demo.txt"
+local path = "/tmp/praxam_lua_demo.txt"
 local out = assert(io.open(path, "w"))   -- assert turns nil into an error
 out:write("alpha 1\\n", "beta 2\\n", "gamma 3\\n")
 out:close()                               -- ALWAYS close

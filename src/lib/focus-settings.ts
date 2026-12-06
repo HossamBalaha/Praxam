@@ -6,7 +6,7 @@
  *
  * The widget owns the live timer; this module only stores /
  * broadcasts the configuration. `saveFocusSettings` dispatches
- * `praxis:focus-settings-changed` so a mounted FocusSessions
+ * `praxam:focus-settings-changed` so a mounted FocusSessions
  * re-hydrates immediately.
  */
 
@@ -103,7 +103,7 @@ export function saveFocusSettings(next: FocusSettings): void {
     } catch { /* storage full/blocked */
     }
     // Tell a mounted FocusSessions widget to pick the new values up.
-    window.dispatchEvent(new CustomEvent("praxis:focus-settings-changed"));
+    window.dispatchEvent(new CustomEvent("praxam:focus-settings-changed"));
 }
 
-export const FOCUS_SETTINGS_EVENT = "praxis:focus-settings-changed";
+export const FOCUS_SETTINGS_EVENT = "praxam:focus-settings-changed";

@@ -14,7 +14,7 @@ import {getScriptsRoot, listFolders} from "@/lib/scripts";
  * logic in two routes is how scope drift happens, so the discovery
  * lives here and both routes call `resolveTestFileScope`.
  *
- * Windows notes (the primary deployment is F:\Praxis on Windows):
+ * Windows notes (the primary deployment is F:\Praxam on Windows):
  *   - every path is built with path.join (never string + "/")
  *   - the subprocess is spawned with an ARGUMENT ARRAY (no shell string)
  *   - `rel` (the pytest argv path) is computed with path.relative so it

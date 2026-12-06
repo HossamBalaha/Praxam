@@ -11,7 +11,7 @@ fun RenderGuests(guests: List<Guest>): String =
 // The demo entry point.
 fun main() {
     val guests = listOf(
-        Guest("Praxis", 3),
+        Guest("Praxam", 3),
         Guest("Ada", 2),
         Guest("Grace", 1),
     )

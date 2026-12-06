@@ -878,9 +878,9 @@ export const GITIGNORE_TEMPLATES: Array<{ id: string; label: string; body: strin
         body: `/target\n**/*.rs.bk\nCargo.lock\n`,
     },
     {
-        id: "praxis",
-        label: "Praxis Workspace",
-        body: `.praxis/appearance.json\n*.praxis-session\noutputs/\nfigures-cache/\n`,
+        id: "praxam",
+        label: "Praxam Workspace",
+        body: `.praxam/appearance.json\n*.praxam-session\noutputs/\nfigures-cache/\n`,
     },
 ];
 

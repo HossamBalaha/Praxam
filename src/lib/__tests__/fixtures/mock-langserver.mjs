@@ -6,7 +6,7 @@
  * lifecycle (spawn, handshake, request/response, coalescing, crash,
  * restart, clean shutdown) must still be provable in CI. This fixture
  * is a plain Node script that speaks the same Content-Length framing
- * over stdio and answers the five methods Praxis uses:
+ * over stdio and answers the five methods Praxam uses:
  *
  *   initialize / initialized / shutdown / exit
  *   textDocument/didOpen | didChange | didClose

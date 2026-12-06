@@ -20,6 +20,15 @@ import {
     unknownMagicHint,
 } from "@/lib/console-magics";
 import {STORAGE_PREFIX} from "@/lib/config";
+// console-scrollback — the F5-survival scrollback snapshot: the echoed
+// In[N] lines + Out[N] results ride localStorage so a reload lands on
+// the SAME scrollback (the kernel session already survives; this keeps
+// its visible history alive too).
+import {
+    clearConsoleScrollback,
+    readConsoleScrollback,
+    writeConsoleScrollback,
+} from "@/lib/console-scrollback";
 // perf HUD (G23) — report SSE throughput so the HUD's stream row has
 // real numbers instead of a permanent zero, and count every render of
 // the console panel into the per-panel registry.
@@ -36,6 +45,16 @@ import {
     type VariableGridPayload,
 } from "@/lib/console-variable-grid";
 import {VariableGridDialog} from "@/components/variable-grid-dialog";
+import {tailCappedOutput} from "@/lib/output-caps";
+// Kernel output is SANITIZED exactly like the Output panel and the
+// Terminal: every escape sequence that is not an SGR color code (OSC 8
+// hyperlinks, DCS payloads, cursor controls…) plus stray C0 control bytes
+// are stripped before render, then the ANSI renderer turns the remaining
+// SGR codes into colored spans — a hostile print() can never leak control
+// payloads into the panel DOM (the same hardening that fixed the
+// "Explorer tree can no longer collapse/expand after a failed run" class).
+import {sanitizeTerminalText} from "@/lib/term-sanitize";
+import Ansi from "ansi-to-react";
 import {
     ChevronDown,
     ChevronRight,
@@ -69,6 +88,20 @@ interface ConsoleVariable {
     value: string;
 }
 
+/** Memoized ANSI renderer for kernel-produced console text — mirrors the
+ *  Output panel's MemoizedAnsi: the text is re-parsed only when it actually
+ *  changes, and sanitizeTerminalText runs BEFORE the renderer so only
+ *  printable text and SGR color codes ever reach the DOM. */
+const MemoConsoleAnsi = React.memo(function MemoConsoleAnsi({text}: {text: string}) {
+    /* Render-capped BEFORE sanitize: a single multi-megabyte kernel
+     * entry (a huge repr, a runaway print loop) previously re-tokenized
+     * the WHOLE text through the ANSI parser on every render — the
+     * "one heavy run freezes the Explorer" class. The tail cap keeps
+     * the last DEFAULT_OUTPUT_RENDER_CAP characters with a visible
+     * marker, exactly like the Output panel's own limiter. */
+    return <Ansi useClasses={false}>{sanitizeTerminalText(tailCappedOutput(text))}</Ansi>;
+});
+
 interface ConsolePanelProps {
     /** Only the ACTIVE tab should focus/scroll — but the panel stays
      *  mounted (forceMount) so the session + scrollback survive. */
@@ -83,7 +116,7 @@ interface ConsolePanelProps {
     timeoutSeconds?: number;
     /** "Open in grid" router: when provided, grid payloads are handed to
      *  the host INSTEAD of the panel's built-in dialog (the host can open
-     * them in a tab surface of its own). The PRAXIS_OPEN_VARIABLE_GRID
+     * them in a tab surface of its own). The PRAXAM_OPEN_VARIABLE_GRID
      * CustomEvent fires either way — see openVariableGrid. */
     onOpenVariableGrid?: (payload: VariableGridPayload) => void;
 }
@@ -93,6 +126,37 @@ let entrySeq = 0;
 function nextEntryId(): number {
     entrySeq += 1;
     return entrySeq;
+}
+
+/** Build the panel's INITIAL scrollback — the persisted entries plus
+ *  the "(time) — restored" marker (empty when nothing was saved). Pure
+ *  localStorage read; the ids are NEGATIVE and index-derived so they
+ *  can never collide with nextEntryId()'s live positive sequence — and
+ *  the impure module counter is never called from render (the React
+ *  compiler refuses to preserve the component's memoization
+ *  otherwise). A PREVIOUS reload's marker lines are filtered out first —
+ *  they used to accumulate one per reload (each restore appended a fresh
+ *  marker while re-hydrating the old one), all counting against the
+ *  300-entry cap. */
+const RESTORED_MARKER_PREFIX = "— scrollback restored (";
+
+function restoreConsoleScrollback(): ConsoleEntry[] {
+    const doc = readConsoleScrollback();
+    if (!doc || doc.entries.length === 0) return [];
+    const stamp = doc.savedAt
+        ? new Date(doc.savedAt).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
+        : "earlier";
+    const persisted = doc.entries.filter(
+        (e) => !(e.kind === "sys" && (e.text ?? "").startsWith(RESTORED_MARKER_PREFIX))
+    );
+    return [
+        ...persisted.map((e, i): ConsoleEntry => ({...e, id: -(i + 1)})),
+        {
+            id: -(persisted.length + 1),
+            kind: "sys",
+            text: `${RESTORED_MARKER_PREFIX}${stamp}) — the kernel session keeps every variable —`,
+        },
+    ];
 }
 
 /* ------------------------------------------------------------------ */
@@ -170,7 +234,7 @@ function queueChipLabel(line: string): string {
  * grows an "open in grid" affordance that fetches the LIVE data from
  * the kernel (/api/console/variable) and shows it in the app's grid
  * viewer (the .csv/.xlsx one) — or hands it to the host through
- * onOpenVariableGrid / the PRAXIS_OPEN_VARIABLE_GRID event.
+ * onOpenVariableGrid / the PRAXAM_OPEN_VARIABLE_GRID event.
  */
 export function ConsolePanel({
                                  active,
@@ -194,9 +258,25 @@ export function ConsolePanel({
     //    raced (the "first run starts a second kernel, then the ping
     //    overwrites the session id mid-run" hole).
     const sessionCheckRef = React.useRef<Promise<void> | null>(null);
+    // True once the mount-time status ping has SETTLED (adopted, dead or
+    // failed) — or immediately when no stored session id exists. The
+    // debounced scrollback SAVE stays gated on it: before the ping settles,
+    // sessionIdRef is still null and a save would clobber the persisted doc
+    // with {sessionId: null, execCount: 0} — on a slow cold compile (~10 s)
+    // that wrote BEFORE the ping resolved, the doc's sessionId was already
+    // destroyed, `saved?.sessionId === stored` then failed and the In[N]
+    // numbering restarted at 1 despite the surviving kernel (a corruption
+    // that also survived every LATER reload).
+    const sessionAdoptionSettledRef = React.useRef(
+        typeof window === "undefined" ? true : !loadWorkspaceSession()?.consoleSessionId
+    );
     React.useEffect(() => {
         const stored = loadWorkspaceSession()?.consoleSessionId;
-        if (!stored) return;
+        if (!stored) {
+            // Nothing to adopt — nothing to wait for.
+            sessionAdoptionSettledRef.current = true;
+            return;
+        }
         let cancelled = false;
         const check = (async () => {
             try {
@@ -212,9 +292,20 @@ export function ConsolePanel({
                 if (!cancelled && data.ok && data.alive && !sessionIdRef.current) {
                     setSessionId(stored);
                     sessionIdRef.current = stored;
+                    // The restored scrollback belonged to THIS kernel → its
+                    // mirrored In[N] counter is still the kernel's own seq
+                    // (a reload then CONTINUES the numbering at N+1).
+                    const saved = readConsoleScrollback();
+                    if (saved?.sessionId === stored) {
+                        execCountRef.current = saved.execCount;
+                    }
                 }
             } catch {
                 /* server down — a fresh session starts on first use */
+            } finally {
+                // The ping settled either way — the scrollback saver may
+                // write from here on without clobbering the adoption.
+                sessionAdoptionSettledRef.current = true;
             }
         })();
         sessionCheckRef.current = check;
@@ -224,7 +315,12 @@ export function ConsolePanel({
     }, []);
     const [busy, setBusy] = React.useState(false);
     const [dead, setDead] = React.useState(false);
-    const [entries, setEntries] = React.useState<ConsoleEntry[]>([]);
+    // ── SCROLLBACK RESTORE (the F5-survival read half): the initial
+    //    scrollback is the PERSISTED document — the echoed In[N] lines,
+    //    their Out[N] results and a "(time) restored" marker — via the
+    //    lazy useState initializer (runs once per mount; no effect, so
+    //    the React compiler keeps preserving the panel's memoization).
+    const [entries, setEntries] = React.useState<ConsoleEntry[]>(restoreConsoleScrollback);
     const [variables, setVariables] = React.useState<ConsoleVariable[] | null>(null);
     const [showVars, setShowVars] = React.useState(true);
     const [input, setInput] = React.useState("");
@@ -238,7 +334,7 @@ export function ConsolePanel({
 
     // ── "Open in grid" state: the payload currently shown in the
     //    built-in grid dialog (the fallback viewer — the host may take
-    //    over via onOpenVariableGrid or the PRAXIS_OPEN_VARIABLE_GRID
+    //    over via onOpenVariableGrid or the PRAXAM_OPEN_VARIABLE_GRID
     //    event, in which case this stays null), plus the expression
     //    whose data is being fetched right now (drives the affordance's
     //    spinner so a slow frame can't be double-clicked into two
@@ -300,6 +396,70 @@ export function ConsolePanel({
         const stored = loadConsoleHistory();
         historyRef.current = stored;
         setHistory(stored);
+    }, []);
+
+    // ── SCROLLBACK SAVE (the F5-survival write half): every entries
+    //    change (flushed stream chunks included) re-snapshots the tail
+    //    of the scrollback, the live kernel session id and the mirrored
+    //    In[N] counter — debounced 800 ms so a streaming print (chunks
+    //    land every ~60 ms) costs one localStorage write, not dozens.
+    //    A pagehide FLUSH covers the reload-during-a-stream case (the
+    //    debounce would otherwise lose the last <800 ms of output). The
+    //    latest entries ride a REF (updated in an effect — never during
+    //    render, which would break the compiler's memoization).
+    const scrollbackEntriesRef = React.useRef<ConsoleEntry[]>([]);
+    React.useEffect(() => {
+        scrollbackEntriesRef.current = entries;
+    }, [entries]);
+    React.useEffect(() => {
+        const t = setTimeout(() => {
+            if (entries.length === 0) return; // Clear owns the empty case
+            // Never persist over an UNSETTLED adoption — the mount-time
+            // status ping may still be about to adopt the stored kernel
+            // session (see sessionAdoptionSettledRef above).
+            if (!sessionAdoptionSettledRef.current) return;
+            writeConsoleScrollback({
+                entries: entries.map(({id: _id, ...rest}) => rest),
+                sessionId: sessionIdRef.current,
+                execCount: execCountRef.current,
+                savedAt: Date.now(),
+            });
+        }, 800);
+        return () => clearTimeout(t);
+    }, [entries, sessionId]);
+    React.useEffect(() => {
+        const flush = () => {
+            const latest = scrollbackEntriesRef.current;
+            if (latest.length === 0) return;
+            // The same adoption gate as the debounced save — a pagehide
+            // during a pending ping must not clobber the stored doc either.
+            if (!sessionAdoptionSettledRef.current) return;
+            writeConsoleScrollback({
+                entries: latest.map(({id: _id, ...rest}) => rest),
+                sessionId: sessionIdRef.current,
+                execCount: execCountRef.current,
+                savedAt: Date.now(),
+            });
+        };
+        window.addEventListener("pagehide", flush);
+        return () => window.removeEventListener("pagehide", flush);
+    }, []);
+    // A plain UNMOUNT used to drop the pending debounce on the floor (the
+    // pagehide flush covers reload/close only) — the last <800 ms of a
+    // stream was lost whenever the panel unmounted without navigation.
+    // This unmount-only effect (empty deps — it survives every re-render)
+    // flushes the latest tail one last time.
+    React.useEffect(() => {
+        return () => {
+            const latest = scrollbackEntriesRef.current;
+            if (latest.length === 0 || !sessionAdoptionSettledRef.current) return;
+            writeConsoleScrollback({
+                entries: latest.map(({id: _id, ...rest}) => rest),
+                sessionId: sessionIdRef.current,
+                execCount: execCountRef.current,
+                savedAt: Date.now(),
+            });
+        };
     }, []);
 
     // Auto-scroll to the latest entry while pinned to the bottom.
@@ -695,8 +855,8 @@ export function ConsolePanel({
             void submit(code);
             acknowledgePendingConsoleRun();
         };
-        window.addEventListener("praxis:console-run", onConsoleRun);
-        return () => window.removeEventListener("praxis:console-run", onConsoleRun);
+        window.addEventListener("praxam:console-run", onConsoleRun);
+        return () => window.removeEventListener("praxam:console-run", onConsoleRun);
     }, [submit, pushEntries]);
 
     // FIRST-RUN FIX: the event above is one-shot — a click that OPENED
@@ -751,7 +911,7 @@ export function ConsolePanel({
      *  /api/console/variable, then routes the payload THREE ways, in
      *  order: (1) the onOpenVariableGrid prop when the host provided one
      *  (its viewer wins — the panel never opens its own), (2) the
-     *  PRAXIS_OPEN_VARIABLE_GRID CustomEvent ({columns, rows, title, ...}
+     *  PRAXAM_OPEN_VARIABLE_GRID CustomEvent ({columns, rows, title, ...}
      *  detail — a page-level listener that calls preventDefault() claims
      *  the payload, e.g. <VariableGridDialogHost />), (3) the panel's own
      *  VariableGridDialog as the zero-wiring fallback. Every failure
@@ -781,7 +941,7 @@ export function ConsolePanel({
                     onOpenVariableGrid(payload);
                     handled = true;
                 }
-                const evt = new CustomEvent("PRAXIS_OPEN_VARIABLE_GRID", {
+                const evt = new CustomEvent("PRAXAM_OPEN_VARIABLE_GRID", {
                     detail: payload,
                     cancelable: true,
                 });
@@ -931,7 +1091,13 @@ export function ConsolePanel({
                     variant="ghost"
                     size="sm"
                     className="h-6 px-2 gap-1 text-[10px]"
-                    onClick={() => setEntries([])}
+                    onClick={() => {
+                        setEntries([]);
+                        // The persisted scrollback must go too — otherwise a
+                        // reload would resurrect what the user erased (the
+                        // kernel session state itself is kept).
+                        clearConsoleScrollback();
+                    }}
                     title="Clear the console scrollback (the session state is kept)"
                 >
                     <Trash2 className="size-3"/>
@@ -941,7 +1107,8 @@ export function ConsolePanel({
 
             {/* ── Scrollback ──────────────────────────────────────────── */}
             <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 font-mono text-[11px] leading-relaxed"
-                 ref={scrollRef} onScroll={onScroll}>
+                 ref={scrollRef} onScroll={onScroll}
+>
                 {entries.length === 0 ? (
                     // left-aligned like the Output panel's empty
                     // state — bottom-panel content sits
@@ -1002,7 +1169,7 @@ export function ConsolePanel({
                             return (
                                 <div key={e.id}
                                      className="whitespace-pre-wrap break-words text-red-600 dark:text-red-400">
-                                    {e.text}
+                                    <MemoConsoleAnsi text={e.text ?? ""}/>
                                     {missing && (
                                         <div className="not-italic mt-1">
                                             <PipInstallButton
@@ -1023,7 +1190,10 @@ export function ConsolePanel({
                             return (
                                 <div key={e.id}
                                      className="whitespace-pre-wrap break-words italic text-muted-foreground/70 text-[10px]">
-                                    {e.text}
+                                    {/* System entries are app-generated, but the
+                      same sanitized path keeps the guarantee uniform for
+                      every kernel-produced line. */}
+                                    <MemoConsoleAnsi text={e.text ?? ""}/>
                                 </div>
                             );
                         }
@@ -1077,7 +1247,11 @@ export function ConsolePanel({
                                 {outPrompt && (
                                     <span className="select-none text-muted-foreground">{outPrompt[0]}</span>
                                 )}
-                                {body}
+                                {/* The body is displayed through the sanitized ANSI
+                      renderer; the table detectors above keep parsing the RAW
+                      text (a real table never contains escape sequences, so
+                      the two paths cannot disagree). */}
+                                <MemoConsoleAnsi text={body}/>
                                 {rawTableLike && tableGridExpr && (
                                     <OpenInGridButton
                                         expr={tableGridExpr}
@@ -1216,7 +1390,7 @@ export function ConsolePanel({
             </div>
 
             {/* ── "Open in grid" fallback viewer — only reached when NEITHER
-          the onOpenVariableGrid prop NOR a PRAXIS_OPEN_VARIABLE_GRID
+          the onOpenVariableGrid prop NOR a PRAXAM_OPEN_VARIABLE_GRID
           listener claimed the payload (see openVariableGrid). A Dialog,
           so it portals out of the bottom-panel overflow anyway. */}
             <VariableGridDialog
