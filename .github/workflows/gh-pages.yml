@@ -102,7 +102,7 @@ jobs:
 
       # Upload the generated static files as a GitHub Pages artifact.
       - name: "UploadPagesArtifact"
-        uses: "actions/upload-pages-artifact@v3"
+        uses: "actions/upload-pages-artifact@v5"
         with:
           path: "out"
 
