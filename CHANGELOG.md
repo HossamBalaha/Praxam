@@ -1187,6 +1187,43 @@ The re-run failed two lanes again, each with a distinct root cause — reproduce
   post-await re-check (covering a fetch already in flight when the close lands), so no watched-path event — a CI
   shard's concurrent writes, a second Praxam window on the same machine — can repaint the start screen.
 
+#### Fixed — the third 0.4.0 release round (the installer that never started, the unthemed port popup, the unwrapped trust path)
+
+Four user-reported items from the shipped 0.4.0 installer round, each reproduced and root-caused in the code:
+
+- **The Windows installer downloaded but never started** (the Portable target kept working): `build/installer.nsh`'s
+  `customInit` macro — which electron-builder expands INSIDE `Function .onInit`, BEFORE the wizard window exists —
+  called `nsDialogs::Create 1018`. nsDialogs panes are CHILDREN of the wizard window's inner 1018 control, which does
+  not exist yet at `.onInit`, so the plugin returns "error", and the macro's own error branch called `Abort` — killing
+  the installer BEFORE any UI appeared (double-click, UAC, then nothing; a compile-clean script that can never run its
+  dialog). The BASIC/ADVANCED nsDialogs ask is removed outright: the port choice re-homed into the app's first-run
+  prompt (next item), `customInit` keeps only the upgrade-replacement notice (MessageBox is legal at `.onInit` — it
+  owns its own window), and the include no longer defines installer-only state (the `!ifndef BUILD_UNINSTALLER` guard
+  and its warn-about-unused scaffolding went with it).
+- **The first-run "Choose the server port" popup is now the IDE-styled modal** (the "same theme as Praxam's modal"
+  report): `MaybeShowFirstRunPortPrompt` (electron-main.js) asked through a NATIVE `dialog.showMessageBox` on the
+  targets with no installer page. It now asks the renderer first through
+  `window.praxamDesktopPortPrompt()` — the same AlertDialog family as the desktop exit prompt — with a short bounded
+  wait for the bridge registration; the native box remains only as the fallback for a renderer that never answers.
+  The modal carries the port field with the inline empty/not-a-number/below-1024/above-65535 validation the removed
+  NSIS advanced page had (an invalid entry stays in the dialog with the reason under the field), and the validated
+  pick persists to the USER-DATA `praxam-desktop.json` read first at every launch. Verified live on the production
+  build: the bridge registers, the modal opens with the 3333 default, an invalid entry shows its reason without
+  closing, a custom pick (9000) resolves through the promise, and Esc resolves "defer".
+- **The workspace-trust dialog's project path escaped the window** (the "path is getting outside the window" report):
+  the body injected the root path as ONE unbreakable token — backslashes give CSS no line-break opportunity, so a
+  long `C:\Users\…\deep-project` pushed the paragraph past the dialog edge. The `{root}` placeholder is now split
+  out of the i18n template into its own `break-all` mono chip that wraps at ANY character (title keeps the full path
+  for hover/copy); verified with a 300+ character synthetic path staying inside the dialog box.
+- **CI went red on a contaminated `src/app/page.tsx`** (Verify #8 / CI #33: bundle-guard FAIL + lint max-lines): the
+  previous round's fix archive accidentally carried a 21,584-line `src/app/page.tsx` (a stale IDE-page copy) in its
+  `files/` payload — copying the payload over the tree replaced the 324-line marketing landing page with a monster
+  that crossed the 9,000-line NEW-monster threshold and the 2,000-line default lint cap. The landing page is restored
+  (324 lines): bundle-guard reports only the five KNOWN monsters again, and lint is clean. The Firefox "no icon while
+  downloading" report needs no code: a browser shows the generic file-type icon for an in-progress download (the
+  `.part` file carries no embedded icon) — the Praxam icon appears the moment the download completes, exactly as
+  observed, because electron-builder embeds the converted icon in both the app exe and the NSIS installer.
+
 #### Verification
 
 Every change above was traced in the actual code (md files were never trusted) and gated on the shipped tree:
@@ -1201,6 +1238,11 @@ toolchain. The release-run round re-ran the same gates on the amended tree — p
 (css-view-worker-cache-identity, diff-support, extensions-and-outputs) against the production standalone server, all
 green — and the NSIS quoting fix is re-proven by tokenizer trace (no makensis on this machine; the 6-parameter count
 the runner reported is reproduced exactly by the pre-fix quoting and eliminated by the post-fix quoting).
+The third release round re-ran the same gates on the fixed tree — lint 0/0 with the restored
+324-line `src/app/page.tsx` and the ide/page.tsx cap ratcheted 21561→21723 for the port modal, `tsc --noEmit` clean,
+the 185-file/3,039-test suite green, bundle-guard back to the five known monsters, `check:changelog` holding, and the
+production build (`bun run build` + the standalone server) live-verified: the port modal opens themed, validates
+inline, and resolves the bridge promise; the trust dialog keeps a 300+ character path inside its box.
 
 ### Deferred
 

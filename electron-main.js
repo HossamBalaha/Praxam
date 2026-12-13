@@ -945,19 +945,65 @@ function CreateMainWindow() {
   }
 }
 
-/* ── FIRST-RUN PORT PROMPT (dmg / AppImage / deb / portable) ────────
- * Those targets ship with NO installer options page (electron-builder
- * custom installer pages are NSIS-only by design), so the port question
- * they never get to ask is asked ONCE at the first app launch: a native
- * info box offers the default 3333 or deferring to Settings → Advanced
- * → Desktop server port. The pick is written to the USER-DATA
- * praxam-desktop.json, which ReadPreferredPortFromConfig above reads
- * FIRST at every launch. The prompt fires from the server-ready
- * callback AFTER the local server is already up, so a picked default
- * takes effect on the NEXT launch — the current launch already serves
- * on the default. A marker file (port-prompt-seen.json) makes the ask
- * one-time per install, and the whole flow is wrapped in try/catch —
- * a failure here must never block app startup. */
+/* ── FIRST-RUN PORT PROMPT (every packaged target) ──────────────────
+ * The port question is asked ONCE at the first app launch — through
+ * the IDE-STYLED IN-APP MODAL (the "choose-the-server popup should be
+ * the same theme as Praxam's modal" report): the renderer shows its
+ * own AlertDialog family via window.praxamDesktopPortPrompt() — a
+ * Promise that resolves "default" (the 3333 default), a NUMBER (a
+ * validated custom pick, 1024-65535 — the capability the removed NSIS
+ * advanced page used to own; it could not legally run at .onInit, see
+ * build/installer.nsh), "defer" (Settings stays in charge), or null
+ * (the page cannot ask: not yet registered, a crashed renderer, the
+ * DevTools). While the page boots the ask POLLS briefly — the prompt
+ * fires from the server-ready callback right after the window loads
+ * /ide, and the bridge registers a moment later. The NATIVE dialog
+ * below remains ONLY as the fallback when the renderer never answers
+ * — no unthemed popup on a healthy install.
+ *
+ * The pick is written to the USER-DATA praxam-desktop.json, which
+ * ReadPreferredPortFromConfig above reads FIRST at every launch.
+ * The prompt fires AFTER the local server is already up, so a pick
+ * takes effect on the NEXT launch — the current launch already
+ * serves on the default. A marker file (port-prompt-seen.json) makes
+ * the ask one-time per install, and the whole flow is wrapped in
+ * try/catch — a failure here must never block app startup. */
+/** How long to wait for the renderer to register the port prompt
+ * bridge (the /ide page mounts within seconds; the poll interval is
+ * short enough to feel instant). */
+const PORT_PROMPT_RENDERER_WAIT_MS = 15000;
+const PORT_PROMPT_POLL_INTERVAL_MS = 400;
+
+/** Ask the port question THROUGH THE IDE-STYLED MODAL. Resolves
+ * "default" | a validated port NUMBER | "defer", or null when the
+ * renderer cannot ask (bridge absent after the bounded wait). */
+async function AskPortChoiceInRenderer() {
+  const win = BrowserWindow.getAllWindows()[0] ?? null;
+  if (win === null) return null;
+  const deadline = Date.now() + PORT_PROMPT_RENDERER_WAIT_MS;
+  // A short bounded poll — the page may still be mounting when the
+  // server-ready callback fires; once the modal is up the promise
+  // pends on the user, and the loop is not spinning then.
+  while (Date.now() < deadline) {
+    try {
+      if (win.isDestroyed()) return null;
+      const answer = await win.webContents.executeJavaScript(
+        "new Promise((resolve) => {" +
+          "if (typeof window.praxamDesktopPortPrompt === 'function') {" +
+          "window.praxamDesktopPortPrompt().then((choice) => resolve(choice === undefined ? null : choice)).catch(() => resolve(null));" +
+          "} else {" +
+          "resolve(null);" +
+          "}" +
+          "})",
+        true
+      );
+      if (answer !== null && answer !== undefined) return answer;
+    } catch { /* the page is not ready yet — poll again */ }
+    await new Promise((resolve) => setTimeout(resolve, PORT_PROMPT_POLL_INTERVAL_MS));
+  }
+  return null;
+}
+
 async function MaybeShowFirstRunPortPrompt() {
   // Only packaged builds ask (a dev run has no install context).
   if (!isPackaged) return;
@@ -982,43 +1028,54 @@ async function MaybeShowFirstRunPortPrompt() {
       FileSystemModule.writeFileSync(markerPath, '{"Seen": true}\n', "utf-8");
       return;
     }
-    // Ask once — parented to the main window when it exists, else plain.
-    const promptOptions = {
-      type: "info",
-      buttons: ["Use default port (3333)", "Pick later in Settings"],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-      title: "Choose the server port",
-      message: "Choose the server port Praxam uses locally",
-      detail: "The default (3333) works everywhere. You can change it later in Settings → Advanced → Desktop server port."
-    };
-    const promptResult = mainWindowInstance !== null
-      ? await dialog.showMessageBox(mainWindowInstance, promptOptions)
-      : await dialog.showMessageBox(promptOptions);
-    // The default pick persists for the NEXT launch (this launch already
+    // Ask once — through the IDE-STYLED modal first (the themed
+    // prompt the user asked for); the native box below is only the
+    // fallback for a renderer that never registers the bridge.
+    let choice = await AskPortChoiceInRenderer();
+    if (choice === null || choice === undefined) {
+      const promptOptions = {
+        type: "info",
+        buttons: ["Use default port (3333)", "Pick later in Settings"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: "Choose the server port",
+        message: "Choose the server port Praxam uses locally",
+        detail: "The default (3333) works everywhere. You can change it later in Settings → Advanced → Desktop server port."
+      };
+      const promptResult = mainWindowInstance !== null
+        ? await dialog.showMessageBox(mainWindowInstance, promptOptions)
+        : await dialog.showMessageBox(promptOptions);
+      choice = promptResult.response === 0 ? "default" : "defer";
+    }
+    // The pick persists for the NEXT launch (this launch already
     // serves on the default — the server booted before the prompt fired).
     // INLINE VALIDATION (#47) — the saved value is the first port that
-    // is actually FREE (probed synchronously), so a machine where 3333
-    // is taken never persists a dead port; the log + detail say which
-    // port was written.
-    if (promptResult.response === 0) {
-      // AWAITED — ResolveAvailablePort is async; the old missing `await`
-      // serialized the PROMISE into praxam-desktop.json as {"port":{}}
-      // (the validated-free pick never persisted, the log printed
-      // "[object Promise]", and every launch silently fell back to the
-      // default).
-      const resolvedPort = await ResolveAvailablePort(DEFAULT_PORT_NUMBER);
-      FileSystemModule.mkdirSync(userDataDir, {recursive: true});
-      FileSystemModule.writeFileSync(
-        PathModule.join(userDataDir, "praxam-desktop.json"),
-        JSON.stringify({port: resolvedPort, defaultPort: resolvedPort}, null, 2) + "\n",
-        "utf-8"
-      );
-      LogMessage(`First-run port prompt: port ${resolvedPort} was validated free and saved for the next launch.`);
-    } else {
+    // is actually FREE (probed synchronously), so a machine where the
+    // requested port is taken never persists a dead port; the log says
+    // which port was written.
+    if (choice === "defer") {
       // "Pick later in Settings" writes no config — Settings stays the way.
       LogMessage("First-run port prompt: the port pick was deferred to Settings.");
+    } else {
+      const requestedPort = choice === "default" ? DEFAULT_PORT_NUMBER : Number(choice);
+      if (Number.isInteger(requestedPort) && requestedPort >= 1024 && requestedPort <= 65535) {
+        // AWAITED — ResolveAvailablePort is async; a missing `await` would
+        // serialize the PROMISE into praxam-desktop.json as {"port":{}}
+        // (the validated-free pick never persisted, and every launch
+        // silently fell back to the default).
+        const resolvedPort = await ResolveAvailablePort(requestedPort);
+        FileSystemModule.mkdirSync(userDataDir, {recursive: true});
+        FileSystemModule.writeFileSync(
+          PathModule.join(userDataDir, "praxam-desktop.json"),
+          JSON.stringify({port: resolvedPort, requestedPort, defaultPort: DEFAULT_PORT_NUMBER}, null, 2) + "\n",
+          "utf-8"
+        );
+        LogMessage(`First-run port prompt: port ${resolvedPort} was validated free and saved for the next launch (requested ${requestedPort}).`);
+      } else {
+        // A renderer answer outside the contract — the default applies.
+        LogMessage(`First-run port prompt: an out-of-range pick (${JSON.stringify(choice)}) was ignored; the default applies.`);
+      }
     }
     // Either way the prompt never shows again for this install.
     FileSystemModule.writeFileSync(markerPath, '{"Seen": true}\n', "utf-8");

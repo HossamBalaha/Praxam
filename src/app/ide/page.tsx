@@ -1465,6 +1465,22 @@ Rapid clicking coalesces into one tree update too. */
     // user's answer back to the desktop shell's promise.
     const [desktopExitPrompt, setDesktopExitPrompt] = React.useState(false);
     const pendingExitResolveRef = React.useRef<((exit: boolean) => void) | null>(null);
+    // ── DESKTOP FIRST-RUN PORT PROMPT — the IDE-styled port choice ──
+    // The desktop shell's MaybeShowFirstRunPortPrompt asks the renderer
+    // through window.praxamDesktopPortPrompt() (the "choose-the-server
+    // popup should be the same theme as Praxam's modal" report — the
+    // same AlertDialog family as the exit prompt above, replacing the
+    // OS-styled native box). The answer resolves "defer" (pick later in
+    // Settings) or a validated port NUMBER — the capability the old NSIS
+    // advanced page owned (it could not legally run at .onInit; see
+    // build/installer.nsh). pendingPortResolveRef hands the answer back.
+    const [desktopPortPrompt, setDesktopPortPrompt] = React.useState(false);
+    const pendingPortResolveRef = React.useRef<((choice: "defer" | number) => void) | null>(null);
+    // The port field's live value + its inline validation error (the
+    // same empty / not-a-number / below-1024 / above-65535 reasons the
+    // removed NSIS page reported; nothing silently falls back).
+    const [desktopPortValue, setDesktopPortValue] = React.useState("3333");
+    const [desktopPortError, setDesktopPortError] = React.useState<string | null>(null);
     // The Publish Snapshot share sheet payload (null = closed). The
     // shortUrl is the server-backed <origin>/s/<code> link (null when the
     // snapshot could not be stored — static hosting, offline server) —
@@ -3855,6 +3871,22 @@ Rapid clicking coalesces into one tree update too. */
 
 
     const refreshFolders = React.useCallback(async (opts?: { silent?: boolean; showHidden?: boolean }): Promise<Folder[] | null> => {
+        // UNLOADED-WORKSPACE GUARD (#98) — a watcher-driven (silent)
+        // refresh while NO project is loaded client-side is a no-op:
+        // after File ▸ Close All Projects blanked the tree, /api/folders
+        // lists the server's pointer root (the DEFAULT project while
+        // the workspace is unloaded), so adopting that response would
+        // re-populate the tree AND flip projectLoaded back on — the
+        // "No project open" start screen silently reverts to the
+        // default project's rows whenever any watched path fires
+        // (a CI shard's concurrent spec writing files, or a second
+        // Praxam window on the same machine). The praxam:refresh-folders
+        // window event (onRefreshFolders below) and the watch-dir SSE
+        // subscription (gated on projectLoaded) already carry this
+        // guard — this closes it for every silent caller, including a
+        // refresh whose fetch was ALREADY in flight when the close
+        // landed (see the post-await re-check below).
+        if (opts?.silent && !projectLoadedRef.current) return null;
         if (opts?.silent && Date.now() - lastRefreshCompletedAtRef.current < 1500) {
             if (!deferredSilentRefreshRef.current) {
                 deferredSilentRefreshRef.current = setTimeout(() => {
@@ -3883,6 +3915,13 @@ Rapid clicking coalesces into one tree update too. */
             const res = await fetch(`/api/folders?hidden=1`, {cache: "no-store"});
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: { folders: Folder[] } = await res.json();
+            // SECOND unloaded re-check: the workspace may have been
+            // closed WHILE this silent fetch was in flight (the close
+            // blanks folders + flips projectLoadedRef synchronously —
+            // this request still resolves with the pointer root's
+            // listing). Dropping it here keeps the close-then-resurrect
+            // race from repainting the start screen.
+            if (opts?.silent && !projectLoadedRef.current) return null;
             const fetchedAll = data.folders ?? [];
             const fetched = hiddenOn ? fetchedAll : fetchedAll.filter((c) => c.isRoot || !c.name.startsWith("."));
             setFolders(fetched);
@@ -14503,6 +14542,28 @@ Rapid clicking coalesces into one tree update too. */
         };
     }, []);
 
+    // ── DESKTOP FIRST-RUN PORT PROMPT CONTRACT ── the desktop shell's
+    //    MaybeShowFirstRunPortPrompt (electron-main.js) asks the renderer
+    //    through window.praxamDesktopPortPrompt() — a
+    //    Promise<"defer" | number> the IDE-styled AlertDialog below
+    //    resolves. The field re-arms fresh (value 3333, no error) on
+    //    every ask; a page that cannot show it never registers the
+    //    prompt, and the desktop shell falls back to its native dialog.
+    React.useEffect(() => {
+        const host = window as unknown as {praxamDesktopPortPrompt?: () => Promise<"defer" | number | null>};
+        host.praxamDesktopPortPrompt = () => {
+            setDesktopPortValue("3333");
+            setDesktopPortError(null);
+            setDesktopPortPrompt(true);
+            return new Promise<"defer" | number | null>((resolve) => {
+                pendingPortResolveRef.current = resolve;
+            });
+        };
+        return () => {
+            delete host.praxamDesktopPortPrompt;
+        };
+    }, []);
+
     // ── DIALOG CHUNK PRELOADING ── the dialogs/palettes below are all
     //    dynamic() islands; they mount (closed) with the IDE, but a cold
     //    open DURING the first moments after boot could still hit an
@@ -21116,6 +21177,107 @@ is on. */}
                             }}
                         >
                             Exit
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            {/* The DESKTOP first-run port prompt — the IDE-styled port
+                choice (the desktop shell asks through
+                window.praxamDesktopPortPrompt; the old NSIS advanced
+                page's capability, re-homed in the app with the same
+                inline validation it had). */}
+            <AlertDialog
+                open={desktopPortPrompt}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        // A dismissal (Esc / the X / a cancel click) — the
+                        // pick is deferred to Settings, never dropped.
+                        pendingPortResolveRef.current?.("defer");
+                        pendingPortResolveRef.current = null;
+                        setDesktopPortPrompt(false);
+                    }
+                }}
+            >
+                <AlertDialogContent className="sm:max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Choose the server port</AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                            <div className="space-y-3 text-left">
+                                <p>
+                                    Praxam serves this IDE from a local port on your machine.
+                                    The default (3333) works everywhere — this launch already
+                                    uses it, and the pick applies on the next launch. You can
+                                    change it any time in Settings → Advanced → Desktop server
+                                    port.
+                                </p>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="praxam-desktop-port" className="text-sm font-medium leading-none">
+                                        Port
+                                    </label>
+                                    <Input
+                                        id="praxam-desktop-port"
+                                        className="w-40 tabular-nums"
+                                        inputMode="numeric"
+                                        autoComplete="off"
+                                        placeholder="3333"
+                                        value={desktopPortValue}
+                                        onChange={(event) => {
+                                            setDesktopPortValue(event.target.value);
+                                            setDesktopPortError(null);
+                                        }}
+                                    />
+                                    {desktopPortError !== null && (
+                                        <p className="text-xs text-red-500" role="alert">
+                                            {desktopPortError}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel
+                            onClick={() => {
+                                pendingPortResolveRef.current?.("defer");
+                                pendingPortResolveRef.current = null;
+                                setDesktopPortPrompt(false);
+                            }}
+                        >
+                            Pick later in Settings
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(event) => {
+                                // Validate INLINE — an invalid entry stays in
+                                // the dialog with the reason under the field
+                                // (preventDefault keeps the modal open).
+                                const entered = desktopPortValue.trim();
+                                const port = Number(entered);
+                                if (entered === "") {
+                                    event.preventDefault();
+                                    setDesktopPortError("The port field is empty.");
+                                    return;
+                                }
+                                if (!Number.isInteger(port)) {
+                                    event.preventDefault();
+                                    setDesktopPortError(`“${entered}” is not a number.`);
+                                    return;
+                                }
+                                if (port < 1024) {
+                                    event.preventDefault();
+                                    setDesktopPortError(`Port ${port} is too low — ports below 1024 need administrator rights.`);
+                                    return;
+                                }
+                                if (port > 65535) {
+                                    event.preventDefault();
+                                    setDesktopPortError(`Port ${port} is above the 65535 maximum.`);
+                                    return;
+                                }
+                                pendingPortResolveRef.current?.(port);
+                                pendingPortResolveRef.current = null;
+                                setDesktopPortPrompt(false);
+                            }}
+                        >
+                            Save port
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

@@ -20,51 +20,53 @@ is found, serves on it and logs the substitution; the IDE's footer shows the por
 installers — the exact artifact names, per-OS install steps, system requirements and SHA-256 verification — are on
 the [Download](download.md) page.
 
-## The Windows installer: basic or advanced
+## The Windows installer
 
-The NSIS setup carries one custom page beyond the usual wizard (the logic is `build/installer.nsh`, spliced in through
-the `build.nsis.include` key). When an existing installation is detected — per-user first, then per-machine, through the
-`com.praxam.desktop` uninstall key — an OK/Cancel notice says continuing will REPLACE it while projects, settings and
-run history are preserved; a silent install (`/S`) skips the notice and upgrades directly. Then comes the one-question
-page: an **"Advanced setup — choose the port Praxam serves on"** checkbox, off by default, with a Port row that starts
-disabled; ticking the checkbox enables the field (default value 3333).
+The NSIS setup is the stock electron-builder wizard plus one deliberate behavior (the logic is
+`build/installer.nsh`, spliced in through the `build.nsis.include` key). When an existing installation is detected —
+per-user first, then per-machine, through the `com.praxam.desktop` uninstall key — an OK/Cancel notice says continuing
+will REPLACE it while projects, settings and run history are preserved; a silent install (`/S`) skips the notice and
+upgrades directly.
 
-|               | Basic                                 | Advanced                                        |
-|---------------|---------------------------------------|-------------------------------------------------|
-| How to choose | Leave "Advanced setup" off            | Tick "Advanced setup"                           |
-| Port          | 3333, auto-incremented when busy      | Your pick, validated 1024–65535                 |
-| File written  | None — the app's default path applies | `praxam-desktop.json` next to the installed exe |
-| Suits         | Everyone who just wants the app       | Pinned-port setups (firewalls, port maps)       |
+The installer asks NO port question — and deliberately so. An NSIS `nsDialogs` pane is a CHILD of the wizard window's
+inner 1018 control, which does not exist yet at `.onInit` (where electron-builder's `customInit` runs): an installer
+page asking there cannot open, and an earlier build that tried aborted before any UI appeared (the "Setup.exe
+downloaded but never started" report; the Portable target never runs NSIS code, which is why it kept working). The
+port question instead asks ONCE at the FIRST app launch, in the app itself.
 
-An invalid entry is never silently replaced: the exact reason (empty / not a number / below 1024 / above 65535) appears
-as a red label directly under the port field, and the ask re-opens immediately in Advanced state — the entered text
-preserved, the row enabled, the caret returned. The re-ask loop is bounded: after five invalid attempts the installer
-falls back to the Basic install and says so in one plain message, the only popup left in the flow. The Advanced pick is
-written by `customInstall` as `{"port": <port>, "defaultPort": 3333}`; a Basic install writes no file at all.
+|               | The first-launch ask                                                |
+|---------------|---------------------------------------------------------------------|
+| Where         | An IDE-styled dialog in the app (the same family as the exit prompt)|
+| Port          | The field opens with 3333; any pick validated 1024–65535 inline     |
+| File written  | `praxam-desktop.json` in the USER-DATA folder (no elevation needed) |
+| Timing        | The pick applies from the NEXT launch; this one already serves       |
+| Suits         | Pinned-port setups (firewalls, port maps) — or defer to Settings     |
+
+An invalid entry is never silently replaced: the exact reason (empty / not a number / below 1024 / above 65535)
+appears as a red line directly under the port field and the dialog stays open. "Pick later in Settings" (or Esc)
+writes nothing — Settings → Advanced → Desktop server port remains the way to choose later, and the ask never shows
+again for the install.
 
 ```mermaid
 flowchart TD
     S(["Setup starts"]) --> N{"Existing install found?"}
     N -->|"yes"| C{"Continue and replace?"}
-    N -->|"no"| A
-    C -->|"OK"| A
+    N -->|"no"| I["Install files, shortcuts"]
+    C -->|"OK"| I
     C -->|"Cancel"| X(["Abort install"])
-    A["Basic or Advanced ask"] --> T{"Advanced setup ticked?"}
-    T -->|"no"| B["Basic install, no port file"]
-    T -->|"yes"| V{"Port within 1024 to 65535?"}
-    V -->|"invalid, under 5 tries"| R["Red label, re-ask in Advanced state"]
+    I --> L(["First launch: the IDE-styled port ask"])
+    L --> V{"Port within 1024 to 65535?"}
+    V -->|"invalid"| R["Red line under the field, dialog stays open"]
     R --> V
-    V -->|"invalid, 5 tries spent"| B2["Announced Basic fallback"]
-    V -->|"valid"| W["Write praxam-desktop.json next to exe"]
-    B --> F["First launch reads config"]
-    B2 --> F
-    W --> F
-    F --> Z["Port 3333 auto-increment, or the pinned port"]
+    V -->|"valid / default"| W["Write praxam-desktop.json (userData)"]
+    L -->|"defer / Esc"| D["No file — Settings stays in charge"]
+    W --> N2(["Next launch: the pinned port"])
+    D --> N2
 ```
 
-The installer's file is only one source of the port. At every launch `electron-main.js` resolves the port in order: the
+The persisted pick is only one source of the port. At every launch `electron-main.js` resolves the port in order: the
 `PRAXAM_PORT` environment/CLI override, the userData config (what Settings → Advanced → Desktop server port writes
-through `POST /api/desktop-port` — writable without elevation), the installer's exe-adjacent file, then a resources-dir
+through `POST /api/desktop-port` — writable without elevation), the exe-adjacent file (where the in-app mirror writes it on writable installs), then a resources-dir
 copy, and finally the default 3333; whichever value wins is the BASE of the auto-increment probe, so even a pinned port
 steps upward (up to 100 tries) when something already holds it. The in-app pick is mirrored next to the exe whenever
 that directory is writable (portable installs), so the two files never disagree — an elevated Program Files install

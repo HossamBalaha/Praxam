@@ -232,7 +232,12 @@ const eslintConfig = [
   // 49 lines of post-audit feature wiring above the last recorded cap;
   // ratcheted to the shipped count so the gate measures real growth
   // from today's baseline (verified tsc-clean + 3,039 unit tests).
-  rules: {"max-lines": ["error", {max: 21561}]},
+  // 21722 — the release-fix round: the first-run desktop PORT PROMPT
+  // re-homed from the NSIS advanced page (which could not legally run
+  // at .onInit) into the IDE-styled AlertDialog — state + refs +
+  // field/error state, the renderer bridge effect, and the modal JSX
+  // with the inline 1024-65535 validation the old page had.
+  rules: {"max-lines": ["error", {max: 21723}]},
 }, {
   files: ["src/components/code-viewer.tsx"],
   // 9553 — the state-sync round: the view/edit MODE mirror (emit + the

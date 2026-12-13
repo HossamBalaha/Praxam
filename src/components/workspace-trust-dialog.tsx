@@ -286,6 +286,34 @@ function truncateRoot(root: string, max = 32): string {
     return `${root.slice(0, 17)}…${root.slice(-11)}`;
 }
 
+/** Render the trust body with the {root} placeholder split out into
+ * its own WRAPPED span. The raw `.replace()` used to inject a long
+ * Windows path (C:\Users\…\deep\project) as ONE unbreakable token
+ * — backslashes offer CSS no line-break opportunity, so the path
+ * pushed the paragraph past the dialog edge and outside the window
+ * (the "path is getting outside the window" report). `break-all`
+ * wraps at ANY character, the mono styling marks it as a path, and
+ * the title keeps the full string for hover/copy. */
+function TrustBodyWithRoot({template, root, fallback}: {template: string; root: string | null; fallback: string}) {
+    const parts = template.split("{root}");
+    if (parts.length !== 2) {
+        // No placeholder in this locale's template — render as-is.
+        return <p>{template}</p>;
+    }
+    return (
+        <p className="break-words">
+            {parts[0]}
+            <span
+                className="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground"
+                title={root ?? undefined}
+            >
+                {root ?? fallback}
+            </span>
+            {parts[1]}
+        </p>
+    );
+}
+
 /** The dialog itself — render once near the page root. */
 export function WorkspaceTrustDialog({view}: {view: WorkspaceTrustView}) {
     const {t, lang} = useChromeLanguage();
@@ -325,12 +353,11 @@ export function WorkspaceTrustDialog({view}: {view: WorkspaceTrustView}) {
                     </AlertDialogTitle>
                     <AlertDialogDescription asChild>
                         <div className="space-y-2 text-left">
-                            <p>
-                                {t("trustBody").replace(
-                                    "{root}",
-                                    view.root ?? t("trustCurrentProject")
-                                )}
-                            </p>
+                            <TrustBodyWithRoot
+                                template={t("trustBody")}
+                                root={view.root}
+                                fallback={t("trustCurrentProject")}
+                            />
                             <div className="rounded-md border p-2 space-y-1.5 text-xs">
                                 <p className="flex items-center gap-1.5 font-medium">
                                     <Lock className="size-3.5 text-amber-500"/>
