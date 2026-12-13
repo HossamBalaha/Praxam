@@ -114,8 +114,8 @@ praxam/
 │
 ├── public/  # manifest + icons + sw.js + dict/ (7 dictionaries) + robots + sitemap.
 ├── python_scripts/  # the default sample workspace (see below).
-├── e2e/  # 38 Playwright specs / 134 tests (content-named; file versioning stays in the changelog).
-├── scripts/  # 23 build/dev/verify scripts (dev/build/start/desktop, the highlight-worker + copy/dereference-standalone chain, lint-with-budget + ratchet-max-lines, the check-* gates, sync-citation, the verify-* suites, gen-favicons, load-test-relay).
+├── e2e/  # 38 Playwright specs / 128 tests (content-named; file versioning stays in the changelog).
+├── scripts/  # 21 build/dev/verify scripts (dev/build/start/desktop, the highlight-worker + copy/dereference-standalone chain, lint-with-budget + ratchet-max-lines, the check-* gates, sync-citation, the verify-* suites, gen-favicons, load-test-relay).
 └── bin/  # the vendored 7za binary (RAR/7z support).
 ```
 
@@ -138,7 +138,7 @@ the top, switch Edit ↔ View, and run the in-file Find (`Ctrl+F`) over the whol
 ## The `.praxam` folder — a project's own memory
 
 Every project folder carries a hidden `.praxam/` where the project's own state lives (the bundled `python_scripts/`
-ships one containing `settings.json`, `appearance.json`, `notes.json`, `spell-ignore.json`, `project-id` and
+grows one on first use containing `settings.json`, `appearance.json`, `notes.json`, `spell-ignore.json`, `project-id` and
 `active-project.json`). The rule is "anything related to the project stays in the project" — move the folder to another
 machine, or re-open it after a browser wipe, and its settings, notes, outputs and identity travel with it:
 

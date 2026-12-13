@@ -34,7 +34,7 @@ is a serious, practice-oriented engineering platform, built for people who learn
 
 This documentation covers the current Praxam release; the release log lives in ONE place — the repository-root [
 `CHANGELOG.md`](https://github.com/HossamBalaha/Praxam/blob/main/CHANGELOG.md) (also served on the website as
-the [release notes](https://github.com/hossambalaha/praxam/release-notes) feed at `/release-notes.xml`). The app checks
+the [release notes](https://github.com/HossamBalaha/Praxam/releases) feed at `/release-notes.xml`). The app checks
 GitHub for newer releases on startup (configurable in Settings → Advanced, see {doc}`Update Checks <guide/updates>`).
 
 ## Where things run
@@ -111,6 +111,17 @@ Cite Praxam via the machine-readable [`CITATION.cff`](https://github.com/HossamB
 
 Support is optional and always appreciated: [Buy Me A Coffee ☕](https://www.buymeacoffee.com/hossammbalaha) — the coffee
 QR ships in the app (Help ▸ Support The Project) and in the site footer.
+
+## More from the author
+
+The author's portfolio ([hossambalaha.github.io](https://hossambalaha.github.io/)) carries the full profile — the
+degrees, the publications and the up-to-date citation record. The current featured works:
+
+| Work | What it is | Where |
+|---------------------|-----------------------------------------------------------------|------------------------------------------------------------------------------|
+| **The AI Starter Kit: From Data to Models with Python, Vol. 1** | A published book (KDP, December 2025) | [Paperback](https://www.amazon.com/dp/B0GBCFR74T) · [Kindle](https://www.amazon.com/dp/B0G6YQGL1F) |
+| **Statistical Inference for Artificial Intelligence Experiments: Volume 1** | A published book (KDP, 2026) with a companion website and repository | [Paperback](https://www.amazon.com/dp/B0HV22VYJ1) · [Hardcover](https://www.amazon.com/dp/B0HV21BQGX) · [Website](https://hossambalaha.github.io/Statistical-Inference-AI-Experiments-Vol1) · [GitHub](https://github.com/HossamBalaha/Statistical-Inference-AI-Experiments-Vol1) |
+| **Cervical vertebral maturation assessment AI system** | A US patent application | [US20250217974A1](https://patents.google.com/patent/US20250217974A1/en) |
 
 ```{toctree}
 :caption: Start Here

@@ -30,6 +30,12 @@ jobs:
             setup_pattern: "dist-desktop/*-Setup.dmg"
 
     runs-on: ${{ matrix.os }}
+    # The changelog's CI-hygiene claim ("every job in all four workflows
+    # gained timeout-minutes") — this workflow was the one it missed; a
+    # hung packaging run would otherwise burn GitHub's 6 h default.
+    # Desktop builds measured ~12 m per platform; 60 m leaves headroom
+    # for runner queuing and macOS notarization-grade slowness.
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository

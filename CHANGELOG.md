@@ -1102,6 +1102,61 @@ runner's own vendored NSIS 3.0.4.1 binary:
   their probe folder EXPANDED first — a fresh context boots with every folder collapsed, so the probe file's row
   could never render; the specs now expand it like every other tree-driving spec.)
 
+#### Fixed — the 0.4.0 release run (CI #31, desktop build #19, pages deploy #7)
+
+The release tag's own CI round failed three lanes: the e2e suite (4 specs), the Windows desktop build (NSIS) and the
+Pages deploy (a platform timeout). Every failure was reproduced locally, root-caused and fixed:
+
+- **The Windows installer build aborted at `FileWrite expects 2 parameters, got 6`** (makensis, `customInstall`
+  macroline 7): the `praxam-desktop.json` payload escaped its JSON quotes asymmetrically — the OPENING quotes were the
+  `$\"` escape, the CLOSING ones a bare `\"`, and NSIS treats a bare quote as the string TERMINATOR (backslash is not an
+  escape there), tearing one argument into four tokens; the stray backslash would also have corrupted the JSON itself.
+  Every literal quote in the payload is now `$\"` on BOTH sides, and the write uses `FileWriteANSI` — a Unicode NSIS
+  build's plain `FileWrite` emits UTF-16LE, which electron-main.js's `readFileSync(..., "utf-8")` + `JSON.parse` could
+  never read, so the ADVANCED-mode port pick would have silently no-op'd on every launch even with the quoting fixed.
+- **Two failing e2e specs were a spec-contract bug plus shipped test residue**: the css-view spec's self-heal delete
+  passed the probe file's raw NAME to `/api/file-delete` — the API takes base64url SLUGs (every sibling spec does this
+  correctly), so `deslugify("CssCacheProbe.css")` decoded to mojibake, the delete 404'd, the create then 409'd on the
+  leftover, and the spec edited the STALE disk file instead of the fresh buffer. The delete now passes the slug. The
+  repo also shipped the residue itself: 29 test-run artifacts under `Getting Started` (formatted probe CSS files,
+  stress outputs, verify scripts), `.praxam/runs.jsonl` (1,408 run lines), `outputs.json`, 90 archived run outputs and a
+  `projects.json` pointing at the author's local machine — all removed or reset, so the tree now ships the seven
+  teaching samples per folder and the seven documented `.praxam` state files only.
+- **The diff-support edit-colors check was a single-shot CI flake**: the spec queried the edit backdrop once after a
+  fixed 1.2 s pause; on a slow runner the backdrop's mount trails the visible textarea past that window and the
+  one-shot probe read `tokens: -1` with no retry. The backdrop is now polled (`waitForFunction`, 15 s) before the
+  stats snapshot.
+- **The settings-save row-count check asserted the wrong thing**: it counted the tree's MOUNTED virtual rows
+  before/after the save — the tree re-renders across the save's folder refresh, and a ±1 mounted-row delta under
+  different screen metrics is not a created file (the test's own comment conceded the tree may legitimately list
+  files). The invariant now compares the SERVER listing (`/api/folders`) before/after — the actual "no file was
+  created" contract — beside the unchanged no-tab/no-editor asserts.
+- **The Pages deploy stalled in `syncing_files` and timed out** ("Timeout reached, aborting!" after ~10 minutes): a
+  transient Pages-service condition — the action cancels its own deployment on that exit, so `gh-pages.yml` now runs
+  ONE immediate retry (the first attempt is `continue-on-error`, the retry's verdict counts, the environment URL picks
+  whichever attempt succeeded); both Pages jobs also gained their missing `timeout-minutes` ceilings.
+- **A lint-gate failure the release shipped with**: `scripts/verify-refresh-and-menus.mjs` carried a dead `feedLine`
+  helper after the feed assertions were retired for frames-only checks — removed; `bun run lint` is 0/0 against the
+  zero budget again.
+- **Five malformed site links the release's own link fix missed**: the `ossambalaha.github.io/Praxam](…)` shape
+  survived in `README.md` (the author CV sentence and the Website/CV table cell), `docs/index.md` (the hosted-site
+  table row — plus a stale `github.com/hossambalaha/praxam/release-notes` URL now pointing at the real releases page)
+  and `docs/guide/site.md` (the intro sentence). All are proper `[hossambalaha.github.io/…]` links now.
+- **Stale counts in the docs**: `docs/reference/project-layout.md` and `docs/developer/architecture.md` claimed
+  "38 Playwright specs / 134 tests" and "23 build/dev/verify scripts" while the same pages say 128 tests elsewhere —
+  recounted from the tree (38 specs / 128 tests / 21 scripts) and corrected everywhere, the README's structural line
+  included; the README test badge's 3,167 (= 3,039 unit + 128 e2e) recomputes correct.
+- **The portfolio's current facts landed**: the README author block refreshes the portfolio's December 2026 record
+  (3,000+ citations; the second book, "Statistical Inference for Artificial Intelligence Experiments, Vol. 1"), and
+  the docs index gained a "More from the author" featured-works table (both books with their links, the US patent,
+  the portfolio) as the documentation's promotional section.
+- **The last `[statcomp]` markers**: the debug panel's two user-facing log lines ("stopped at line" / "switched to
+  frame") still carried the product's pre-rename name where every sibling route marker says `[praxam]` — both (and
+  the comment quoting the style) now say `[praxam]`. The `statcomp-runs` temp-root directory name and the internal
+  `__statcomp_run_registry__` global stay BY DESIGN: they are on-disk/runtime contracts (the docker-compose volume
+  mounts `/tmp/statcomp-runs`; the registry key survives dev reloads), documented accurately in `.env.example`,
+  `docs/security.md` and the API reference — renaming them is a migration with no user-facing gain.
+
 #### Verification
 
 Every change above was traced in the actual code (md files were never trusted) and gated on the shipped tree:
@@ -1112,7 +1167,10 @@ job, and trust-gated surfaces are seeded trusted suite-wide by a global setup) �
 `check:citation` in sync (v0.4.0). This release's final pass re-ran the whole suite live on the delivered tree WITH a
 planted `dist-desktop/` build output present: `bun run check` exits 0 end-to-end (highlight worker → lint 0/0 → tsc
 clean → 3,039 tests), `ratchet-max-lines --check` holds, and the Sphinx docs build stays warning-free on the pinned
-toolchain.
+toolchain. The release-run round re-ran the same gates on the amended tree — plus the three previously failing specs
+(css-view-worker-cache-identity, diff-support, extensions-and-outputs) against the production standalone server, all
+green — and the NSIS quoting fix is re-proven by tokenizer trace (no makensis on this machine; the 6-parameter count
+the runner reported is reproduced exactly by the pre-fix quoting and eliminated by the post-fix quoting).
 
 ### Deferred
 

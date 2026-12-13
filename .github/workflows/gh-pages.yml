@@ -66,6 +66,7 @@ concurrency:
 jobs:
   build:
     runs-on: "ubuntu-latest"
+    timeout-minutes: 30
     steps:
       # Checkout the repository code.
       - name: "CheckoutRepository"
@@ -109,11 +110,34 @@ jobs:
   deploy:
     needs: "build"
     runs-on: "ubuntu-latest"
+    # The deploy lane gets a generous ceiling: the deploy-pages action
+    # itself polls for ~10 minutes before its internal timeout, and the
+    # bounded retry below may need a second full window.
+    timeout-minutes: 30
     environment:
       name: "github-pages"
-      url: "${{ steps.deployment.outputs.page_url }}"
+      # The URL of whichever attempt actually succeeded (the first
+      # attempt's output is empty when its deployment timed out).
+      url: "${{ steps.deployment.outputs.page_url || steps.deploymentRetry.outputs.page_url }}"
     steps:
       # Deploy the uploaded artifact to GitHub Pages.
+      # RETRY (the 0.4.0 release run): the FIRST attempt can stall in
+      # the Pages service's "syncing_files" phase for its whole ~10
+      # minute window and abort with "Timeout reached, aborting!" — the
+      # action CANCELS its own deployment on that exit, so the Pages
+      # side is left clean and an immediate second attempt redeploys
+      # fresh (the stall is a transient Pages-service condition, not a
+      # property of the artifact). The first attempt is allowed to fail
+      # without failing the job; the retry below is the verdict that
+      # counts. One retry only — a persistently failing deploy must
+      # stay red for a human to look at.
       - name: "DeployToGitHubPages"
         id: "deployment"
+        uses: "actions/deploy-pages@v5"
+        continue-on-error: true
+
+      - name: "RetryDeployToGitHubPages"
+        # Runs only when the first attempt failed for any reason.
+        if: "steps.deployment.outcome == 'failure'"
+        id: "deploymentRetry"
         uses: "actions/deploy-pages@v5"

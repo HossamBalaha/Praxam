@@ -194,10 +194,22 @@ FunctionEnd
   ; Write the ADVANCED-mode port pick next to the installed exe —
   ; electron-main.js reads praxam-desktop.json at every launch. Basic
   ; installs never write the file (the app's default path applies).
+  ;
+  ; FILEWRITE QUOTING (the 0.4.0 Windows build aborted at makensis with
+  ; "FileWrite expects 2 parameters, got 6"): NSIS does not treat the
+  ; backslash as an escape — a bare quote INSIDE a quoted string CLOSES
+  ; it, so the JSON key "port" written as opening $\" + closing bare
+  ; quote tore one argument into four tokens (the stray backslash also
+  ; corrupted the JSON). Every literal quote in the payload is now the
+  ; $\" escape — BOTH sides of each JSON key. FileWriteANSI (not
+  ; FileWrite) emits plain ASCII on a Unicode NSIS build, which is what
+  ; electron-main.js's readFileSync(..., "utf-8") + JSON.parse reads;
+  ; plain FileWrite would emit UTF-16LE and the pick would silently
+  ; fail to parse on every launch.
   ${If} $PraxamPort != ""
     FileOpen $0 "$INSTDIR\praxam-desktop.json" w
     ${If} $0 != 0
-      FileWrite $0 "{$\"port\": $PraxamPort, $\"defaultPort$\": 3333}$\r$\n"
+      FileWriteANSI $0 "{$\"port$\": $PraxamPort, $\"defaultPort$\": 3333}$\r$\n"
       FileClose $0
     ${EndIf}
   ${EndIf}

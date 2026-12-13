@@ -113,7 +113,15 @@ test("PatchDemo.diff: patch view by default, grammar in Source, edit colors kept
     await page.getByRole("button", {name: "Edit", exact: true}).first().click();
     const editor = page.locator("textarea").filter({visible: true}).first();
     await expect(editor).toBeVisible({timeout: 10_000});
-    await page.waitForTimeout(1_200);
+    // The backdrop <pre> is POLLED for (a single-shot query after a
+    // fixed wait was the 0.4.0 CI flake: on a slow runner the edit-mode
+    // mount trails the visible textarea by more than the 1.2 s pause,
+    // the one-shot probe found no pre at all and reported tokens: -1).
+    await page.waitForFunction(
+        () => document.querySelector('div[aria-hidden="true"] pre') !== null,
+        undefined,
+        {timeout: 15_000, polling: 250}
+    );
     const editStats = await page.evaluate(() => {
         const pre = document.querySelector('div[aria-hidden="true"] pre');
         if (!pre) return {tokens: -1, colored: 0};

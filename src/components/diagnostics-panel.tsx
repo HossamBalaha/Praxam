@@ -1642,9 +1642,9 @@ export function DiagnosticsPanel({
                             output:
                                 d.output +
                                 // Dropped the stray trailing `]` — the marker read
-                                // "…in f()]", unmatched against the bare `[statcomp] …`
+                                // "…in f()]", unmatched against the bare `[praxam] …`
                                 // style every other line of the debug log uses.
-                                `\n[statcomp] stopped at line ${line}${frame ? ` in ${frame}()` : ""}\n`,
+                                `\n[praxam] stopped at line ${line}${frame ? ` in ${frame}()` : ""}\n`,
                         }));
                         // Tell the code viewer (any mounted CodeViewer for THIS
                         // file) to paint the stopped-line highlight. page.tsx needs
@@ -1690,7 +1690,7 @@ export function DiagnosticsPanel({
                                 // Was ` (${frame}())` — doubled parens ("switched to
                                 // frame 1 (main())"); now matches the ` in ${frame}()`
                                 // style the stopped marker (above) already uses.
-                                `\n[statcomp] switched to frame ${currentFrame ?? "?"}${frame ? ` in ${frame}()` : ""}\n`,
+                                `\n[praxam] switched to frame ${currentFrame ?? "?"}${frame ? ` in ${frame}()` : ""}\n`,
                         }));
                         window.dispatchEvent(
                             new CustomEvent("praxam:debug-stopped-line", {

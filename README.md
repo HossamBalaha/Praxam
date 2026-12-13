@@ -334,7 +334,7 @@ generic "Px" text tile — the wordmark, the favicons and the desktop icon now r
 
 15 pages (the marketing site plus the IDE at `/ide`), 150 API route files, 170 app components (+ 15 toolbox / 3
 settings / 6 site / 32 UI primitives), 235 pure lib modules (+91 example-content modules), 2 pure layout engines, 8
-hooks, 2 workers, 38 e2e specs, 23 build/dev/verify scripts — and the layered rules that govern them. **The full tree
+hooks, 2 workers, 38 e2e specs, 21 build/dev/verify scripts — and the layered rules that govern them. **The full tree
 with counts:** [docs/reference/project-layout.md](https://praxam.readthedocs.io/en/latest/reference/project-layout/).
 **The rules:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -431,9 +431,10 @@ dialog or:
 
 AI researcher & senior full-stack / cross-platform engineer · Ph.D. candidate & Graduate Teaching Assistant
 (Bioengineering, University of Louisville) · Assistant Lecturer (Mansoura University) · medical image analysis, deep
-learning & explainable-AI researcher, engineer, and educator — h-index 30 with 2,965+ citations (Google Scholar, Nov
+learning & explainable-AI researcher, engineer, and educator — h-index 30 with 3,000+ citations (Google Scholar, Dec
 2026), Top 2% Scientists Globally (2025 & 2026), Top-1000 Scholar 2026, UofL Student Champion 2025–2026, ICPR 2024 Best
-Student Paper, author of "The AI Starter Kit: From Data to Models with Python, Vol. 1" (KDP, 2025).
+Student Paper, author of "The AI Starter Kit: From Data to Models with Python, Vol. 1" (KDP, 2025) and "Statistical
+Inference for Artificial Intelligence Experiments, Vol. 1" (KDP, 2026).
 
 **Degrees, appointments, publications, and citation metrics change over time — the up-to-date CV is always
 at [hossambalaha.github.io](https://hossambalaha.github.io/).**

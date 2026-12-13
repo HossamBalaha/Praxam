@@ -470,9 +470,17 @@ test("Saving the settings never opens a file (the ProjectOverview.md report)", a
     await page.getByRole("menuitem", {name: "File", exact: true}).first().click();
     await page.getByRole("menuitem", {name: /Close All Editors/}).first().click();
     await page.waitForTimeout(1_000);
-    const filesBefore = await page.evaluate(() =>
-        Array.from(document.querySelectorAll("[data-vrow]")).length
-    );
+    // The project's file SET is snapshotted from the SERVER listing —
+    // the stable invariant. (Counting the mounted [data-vrow] DOM rows
+    // was the 0.4.0 CI flake: the count measures the tree's VIRTUAL
+    // window, which legitimately re-mounts ±1 row across the
+    // settings-save folder refresh on a different screen metrics — a
+    // mounted-row delta is not a created file.)
+    const listingBefore = await page.evaluate(async () => {
+        const res = await fetch("/api/folders", {cache: "no-store"});
+        const data = await res.json();
+        return (data.folders ?? []).map((f) => `${f.slug}:${(f.files ?? []).map((x) => x.slug).join(",")}`).sort();
+    }, undefined);
 
     // Open Settings, flip a harmless toggle, and SAVE.
     await page.getByRole("menuitem", {name: "File", exact: true}).first().click();
@@ -486,13 +494,15 @@ test("Saving the settings never opens a file (the ProjectOverview.md report)", a
     // The workspace stays file-less: NO file opened in the editor (the
     // bug opened ProjectOverview.md), so the "No file open" welcome
     // surface is still what the main pane shows, and no editor tab
-    // appeared. The explorer TREE may legitimately list the file — only
-    // the editor surface matters here.
+    // appeared.
     await expect(page.getByLabel("No file open").first()).toBeVisible({timeout: 10_000});
     expect(await page.getByRole("tab").count()).toBe(0);
-    const filesAfter = await page.evaluate(() =>
-        Array.from(document.querySelectorAll("[data-vrow]")).length
-    );
-    expect(filesAfter).toBe(filesBefore);
+    // And the project's file set is unchanged (no file was created).
+    const listingAfter = await page.evaluate(async () => {
+        const res = await fetch("/api/folders", {cache: "no-store"});
+        const data = await res.json();
+        return (data.folders ?? []).map((f) => `${f.slug}:${(f.files ?? []).map((x) => x.slug).join(",")}`).sort();
+    }, undefined);
+    expect(listingAfter).toEqual(listingBefore);
     await page.keyboard.press("Escape").catch(() => null);
 });

@@ -70,18 +70,24 @@ function buildLargeCss(): string {
  *  the explorer to re-fetch. */
 async function createProbeFile(page: Page, name: string, content: string): Promise<void> {
     const folderSlug = await slugOf(page, "Getting Started");
-    await page.evaluate(async ({folder, name: n, content: c}) => {
+    // The self-heal DELETE must pass the file's base64url SLUG (the API
+    // contract every other spec honors) — the raw NAME deslugifies into
+    // mojibake, the delete 404s, the create then 409s on the leftover,
+    // and a stale probe file (the residue the 0.4.0 tree shipped) is
+    // what the test then edits instead of the fresh buffer.
+    const fileSlug = await slugOf(page, name);
+    await page.evaluate(async ({folder, slug, name: n, content: c}) => {
         await fetch("/api/file-delete", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({folder, file: n}),
+            body: JSON.stringify({folder, file: slug}),
         }).catch(() => null);
         await fetch("/api/file-create", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({folder, fileName: n, content: c}),
         }).catch(() => null);
-    }, {folder: folderSlug, name, content});
+    }, {folder: folderSlug, slug: fileSlug, name, content});
     await page.evaluate(async ({folder, probe}) => {
         const deadline = Date.now() + 20_000;
         for (;;) {
