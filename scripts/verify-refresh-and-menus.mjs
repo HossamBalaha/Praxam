@@ -313,13 +313,13 @@ const browser = await chromium.launch();
             .last()
             .getAttribute("src")
             .catch(() => null);
-    const feedLine = (re) =>
-        guest
-            .locator("[data-feed], footer, body")
-            .getByText(re)
-            .first()
-            .isVisible()
-            .catch(() => false);
+    // const feedLine = (re) =>
+    //     guest
+    //         .locator("[data-feed], footer, body")
+    //         .getByText(re)
+    //         .first()
+    //         .isVisible()
+    //         .catch(() => false);
 
     // 5. the host opens the FILE menu → the guest's mirror updates
     const srcBefore = await frameSrc();
