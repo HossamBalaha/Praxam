@@ -70,6 +70,12 @@ export async function POST(request: Request) {
     if (!stat.isFile()) {
         return NextResponse.json({error: "Not a file."}, {status: 400});
     }
+    // Refuse the whole-file read for oversized files — Properties on a
+    // multi-GB data file used to buffer it entirely (the cap mirrors
+    // /api/bytes, the sibling that also stats arbitrary files).
+    if (stat.size > 50 * 1024 * 1024) {
+        return NextResponse.json({error: "File exceeds the 50 MB stats cap."}, {status: 400});
+    }
 
     // Read up to 8KB to detect binary + compute line/word/char counts.
     const HEAD_LIMIT = 8192;

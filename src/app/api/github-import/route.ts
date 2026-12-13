@@ -183,13 +183,27 @@ async function fetchGithubJson(
 
 /* ── unpack helpers — copied from /api/upload-zip ─────────────────── */
 
-/** Spawn `unzip` and resolve with the exit code. */
+/** Spawn `unzip` and resolve with the exit code. KILLED at the same
+ *  hard runtime cap /api/upload-zip now carries (the fetch above had
+ *  API_TIMEOUT_MS, but a wedged unzip child hung the request forever).
+ *  Also exports the timeout cap so both stay in lockstep. */
+const UNZIP_TIMEOUT_MS = 120_000;
 function runUnzip(zipPath: string, destDir: string): Promise<number> {
     return new Promise((resolve, reject) => {
         const child = spawn("unzip", ["-o", zipPath, "-d", destDir], {
             stdio: ["ignore", "pipe", "pipe"],
         });
         let stderr = "";
+        let settled = false;
+        const killTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+                child.kill("SIGKILL");
+            } catch { /* already gone */
+            }
+            reject(new Error(`unzip exceeded ${UNZIP_TIMEOUT_MS / 1000}s — the archive may be corrupt or locked.`));
+        }, UNZIP_TIMEOUT_MS);
         if (child.stderr) {
             child.stderr.on("data", (chunk) => {
                 stderr += chunk.toString();
@@ -199,6 +213,9 @@ function runUnzip(zipPath: string, destDir: string): Promise<number> {
             // ENOENT → `unzip` not installed; the caller falls back to the
             // pure-JS extractor. Any other spawn error is a real failure.
             const errAny = err as NodeJS.ErrnoException;
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
             if (errAny.code === "ENOENT") {
                 reject(new Error("__unzip_not_installed__"));
             } else {
@@ -206,6 +223,9 @@ function runUnzip(zipPath: string, destDir: string): Promise<number> {
             }
         });
         child.on("close", (code) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
             if (code === 0) resolve(0);
             else reject(new Error(`unzip exited with code ${code}. ${stderr}`));
         });
@@ -241,8 +261,8 @@ async function unpackArchive(buf: Buffer, destDir: string): Promise<void> {
         const msg = (err as Error).message;
         if (msg === "__unzip_not_installed__" || /exited with code/.test(msg)) {
             try {
-                const written = await extractAllJs(buf, destDir, fs, path);
-                if (written === 0) parseZipCentralDirectory(buf); // throws if not a zip
+                const extracted = await extractAllJs(buf, destDir, fs, path);
+                if (extracted.written === 0) parseZipCentralDirectory(buf); // throws if not a zip
             } catch (extractErr) {
                 throw new Error(
                     `Could not extract the GitHub archive: ${(extractErr as Error).message}`

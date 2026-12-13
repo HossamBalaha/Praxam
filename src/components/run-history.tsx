@@ -7,6 +7,7 @@ import {
     CircleX,
     Clock,
     Download,
+    FolderArchive,
     History,
     Play,
     RotateCcw,
@@ -162,6 +163,25 @@ interface RunHistoryProps {
      *  pass the prop, or listen for the event, or both. Optional — the
      *  rows stay functional without it (the event still fires). */
     onRerun?: (entry: HistoryEntry) => void;
+    /** Archived runs from the ACTIVE project's .praxam/outputs/ folder —
+     *  the per-project run archive that travels with the project folder
+     *  (unlike this drawer's localStorage history). Rendered as their own
+     *  section; click loads the archived run's body. Optional. */
+    projectArchive?: ArchivedRunSummary[];
+    /** Loads one archived run's full body (the page fetches ?load=<file>
+     *  and restores it into the output panel). */
+    onSelectArchive?: (archiveFile: string) => void;
+}
+
+/** One archived run in the project's .praxam/outputs/ folder — the
+ *  summary projection /api/project-outputs lists. */
+export interface ArchivedRunSummary {
+    file: string;
+    key: string;
+    at: number;
+    ok: boolean;
+    exitCode: number | null;
+    durationMs: number | null;
 }
 
 /** The window event every rerun dispatches (detail: the FULL entry,
@@ -187,6 +207,8 @@ export function RunHistory({
                                onSelect,
                                onClear,
                                onRerun,
+                               projectArchive,
+                               onSelectArchive,
                            }: RunHistoryProps) {
     const maxEntries = getMaxEntries();
 
@@ -297,7 +319,69 @@ export function RunHistory({
                 </div>
 
                 <ScrollArea className="flex-1">
-                    {entries.length === 0 ? (
+                    {/* ── PROJECT ARCHIVE — the .praxam/outputs/ section. The
+              localStorage list above is per-BROWSER; this one lives IN the
+              project, so it survives browser wipes and travels with the
+              moved folder ("anything related to the project should be kept
+              in the project .praxam folder"). */}
+                    {(projectArchive?.length ?? 0) > 0 && (
+                        <div className="px-3 pt-3 pb-1">
+                            <div className="flex items-center gap-2 mb-2 px-1">
+                                <FolderArchive className="size-3.5 text-sky-500 shrink-0"/>
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    From this project · .praxam
+                                </span>
+                                <span className="text-[10px] text-muted-foreground">({projectArchive!.length})</span>
+                            </div>
+                            <ul className="space-y-0.5">
+                                {projectArchive!.slice(0, 20).map((a) => (
+                                    <li key={a.file}>
+                                        <button
+                                            type="button"
+                                            disabled={!onSelectArchive}
+                                            onClick={() => onSelectArchive?.(a.file)}
+                                            className="w-full flex items-center gap-3 px-2 py-2 rounded text-left hover:bg-accent transition-colors group disabled:opacity-50"
+                                            title={`Restore the archived run from ${new Date(a.at).toLocaleString()} — stored in this project's .praxam/outputs folder`}
+                                        >
+                                            {a.ok ? (
+                                                <CircleCheck className="size-4 mt-0.5 text-emerald-500 shrink-0"/>
+                                            ) : (
+                                                <CircleX className="size-4 mt-0.5 text-red-500 shrink-0"/>
+                                            )}
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-sm truncate group-hover:text-sky-600 dark:group-hover:text-sky-400">
+                                                    {a.key || a.file}
+                                                </p>
+                                                <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted-foreground">
+                                                    <span>{formatRelative(a.at)}</span>
+                                                    {a.durationMs !== null && (
+                                                        <>
+                                                            <span>·</span>
+                                                            <span>{(a.durationMs / 1000).toFixed(2)}s</span>
+                                                        </>
+                                                    )}
+                                                    {a.exitCode !== null && a.exitCode !== 0 && (
+                                                        <Badge variant="outline"
+                                                               className="text-[9px] font-mono text-red-500 border-red-500/40 px-1 py-0">
+                                                            exit {a.exitCode}
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <ChevronRight
+                                                className="size-4 text-muted-foreground/40 group-hover:text-sky-500 shrink-0 mt-1"/>
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                            {projectArchive!.length > 20 && (
+                                <p className="text-[10px] text-muted-foreground px-2 pt-1">
+                                    Newest 20 of {projectArchive!.length} archived runs (FIFO, capped at 200).
+                                </p>
+                            )}
+                        </div>
+                    )}
+                    {entries.length === 0 && (projectArchive?.length ?? 0) === 0 ? (
                         // left-aligned, terminal-style.
                         <div className="px-4 py-6 text-left">
                             <div className="flex items-center gap-2 mb-2">

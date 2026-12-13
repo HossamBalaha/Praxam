@@ -324,8 +324,13 @@ class Parser {
         if (name === "AVG" || name === "AVERAGE") {
             return {value: nums.reduce((s, v) => s + v, 0) / nums.length};
         }
-        if (name === "MIN") return {value: Math.min(...nums)};
-        return {value: Math.max(...nums)}; // MAX
+        // MIN/MAX loop like SUM's — the old Math.min(...nums) spread
+        // pushed every range cell as ONE call argument, so a 1000×200
+        // grid (200k args) blew the engine's argument ceiling with a
+        // RangeError while SUM/AVG already reduced safely. (nums is
+        // non-empty here — the guard above already returned #NUM!.)
+        if (name === "MIN") return {value: nums.reduce((m, v) => Math.min(m, v))};
+        return {value: nums.reduce((m, v) => Math.max(m, v))}; // MAX
     }
 
     /** One call argument: a range (`A1:B2`, normalized to whichever

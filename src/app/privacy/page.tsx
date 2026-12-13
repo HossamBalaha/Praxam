@@ -17,7 +17,7 @@ import {SiteShell} from "@/components/site/site-shell";
  * The LOCAL-FIRST PRIVACY statement page — the honest, plain-language
  * inventory of what stays on the machine and what can ever leave.
  * Every claim is drawn from the repository's own documents
- * (docs/SECURITY.md, DISCLAIMER.md, the AI guide, the collaboration
+ * (docs/security.md, DISCLAIMER.md, the AI guide, the collaboration
  * guide) and the code they point at: localStorage under praxam.*
  * keys, the optional server keyring, AES-GCM collaboration payloads,
  * the GitHub update check and the bring-your-own-endpoint AI model.

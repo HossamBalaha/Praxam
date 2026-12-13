@@ -48,6 +48,54 @@ export const EDITOR_UNDO_COALESCE_MS = 1500;
 /** Undo entries kept per buffer (oldest evicted beyond this). */
 export const EDITOR_UNDO_STACK_MAX = 300;
 
+/* ── UNDO-EVICTION NOTICES ─────────────────────────────────────────
+ * Three caps silently trimmed undo history before ("silent undo
+ * eviction"): the IN-MEMORY depth cap (pushEntry shift), the session
+ * persistence mirror's smaller 40-entry cap, and its 1.5 MB payload
+ * drop. Every eviction now dispatches ONE throttled window event the
+ * editors listen for (they surface it once per session per reason),
+ * so the trim is never invisible. */
+
+/** The window event an undo eviction dispatches (throttled per reason). */
+export const UNDO_EVICTED_EVENT = "praxam:undo-evicted";
+
+/** Why undo states were dropped:
+ *  ▸ "depth"        — the in-memory stack hit its depth cap (oldest shift()ed);
+ *  ▸ "persist-drop" — the session-persistence mirror dropped entries beyond
+ *                    its smaller entry cap (they remain in memory only);
+ *  ▸ "bytes"       — the persistence payload exceeded the byte cap and was
+ *                    dropped entirely. */
+export type UndoEvictReason = "depth" | "persist-drop" | "bytes";
+
+/** The event's detail payload. */
+export interface UndoEvictedDetail {
+    reason: UndoEvictReason;
+    /** The cap that was hit (entries for depth/persist-drop, bytes for bytes). */
+    cap: number;
+}
+
+/** One event per reason per window — a long session that crosses the
+ * cap repeatedly must not spam the listener. */
+const UNDO_EVICT_THROTTLE_MS = 10_000;
+const lastEvictDispatchAt: Partial<Record<UndoEvictReason, number>> = {};
+
+/** Dispatch the throttled praxam:undo-evicted notice. SSR-safe no-op
+ *  (and a no-op in any DOM-less test environment without a window). */
+export function NotifyUndoEvicted(reason: UndoEvictReason, cap: number): void {
+    if (typeof window === "undefined") return;
+    const now = Date.now();
+    if (now - (lastEvictDispatchAt[reason] ?? -Infinity) < UNDO_EVICT_THROTTLE_MS) return;
+    lastEvictDispatchAt[reason] = now;
+    window.dispatchEvent(new CustomEvent<UndoEvictedDetail>(UNDO_EVICTED_EVENT, {detail: {reason, cap}}));
+}
+
+/** Reset the eviction-throttle state (unit tests). */
+export function ResetUndoEvictThrottleForTests(): void {
+    lastEvictDispatchAt.depth = undefined;
+    lastEvictDispatchAt["persist-drop"] = undefined;
+    lastEvictDispatchAt.bytes = undefined;
+}
+
 /** One undo group: the buffer (and selection) as it was when the group
  *  STARTED. `seq` is assigned by the engine and strictly increases —
  *  restores provably walk the history in recording order. `recordedAt`
@@ -177,8 +225,18 @@ export class EditorUndoHistory {
         }
         if (Number.isFinite(opts.maxDepth) && (opts.maxDepth as number) > 0) {
             this.maxDepth = opts.maxDepth as number;
-            while (this.undoStack.length > this.maxDepth) this.undoStack.shift();
-            while (this.redoStack.length > this.maxDepth) this.redoStack.shift();
+            // A SHRINKING cap evicts right here too — the notice fires
+            // only when entries actually fell off (throttled upstream).
+            let evicted = false;
+            while (this.undoStack.length > this.maxDepth) {
+                this.undoStack.shift();
+                evicted = true;
+            }
+            while (this.redoStack.length > this.maxDepth) {
+                this.redoStack.shift();
+                evicted = true;
+            }
+            if (evicted) NotifyUndoEvicted("depth", this.maxDepth);
         }
     }
 
@@ -272,6 +330,51 @@ export class EditorUndoHistory {
         return this.redoStack.length;
     }
 
+    /** SESSION PERSISTENCE — serialize the stacks (oldest-first order is
+     *  the engine's own stack order; `seq` numbers ride along so a
+     *  restored timeline keeps its walkable ordering). The caller stamps
+     *  the buffer identity (the on-disk code the history belongs to) and
+     *  stores the JSON; `restore` re-hydrates ONLY when that identity
+     *  still matches (a stale stack against a changed file would invent
+     *  fake undo states). */
+    serialize(): {undo: EditorUndoSnapshot[]; redo: EditorUndoSnapshot[]} {
+        return {
+            undo: this.undoStack.map((s) => ({...s})),
+            redo: [...this.redoStack].map((s) => ({...s})),
+        };
+    }
+
+    /** Re-hydrate a serialized timeline (see serialize). `expectedCode` is
+     *  the CURRENT on-disk content — when the persisted timeline's last
+     *  `code` stamp differs, the history is silently dropped (the file
+     *  moved; the old states are meaningless against the new buffer). */
+    restore(data: {undo?: unknown; redo?: unknown}, expectedCode: string, code: string): boolean {
+        if (expectedCode !== code) return false;
+        if (!Array.isArray(data.undo) || !Array.isArray(data.redo)) return false;
+        const valid = (arr: unknown): arr is EditorUndoSnapshot[] =>
+            Array.isArray(arr) && arr.every(
+                (s) => s && typeof s === "object" &&
+                    typeof (s as EditorUndoSnapshot).content === "string" &&
+                    typeof (s as EditorUndoSnapshot).selStart === "number" &&
+                    typeof (s as EditorUndoSnapshot).selEnd === "number" &&
+                    typeof (s as EditorUndoSnapshot).seq === "number"
+            );
+        if (!valid(data.undo) || !valid(data.redo)) return false;
+        if (data.undo.length === 0 && data.redo.length === 0) return false;
+        this.undoStack.length = 0;
+        this.redoStack.length = 0;
+        for (const s of data.undo.slice(-this.maxDepth)) this.undoStack.push({...s});
+        for (const s of data.redo.slice(-this.maxDepth)) this.redoStack.push({...s});
+        // seqCounter must stay ABOVE every restored seq so future pushes
+        // remain strictly increasing.
+        let maxSeq = this.seqCounter;
+        for (const s of [...this.undoStack, ...this.redoStack]) maxSeq = Math.max(maxSeq, s.seq);
+        this.seqCounter = maxSeq;
+        this.lastEditAt = 0;
+        this.lastEditStructural = true;
+        return true;
+    }
+
     /** Drop the whole history (file switch, edit-mode entry, discard).
      *  The history belongs to exactly ONE buffer. */
     reset(): void {
@@ -296,6 +399,11 @@ export class EditorUndoHistory {
             selEnd: Math.min(Math.max(0, selEnd), content.length),
             recordedAt: Date.now(),
         });
-        if (stack.length > this.maxDepth) stack.shift();
+        if (stack.length > this.maxDepth) {
+            stack.shift();
+            // The depth cap evicted the oldest group — say so (throttled)
+            // instead of silently trimming the history.
+            NotifyUndoEvicted("depth", this.maxDepth);
+        }
     }
 }

@@ -30,7 +30,13 @@ export function SupportDialog() {
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="sm:max-w-sm">
+            {/* AUTO-FIT WIDTH — the fixed sm:max-w-sm could clip the QR row
+                (QR + text column) on narrow viewports, forcing horizontal
+                squeeze/scroll ("auto fit horizontally the Support the
+                project ☕ modal in the help"). The dialog now measures its
+                content: min floor 360px, cap 420px, and the row WRAPS below
+                the QR instead of clipping on the narrow side. */}
+            <DialogContent className="sm:max-w-[420px] w-[min(420px,calc(100vw-3rem))] min-w-[360px]">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Coffee className="size-5 text-amber-600 dark:text-amber-400" aria-hidden="true"/>
@@ -42,7 +48,7 @@ export function SupportDialog() {
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex items-center gap-4 rounded-lg border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-muted/20 p-3">
                     {/* The author-supplied coffee QR — scan it with a phone camera. */}
                     <img
                         src="/support/qr-code.png"

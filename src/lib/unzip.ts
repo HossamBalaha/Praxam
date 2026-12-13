@@ -191,12 +191,25 @@ export const ZIP_LIMITS = {
  *
  * Returns the count of files written.
  */
+export interface ZipEntryError {
+    /** The archive's own entry name (truncated for the report). */
+    name: string;
+    /** Machine-readable reason. */
+    reason: "entry-too-large" | "total-too-large" | "inflate-failed" | "bad-name";
+    /** Human sentence for the report list. */
+    detail: string;
+}
+
+/** Extract every entry, collecting PER-ENTRY failures instead of
+ *  aborting the whole archive ("zip import reports bad entries as a
+ *  generic error — no per-entry list"). Only a catastrophic start
+ *  (unreadable central directory / too many entries) still throws. */
 export async function extractAll(
     buf: Buffer,
     destDir: string,
     fsMod: typeof import("node:fs/promises"),
     pathMod: typeof import("node:path")
-): Promise<number> {
+): Promise<{written: number; errors: ZipEntryError[]}> {
     const entries = parseZipCentralDirectory(buf);
     if (entries.length > ZIP_LIMITS.maxEntries) {
         throw new Error(
@@ -205,6 +218,10 @@ export async function extractAll(
     }
     let written = 0;
     let totalBytes = 0;
+    const errors: ZipEntryError[] = [];
+    const noteError = (name: string, reason: ZipEntryError["reason"], detail: string) => {
+        if (errors.length < 50) errors.push({name: name.slice(0, 120), reason, detail});
+    };
 
     // Pre-create the destination.
     await fsMod.mkdir(destDir, {recursive: true});
@@ -220,7 +237,9 @@ export async function extractAll(
         const target = pathMod.resolve(destDir, cleaned);
         const rel = pathMod.relative(destDir, target);
         if (rel.startsWith("..") || pathMod.isAbsolute(rel)) {
-            // Path traversal attempt — skip.
+            // Path traversal attempt — skipped, and REPORTED (a silent skip
+            // read as "files missing from the import" with no explanation).
+            noteError(entry.name, "bad-name", "Skipped — the entry's path escapes the destination (path traversal).");
             continue;
         }
 
@@ -233,34 +252,36 @@ export async function extractAll(
         // BEFORE inflating (the declared size) and AFTER (the actual
         // buffer — inflateRawSync trusts the stream, not the header).
         if (entry.uncompressedSize > ZIP_LIMITS.maxEntryBytes) {
-            throw new Error(
-                `ZIP entry "${entry.name}" declares ${entry.uncompressedSize.toLocaleString()} bytes uncompressed; the per-entry limit is ${ZIP_LIMITS.maxEntryBytes.toLocaleString()}.`
-            );
+            noteError(entry.name, "entry-too-large", `Declares ${entry.uncompressedSize.toLocaleString()} bytes uncompressed; the per-entry limit is ${ZIP_LIMITS.maxEntryBytes.toLocaleString()}.`);
+            continue;
         }
         if (totalBytes + entry.uncompressedSize > ZIP_LIMITS.maxTotalBytes) {
-            throw new Error(
-                `ZIP exceeds the total uncompressed limit of ${ZIP_LIMITS.maxTotalBytes.toLocaleString()} bytes.`
-            );
+            noteError(entry.name, "total-too-large", "Skipped — the archive's running total passed the uncompressed limit.");
+            continue;
         }
 
         // Ensure the parent dir exists.
         await fsMod.mkdir(pathMod.dirname(target), {recursive: true});
 
-        const data = extractEntry(buf, entry);
+        let data: Buffer;
+        try {
+            data = extractEntry(buf, entry);
+        } catch {
+            noteError(entry.name, "inflate-failed", "The entry could not be inflated (corrupt or unsupported compression).");
+            continue;
+        }
         if (data.length > ZIP_LIMITS.maxEntryBytes) {
-            throw new Error(
-                `ZIP entry "${entry.name}" inflated to ${data.length.toLocaleString()} bytes; the per-entry limit is ${ZIP_LIMITS.maxEntryBytes.toLocaleString()}.`
-            );
+            noteError(entry.name, "entry-too-large", `Inflated to ${data.length.toLocaleString()} bytes; the per-entry limit is ${ZIP_LIMITS.maxEntryBytes.toLocaleString()}.`);
+            continue;
         }
         totalBytes += data.length;
         if (totalBytes > ZIP_LIMITS.maxTotalBytes) {
-            throw new Error(
-                `ZIP exceeds the total uncompressed limit of ${ZIP_LIMITS.maxTotalBytes.toLocaleString()} bytes.`
-            );
+            noteError(entry.name, "total-too-large", "Skipped — the archive's running total passed the uncompressed limit.");
+            continue;
         }
         await fsMod.writeFile(target, data);
         written++;
     }
 
-    return written;
+    return {written, errors};
 }

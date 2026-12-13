@@ -11,6 +11,7 @@
  *   initialize / initialized / shutdown / exit
  *   textDocument/didOpen | didChange | didClose
  *   textDocument/hover | definition | references | prepareRename | rename
+ *   textDocument/documentSymbol | semanticTokens/full | codeAction
  *
  * Test-controllable behavior is driven by the DOCUMENT TEXT (markers)
  * and by two environment variables:
@@ -26,6 +27,10 @@
  *   CROSS_FILE    definition/references/rename also report a sibling
  *                  file `mock_other.py` next to the opened document
  *   mock_symbol   the identifier prepareRename/rename act on
+ *
+ * codeAction behavior: every request answers ONE quick fix that
+ * replaces the first line's `mock_symbol` with `renamed_symbol`
+ * (edits keyed to the REQUESTING document's uri).
  */
 
 import {appendFileSync} from "node:fs";
@@ -347,6 +352,76 @@ function dispatch(msg) {
       ];
     }
     writeFrame({jsonrpc: "2.0", id: msg.id, result: {changes}});
+    return;
+  }
+  // documentSymbol — a nested DocumentSymbol tree (children included
+  // so the flattening mapper is honestly covered).
+  if (method === "textDocument/documentSymbol") {
+    writeFrame({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: [
+        {
+          name: "MockClass",
+          kind: 5,
+          range: {start: {line: 0, character: 0}, end: {line: 4, character: 0}},
+          selectionRange: {start: {line: 0, character: 6}, end: {line: 0, character: 15}},
+          children: [
+            {
+              name: "mock_method",
+              kind: 6,
+              detail: "() -> str",
+              range: {start: {line: 1, character: 4}, end: {line: 2, character: 15}},
+              selectionRange: {start: {line: 1, character: 8}, end: {line: 1, character: 19}},
+            },
+          ],
+        },
+        {
+          name: "mock_symbol",
+          kind: 13,
+          range: {start: {line: 3, character: 0}, end: {line: 3, character: 26}},
+          selectionRange: {start: {line: 3, character: 4}, end: {line: 3, character: 15}},
+        },
+      ],
+    });
+    return;
+  }
+  // semanticTokens/full — three tokens (delta-encoded) against the
+  // standard legend the client pairs with every answer.
+  if (method === "textDocument/semanticTokens/full") {
+    writeFrame({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        // [deltaLine, deltaStartChar, length, tokenType, tokenModifiers]
+        data: [0, 0, 4, 16, 0, 0, 4, 11, 2, 0, 3, 0, 11, 12, 0],
+      },
+    });
+    return;
+  }
+  // codeAction — one deterministic quick fix for the requesting doc.
+  if (method === "textDocument/codeAction") {
+    // The document the fix targets.
+    const uri = msg.params?.textDocument?.uri ?? "";
+    const changes = {};
+    changes[uri] = [
+      {
+        range: {start: {line: 0, character: 0}, end: {line: 0, character: 11}},
+        newText: "renamed_symbol",
+      },
+    ];
+    writeFrame({
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: [
+        {
+          title: "Rename mock_symbol to renamed_symbol",
+          kind: "quickfix",
+          isPreferred: true,
+          edit: {changes},
+        },
+      ],
+    });
     return;
   }
 

@@ -45,7 +45,7 @@
  */
 
 import type {RemoteCaptureEngine} from "@/lib/remote-display";
-import {REMOTE_FRAME_CSS_STUB} from "@/lib/remote-display";
+import {REMOTE_FRAME_CSS_STUB, REMOTE_FRAME_PLAIN_CSS} from "@/lib/remote-display";
 
 /* ── Shared CSS / image caches (both engines serialize; only the
  *    DOM engine needs them — kept module-local so a re-created
@@ -63,7 +63,26 @@ let cachedCss: CssCacheEntry | null = null;
  *  switch (the app swaps <style> text) or a late-loaded sheet. */
 function stylesheetSignature(): string {
     const sheets = Array.from(document.styleSheets);
-    const parts = sheets.map((s) => (s as CSSStyleSheet).href ?? "inline");
+    // INLINE CONTENT — the old signature hashed only the sheet count +
+    // hrefs, so swapping the TEXT of an inline <style> (the very
+    // theme-switch path the doc comment above cites) never changed it:
+    // cachedCss stayed "valid" and every DOM frame kept shipping the
+    // STALE stylesheet. Inline sheets now fold in a cheap content
+    // fingerprint (rule count + total cssText length) — enough to move
+    // on any real theme edit. Protected/cross-origin sheets throw on
+    // cssRules; those keep the old token shape.
+    const parts = sheets.map((s) => {
+        const sheet = s as CSSStyleSheet;
+        if (sheet.href) return sheet.href;
+        try {
+            const rules = sheet.cssRules;
+            let textLen = 0;
+            for (let i = 0; i < rules.length; i++) textLen += rules[i].cssText.length;
+            return `inline:${rules.length}:${textLen}`;
+        } catch {
+            return "inline"; // unreadable — fall back to the old token
+        }
+    });
     return `${sheets.length}|${parts.join(",")}`;
 }
 
@@ -120,7 +139,10 @@ async function inlineFontFaces(css: string, baseUrl: string | null): Promise<str
         wanted.map(async (raw) => {
             if (fontUrlCache.has(raw)) return; // warm — or a remembered miss
             if (fontBytesInlined >= FONT_INLINE_TOTAL_CAP) {
-                fontUrlCache.set(raw, "");
+                // BUDGET REFUSAL IS NOT A PERMANENT MISS — the old code
+                // cached "" here, so a font refused once (a busy theme
+                // moment) never retried for the process lifetime. The
+                // next signature change (budget reset above) retries it.
                 return;
             }
             try {
@@ -160,6 +182,15 @@ async function collectPageCssCached(inlineFonts: boolean): Promise<string> {
     if (cachedCss && cachedCss.signature === signature && cachedCss.withFonts === inlineFonts) {
         return cachedCss.text;
     }
+    // THEME-CYCLE BUDGET RESET — the webfont byte budget used to be
+    // cumulative-forever: once ~480 KB of fonts had been inlined across
+    // a few theme switches, every LATER theme rendered guests' frames
+    // with fallback fonts for the rest of the process lifetime (a
+    // refused font was remembered as a permanent miss). A signature
+    // change means the sheets are being re-collected anyway — a fresh
+    // budget per theme cycle keeps the cap meaningful per theme without
+    // the permanent-miss trap.
+    fontBytesInlined = 0;
     const parts: string[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
         const href = (sheet as CSSStyleSheet).href;
@@ -195,6 +226,20 @@ async function collectPageCssCached(inlineFonts: boolean): Promise<string> {
  *  re-appears in every frame; the fetch+encode happens once). */
 const imageUrlCache = new Map<string, string>();
 const IMAGE_CACHE_MAX = 128;
+// BYTE BUDGET — the count cap alone let a handful of LARGE external
+// images pin tens of MB of data-URL strings for the process lifetime.
+// Insertions now also evict oldest entries while the cumulative cached
+// char count (data-URLs are ASCII base64 — one char ≈ one byte) is over
+// the budget, in addition to the entry-count cap.
+const IMAGE_CACHE_BYTE_CAP = 24 * 1024 * 1024;
+let imageCacheBytes = 0;
+/** Per-image inlining ceiling — one huge external image (a photo dump
+ *  in the workspace) used to ride every frame as a multi-MB data URL,
+ *  pushing DOM frames past the relay's 4 MB op cap so every frame
+ *  containing it was silently dropped (guests froze on the last good
+ *  frame). An image over the cap keeps its ORIGINAL src (the frame
+ *  shows it unloaded rather than freezing the whole stream). */
+const IMAGE_INLINE_FILE_CAP = 8 * 1024 * 1024;
 
 async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
     const imgs = Array.from(clone.querySelectorAll("img"));
@@ -211,6 +256,10 @@ async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
                 const res = await fetch(src, {cache: "force-cache"});
                 if (!res.ok) return;
                 const blob = await res.blob();
+                // The per-image cap: an oversized external image never
+                // inlines (see IMAGE_INLINE_FILE_CAP) — the frame keeps
+                // its original src instead of bloating every capture.
+                if (blob.size > IMAGE_INLINE_FILE_CAP) return;
                 const dataUrl = await new Promise<string>((resolve) => {
                     const fr = new FileReader();
                     fr.onload = () => resolve(String(fr.result));
@@ -218,11 +267,25 @@ async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
                     fr.readAsDataURL(blob);
                 });
                 if (!dataUrl) return;
-                if (imageUrlCache.size >= IMAGE_CACHE_MAX) {
-                    const oldest = imageUrlCache.keys().next().value;
-                    if (oldest !== undefined) imageUrlCache.delete(oldest);
+                // DOUBLE-COUNT GUARD — two elements sharing one src both
+                // miss concurrently, both fetch, and the second insert
+                // used to add the byte length AGAIN while the map holds
+                // one entry; the overcount evicted other images early.
+                // Only the FIRST insert ever charges the ledger.
+                if (!imageUrlCache.has(src)) {
+                    imageUrlCache.set(src, dataUrl);
+                    imageCacheBytes += dataUrl.length;
                 }
-                imageUrlCache.set(src, dataUrl);
+                img.setAttribute("src", dataUrl);
+                while (
+                    (imageUrlCache.size > IMAGE_CACHE_MAX || imageCacheBytes > IMAGE_CACHE_BYTE_CAP) &&
+                    imageUrlCache.size > 0
+                ) {
+                    const oldest = imageUrlCache.keys().next().value;
+                    if (oldest === undefined) break;
+                    imageCacheBytes -= imageUrlCache.get(oldest)?.length ?? 0;
+                    imageUrlCache.delete(oldest);
+                }
                 img.setAttribute("src", dataUrl);
             } catch {
                 /* offline / expired blob — leave the attribute */
@@ -257,13 +320,27 @@ function cssBlockHash(css: string): string {
 /** One captured DOM frame. `dom` is the self-contained SVG with a
  *  CSS stub in place of the `<style>` block (`REMOTE_FRAME_CSS_STUB`)
  *  — the stylesheet itself rides separately in `css` so the wire can
- *  ship it only when it changes (the CSS channel). */
+ *  ship it only when it changes (the CSS channel). `originX/originY`
+ *  are the capture root's top-left in HOST CLIENT coordinates — the
+ *  CONTENT scope's root (`[data-screenshot-root]`) sits right/below of
+ *  the sidebar + top chrome, so its frames are NOT anchored at the
+ *  viewport origin; every frame→host and host→frame mapping needs the
+ *  offset or guest clicks land up-left of their target and the host
+ *  cursor paints down-right of the real one ("the collaboration is
+ *  very slow also when sharing the other approach; the mouse if
+ *  offseted i think?"). APP scope (document.body) pins (0,0). */
 export interface DomFrame {
     dom: string;
     css: string;
     cssHash: string;
     width: number;
     height: number;
+    originX: number;
+    originY: number;
+    /** True when the form/scroll walk hit MIRROR_WALK_CAP - elements
+     *  beyond it lost their scroll emulation (deep scrolled regions
+     *  render pinned). Guests surface a "Simplified mirror" badge. */
+    capped: boolean;
 }
 
 /** Walk caps: a pathological page must never stall a capture. The
@@ -292,40 +369,124 @@ function placeholderBox(width: number, height: number, title: string): HTMLDivEl
 /** Snapshot live <canvas> elements into same-sized <img> tags — the
  *  plots, charts, minimaps and previews of the app are canvas-drawn,
  *  and without this the guest sees gray boxes where they were (the
- *  most visible “not everything mirrored” hole of the old engine).
- *  Tainted canvases (CORS-drawn content) keep the gray placeholder. */
+ *  most visible "not everything mirrored" hole of the old engine).
+ *  Tainted canvases (CORS-drawn content) keep the gray placeholder.
+ *
+ *  THROTTLED PER CANVAS: toDataURL is one of the most expensive steps
+ *  of a capture (a big plot raster re-encodes EVERY frame), and large
+ *  rasters re-encode far cheaper as downscaled JPEGs — each canvas
+ *  re-snapshots at most once per CANVAS_SNAPSHOT_MIN_MS (live plots
+ *  used to lag the text in the same frame by up to half a second);
+ *  between snapshots the cached data URL rides again. Size changes
+ *  always re-snapshot immediately. */
+const CANVAS_SNAPSHOT_MIN_MS = 160;
+/** Canvases wider/taller than this snapshot through a downscaled
+ *  offscreen raster (JPEG) — a 4k-plot PNG is hundreds of KB per
+ *  frame; the downscale caps the encode cost AND the frame size while
+ *  the guest sees the plot at screen resolution anyway (the img is
+ *  sized by CSS). */
+const CANVAS_SNAPSHOT_RASTER_MAX = 1_280;
+const canvasSnapshotCache = new WeakMap<HTMLCanvasElement, {url: string; w: number; h: number; at: number}>();
 function snapshotCanvases(root: Element, clone: HTMLElement): void {
     const liveCanvases = Array.from(root.querySelectorAll("canvas"));
     const copyCanvases = Array.from(clone.querySelectorAll("canvas"));
     if (liveCanvases.length !== copyCanvases.length || liveCanvases.length === 0) return;
+    // DEFERRED REPLACEMENT — every replaceWith below used to happen in
+    // place, so a caller that afterwards pairs the live tree against the
+    // clone by document order (repairLiveState's parallel walk) saw the
+    // counts diverge (canvas → img) and SILENTLY SKIPPED the whole walk
+    // (form values + scroll emulation lost for the entire frame — a real
+    // "not everything mirrored" defect). The replacements are now staged
+    // and applied only after the capture() order finishes the repairs
+    // (see applyStagedReplacements); the snapshot itself only computes.
+    const staged: Array<{node: Node; replacement: Node}> = [];
+    const now = Date.now();
     const cap = Math.min(liveCanvases.length, CANVAS_SNAPSHOT_CAP);
     for (let i = 0; i < cap; i++) {
         const live = liveCanvases[i];
         const rect = live.getBoundingClientRect();
         if (live.width === 0 || live.height === 0 || rect.width < 1 || rect.height < 1) {
-            copyCanvases[i].replaceWith(placeholderBox(rect.width, rect.height, ""));
+            staged.push({node: copyCanvases[i], replacement: placeholderBox(rect.width, rect.height, "")});
             continue;
         }
         try {
-            const dataUrl = live.toDataURL("image/png");
-            const img = document.createElement("img");
-            img.setAttribute("src", dataUrl);
-            img.setAttribute("alt", "");
-            img.setAttribute("draggable", "false");
-            img.style.width = `${Math.round(rect.width)}px`;
-            img.style.height = `${Math.round(rect.height)}px`;
-            img.style.display = "block";
-            copyCanvases[i].replaceWith(img);
+            const cached = canvasSnapshotCache.get(live);
+            if (
+                cached &&
+                cached.w === live.width &&
+                cached.h === live.height &&
+                now - cached.at < CANVAS_SNAPSHOT_MIN_MS
+            ) {
+                // Fresh enough — reuse the last snapshot instead of
+                // re-encoding the same pixels again this capture.
+                staged.push({node: copyCanvases[i], replacement: imgOf(cached.url, rect)});
+                continue;
+            }
+            const dataUrl = snapshotCanvasToDataUrl(live);
+            canvasSnapshotCache.set(live, {url: dataUrl, w: live.width, h: live.height, at: now});
+            staged.push({node: copyCanvases[i], replacement: imgOf(dataUrl, rect)});
         } catch {
-            copyCanvases[i].replaceWith(placeholderBox(rect.width, rect.height, ""));
+            staged.push({node: copyCanvases[i], replacement: placeholderBox(rect.width, rect.height, "Live canvas — snapshot unavailable")});
         }
     }
-    // Beyond the cap: the honest gray box (a page with 100 canvases
-    // keeps the first 48 live; the rest degrade visibly, not silently).
+    // Beyond the cap: the honest BADGED box (#8) — a page with 100
+    // canvases keeps the first 48 live; the rest degrade visibly and
+    // SAY so (the bare gray box told the guest nothing about WHAT was
+    // paused or why).
     for (let i = cap; i < copyCanvases.length; i++) {
         const rect = liveCanvases[i].getBoundingClientRect();
-        copyCanvases[i].replaceWith(placeholderBox(rect.width, rect.height, ""));
+        staged.push({node: copyCanvases[i], replacement: placeholderBox(rect.width, rect.height, `Live canvas #${i + 1} — preview paused (stream budget)`)});
     }
+    applyStagedReplacements(staged);
+}
+
+/** A same-sized <img> standing in for a snapshot canvas — the shared
+ *  builder of the cached and fresh snapshot paths above. */
+function imgOf(url: string, rect: DOMRect): HTMLImageElement {
+    const img = document.createElement("img");
+    img.setAttribute("src", url);
+    img.setAttribute("alt", "");
+    img.setAttribute("draggable", "false");
+    img.style.width = `${Math.round(rect.width)}px`;
+    img.style.height = `${Math.round(rect.height)}px`;
+    img.style.display = "block";
+    return img;
+}
+
+/** Apply staged clone-side replacements AFTER the parallel repair walk:
+ *  the walk needs the live tree and the clone to pair 1:1 by document
+ *  order; an in-place replaceWith inside the snapshot passes broke that
+ *  pairing (canvas→img changed the counts) and the walk's guard silently
+ *  skipped everything. The snapshot passes now STAGE their replacements
+ *  and this helper applies them, so the repair walk always sees the
+ *  unmodified clone. No-op for an empty list. */
+function applyStagedReplacements(staged: ReadonlyArray<{node: Node; replacement: Node}>): void {
+    for (const item of staged) {
+        try {
+            // ChildNode.replaceWith — Node-typed staging keeps the list
+            // shape shared; the runtime objects are always ChildNodes.
+            (item.node as ChildNode).replaceWith(item.replacement);
+        } catch {
+            /* the node left the clone between staging and apply — skip */
+        }
+    }
+}
+
+/** Snapshot one canvas to a data URL — PNG for small rasters (crisp
+ *  text, tiny encode), downscaled JPEG for large ones (live plots at
+ *  the 160 ms cadence must not re-encode megapixel PNGs per capture). */
+function snapshotCanvasToDataUrl(live: HTMLCanvasElement): string {
+    if (live.width <= CANVAS_SNAPSHOT_RASTER_MAX && live.height <= CANVAS_SNAPSHOT_RASTER_MAX) {
+        return live.toDataURL("image/png");
+    }
+    const scale = CANVAS_SNAPSHOT_RASTER_MAX / Math.max(live.width, live.height);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(live.width * scale));
+    c.height = Math.max(1, Math.round(live.height * scale));
+    const ctx = c.getContext("2d");
+    if (!ctx) return live.toDataURL("image/jpeg", 0.75);
+    ctx.drawImage(live, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.78);
 }
 
 /** Snapshot live <video> elements into their current-frame image —
@@ -334,6 +495,10 @@ function snapshotVideos(root: Element, clone: HTMLElement): void {
     const liveVideos = Array.from(root.querySelectorAll("video"));
     const copyVideos = Array.from(clone.querySelectorAll("video"));
     if (liveVideos.length !== copyVideos.length || liveVideos.length === 0) return;
+    // DEFERRED REPLACEMENT — same staged-then-applied contract as
+    // snapshotCanvases (the parallel repair walk must see the
+    // unmodified clone; see applyStagedReplacements).
+    const staged: Array<{node: Node; replacement: Node}> = [];
     const cap = Math.min(liveVideos.length, VIDEO_SNAPSHOT_CAP);
     for (let i = 0; i < cap; i++) {
         const live = liveVideos[i];
@@ -347,35 +512,44 @@ function snapshotVideos(root: Element, clone: HTMLElement): void {
                 if (ctx) {
                     ctx.drawImage(live, 0, 0, c.width, c.height);
                     const dataUrl = c.toDataURL("image/jpeg", 0.7);
-                    const img = document.createElement("img");
-                    img.setAttribute("src", dataUrl);
-                    img.setAttribute("alt", "");
-                    img.setAttribute("draggable", "false");
-                    img.style.width = `${Math.round(rect.width)}px`;
-                    img.style.height = `${Math.round(rect.height)}px`;
-                    img.style.display = "block";
-                    copyVideos[i].replaceWith(img);
+                    staged.push({node: copyVideos[i], replacement: imgOf(dataUrl, rect)});
                     continue;
                 }
             } catch {
                 /* tainted video — placeholder below */
             }
         }
-        copyVideos[i].replaceWith(placeholderBox(rect.width, rect.height, "Live embedded video"));
+        staged.push({node: copyVideos[i], replacement: placeholderBox(rect.width, rect.height, `Live video #${i + 1} — current frame unavailable`)});
     }
     for (let i = cap; i < copyVideos.length; i++) {
         const rect = liveVideos[i].getBoundingClientRect();
-        copyVideos[i].replaceWith(placeholderBox(rect.width, rect.height, "Live embedded video"));
+        staged.push({node: copyVideos[i], replacement: placeholderBox(rect.width, rect.height, `Live video #${i + 1} — preview paused (stream budget)`)});
     }
+    applyStagedReplacements(staged);
 }
 
 /** Swap live <iframe> elements for placeholders — cross-origin frames
  *  cannot be serialized; the box keeps the layout honest. */
 function placeholderIframes(clone: HTMLElement): void {
+    // DEFERRED REPLACEMENT — same staged-then-applied contract as the
+    // canvas/video snapshot passes (a 1:1 node replacement; the staging
+    // keeps this pass consistent with the others and leaves a single
+    // apply path). See applyStagedReplacements.
+    const staged: Array<{node: Node; replacement: Node}> = [];
     clone.querySelectorAll("iframe").forEach((el) => {
         const r = (el as HTMLElement).getBoundingClientRect();
-        el.replaceWith(placeholderBox(r.width, r.height, "Live embedded frame"));
+        // The gray box carries the frame's OWN URL (truncated) - the old
+        // anonymous "Live embedded frame" box gave no clue WHAT was
+        // hidden behind it ("cross-origin iframes render as gray
+        // placeholders" - the serialization limit is honest, the label
+        // was not).
+        const frameSrc = el.getAttribute("src") ?? "";
+        const label = frameSrc
+            ? `Live embedded frame — ${frameSrc.replace(/^https?:\/\//, "").slice(0, 70)}`
+            : "Live embedded frame";
+        staged.push({node: el, replacement: placeholderBox(r.width, r.height, label)});
     });
+    applyStagedReplacements(staged);
 }
 
 /** Mirror the live FORM state into the clone: the cloned tree carries
@@ -387,7 +561,17 @@ function placeholderIframes(clone: HTMLElement): void {
  */
 function mirrorFormStateAt(live: Element, copy: Element): void {
     if (live instanceof HTMLInputElement) {
-        if (live.type !== "file") copy.setAttribute("value", live.value);
+        if (live.type === "file") {
+            // never mirrored below
+        } else if (live.type === "password" || live.getAttribute("autocomplete")?.includes("secret") || live.type === "search" && /api[-_]?key|token|secret/i.test(live.name ?? live.id ?? "")) {
+            // FIELD-LEVEL REDACTION - password and secret-named inputs ride
+            // the mirror MASKED, never with their live value ("the DOM
+            // mirror serializes the host's DOM to guests with no
+            // field-level redaction policy").
+            copy.setAttribute("value", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022");
+        } else {
+            copy.setAttribute("value", live.value);
+        }
         if (live.checked) copy.setAttribute("checked", "");
         else copy.removeAttribute("checked");
     } else if (live instanceof HTMLTextAreaElement) {
@@ -435,10 +619,10 @@ function emulateScrollOffsetsAt(live: HTMLElement, copy: Element, rules: string[
  *  clone.querySelectorAll("*") once per pass — which was the second
  *  biggest cost of every capture after serialization itself on a heavy
  *  IDE shell; merging the passes halves that walk cost per frame. */
-function repairLiveState(root: Element, clone: HTMLElement): string {
+function repairLiveState(root: Element, clone: HTMLElement): {rules: string; capped: boolean} {
     const liveEls = root.querySelectorAll("*");
     const copyEls = clone.querySelectorAll("*");
-    if (liveEls.length !== copyEls.length || liveEls.length === 0) return "";
+    if (liveEls.length !== copyEls.length || liveEls.length === 0) return {rules: "", capped: false};
     const rules: string[] = [];
     const cap = Math.min(liveEls.length, MIRROR_WALK_CAP);
     for (let i = 0; i < cap; i++) {
@@ -446,7 +630,7 @@ function repairLiveState(root: Element, clone: HTMLElement): string {
         mirrorFormStateAt(live, copyEls[i]);
         if (live instanceof HTMLElement) emulateScrollOffsetsAt(live, copyEls[i], rules);
     }
-    return rules.length > 0 ? "\n" + rules.join("\n") : "";
+    return {rules: rules.length > 0 ? "\n" + rules.join("\n") : "", capped: liveEls.length > cap};
 }
 
 /** The frame wrapper's backdrop: the page's own computed background (a
@@ -496,6 +680,92 @@ function themeContextForFrame(): { classes: string; style: string } {
     return {classes: classes.join(" ").trim(), style: styles.join(";")};
 }
 
+/* ── CONTENT-SCOPE chrome strip (plain mirrors) ──────────────────── */
+
+/** The class pair that marks the editor's TRANSPARENT OVERLAY <pre>s and
+ *  absolute-positioned decorations (whitespace overlays, guide layers):
+ *  with classes stripped they collapse into static flow and their text
+ *  interleaves with the real content — the unreadable plain frames. */
+const PLAIN_OVERLAY_CLASS_HINTS = ["absolute", "pointer-events-none"];
+
+/** Remove the IDE's CONTROLS and DECORATION from a CONTENT-scope clone so
+ *  the plain mirror reads as the honest document it promised: code text,
+ *  output, tables, figures — NOT the editor's toolbar buttons, icon
+ *  svgs, tiny icon images (also the source of the broken-image glyphs —
+ *  icon data-URLs that fail to rasterize inside the SVG frame), dropdown
+ *  selects, find-bar inputs and transparent overlays.
+ *
+ *  Runs AFTER the alignment-sensitive parallel walks (repairLiveState) and
+ *  BEFORE inlineImageSourcesCached — it matches ORIGINAL img src strings,
+ *  which the inliner would already have replaced with data: URLs. Sizes are
+ *  measured on the LIVE tree (a detached clone has no layout): icon imgs
+ *  (naturalWidth ≤ 48) and icon svgs (bounding rect ≤ 48px in both axes,
+ *  leaving real inline SVG diagrams intact) are identified there, then the
+ *  clone's 1:1-index-matched nodes are dropped. The plain class/style
+ *  strip happens later in capture(); button/select/input/[aria-hidden]/
+ *  overlay-hint removals below need no live measurement.
+ *
+ *  The edit-surface <textarea> STAYS (it carries the file's text — a
+ *  controlled textarea's live value was already mirrored into the clone
+ *  by repairLiveState); canvases stay (the snapshot pass already turned
+ *  them into same-sized imgs — plots and figures survive as pictures). */
+function stripPlainChrome(root: Element, clone: HTMLElement): void {
+    // Icon imgs by ORIGINAL src — measured where they have dimensions.
+    const iconImgSrcs = new Set<string>();
+    try {
+        root.querySelectorAll("img").forEach((img) => {
+            const natural = img.naturalWidth || 0;
+            const attr = img.getAttribute("src") ?? "";
+            // A loaded, tiny raster is an icon; unloaded/zero are kept
+            // (content images mid-load must not vanish from the mirror).
+            if (natural > 0 && natural <= 48 && attr) iconImgSrcs.add(attr);
+        });
+    } catch {
+        /* detached mid-capture — the tag-based rules below still apply */
+    }
+    // Icon svgs by INDEX — the clone is a 1:1 deep copy of the live root,
+    // so document-order querySelectorAll lists align exactly.
+    const smallSvgIdx = new Set<number>();
+    try {
+        const liveSvgs = Array.from(root.querySelectorAll("svg"));
+        liveSvgs.forEach((svg, idx) => {
+            const r = svg.getBoundingClientRect();
+            // Only truly-rendered small boxes count (0×0 = hidden subtree).
+            if (r.width > 0 && r.width <= 48 && r.height > 0 && r.height <= 48) smallSvgIdx.add(idx);
+        });
+    } catch {
+        /* measure-free environment — keep every svg */
+    }
+    // Remove the clone's icon imgs (src match) and small svgs (index match).
+    clone.querySelectorAll("img").forEach((img) => {
+        if (iconImgSrcs.has(img.getAttribute("src") ?? "")) img.remove();
+    });
+    const cloneSvgs = Array.from(clone.querySelectorAll("svg"));
+    cloneSvgs.forEach((svg, idx) => {
+        if (smallSvgIdx.has(idx)) svg.remove();
+    });
+    // Tag-shaped IDE chrome: buttons (toolbar controls), selects
+    // (dropdowns), inputs (find bars / number steppers — the edit-surface
+    // TEXTAREA is a different tag and stays). No button, select or input
+    // in the workspace carries content the guest reads.
+    clone.querySelectorAll("button, select, input").forEach((el) => {
+        el.remove();
+    });
+    // Screen-reader-only and explicitly-hidden nodes: decoration and
+    // transparent overlays (the whitespace/line-number layers).
+    clone.querySelectorAll('[aria-hidden="true"], .sr-only').forEach((el) => {
+        el.remove();
+    });
+    // The transparent-overlay pattern (absolute + pointer-events-none):
+    // decorative layers whose stripped-classes form interleaves garbage
+    // text into the flow. Matched while the classes still exist (this runs
+    // before the class strip).
+    clone.querySelectorAll("*").forEach((el) => {
+        const cls = typeof el.className === "string" ? ` ${el.className} ` : "";
+        if (PLAIN_OVERLAY_CLASS_HINTS.every((hint) => cls.includes(` ${hint} `))) el.remove();
+    });
+}
+
 /** Serialize the app shell's current visual into a self-contained
  *  SVG with a CSS stub — the frame payload of the DOM engine. The
  *  stylesheet block ships SEPARATELY (DomFrame.css): it changes only
@@ -520,12 +790,29 @@ export class DomFrameCapturer {
         this.lastCss = "";
     }
 
-    async capture(opts: {inlineFonts?: boolean} = {}): Promise<{frame: DomFrame; domChanged: boolean; cssChanged: boolean} | null> {
+    /** Capture the root.
+     *
+     *  opts.plain — CONTENT scope ("the (DOM frame) mirroring is not too
+     *  accurate; it should view without themes/design — like html only;
+     *  not everything mirrored"): the caller points the root at the
+     *  workspace CONTENT region and sets `plain`, and the frame ships
+     *  with a NEUTRAL wrapper (white backdrop, no <html>/body theme
+     *  classes, no theme CSS variables) and the tiny baseline stylesheet
+     *  (REMOTE_FRAME_PLAIN_CSS) instead of the host's whole-page CSS —
+     *  the guest sees the content's HTML, clean and themeless, at a
+     *  fraction of the capture cost (no stylesheet fetch, no font
+     *  inlining, a far smaller subtree to clone+serialize — also the
+     *  "slower than the other option" part of the report). */
+    async capture(opts: {inlineFonts?: boolean; plain?: boolean} = {}): Promise<{frame: DomFrame; domChanged: boolean; cssChanged: boolean} | null> {
         const root = this.rootProvider();
         if (!root) return null;
         const rect = root.getBoundingClientRect();
         const width = Math.max(1, Math.round(rect.width));
         const height = Math.max(1, Math.round(rect.height));
+        // The root's viewport offset — the coordinate-space anchor every
+        // input mapping + cursor paint needs (see DomFrame.originX/Y).
+        const originX = Math.round(rect.left);
+        const originY = Math.round(rect.top);
 
         // Clone + faithfully repair what a detached tree cannot carry.
         // The preferred root is document.body — the app shell PLUS every
@@ -538,13 +825,28 @@ export class DomFrameCapturer {
         snapshotCanvases(root, clone);
         snapshotVideos(root, clone);
         placeholderIframes(clone);
-        const scrollRules = repairLiveState(root, clone);
+        // The repair walk FIRST — it pairs the live tree against the
+        // clone by document order and count; any pass that REMOVES
+        // elements (the plain-chrome strip) must stay AFTER it (the
+        // original contract: "runs after the alignment-sensitive
+        // parallel walks"). The snapshot passes above only ever REPLACE
+        // one node with one node (canvas→img), so the pairing survives
+        // them; removals would not.
+        const walk = repairLiveState(root, clone);
+        const scrollRules = walk.rules;
         // srcset/srcset-dpr would pick an alternative resource the image
         // cache never encoded — the plain src wins in the frame.
         clone.querySelectorAll("img[srcset]").forEach((img) => {
             img.removeAttribute("srcset");
             img.removeAttribute("sizes");
         });
+        // PLAIN-CHROME STRIP runs BEFORE the image inlining (it matches
+        // ORIGINAL src strings, pre-data-URL) and AFTER the repair walk
+        // (it REMOVES elements; the walk's live/clone pairing would not
+        // survive a removal in between) — see stripPlainChrome.
+        if (opts.plain) {
+            stripPlainChrome(root, clone);
+        }
         await inlineImageSourcesCached(clone);
         // AFTER the parallel-walk repairs (they need the live/clone
         // element counts to match), hollow out <script>/<noscript>/<template>
@@ -573,16 +875,52 @@ export class DomFrameCapturer {
         clone.querySelectorAll("[data-collab-chrome]").forEach((el) => {
             el.remove();
         });
+        // FIELD-LEVEL REDACTION, subtree flavor: any element marked
+        // data-redact="block" is REMOVED from the mirror entirely (the
+        // settings dialog marks itself - "a settings page open during a
+        // share is streamed in app scope" never carries API keys again).
+        clone.querySelectorAll('[data-redact="block"]').forEach((el) => {
+            el.remove();
+        });
+        // PLAIN (content) scope — "it should view without themes/design —
+        // like html only; not everything mirrored": the whole-page
+        // stylesheet is already replaced by the neutral baseline, and the
+        // IDE chrome (toolbar buttons, icon svgs, small icon imgs,
+        // transparent overlays) is dropped by stripPlainChrome above — the
+        // guest reads the CONTENT (code text, output, tables, figures),
+        // none of the host's controls. What remains still carries its
+        // inline `style="…"` attributes (syntax colors, theme fonts,
+        // absolute overlay geometry) — without any stylesheet to counter
+        // them, the theme bled straight through. Strip BOTH the inline
+        // styles and the (now meaningless) class lists so the guest reads
+        // a clean plain-HTML document: text flow, tables, images — none of
+        // the host's look. Structural attributes (value/checked/hidden/
+        // colspan…) stay; only presentation rides off. APP scope keeps
+        // everything (the full remote-desktop mirror).
+        if (opts.plain) {
+            clone.querySelectorAll("*").forEach((el) => {
+                el.removeAttribute("style");
+                el.removeAttribute("class");
+            });
+        }
 
-        const css = (await collectPageCssCached(opts.inlineFonts === true)) + scrollRules;
+        const css = opts.plain
+            // CONTENT scope — the neutral baseline ships in the frame
+            // itself (tiny; no CSS channel round-trip for the guest).
+            ? REMOTE_FRAME_PLAIN_CSS + scrollRules
+            : (await collectPageCssCached(opts.inlineFonts === true)) + scrollRules;
         const cssHash = cssBlockHash(css);
-        const backdrop = pageBackdropColor();
-        // The THEME context — the wrapper div carries the <html>/body
-        // classes (the class-based dark mode being the big one: without
+        // CONTENT scope paints a plain white backdrop — the host's theme
+        // color must NOT bleed into the mirrored frame.
+        const backdrop = opts.plain ? "#ffffff" : pageBackdropColor();
+        // The THEME context — APP scope only. The wrapper div carries the
+        // <html>/body classes (the class-based dark mode being the big one: without
         // `dark` on an ancestor every dark-scoped rule misses and
         // dark-mode frames render in light colors) plus their runtime
-        // inline CSS variables (theme family vars, text scaling).
-        const theme = themeContextForFrame();
+        // inline CSS variables (theme family vars, text scaling). Content
+        // scope deliberately carries NEITHER — the mirrored content reads
+        // as the host's themed IDE only in app scope.
+        const theme = opts.plain ? {classes: "", style: ""} : themeContextForFrame();
         const wrapperClass = theme.classes ? ` class="${escapeXmlAttr(theme.classes)}"` : "";
         const wrapperStyle =
             `width:${width}px;height:${height}px;background:${backdrop};` +
@@ -600,7 +938,7 @@ export class DomFrameCapturer {
         const cssChanged = css !== this.lastCss;
         this.lastDom = svg;
         this.lastCss = css;
-        return {frame: {dom: svg, css, cssHash, width, height}, domChanged, cssChanged};
+        return {frame: {dom: svg, css, cssHash, width, height, originX, originY, capped: walk.capped}, domChanged, cssChanged};
     }
 }
 
@@ -613,19 +951,29 @@ export class ScreenFrameCapturer {
     private video: HTMLVideoElement | null = null;
     private canvas: HTMLCanvasElement | null = null;
     private lastDataUrl = "";
+    // The share grant's AUDIO side (issue #33: the screen share used to
+    // be video-only) — null until start() finds an audio track in the
+    // grant and a MediaRecorder for it.
+    private audioTrack: MediaStreamTrack | null = null;
+    private audioRecorder: MediaRecorder | null = null;
 
     get active(): boolean {
         return this.stream !== null;
     }
 
     /** Ask for the app window/region. Resolves false when the user
-     *  cancelled the picker or the API is unavailable. */
-    async start(): Promise<boolean> {
+     *  cancelled the picker or the API is unavailable. The ask includes
+     *  SYSTEM AUDIO (issue #33) — withSystemAudio (the host's toggle)
+     *  controls whether the grant even REQUESTS an audio track: the
+     *  picker offers a "share audio" checkbox only when asked, and a
+     *  grant without an audio track simply keeps the video-only
+     *  behavior. */
+    async start(withSystemAudio: boolean = true): Promise<boolean> {
         if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) return false;
         try {
             this.stream = await navigator.mediaDevices.getDisplayMedia({
                 video: {frameRate: 30},
-                audio: false,
+                audio: withSystemAudio,
             });
         } catch {
             return false; // permission denied / picker cancelled
@@ -642,10 +990,95 @@ export class ScreenFrameCapturer {
             /* autoplay policy — frames may still tick */
         }
         this.canvas = document.createElement("canvas");
+        this.startAudio();
         return true;
     }
 
+    /** Boot the audio path when the grant included a track: ONE
+     *  MediaRecorder over the ISOLATED audio track (a recorder over
+     *  the whole display stream would mux the video in), Opus-in-WebM
+     *  at a 24 kbps target, emitting an ondataavailable chunk every
+     *  ~500 ms for the session to relay. When the user shared WITHOUT
+     *  audio (their picker's choice) or the browser cannot record,
+     *  nothing happens — the video path is untouched. */
+    private startAudio(): void {
+        this.audioTrack = null;
+        this.audioRecorder = null;
+        const track = this.stream?.getAudioTracks()[0] ?? null;
+        if (!track || typeof MediaRecorder === "undefined") return;
+        let recorder: MediaRecorder | null = null;
+        // Opus first; a browser without the codec profile takes plain
+        // WebM (still chunkable through the same relay path).
+        for (const mime of ["audio/webm;codecs=opus", "audio/webm"]) {
+            try {
+                if (typeof MediaRecorder.isTypeSupported === "function" && !MediaRecorder.isTypeSupported(mime)) continue;
+                recorder = new MediaRecorder(new MediaStream([track]), {
+                    mimeType: mime,
+                    audioBitsPerSecond: 24000,
+                });
+                break;
+            } catch {
+                /* unsupported profile — try the next candidate */
+            }
+        }
+        if (!recorder) return;
+        this.audioTrack = track;
+        this.audioRecorder = recorder;
+        try {
+            // timeslice 500 ms — a steady chunk cadence the relay's
+            // droppable-op policy can shed under congestion.
+            this.audioRecorder.start(500);
+        } catch {
+            // The track cannot be recorded (already ended?) — the
+            // video engine continues alone.
+            this.audioRecorder = null;
+            this.audioTrack = null;
+        }
+    }
+
+    /** The share's AUDIO pipeline when the grant included a track —
+     *  the captured track plus the ALREADY-STARTED MediaRecorder (500 ms
+     *  timeslices) whose ondataavailable the session wires to the
+     *  relay. Null when the user shared video-only. */
+    get audio(): {track: MediaStreamTrack; recorder: MediaRecorder} | null {
+        if (!this.audioTrack || !this.audioRecorder) return null;
+        return {track: this.audioTrack, recorder: this.audioRecorder};
+    }
+
+    /** Kill the share's AUDIO path MID-STREAM (the host's system-audio
+     *  toggle turned off while the screen engine runs): the recorder
+     *  stops (flushing its tail chunk) and the audio track ends — the
+     *  video frames continue untouched. Re-enabling needs the NEXT
+     *  share grant (the picker asks for audio at start only). */
+    stopAudio(): void {
+        if (this.audioRecorder && this.audioRecorder.state !== "inactive") {
+            try {
+                this.audioRecorder.stop();
+            } catch {
+                /* already stopped */
+            }
+        }
+        this.audioRecorder = null;
+        try {
+            this.audioTrack?.stop();
+        } catch {
+            /* the track follows the stream's teardown anyway */
+        }
+        this.audioTrack = null;
+    }
+
     stop(): void {
+        // The recorder FIRST — recorder.stop() flushes its tail chunk
+        // through ondataavailable before the track dies.
+        if (this.audioRecorder && this.audioRecorder.state !== "inactive") {
+            try {
+                this.audioRecorder.stop();
+            } catch {
+                /* already stopped */
+            }
+        }
+        this.audioRecorder = null;
+        this.audioTrack = null;
         this.stream?.getTracks().forEach((t) => t.stop());
         this.stream = null;
         this.video = null;

@@ -215,6 +215,15 @@ export function SearchDialog({
                     <div className="p-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1 px-2">
                             Content matches {ftsHits.length > 0 && `(${ftsHits.length})`}
+                            {/* MATCH-CAP DISCLOSURE — the search stops at 50 hits;
+                                seeing the cap number means MORE may exist
+                                ("find-in-files streams results with no disclosed
+                                match cap"). */}
+                            {ftsHits.length === 50 && (
+                                <span className="ml-1 normal-case font-normal opacity-80">
+                                    — first 50; refine the query to see more
+                                </span>
+                            )}
                         </p>
                         {ftsLoading && (
                             <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
@@ -403,6 +412,31 @@ export function trackRecentScript(
     );
     recent.unshift({folderSlug, fileSlug, folderName, fileName, openedAt: Date.now()});
     saveRecent(recent);
+}
+
+/** Rewrite history entries after a rename/move ("renaming/moving a file
+ *  doesn't update recent-files history entries pointing at the old
+ *  path"). In-place update — the recency order is kept. */
+export function renameRecentScript(
+    oldFolderSlug: string,
+    oldFileSlug: string,
+    newFolderSlug: string,
+    newFileSlug: string,
+    newFolderName: string,
+    newFileName: string
+) {
+    const recent = loadRecent();
+    let changed = false;
+    for (const e of recent) {
+        if (e.folderSlug === oldFolderSlug && e.fileSlug === oldFileSlug) {
+            e.folderSlug = newFolderSlug;
+            e.fileSlug = newFileSlug;
+            e.folderName = newFolderName;
+            e.fileName = newFileName;
+            changed = true;
+        }
+    }
+    if (changed) saveRecent(recent);
 }
 
 function RecentScripts({

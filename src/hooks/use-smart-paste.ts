@@ -26,7 +26,8 @@ export function useSmartPaste({
     /** Whether the OPEN file is Python (the offer only applies there). */
     isPythonFile: boolean;
     /** Manual-open fallback: insert with no held textarea target (the
-     *  editor-insert window event the CodeViewer listens for). */
+     *  praxam:clipboard-insert window event the CodeViewer /
+     *  FileViewer listen for). */
     codeViewerInsert: (text: string) => void;
 }) {
     const [smartPasteOpen, setSmartPasteOpen] = React.useState(false);
@@ -48,6 +49,24 @@ export function useSmartPaste({
             const target = e.target;
             if (!(target instanceof HTMLTextAreaElement)) return;
             if (!target.closest("[data-smart-paste-scope]")) return;
+            if (target.dataset.multicaret === "1") {
+                // MULTI-CARET SMART-PASTE CONVERSIONS: the paste used to fall
+                // straight through to raw multi-caret insertion (the dialog is
+                // single-caret-scoped). Python files with a CONVERTIBLE
+                // clipboard now get the SAME offer dialog — the chosen
+                // conversion comes back through praxam:multicaret-paste and
+                // inserts at EVERY caret (one undo group). Non-Python files
+                // and non-convertible text keep the raw multi-caret paste.
+                if (!isPythonRef.current) return;
+                const mcText = e.clipboardData?.getData("text/plain") ?? "";
+                if (!mcText.trim()) return;
+                if (smartPasteOffers(mcText).length === 0) return;
+                e.preventDefault();
+                smartPasteTargetRef.current = target;
+                setSmartPasteText(mcText);
+                setSmartPasteOpen(true);
+                return;
+            }
             if (!isPythonRef.current) return;
             const text = e.clipboardData?.getData("text/plain") ?? "";
             if (!text.trim()) return;
@@ -67,6 +86,15 @@ export function useSmartPaste({
         (insert: string) => {
             const ta = smartPasteTargetRef.current;
             if (ta) {
+                // MULTI-CARET ROUTE: the held paste came from a multi-caret
+                // editor — the conversion inserts at EVERY caret through the
+                // viewer's praxam:multicaret-paste listener (one undo group).
+                if (ta.dataset.multicaret === "1") {
+                    ta.focus();
+                    window.dispatchEvent(new CustomEvent("praxam:multicaret-paste", {detail: {text: insert}}));
+                    smartPasteTargetRef.current = null;
+                    return;
+                }
                 ta.focus();
                 const ok = document.execCommand("insertText", false, insert);
                 if (!ok) {

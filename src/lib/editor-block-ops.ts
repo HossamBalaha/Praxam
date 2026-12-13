@@ -81,6 +81,154 @@ export function centeredTextareaScrollTop(
 }
 
 /**
+ * Indent level for Enter pressed on a BLANK line — the blank line has
+ * no indent of its own, so the new line inherits the level of the
+ * ENCLOSING block: walk up over the blank run to the nearest
+ * non-blank line and read ITS leading-whitespace units (+1 unit when
+ * that line opens a block, i.e. a non-comment line ending in `:`).
+ *
+ * "auto indent issues that when there is a new line it ignores earlier
+ * structure … the if came to the beginning of the line; which is not
+ * correct! it should understand the whole functions, classes, etc."
+ * A blank line created by Auto-indent / Auto-format (both collapse
+ * blank lines to fully empty) or by deleting text reads as level 0,
+ * so the next Enter used to park the caret at column 0 — inside a
+ * function body — and the statement typed there dedented the block.
+ *
+ * `null` — the current line is NOT blank; the caller keeps its own
+ *           (existing) current-line indent math.
+ * number — the inherited unit count for the new line.
+ */
+export function blankLineInheritedIndent(
+    buffer: string,
+    lineStart: number,
+    indentUnit: string
+): number | null {
+    const unitLen = Math.max(1, indentUnit.length);
+    /** Count whole indent units in one line's leading whitespace. */
+    const leadUnits = (lead: string): number => {
+        let u = 0;
+        let j = 0;
+        while (j < lead.length) {
+            if (lead[j] === "\t") { u++; j++; continue; }
+            let run = 0;
+            while (j < lead.length && lead[j] === " ") { run++; j++; }
+            u += Math.floor(run / unitLen);
+        }
+        return u;
+    };
+    // The blank-run walk only fires when the line up to the caret is
+    // blank (the caller already knows this, but re-assert here so the
+    // helper is safe standalone).
+    const current = buffer.slice(lineStart, buffer.indexOf("\n", lineStart) === -1 ? buffer.length : buffer.indexOf("\n", lineStart));
+    if (current.trim() !== "") return null;
+    // Everything strictly ABOVE the current line (drop its leading \n).
+    const above = buffer.slice(0, Math.max(0, lineStart - 1));
+    const lines = above.split("\n");
+    for (let k = lines.length - 1; k >= 0; k--) {
+        const text = lines[k];
+        if (text.trim() === "") continue; // still inside the blank run
+        const lead = /^[ \t]*/.exec(text)?.[0] ?? "";
+        let units = leadUnits(lead);
+        // The found line's own SCOPE adjustment rides along — a line
+        // that OPENS a block (`:`) puts the blank run one level deeper,
+        // a block-EXITING line (return / pass / raise…) means the next
+        // statement belongs to the PARENT level, so the new line dedents
+        // one unit. Both are the same rules the direct-Enter path applies
+        // (enterScopeAdjustment below), so a blank line behaves exactly
+        // like typing on the statement line itself.
+        units = Math.max(0, units + enterScopeAdjustment(text));
+        return units;
+    }
+    return 0; // nothing above — top of file
+}
+
+/* ─── Scope-aware Enter (block exit / bracket continuation) ──────── */
+
+/** String-aware single-line scan: where the `#` comment starts (outside
+ *  any string literal; -1 = none) and the NET bracket depth of the code
+ *  part (openers minus closers, outside strings). Triple-quoted and
+ *  escaped literals are handled; a multi-line string opened on a
+ *  PREVIOUS line is a known limitation of any per-line scan (the same
+ *  trade-off every helper here makes — the full-document structure is
+ *  reindentPython's job). */
+function scanLineCode(lineText: string): {commentAt: number; bracketDepth: number} {
+    let quote: string | null = null; // "'", '"', "'''", '"""'
+    let esc = false;
+    let depth = 0;
+    for (let i = 0; i < lineText.length; i++) {
+        const c = lineText[i];
+        if (esc) { esc = false; continue; }
+        if (quote) {
+            if (c === "\\") { esc = true; continue; }
+            if (c === quote[0]) {
+                if (quote.length === 3) {
+                    if (lineText.slice(i, i + 3) === quote) { i += 2; quote = null; }
+                } else {
+                    quote = null;
+                }
+            }
+            continue;
+        }
+        if (c === "\\") { esc = true; continue; }
+        if (c === "'" || c === '"') {
+            const tri = lineText.slice(i, i + 3);
+            if (tri === "'''" || tri === '"""') { quote = tri; i += 2; continue; }
+            quote = c;
+            continue;
+        }
+        if (c === "#") return {commentAt: i, bracketDepth: depth};
+        if (c === "(" || c === "[" || c === "{") depth++;
+        else if (c === ")" || c === "]" || c === "}") depth--;
+    }
+    return {commentAt: -1, bracketDepth: depth};
+}
+
+/** Extra indent units for the line Enter CREATES (negative = dedent):
+ *
+ *  +1 — the line opens a bracket continuation (`x = foo(`) or a block
+ *       (ends in `:`, comment-safe — `x = 1  # note:` no longer indents);
+ *  -1 — the line is block-EXITING (`return` / `return x` / `pass` /
+ *       `break` / `continue` / `raise …`) so the next statement belongs
+ *       one level OUT; or it is a pure CLOSING line (`)`) that ends a
+ *       continuation;
+ *   0 — keep the current line's level ("i am starting in a new line and
+ *       needs a new line" — a plain statement copies its indent).
+ *
+ *  "when i am in a line and press enter to a new line; detect if this
+ *   new line should be indented or not because there are different
+ *   scenarios like after return, inside class/if/function etc. that need
+ *   indent" — the return/pass/raise dedent was the missing scenario.
+ */
+export function enterScopeAdjustment(lineText: string): number {
+    const {commentAt, bracketDepth} = scanLineCode(lineText);
+    const code = (commentAt >= 0 ? lineText.slice(0, commentAt) : lineText).trim();
+    if (code === "") return 0;
+    // Open bracket at the end → the new line nests inside it.
+    if (bracketDepth > 0) return 1;
+    // Block opener — on the comment-stripped code, so a trailing
+    // `# comment ending in :` no longer opens a block. Checked BEFORE the
+    // closing-bracket rule: a split-header's `):` line has net depth −1
+    // (its opener sat on a previous line, which a per-line scan cannot
+    // see) and is FIRST a block header — the body nests +1.
+    if (code.endsWith(":")) return 1;
+    // A line that closed more than it opened (e.g. the lone `)` of a
+    // data-literal continuation, no trailing colon) ends the nesting —
+    // back one level.
+    if (bracketDepth < 0) return -1;
+    // Block-exiting statements — the next line belongs to the parent.
+    const firstWord = /^[A-Za-z_]+/.exec(code)?.[0] ?? "";
+    if (
+        firstWord === "return" ||
+        firstWord === "raise" ||
+        code === "pass" ||
+        code === "break" ||
+        code === "continue"
+    ) return -1;
+    return 0;
+}
+
+/**
  * The comment-continuation prefix for an Enter press inside a LINE
  * comment ("if i clicked after compute, the next line should be
  * commented too, following the indentation"):
@@ -484,5 +632,9 @@ export function replaceAllLiteral(
     replaceText: string
 ): string {
     const regex = new RegExp(escapeRegExpLiteral(findText), "gi");
-    return content.replace(regex, replaceText);
+    // Function replacer — the needle is treated as a literal, so the
+    // replacement must be too: $&/$1/$` in the user's replacement text
+    // would otherwise splice the matched text in instead of landing
+    // verbatim.
+    return content.replace(regex, () => replaceText);
 }

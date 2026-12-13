@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+    GitBranch,
     ArrowDownAZ,
     ArrowDownToLine,
     ArrowUpDown,
@@ -30,6 +31,7 @@ import {
     History,
     IndentIncrease,
     ListTree,
+    Loader2,
     Merge,
     Minimize2,
     Network,
@@ -62,10 +64,17 @@ import {
 } from "@/components/ui/context-menu";
 import {MenuGroups, MenuHeader} from "@/components/context-menu-groups";
 import {blockCategories, type CodeBlockTemplate} from "@/lib/code-templates";
-import {getIndentSettings, reindentPython} from "@/lib/indent";
-import {loadSettings} from "@/lib/settings";
 import type {CodeViewerProps} from "@/components/code-viewer-types";
 import type {CaseKind} from "@/lib/editor-block-ops";
+import {
+    fetchLspCodeActions,
+    lspOffFromSettings,
+    togglesFromLspOff,
+    type LspCodeActionRow,
+} from "@/lib/pyright-client";
+import {lspLanguageForFile} from "@/lib/lsp-server-registry";
+import {loadSettings} from "@/lib/settings";
+import {applyRangeEdits} from "@/lib/lsp-mapping";
 
 /**
  * The code viewer's right-click menus, extracted verbatim from
@@ -97,6 +106,13 @@ export interface CodeViewerContextMenuProps {
     menuSelection: { start: number; end: number } | null;
     /** File-type-aware Insert ▸ block templates. */
     insertBlocks: CodeBlockTemplate[];
+    /** #28 — the quick-fix file identity (folder + file slugs) for the
+     *  /api/lsp/code-actions fetch. OPTIONAL + DORMANT: the viewer's
+     *  call site (code-viewer.tsx) does not pass it yet — the Quick
+     *  fixes group only renders once a host wires it (one line:
+     *  quickFixFile={{folderSlug, fileSlug}}), so the feature ships as
+     *  the route + this ready-made group. */
+    quickFixFile?: { folderSlug: string; fileSlug: string } | null;
     // ── props forwarded from CodeViewerProps (indexed = exact) ──────
     canOpenFolder: CodeViewerProps["canOpenFolder"];
     codeFolding: CodeViewerProps["codeFolding"];
@@ -120,6 +136,12 @@ export interface CodeViewerContextMenuProps {
     setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
     setMenuSelection: React.Dispatch<React.SetStateAction<{ start: number; end: number } | null>>;
     setShowThemePicker: React.Dispatch<React.SetStateAction<boolean>>;
+    /** The viewer's whole-document op busy flag ("format" = Format
+     *  Document in flight, "indent" = Auto-Indent in flight, null =
+     *  idle). Drives the Format ▸ submenu's spinner + disabled state
+     *  ("when i click auto indent or auto format, then add spinner and
+     *  disable them until completion"). */
+    docOpBusy: "format" | "indent" | null;
     // ── shared editor-action callbacks (the same stable identities the
     //    imperative handle and keymap use) ───────────────────────────
     changeAllFn: () => void;
@@ -160,7 +182,98 @@ export interface CodeViewerContextMenuProps {
     trimTrailingFn: () => void;
     unfoldAllFn: () => void;
     uniqueLinesFn: () => void;
-    viewAutoIndentFn: () => void;
+    viewAutoIndentFn: () => Promise<void>;
+}
+
+/** Convert a flat buffer offset to the app's 1-based (line, col). */
+function offsetToLineCol(text: string, offset: number): { line: number; col: number } {
+    // Clamp into the buffer.
+    const clamped = Math.max(0, Math.min(offset, text.length));
+    // Everything before the offset, split into lines.
+    const before = text.slice(0, clamped).split("\n");
+    // 1-based line = the line count; col = the last line's length + 1.
+    return {line: before.length, col: before[before.length - 1]!.length + 1};
+}
+
+/**
+ * The "Quick fixes" group (#28): the LSP code actions for the caret
+ * position, rendered at the TOP of the edit-mode context menu.
+ *
+ * FETCH ON MENU OPEN: this component is a child of ContextMenuContent,
+ * and Radix only mounts portal content while the menu is OPEN — so
+ * this mount effect IS the menu-open hook (one fetch per open,
+ * aborted on close). GRACEFUL EMPTY STATE: null / [] / a disabled
+ * language renders nothing at all — the menu keeps its usual shape.
+ */
+function QuickFixesGroup(props: {
+    /** The file identity for the fetch (the host-optional prop). */
+    file: { folderSlug: string; fileSlug: string };
+    fileName: string;
+    /** The live buffer mirror (read at fetch time). */
+    editContentRef: React.RefObject<string>;
+    textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+    /** The selection stashed at right-click time (focus-steal safe). */
+    savedSelectionRef: React.RefObject<{ start: number; end: number } | null>;
+    menuSelection: { start: number; end: number } | null;
+    /** Apply one action (the host wires the editor path). */
+    onApply: (action: LspCodeActionRow) => void;
+}): React.ReactNode {
+    // The fetched actions (null = still loading / nothing).
+    const [actions, setActions] = React.useState<LspCodeActionRow[] | null>(null);
+    React.useEffect(() => {
+        // Mounted = the menu just opened. Reset + fetch.
+        const controller = new AbortController();
+        setActions(null);
+        // The current buffer.
+        const text = props.editContentRef.current ?? "";
+        // The caret offset: the stashed selection is focus-steal safe
+        // (Radix's trap can collapse the live one); its END is the
+        // caret for a collapsed stash too.
+        const stash = props.savedSelectionRef.current ?? props.menuSelection;
+        const offset = stash ? stash.end : (props.textareaRef.current?.selectionEnd ?? 0);
+        const pos = offsetToLineCol(text, offset);
+        // The language gate (#31/#32) — no fetch for files with no
+        // server (disabled group / the js→typescript pairing off).
+        const {lspOff} = lspOffFromSettings(loadSettings());
+        if (lspLanguageForFile(props.fileName, togglesFromLspOff(lspOff)) === null) return;
+        // The fetch (the caret position as the fix range).
+        void fetchLspCodeActions({
+            folder: props.file.folderSlug,
+            file: props.file.fileSlug,
+            content: text,
+            line: pos.line,
+            col: pos.col,
+            signal: controller.signal,
+            lspOff,
+        }).then((rows) => {
+            if (!controller.signal.aborted) setActions(rows ?? []);
+        });
+        // Closed / switched — abort the in-flight fetch.
+        return () => controller.abort();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.file.folderSlug, props.file.fileSlug, props.fileName]);
+    // Graceful empty state: nothing (yet) → no group at all.
+    if (!actions || actions.length === 0) return null;
+    return (
+        <>
+            <ContextMenuLabel className="text-[10px] text-muted-foreground">Quick fixes</ContextMenuLabel>
+            {actions.slice(0, 5).map((action) => (
+                <ContextMenuItem
+                    key={action.title}
+                    onClick={() => props.onApply(action)}
+                    className="gap-2 cursor-pointer"
+                    title={action.kind ? `Apply this ${action.kind} to the current buffer` : "Apply this fix to the current buffer"}
+                >
+                    <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
+                    <span className="flex-1 truncate">{action.title}</span>
+                    {action.isPreferred === true && (
+                        <span className="text-[10px] text-muted-foreground shrink-0">preferred</span>
+                    )}
+                </ContextMenuItem>
+            ))}
+            <ContextMenuSeparator/>
+        </>
+    );
 }
 
 export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
@@ -175,6 +288,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
         caretLine,
         menuSelection,
         insertBlocks,
+        quickFixFile,
         canOpenFolder,
         codeFolding,
         fileName,
@@ -234,7 +348,30 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
         unfoldAllFn,
         uniqueLinesFn,
         viewAutoIndentFn,
+        docOpBusy,
     } = props;
+    // ── The quick-fix apply path (#28) ──
+    // TWO channels, ONE apply: the app-wide `praxam:apply-text-edits`
+    // event NOTIFIES any other surface (a split editor, a future
+    // viewer) that exact edits exist; THIS menu applies them through
+    // the SAME editor API every other menu edit uses (editContentRef +
+    // handleEditChange — the rename/extract paths), so no listener is
+    // required for the fix to land.
+    const applyQuickFix = React.useCallback((action: LspCodeActionRow) => {
+        // The notification (best-effort — the direct path below is the
+        // guarantee).
+        try {
+            window.dispatchEvent(new CustomEvent("praxam:apply-text-edits", {detail: {edits: action.edit}}));
+        } catch {
+            /* no window — nothing to notify */
+        }
+        // The direct apply: splice the exact 1-based range edits into
+        // the live buffer (bottom-up, overlap-rejected — a rejected
+        // splice is a no-op, never a partial fix).
+        const current = editContentRef.current ?? "";
+        const next = applyRangeEdits(current, action.edit);
+        if (next !== null && next !== current) handleEditChange(next);
+    }, [editContentRef, handleEditChange]);
     return (
         <>
             {editMode ? (
@@ -271,6 +408,20 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
           clipboard, insertblock) with the standardized fileName
           header — the Python VIEW mode layout is the master. */}
                     <MenuHeader name={fileName} title={fileName}/>
+                    {/* #28 — the Quick fixes group sits at the TOP of the
+          edit menu (only when the host wired the file identity and the
+          server offered actions for the caret; otherwise hidden). */}
+                    {quickFixFile && (
+                        <QuickFixesGroup
+                            file={quickFixFile}
+                            fileName={fileName}
+                            editContentRef={editContentRef}
+                            textareaRef={textareaRef}
+                            savedSelectionRef={savedSelectionRef}
+                            menuSelection={menuSelection}
+                            onApply={applyQuickFix}
+                        />
+                    )}
                     <MenuGroups
                         kind="python"
                         surface="editor-edit"
@@ -411,23 +562,28 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
-                                            onClick={() => {
-                                                const converted = reindentPython(editContent, getIndentSettings(loadSettings()));
-                                                if (converted !== editContent) {
-                                                    handleEditChange(converted);
-                                                }
-                                            }}
+                                            onClick={() => void viewAutoIndentFn()}
+                                            disabled={docOpBusy !== null}
                                             className="gap-2 cursor-pointer"
-                                            title="Re-indent every line to its Python block level in the configured unit (Settings → Editor → Indentation) — removes stray extra indentation"
+                                            title="Re-indent every line to its Python block level in the configured unit (Settings → Editor → Indentation) and normalize the gap before inline # comments (Settings → Formatting, default 2 spaces)"
                                         >
-                                            <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
-                                            <span className="flex-1">Auto-Indent File</span>
+                                            {docOpBusy === "indent" ? (
+                                                <Loader2 className="size-3.5 animate-spin text-sky-500 shrink-0"/>
+                                            ) : (
+                                                <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                            )}
+                                            <span className="flex-1">{docOpBusy === "indent" ? "Re-indenting…" : "Auto-Indent File"}</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem onClick={() => void formatDocumentFn()}
+                                                         disabled={docOpBusy !== null}
                                                          className="gap-2 cursor-pointer"
                                                          title="Format the whole file with black/ruff (⌘⇧F)">
-                                            <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
-                                            <span className="flex-1">Format Document</span>
+                                            {docOpBusy === "format" ? (
+                                                <Loader2 className="size-3.5 animate-spin text-violet-500 shrink-0"/>
+                                            ) : (
+                                                <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
+                                            )}
+                                            <span className="flex-1">{docOpBusy === "format" ? "Formatting…" : "Format Document"}</span>
                                             <span className="text-[10px] text-muted-foreground">⌘⇧F</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
@@ -511,6 +667,25 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             <Regex className="size-3.5 text-amber-500 shrink-0"/>
                                             <span className="flex-1">Find Usages…</span>
                                             <span className="text-[10px] text-muted-foreground">⌥F7</span>
+                                        </ContextMenuItem>
+                                        {/* ── Hierarchy views (parity): AST-based,
+                                            project-wide; the viewer resolves the word
+                                            at the caret and opens the dialog. */}
+                                        <ContextMenuItem
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:call-hierarchy"))}
+                                            className="gap-2 cursor-pointer"
+                                            title="Show every function that calls the symbol under the caret (and everything it calls) — project-wide AST walk"
+                                        >
+                                            <Network className="size-3.5 text-sky-500 shrink-0"/>
+                                            <span className="flex-1">Call Hierarchy…</span>
+                                        </ContextMenuItem>
+                                        <ContextMenuItem
+                                            onClick={() => window.dispatchEvent(new CustomEvent("praxam:type-hierarchy"))}
+                                            className="gap-2 cursor-pointer"
+                                            title="Show the class's base chain and its subclasses — project-wide AST walk"
+                                        >
+                                            <GitBranch className="size-3.5 text-fuchsia-500 shrink-0"/>
+                                            <span className="flex-1">Type Hierarchy…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
                                             onClick={() => changeAllFn()}
@@ -1261,20 +1436,30 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     <ContextMenuSubContent className="w-60">
                                         <ContextMenuItem
                                             onClick={() => void formatDocumentFn()}
+                                            disabled={docOpBusy !== null}
                                             className="gap-2 cursor-pointer"
                                             title="Format this file with black/ruff — switches to the editor seeded with the formatted text (⌘⇧F)"
                                         >
-                                            <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
-                                            <span className="flex-1">Format Document</span>
+                                            {docOpBusy === "format" ? (
+                                                <Loader2 className="size-3.5 animate-spin text-violet-500 shrink-0"/>
+                                            ) : (
+                                                <Wand2 className="size-3.5 text-violet-500 shrink-0"/>
+                                            )}
+                                            <span className="flex-1">{docOpBusy === "format" ? "Formatting…" : "Format Document"}</span>
                                             <span className="text-[10px] text-muted-foreground">⌘⇧F</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
-                                            onClick={() => viewAutoIndentFn()}
+                                            onClick={() => void viewAutoIndentFn()}
+                                            disabled={docOpBusy !== null}
                                             className="gap-2 cursor-pointer"
-                                            title="Re-indent every line to its Python block level in the configured unit — switches to the editor with the re-indented text"
+                                            title="Re-indent every line to its Python block level in the configured unit and normalize the gap before inline # comments — switches to the editor with the re-indented text"
                                         >
-                                            <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
-                                            <span className="flex-1">Auto-Indent File</span>
+                                            {docOpBusy === "indent" ? (
+                                                <Loader2 className="size-3.5 animate-spin text-sky-500 shrink-0"/>
+                                            ) : (
+                                                <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                            )}
+                                            <span className="flex-1">{docOpBusy === "indent" ? "Re-indenting…" : "Auto-Indent File"}</span>
                                         </ContextMenuItem>
                                     </ContextMenuSubContent>
                                 </ContextMenuSub>

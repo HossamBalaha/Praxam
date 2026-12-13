@@ -40,6 +40,12 @@ export async function POST(request: Request) {
     if (!folderName || !fileName) {
         return NextResponse.json({error: "Invalid folder or file slug."}, {status: 400});
     }
+    // HIDDEN FOLDER GUARD (the folder-delete twin): a slug decoding to
+    // `.git`/`.praxam` passed containment and could unlink files inside
+    // the project's VCS history / settings through this route.
+    if (folderName.startsWith(".")) {
+        return NextResponse.json({error: "Hidden folders cannot be targeted through this route."}, {status: 400});
+    }
     // fileName may be a RELATIVE PATH inside the folder
     // (nested files ride the same lossless slug) — nested-safe guard
     // (same as file-write): traversal, backslashes, absolute or

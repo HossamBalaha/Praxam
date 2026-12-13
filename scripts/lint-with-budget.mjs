@@ -13,7 +13,7 @@
  * who want the ungated report while working the debt down.
  */
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
@@ -75,12 +75,106 @@ function readBudget() {
 const budget = readBudget();
 console.log(`[lint] warning budget: ${budget} (errors always fail; warnings fail only above the budget — see .lint-warning-budget)`);
 
-// Run eslint under the resolved runner with the budget cap; stdio is inherited so the report is the familiar eslint output, summary line included.
+// Run eslint under the resolved runner with the budget cap; the report
+// on screen stays the familiar eslint output, summary line included.
+// BATCHED MODE (#77): when enabled, each top-level tree runs in its OWN
+// eslint process (N small heaps instead of one giant one — `eslint .`
+// OOM-kills on 2 GB runners); the exit code is the worst batch's, and
+// the batches' announced warnings are SUMMED against the single budget
+// — N batches must never open the gate to N×budget warnings (#68).
+//
+// The batch set = the repo's TS/TSX trees (`eslint .` covers exactly
+// these; node_modules/public/python_scripts are ignored by the flat
+// config). e2e/ and the root config files are small enough to join the
+// LAST batch — they exist everywhere this repo is cloned.
+const lintBatches = [
+    "src",
+    "e2e",
+    "scripts",
+    "next.config.ts", "playwright.config.ts", "tailwind.config.ts", "vitest.config.ts",
+    "eslint.config.mjs", "postcss.config.mjs",
+];
+const batched = process.env.PRAXAM_LINT_BATCHED === "1";
 const runnerPath = resolveRunnerPath();
-const result = spawnSync(runnerPath, [eslintBin, ".", "--max-warnings", String(budget)], {
-  cwd: rootDir,
-  stdio: "inherit",
-});
+
+/**
+ * Run ONE eslint invocation over the given target paths.
+ *
+ * stdout is PIPED (and echoed back to the console below) instead of
+ * inherited so the batched mode can COUNT the warnings each report
+ * announced (#68); the text on screen is byte-identical either way.
+ *
+ * maxBuffer is raised from spawnSync's 1 MiB default to 64 MiB so a
+ * large report can never kill the runner with ENOBUFS: linting an
+ * UNIGNORED build tree once produced a multi-megabyte report whose
+ * pipe overflow made spawnSync return error ENOBUFS and fail
+ * `bun run check` BEFORE the ignore list was completed (the ignores
+ * keep that report from existing; the buffer headroom keeps any
+ * future large-but-legitimate report printable instead of crashing).
+ */
+function runEslint(targets) {
+  const invocation = spawnSync(runnerPath, [eslintBin, ...targets, "--max-warnings", String(budget)], {
+    cwd: rootDir,
+    stdio: ["inherit", "pipe", "inherit"],
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (invocation.stdout) process.stdout.write(invocation.stdout);
+  return invocation;
+}
+
+/**
+ * Count the warnings eslint's default (stylish) report announced.
+ *
+ * The summary line reads "\u2716 3 problems (1 error, 2 warnings)"; with
+ * zero problems eslint prints nothing at all. ANSI color codes are
+ * stripped first (a piped eslint can still emit them under FORCE_COLOR),
+ * and an unparsable non-empty report yields NaN so the caller FAILS
+ * CLOSED — a broken ratchet must never silently pass (#68).
+ */
+function countAnnouncedWarnings(stdoutText) {
+  if (!stdoutText || stdoutText.trim() === "") return 0;
+  const plain = stdoutText.replace(/\u001B\[[0-9;]*m/g, "");
+  const match = plain.match(/\((\d+) errors?, (\d+) warnings?\)/);
+  return match ? Number(match[2]) : NaN;
+}
+
+let result;
+if (batched) {
+  console.log("[lint] batched mode (PRAXAM_LINT_BATCHED) — one eslint process per tree (#77).");
+  let worstStatus = 0;
+  // #68 — every batch carried the FULL budget, so N batches together
+  // allowed up to N×budget warnings; the documented contract (header)
+  // caps the repo TOTAL. Sum the announced counts and compare the total
+  // to the same single budget the unbatched gate enforces.
+  let totalWarnings = 0;
+  for (const batch of lintBatches) {
+    if (!existsSync(resolve(rootDir, batch))) continue;
+    console.log(`[lint] batch: ${batch}`);
+    const batchResult = runEslint([batch]);
+    if (batchResult.error) {
+      console.error(`[lint] failed to start eslint for ${batch}: ${batchResult.error.message}`);
+      process.exit(1);
+    }
+    const announced = countAnnouncedWarnings(batchResult.stdout);
+    if (!Number.isFinite(announced)) {
+      console.error(`[lint] cannot read the warning count from the eslint report for ${batch} — failing closed.`);
+      process.exit(1);
+    }
+    totalWarnings += announced;
+    if ((batchResult.status ?? 1) !== 0) worstStatus = batchResult.status ?? 1;
+  }
+  console.log(`[lint] batched total warnings: ${totalWarnings} (budget: ${budget})`);
+  if (totalWarnings > budget) {
+    console.error(`[lint] FAIL: the batched total (${totalWarnings}) exceeds the warning budget (${budget}).`);
+    console.error("[lint]   run `bun run lint:raw` and fix warnings until the total is below the budget;");
+    console.error("[lint]   then lower the number in .lint-warning-budget to the new count (never raise it).");
+    process.exit(1);
+  }
+  result = {status: worstStatus, error: undefined};
+} else {
+  result = runEslint(["."]);
+}
 
 // Propagate spawn failures loudly instead of pretending lint ran.
 if (result.error) {

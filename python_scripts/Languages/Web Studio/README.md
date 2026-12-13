@@ -12,4 +12,5 @@ Web design & development examples — the full frontend trio plus the typed lang
 | `Stats.ts`         | Typed stats over sensor readings — a real runnable `.ts`.                                                                                                 |
 | `HelloNode.js`     | A Node CLI demo — run it with args (`--name Praxam --count 3`).                                                                                           |
 
-The viewer's view mode renders `LandingPage.html` live in a sandboxed iframe (full height, like the source pane); edit mode gives the textarea + live-preview split.
+The viewer's view mode renders `LandingPage.html` live in a sandboxed iframe (full height, like the source pane); edit
+mode gives the textarea + live-preview split.

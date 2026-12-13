@@ -62,6 +62,18 @@ def safe_name(p):
 TABLE = safe_name(db_path)
 EXT = os.path.splitext(db_path)[1].lower()
 
+# SQL-literal-safe copy of the path — the CREATE TABLE calls below used
+# to splice db_path into the SQL through Python %-formatting with NO
+# escaping, so a file named "it's data.csv" terminated the '…' literal
+# outright (duckdb Parser Error: unterminated string literal) and a "%"
+# in a name was one format-marker re-scan away from crashing the
+# snippet. Single quotes now double up (the SQL string-literal escape)
+# and the path joins the SQL by plain CONCATENATION — no % formatting
+# ever touches the file name, so a "%" stays an inert literal
+# character instead of a marker awaiting a scan. (TABLE needs no
+# escaping: safe_name only ever emits [A-Za-z0-9_].)
+sql_path = db_path.replace("'", "''")
+
 try:
     import duckdb
 except Exception:
@@ -82,14 +94,14 @@ def stringify(v):
 try:
     con = duckdb.connect()
     if EXT == ".parquet":
-        con.execute("CREATE TABLE \"%s\" AS SELECT * FROM read_parquet('%s')" % (TABLE, db_path))
+        con.execute("CREATE TABLE \"" + TABLE + "\" AS SELECT * FROM read_parquet('" + sql_path + "')")
     elif EXT == ".feather":
         try:
-            con.execute("CREATE TABLE \"%s\" AS SELECT * FROM read_feather('%s')" % (TABLE, db_path))
+            con.execute("CREATE TABLE \"" + TABLE + "\" AS SELECT * FROM read_feather('" + sql_path + "')")
         except Exception:
             # newer duckdb renamed the path-based arrow reader…
             try:
-                con.execute("CREATE TABLE \"%s\" AS SELECT * FROM read_ipc('%s')" % (TABLE, db_path))
+                con.execute("CREATE TABLE \"" + TABLE + "\" AS SELECT * FROM read_ipc('" + sql_path + "')")
             except Exception:
                 # …and duckdb 2.x dropped it entirely — read the IPC file
                 # with pyarrow and REGISTER the arrow table (replacement
@@ -101,7 +113,7 @@ try:
                 con.register(TABLE, pf.read_table(db_path))
     else:
         # csv — read_csv_auto sniffs the delimiter / quoting / types
-        con.execute("CREATE TABLE \"%s\" AS SELECT * FROM read_csv_auto('%s')" % (TABLE, db_path))
+        con.execute("CREATE TABLE \"" + TABLE + "\" AS SELECT * FROM read_csv_auto('" + sql_path + "')")
     if mode == "schema":
         desc = con.execute("DESCRIBE SELECT * FROM \"%s\"" % TABLE).fetchall()
         preview = con.execute("SELECT * FROM \"%s\" LIMIT 5" % TABLE).fetchall()

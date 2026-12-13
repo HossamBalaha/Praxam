@@ -1,6 +1,24 @@
 services:
   praxam:
-    build: .
+    # SINGLE-INSTANCE ONLY (#89): the API rate limiter lives IN-PROCESS
+    # (src/proxy.ts) — do not scale this service beyond 1 replica
+    # (`docker compose --scale praxam=2`, `replicas:`, …). Each replica
+    # would carry its own limiter budget (N replicas = N× the per-client
+    # limits) and its own in-memory registries (terminal sessions,
+    # stream tickets, the server trust mirror). A shared store (e.g.
+    # Redis) is required BEFORE scaling.
+    build:
+      context: .
+      # NEXT_PUBLIC_* must be BAKED AT BUILD TIME: Next.js inlines these
+      # values into the client bundle during `next build`, so setting them
+      # as runtime `environment` on an already-built image is inert (the
+      # pages were compiled without them). Declared as build args they
+      # reach the compiler when the image is built — the same values the
+      # old runtime entries carried, kept as defaults here.
+      args:
+        - NEXT_PUBLIC_APP_NAME=Praxam
+        - NEXT_PUBLIC_APP_TAGLINE=Theory into practice
+        - NEXT_PUBLIC_SCRIPTS_DIR=python_scripts
     ports:
       # Loopback-only by default: a bare `docker compose up` must not
       # publish the unauthenticated /api/run and /api/term routes to the
@@ -16,9 +34,6 @@ services:
       - ./python_scripts:/app/python_scripts
       - praxam-cache:/tmp/statcomp-runs
     environment:
-      - NEXT_PUBLIC_APP_NAME=Praxam
-      - NEXT_PUBLIC_APP_TAGLINE=Theory into practice
-      - NEXT_PUBLIC_SCRIPTS_DIR=python_scripts
       - SCRIPTS_ROOT=/app/python_scripts
       # SECURITY — exposing this machine beyond localhost.
       # The loopback port binding above keeps Praxam reachable from

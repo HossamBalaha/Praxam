@@ -12,7 +12,7 @@ test("batch pill tracks a dismissed Run All and reopens its dialog; the open fil
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     // Dismiss the first-launch tutorial overlay (its backdrop intercepts clicks).
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);
@@ -74,7 +74,7 @@ test("Enter inside a full-line comment continues the comment on the new line", a
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);
@@ -111,7 +111,7 @@ test("long files open fully expanded (Show full code ON by default) and the Deve
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);

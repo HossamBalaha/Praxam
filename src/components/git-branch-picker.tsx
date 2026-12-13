@@ -124,7 +124,17 @@ export function GitBranchPicker({
         return () => window.removeEventListener("praxam:git-stash-open", onOpenStash);
     }, []);
 
+    // Overlapping loads (popover open racing a praxam:git-refresh event)
+    // used to have no abort/ordering guard, so a stale response could
+    // resolve LAST and overwrite the newer list. The in-flight
+    // controller is aborted on re-entry; AbortError is swallowed (the
+    // replacement run owns the UI) — the same shape as git-graph-view's
+    // loadAll.
+    const listAbortRef = React.useRef<AbortController | null>(null);
     const loadList = React.useCallback(async () => {
+        listAbortRef.current?.abort();
+        const controller = new AbortController();
+        listAbortRef.current = controller;
         setBranches(null);
         setListError(null);
         try {
@@ -132,16 +142,22 @@ export function GitBranchPicker({
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({action: "list"}),
+                signal: controller.signal,
             });
             const data = (await res.json()) as
                 | { ok: true; branches: BranchRow[]; current: string | null }
                 | { ok: false; hint?: string };
+            // Superseded mid-flight (response already arrived when the
+            // newer load aborted us): let the newer run own the list.
+            if (controller.signal.aborted) return;
             if (data.ok) {
                 setBranches(data.branches);
             } else {
                 setListError(data.hint ?? "Could not list branches.");
             }
-        } catch {
+        } catch (err) {
+            // Superseded by a newer load — its own run owns the UI.
+            if ((err as Error).name === "AbortError") return;
             setListError("Could not list branches.");
         }
     }, []);

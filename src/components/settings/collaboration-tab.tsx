@@ -74,6 +74,10 @@ export function CollaborationTabSection() {
             cursorColor: base.cursorColor || identity.color,
             guestPermission: base.guestPermission,
             displayEngine: base.displayEngine,
+            domScope: base.domScope,
+            confirmDestructiveGuestClicks: base.confirmDestructiveGuestClicks !== false,
+            allowGuestScopeRequests: base.allowGuestScopeRequests !== false,
+            guestTierEscalation: base.guestTierEscalation === true,
             streamFps: base.streamFps,
             streamResolution: base.streamResolution,
             streamQuality: base.streamQuality,
@@ -346,17 +350,59 @@ export function CollaborationTabSection() {
                         </SelectContent>
                     </Select>
                 </SettingRow>
+                {/* DOM MIRROR SCOPE — what the DOM engine shows the guests.
+                    Default: the workspace CONTENT as clean themeless HTML
+                    ("it should view without themes/design — like html only;
+                    not everything mirrored"); the full-app remote-desktop
+                    mirror stays one pick away. */}
+                <SettingRow
+                    icon={<Monitor className="size-3.5"/>}
+                    label="DOM mirror scope"
+                    hint="What the DOM-frames engine mirrors to your guests. Workspace content (default): the editor + output region as clean, themeless HTML — no host theme, no app chrome, a fraction of the capture cost. Whole app: the full remote-desktop mirror — your themed shell, dialogs and menus included. Only the DOM engine is affected (Screen video always captures the window). Takes effect on the next session."
+                >
+                    <Select
+                        value={collabDraft.domScope ?? "content"}
+                        onValueChange={(v) => {
+                            setCollabDraft((prev) => ({...prev, domScope: v as "content" | "app"}));
+                            window.setTimeout(persistCollab, 0);
+                        }}
+                    >
+                        <SelectTrigger className="h-7 w-48 text-xs" aria-label="DOM mirror scope">
+                            <SelectValue/>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="content">Workspace content — themeless</SelectItem>
+                            <SelectItem value="app">Whole app — remote desktop</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </SettingRow>
+                {/* CONFIRM DESTRUCTIVE GUEST ACTIONS — the host-side gate:
+                    a guest click landing on a delete/remove/clear-styled
+                    control asks the HOST before it is injected. */}
+                <SettingRow
+                    icon={<ShieldCheck className="size-3.5"/>}
+                    label="Confirm destructive guest actions"
+                    hint="When a guest clicks a control that looks destructive (delete / remove / clear / reset …), the host is asked to confirm before the click is injected. Deny and nothing happens. Turn this off only in fully trusted sessions."
+                >
+                    <Switch
+                        checked={collabDraft.confirmDestructiveGuestClicks !== false}
+                        onCheckedChange={(v) => {
+                            setCollabDraft((prev) => ({...prev, confirmDestructiveGuestClicks: v === true}));
+                            window.setTimeout(persistCollab, 0);
+                        }}
+                    />
+                </SettingRow>
                 {/* The stream defaults: the capture engine's targets — what
                     your hosted sessions run at AND what your guest popup
                     asks for when you join someone else (the strongest of all
                     active requests wins on the host). Each pick may be
-                    "Auto": the DOM engine resolves to 8 fps + Sharp, the
-                    screen engine to 15 fps + Balanced, and the resolution
+                    "Auto": the DOM engine resolves to 10 fps + Sharp, the
+                    screen engine to 10 fps + Balanced, and the resolution
                     tracks the actual viewport / popup surface. */}
                 <SettingRow
                     icon={<SlidersHorizontal className="size-3.5"/>}
                     label="Default stream targets"
-                    hint="Resolution caps the screen engine's raster width (the DOM engine is vector — unaffected). Frame rate caps the pixel-frame rate AND scales the DOM engine's minimum capture spacing (a higher ask streams a busier picture). Each pick can be Auto: the resolution follows the actual viewport, the fps and quality follow the live engine (DOM frames → 8 fps + Sharp; screen video → 15 fps + Balanced). These are your defaults when you HOST, and the request your guest popup sends when you JOIN — the host serves the strongest of its own defaults and all active guest asks."
+                    hint="Resolution caps the screen engine's raster width (the DOM engine is vector — unaffected). Frame rate caps the pixel-frame rate AND scales the DOM engine's minimum capture spacing (a higher ask streams a busier picture). Each pick can be Auto: the resolution follows the actual viewport, the fps and quality follow the live engine (DOM frames → 10 fps + Sharp; screen video → 10 fps + Balanced). These are your defaults when you HOST, and the request your guest popup sends when you JOIN — the host serves the strongest of its own defaults and all active guest asks."
                 >
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <Select

@@ -72,6 +72,11 @@ export async function POST(request: Request) {
     if (!folderName) {
         return NextResponse.json({error: "Invalid folder slug."}, {status: 400});
     }
+    // Folder slugs decode to ONE folder name — separators and ".." are
+    // refused like every sibling write route (file-create / file-copy).
+    if (folderName.includes("/") || folderName.includes("\\") || folderName.includes("..")) {
+        return NextResponse.json({error: "Invalid folder name."}, {status: 400});
+    }
 
     const folderDir = cleanSub
         ? path.join(getScriptsRoot(), folderName, ...cleanSub.split("/"))

@@ -32,11 +32,26 @@ RUN bun install --frozen-lockfile
 
 # ── Source + build ───────────────────────────────────────────────────────────
 COPY . .
+# Build args from docker-compose (see the `args:` block there): Next.js
+# inlines NEXT_PUBLIC_* into the client bundle during `bun run build`, so
+# they must be present in the build stage's environment BEFORE the build
+# — runtime `environment` entries on the finished image are inert for the
+# client code and for the 29 statically pre-rendered pages. Defaults live
+# in docker-compose.yml; unset args simply keep src/lib/config.ts's
+# built-in fallbacks.
+ARG NEXT_PUBLIC_APP_NAME
+ARG NEXT_PUBLIC_APP_TAGLINE
+ARG NEXT_PUBLIC_SCRIPTS_DIR
 RUN bun run build
 
+# Run as a non-root user (the run API spawns user code).
+RUN useradd -m -u 10001 praxam || adduser -D -u 10001 praxam
+USER praxam
 EXPOSE 3333
 # The standalone Next server defaults to port 3000 when PORT is unset —
 # pin it to 3333 so the container listens exactly where docker-compose's
 # `127.0.0.1:3333:3333` mapping (and the app-wide port rule) expects.
 ENV PORT=3333
 CMD ["bun", ".next/standalone/server.js"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD wget -qO- http://127.0.0.1:3333/api/health || exit 1

@@ -28,7 +28,7 @@ test("Run All In Folder shows live progress and reopens when re-triggered", asyn
     expect(await page.locator("[role=tab]").count()).toBe(0);
     // Dismiss the first-launch tutorial overlay (its backdrop intercepts clicks).
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);

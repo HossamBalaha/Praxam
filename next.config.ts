@@ -39,7 +39,43 @@ const securityHeaders = [
             "media-src 'self' data: blob:",
             "font-src 'self' data:",
             "connect-src 'self'",
-            "frame-src 'self' data: blob:",
+            // External https frames are the "Open in modal" embedded
+            // preview (Help ▸ View On GitHub / Read The Docs / any
+            // destination). The old 'self' data: blob: list blocked
+            // EVERY external frame, so even embeddable sites painted a
+            // blank white page ("open in modal is not working … blank
+            // white page"). https: keeps plain http:// blocked; the
+            // modal's iframe is sandboxed and the known refusers
+            // (github.com and friends) are detected up front by the
+            // blocklist + watchdog in menu-bar.tsx.
+            "frame-src 'self' data: blob: https:",
+            "worker-src 'self' blob:",
+            "frame-ancestors 'self'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            "object-src 'none'",
+        ].join("; "),
+    },
+    /* CSP REPORT-ONLY MONITOR (#99) — the enforced CSP above still
+     * carries 'unsafe-inline'/'unsafe-eval' (Next.js's inline bootstrap
+     * and the in-page run console need them), so violations of the
+     * STRICTER policy were invisible: nothing reported, nothing could be
+     * tightened safely. This report-only twin mirrors the enforced
+     * policy WITHOUT the unsafe escapes — browsers log every violation
+     * to the console (and to report-uri when one is configured) while
+     * nothing breaks; each logged violation is a concrete spot the
+     * enforced policy can be tightened toward. */
+    {
+        key: "Content-Security-Policy-Report-Only",
+        value: [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src 'self' data: blob: https:",
+            "media-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "connect-src 'self'",
+            "frame-src 'self' data: blob: https:",
             "worker-src 'self' blob:",
             "frame-ancestors 'self'",
             "base-uri 'self'",
@@ -150,6 +186,26 @@ const nextConfig: NextConfig = {
                 // from nosniff + CSP frame-ancestors too.
                 source: "/:path*",
                 headers: securityHeaders,
+            },
+            {
+                // DOWNLOAD PAGE — RELEASE DIGEST VERIFICATION: the "Verify"
+                // button streams the artifact straight from GitHub (the
+                // release download + the API's objects.githubusercontent.com
+                // redirect target) and hashes it with crypto.subtle, so this
+                // one route needs a connect-src that admits those two hosts.
+                // Everything else keeps the strict global 'self' policy.
+                source: "/download",
+                headers: securityHeaders.map((h) =>
+                    h.key === "Content-Security-Policy"
+                        ? {
+                            ...h,
+                            value: h.value.replace(
+                                "connect-src 'self'",
+                                "connect-src 'self' https://github.com https://objects.githubusercontent.com"
+                            ),
+                        }
+                        : h
+                ),
             },
         ];
     }}),

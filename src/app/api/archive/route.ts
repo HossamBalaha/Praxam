@@ -42,6 +42,14 @@ export const dynamic = "force-dynamic";
 
 const ARCHIVE_RE = /\.(zip|tar|tgz|gz|bz2|xz|7z|rar|tar\.gz|tar\.bz2|tar\.xz|tbz2|txz)$/i;
 
+/** Hard runtime cap for EVERY archive-tool spawn (extraction, listing,
+ *  testing): a wedged extractor (corrupt archive, locked file,
+ *  pathological input) used to hang the HTTP request forever — no
+ *  spawn in this route carried any timeout. At the cap the child is
+ *  SIGKILLed and the promise settles through the same close path
+ *  (code -1), which every caller already treats as failure. */
+const ARCHIVE_TOOL_TIMEOUT_MS = 120_000;
+
 function validFileSlug(fileName: string): boolean {
     return !(
         fileName.includes("..") || fileName.includes("\\") ||
@@ -57,14 +65,60 @@ function sanitizeSubfolderName(raw: string): string | null {
     return cleaned;
 }
 
-/** Spawn a helper binary; resolves { code, stderr }. */
+/** Spawn a helper binary; resolves { code, stderr }. KILLED at
+ *  ARCHIVE_TOOL_TIMEOUT_MS (see the cap's note above). */
 function run(bin: string, args: string[], opts?: { cwd?: string }): Promise<{ code: number; stderr: string }> {
     return new Promise((resolve) => {
         const child = spawn(bin, args, {stdio: ["ignore", "ignore", "pipe"], cwd: opts?.cwd});
         let stderr = "";
+        let settled = false;
+        const killTimer = setTimeout(() => {
+            try {
+                child.kill("SIGKILL");
+            } catch { /* already gone */ }
+            settle(-1);
+        }, ARCHIVE_TOOL_TIMEOUT_MS);
+        const settle = (code: number, err?: string) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
+            resolve({code, stderr: err ?? stderr});
+        };
         child.stderr?.on("data", (c) => (stderr += c.toString()));
-        child.on("error", (err) => resolve({code: -1, stderr: err.message}));
-        child.on("close", (code) => resolve({code: code ?? -1, stderr}));
+        child.on("error", (err) => settle(-1, err.message));
+        child.on("close", (code) => settle(code ?? -1));
+    });
+}
+
+/** Listing/test spawn collecting stdout (and optionally stderr) under
+ *  the same hard cap — the inline promise blocks below differed only in
+ *  whether stderr mattered; this replaces them all. */
+function runTool(
+    bin: string,
+    args: string[],
+    opts?: { collectStderr?: boolean }
+): Promise<{ code: number; out: string; stderr: string }> {
+    return new Promise((resolve) => {
+        const child = spawn(/*turbopackIgnore: true*/ bin, args, {stdio: ["ignore", "pipe", "pipe"]});
+        let out = "";
+        let stderr = "";
+        let settled = false;
+        const killTimer = setTimeout(() => {
+            try {
+                child.kill("SIGKILL");
+            } catch { /* already gone */ }
+            settle(-1);
+        }, ARCHIVE_TOOL_TIMEOUT_MS);
+        const settle = (code: number) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
+            resolve({code, out, stderr});
+        };
+        child.stdout?.on("data", (c) => (out += c.toString()));
+        if (opts?.collectStderr) child.stderr?.on("data", (c) => (stderr += c.toString()));
+        child.on("error", () => settle(-1));
+        child.on("close", (code) => settle(code ?? -1));
     });
 }
 
@@ -86,8 +140,24 @@ function runStream(bin: string, args: string[], outPath: string): Promise<{
             let exitCode: number | null = null;
             let childDone = false;
             let outDone = false;
+            let settled = false;
+            // The decompressor gets the SAME hard runtime cap as every
+            // other archive tool in this route (see ARCHIVE_TOOL_TIMEOUT_MS).
+            const killTimer = setTimeout(() => {
+                try {
+                    child.kill("SIGKILL");
+                } catch { /* already gone */ }
+                exitCode = -1;
+                childDone = true;
+                out.destroy();
+                resolve({code: -1, stderr: stderr || "decompression timed out", bytes});
+                settled = true;
+            }, ARCHIVE_TOOL_TIMEOUT_MS);
             const settle = () => {
+                if (settled) return;
                 if (childDone && outDone) {
+                    settled = true;
+                    clearTimeout(killTimer);
                     resolve({code: exitCode ?? -1, stderr, bytes});
                 }
             };
@@ -95,12 +165,16 @@ function runStream(bin: string, args: string[], outPath: string): Promise<{
             child.stdout?.on("data", (c) => (bytes += c.length));
             child.stdout?.pipe(out);
             out.on("error", (err) => {
+                clearTimeout(killTimer);
                 child.kill();
                 resolve({code: -1, stderr: err.message, bytes});
+                settled = true;
             });
             child.on("error", (err) => {
+                clearTimeout(killTimer);
                 out.destroy();
                 resolve({code: -1, stderr: err.message, bytes});
+                settled = true;
             });
             child.on("close", (code) => {
                 exitCode = code ?? -1;
@@ -336,16 +410,7 @@ export async function POST(request: Request) {
         if (caps.unrar && entries.length === 0) {
             const bin = (await unrarBinaryName()) ?? "unrar";
             if (caps.unrarFlavor === "free") {
-                const res = await new Promise<{ code: number; out: string }>((resolve) => {
-                    // turbopackIgnore: the binary is resolved at RUNTIME (unrar
-                    // vs 7za per machine) — the tracer must not statically follow it
-                    // and drag the whole project into the server trace.
-                    const child = spawn(/*turbopackIgnore: true*/ bin, ["-t", "--", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-                    let out = "";
-                    child.stdout?.on("data", (c) => (out += c.toString()));
-                    child.on("error", () => resolve({code: -1, out: ""}));
-                    child.on("close", (code) => resolve({code: code ?? -1, out}));
-                });
+                const res = await runTool(bin, ["-t", "--", archivePath]);
                 // unrar-free exits NON-ZERO on recoverable warnings (e.g. a
                 // "Pathname cannot be converted from UTF-16BE" notice rides
                 // stderr while the listing itself is complete) — parse the
@@ -387,13 +452,7 @@ export async function POST(request: Request) {
                     }
                 }
             } else {
-                const res = await new Promise<{ code: number; out: string }>((resolve) => {
-                    const child = spawn(/*turbopackIgnore: true*/ bin, ["lb", "-y", "--", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-                    let out = "";
-                    child.stdout?.on("data", (c) => (out += c.toString()));
-                    child.on("error", () => resolve({code: -1, out: ""}));
-                    child.on("close", (code) => resolve({code: code ?? -1, out}));
-                });
+                const res = await runTool(bin, ["lb", "-y", "--", archivePath]);
                 if (res.code === 0) {
                     for (const l of res.out.split("\n")) {
                         const name = l.trim();
@@ -462,15 +521,7 @@ export async function POST(request: Request) {
      *  before it as the size, and slicing the name from the token
      *  after the time — names with spaces survive intact. */
     if (isTar && action === "list") {
-        const verbose = await new Promise<string>((resolve) => {
-            const child = spawn("tar", ["-tvf", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-            let out = "";
-            child.stdout?.on("data", (c) => (out += c.toString()));
-            child.stderr?.on("data", () => { /* warnings don't fail the listing */
-            });
-            child.on("error", () => resolve(""));
-            child.on("close", () => resolve(out));
-        });
+        const verbose = (await runTool("tar", ["-tvf", archivePath])).out;
         const lines = verbose.split("\n").map((l) => l.replace(/\r$/, ""));
         const names: { name: string; size: number; isDir: boolean }[] = [];
         for (const line of lines) {
@@ -508,15 +559,7 @@ export async function POST(request: Request) {
         const entries: ArchiveEntryInfo[] = [];
         if (caps.p7zipBin) {
             const bin = caps.p7zipBin;
-            const res = await new Promise<{ code: number; out: string; stderr: string }>((resolve) => {
-                const child = spawn(bin, ["l", "-slt", "--", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-                let out = "";
-                let stderr = "";
-                child.stdout?.on("data", (c) => (out += c.toString()));
-                child.stderr?.on("data", (c) => (stderr += c.toString()));
-                child.on("error", () => resolve({code: -1, out: "", stderr: "spawn failed"}));
-                child.on("close", (code) => resolve({code: code ?? -1, out, stderr}));
-            });
+            const res = await runTool(bin, ["l", "-slt", "--", archivePath], {collectStderr: true});
             if (res.code === 0) {
                 let cur: { name?: string; size?: number; isDir?: boolean } | null = null;
                 // `l -slt` prints a HEADER block first (Path = the archive's own
@@ -550,15 +593,7 @@ export async function POST(request: Request) {
         // prints the same verbose rows as tar (mode/owner/size/date/name),
         // parsed with the shared helper so sizes are reported too.
         if (entries.length === 0 && caps.bsdtar) {
-            const res = await new Promise<{ code: number; out: string }>((resolve) => {
-                const child = spawn("bsdtar", ["-tvf", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-                let out = "";
-                child.stdout?.on("data", (c) => (out += c.toString()));
-                child.stderr?.on("data", () => { /* warnings don't fail the listing */
-                });
-                child.on("error", () => resolve({code: -1, out: ""}));
-                child.on("close", (code) => resolve({code: code ?? -1, out}));
-            });
+            const res = await runTool("bsdtar", ["-tvf", archivePath]);
             if (res.code === 0) {
                 for (const l of res.out.split("\n")) {
                     const parsed = parseTarVerboseLine(l.replace(/\r$/, ""));
@@ -606,8 +641,8 @@ export async function POST(request: Request) {
     if (isZip) {
         try {
             const buf = await fs.readFile(archivePath);
-            const count = await extractAllJs(buf, dest, fs, path);
-            return NextResponse.json({ok: true, kind: "zip", path: path.relative(root, dest), count});
+            const extracted = await extractAllJs(buf, dest, fs, path);
+            return NextResponse.json({ok: true, kind: "zip", path: path.relative(root, dest), count: extracted.written, entryErrors: extracted.errors.slice(0, 20)});
         } catch (err) {
             return NextResponse.json({error: `Extraction failed: ${(err as Error).message}`}, {status: 500});
         }
@@ -640,16 +675,7 @@ export async function POST(request: Request) {
                 // accept the run when at least one entry now exists under dest.
                 let extractedAny = false;
                 if (caps.unrarFlavor === "free") {
-                    const list = await new Promise<{ code: number; out: string }>((resolve) => {
-                        // turbopackIgnore: the binary is resolved at RUNTIME (unrar
-                        // vs 7za per machine) — the tracer must not statically follow it
-                        // and drag the whole project into the server trace.
-                        const child = spawn(/*turbopackIgnore: true*/ bin, ["-t", "--", archivePath], {stdio: ["ignore", "pipe", "pipe"]});
-                        let out = "";
-                        child.stdout?.on("data", (c) => (out += c.toString()));
-                        child.on("error", () => resolve({code: -1, out: ""}));
-                        child.on("close", (code) => resolve({code: code ?? -1, out}));
-                    });
+                    const list = await runTool(bin, ["-t", "--", archivePath]);
                     for (const line of list.out.split("\n")) {
                         const name = line.trim();
                         if (!name || /^-+\s*$/.test(name)) continue;

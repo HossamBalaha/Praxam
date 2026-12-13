@@ -886,7 +886,12 @@ function DiffView({
                 setError(err.message);
             })
             .finally(() => {
-                setLoading(false);
+                // An aborted load must not un-busy its own replacement: the
+                // aborted fetch's finally used to clear `loading` AFTER the
+                // replacement run had already set it, so the spinner
+                // flickered off while the newer fetch was still in flight
+                // (mirrors git-commit-dialog's review loader guard).
+                if (!controller.signal.aborted) setLoading(false);
             });
         return () => controller.abort();
     }, [path, nonce, isUntracked, scope]);

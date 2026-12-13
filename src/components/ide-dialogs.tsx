@@ -51,6 +51,11 @@ interface FindUsagesDialogProps {
     symbol: string;
     /** Called with (folderSlug, fileSlug, line) when the user clicks a hit. */
     onJumpTo: (folderSlug: string, fileSlug: string, line: number) => void;
+    /** The editor's UNSAVED buffer for the file that launched the search —
+     *  its hits + line numbers use THIS text instead of the disk copy. */
+    liveContent?: string;
+    /** The file NAME the liveContent belongs to (matches on the listing). */
+    liveFileName?: string;
 }
 
 /**
@@ -66,6 +71,8 @@ export function FindUsagesDialog({
                                      onOpenChange,
                                      symbol,
                                      onJumpTo,
+                                     liveContent,
+                                     liveFileName,
                                  }: FindUsagesDialogProps) {
     // Radix Dialog unmounts its content (and thus the FindUsagesResults
     // child below) when `open` is false, then remounts it fresh on the
@@ -93,7 +100,8 @@ export function FindUsagesDialog({
                 </DialogHeader>
 
                 {open && (
-                    <FindUsagesResults symbol={symbol} onJumpTo={onJumpTo} onClose={() => onOpenChange(false)}/>
+                    <FindUsagesResults symbol={symbol} onJumpTo={onJumpTo} onClose={() => onOpenChange(false)}
+                                       liveContent={liveContent} liveFileName={liveFileName}/>
                 )}
             </DialogContent>
         </Dialog>
@@ -104,15 +112,25 @@ export function FindUsagesDialog({
  * Inner results list + fetcher. Mounted only while the dialog is open,
  * so its initial fetch fires from mount (a perfectly fine place to
  * kick off a side effect) rather than from a state-driven useEffect.
+ *
+ * LIVE-BUFFER OVERRIDE — the Usages button rides the editor's UNSAVED
+ * content along ("the Usages button ... refers to old line and it
+ * requires me to save the code first"): the search POSTs the live
+ * buffer for that one file so its hits + line numbers reflect the
+ * current editor, while every OTHER file still comes from disk.
  */
 function FindUsagesResults({
                                symbol,
                                onJumpTo,
                                onClose,
+                               liveContent,
+                               liveFileName,
                            }: {
     symbol: string;
     onJumpTo: (folderSlug: string, fileSlug: string, line: number) => void;
     onClose: () => void;
+    liveContent?: string;
+    liveFileName?: string;
 }) {
     const [hits, setHits] = React.useState<FtsHit[]>([]);
     const [loading, setLoading] = React.useState(true);
@@ -125,7 +143,13 @@ function FindUsagesResults({
         }
         const controller = new AbortController();
         const url = `/api/full-text-search?q=${encodeURIComponent(symbol)}&limit=100`;
-        fetch(url, {signal: controller.signal})
+        const hasLive = typeof liveContent === "string" && !!liveFileName;
+        fetch(url, {
+            method: hasLive ? "POST" : "GET",
+            headers: hasLive ? {"Content-Type": "application/json"} : undefined,
+            body: hasLive ? JSON.stringify({q: symbol, limit: 100, liveFile: liveFileName, liveContent}) : undefined,
+            signal: controller.signal
+        })
             .then(async (res) => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json() as Promise<{ hits?: FtsHit[] }>;
@@ -144,7 +168,7 @@ function FindUsagesResults({
         return () => {
             controller.abort();
         };
-    }, [symbol]);
+    }, [symbol, liveContent, liveFileName]);
 
     return (
         <>

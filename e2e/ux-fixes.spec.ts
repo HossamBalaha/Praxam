@@ -15,14 +15,26 @@
  */
 import {test, expect, type Page} from "@playwright/test";
 
-/** Dismiss the first-launch tutorial overlay when it appears. */
+/** Dismiss the first-launch tutorial overlay when it appears.
+ * The overlay can mount LATE in dev mode (the boot splash + first compile
+ * delay it past the fixed wait) and React StrictMode's dev double-mount
+ * can swallow a click that lands in the remount window — so POLL: click
+ * while the dialog is visible, up to five rounds, and only proceed once
+ * it is actually gone. */
 async function skipTutorial(page: Page) {
     const skip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await skip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
-    if (await skip.isVisible()) {
-        await skip.click();
-        await page.waitForTimeout(600);
+    // The tutorial reliably mounts on a fresh context, but LATE in dev
+    // (behind the boot splash + the first compile) — wait the full 15 s
+    // for it to surface before polling, or the loop below can finish
+    // before the dialog ever appears and the final assertion races it.
+    await skip.waitFor({state: "visible", timeout: 15_000}).catch(() => null);
+    const tutorialDialog = page.locator('div[role="dialog"][aria-label="Tutorial"]');
+    for (let round = 0; round < 5; round++) {
+        if (!(await tutorialDialog.isVisible().catch(() => false))) break;
+        await skip.click({timeout: 3_000}).catch(() => null);
+        await page.waitForTimeout(800);
     }
+    await expect(tutorialDialog).toBeHidden({timeout: 15_000});
 }
 
 /** Accept the app-styled Run All confirmation when it is showing. */
@@ -164,6 +176,11 @@ test("Developer Toolbox opens centered and re-centers after a drag + reopen", as
 
     const openToolbox = async () => {
         await page.getByRole("menuitem", {name: "Tools"}).click();
+        // The Tools menu reorganized into labeled submenus — the toolbox
+        // lives under Environment ▸ Developer Toolbox…; hover the trigger
+        // so Radix opens the submenu before clicking the item.
+        await page.getByRole("menuitem", {name: "Environment"}).first().hover();
+        await page.waitForTimeout(600);
         await page.getByRole("menuitem", {name: /Developer Toolbox/}).click();
     };
 

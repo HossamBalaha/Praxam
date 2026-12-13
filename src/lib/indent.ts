@@ -183,7 +183,11 @@ export function autoIndent(code: string, target: IndentSettings): string {
 // • A logical line that ends with `:` at bracket depth 0 opens a
 // block (def / class / if / elif / else / for / while / try /
 // except / finally / with / match / case — uniformly, no keyword
-// list needed).
+// list needed). This ALSO fires on CONTINUATION lines: a header
+// split across lines (`def Compute(\n  args\n):`) opens its block
+// at the `):` line, so the body below it keeps its level (the old
+// engine ignored the colon on continuation lines and collapsed the
+// whole function body to column 0).
 // • A line's SOURCE level (its leading width in the file's own
 // indent unit) closes blocks: while srcLevel < openBlocks, pop.
 // This is what makes else / elif / except / finally / case and
@@ -192,6 +196,15 @@ export function autoIndent(code: string, target: IndentSettings): string {
 // line the user over-indented (srcLevel above the true structure)
 // is pulled back onto the structural grid, expressed in the
 // CONFIGURED unit (2 spaces by default).
+// • MULTILINE CONTAINERS (lists / dicts / argument lists) get the
+// standard HANGING indent: contents sit one unit (the configured
+// width) deeper than the line that opened the bracket, and the
+// closing bracket line (`}` / `)` / `]`, including `):`) aligns
+// back to the OPENER's column. When the source already aligns a
+// continuation MORE than one unit beyond its opener (the aligned
+// style), that relative alignment is preserved verbatim — the
+// re-indenter only ever LIFTS flat/misindented continuations onto
+// the hanging grid, it never flattens intentional alignment.
 // • Bracket continuations and backslash continuations keep their
 // RELATIVE alignment: they shift by the same column delta as the
 // first physical line of their logical line.
@@ -320,7 +333,15 @@ export function reindentPython(code: string, target: IndentSettings): string {
         kind: Kind;
         lead: string;
         body: string;
-        colon: boolean
+        colon: boolean;
+        /** Bracket depth BEFORE this line (continuation detection). */
+        depthBefore: number;
+        /** Bracket depth AFTER this line. */
+        depthAfter: number;
+        /** True when the line's first significant character is a closing bracket. */
+        isCloser: boolean;
+        /** True while an explicit backslash continuation is in effect. */
+        backslash: boolean;
     }
 
     const recs: Rec[] = [];
@@ -335,7 +356,7 @@ export function reindentPython(code: string, target: IndentSettings): string {
     const stepDiffs = new Map<number, number>();
     for (const raw of rawLines) {
         if (triple) {
-            recs.push({kind: "string", lead: "", body: raw, colon: false});
+            recs.push({kind: "string", lead: "", body: raw, colon: false, depthBefore: depth, depthAfter: depth, isCloser: false, backslash: false});
             const close = findTripleClose(raw, 0, triple);
             if (close !== -1) triple = null;
             continue;
@@ -343,14 +364,26 @@ export function reindentPython(code: string, target: IndentSettings): string {
         const lead = /^([ \t]*)/.exec(raw)?.[1] ?? "";
         const body = raw.slice(lead.length);
         if (body === "") {
-            recs.push({kind: "blank", lead, body, colon: false});
+            recs.push({kind: "blank", lead, body, colon: false, depthBefore: depth, depthAfter: depth, isCloser: false, backslash: false});
             continue;
         }
         if (depth > 0 || backslash) {
             const r = scanPythonLine(body, depth, null);
+            recs.push({
+                kind: "cont",
+                lead,
+                body,
+                // A `):` that closes a multiline def/if header ENDS its logical
+                // line at depth 0 — that colon OPENS the block (the old engine
+                // dropped it here, collapsing whole function bodies to col 0).
+                colon: r.endsWithColon && r.depth === 0,
+                depthBefore: depth,
+                depthAfter: r.depth,
+                isCloser: /^[)\]}]/.test(body),
+                backslash: r.endsWithBackslash && !r.triple
+            });
             depth = r.depth;
             backslash = r.endsWithBackslash && !r.triple;
-            recs.push({kind: "cont", lead, body, colon: false});
             continue;
         }
         const isComment = body.startsWith("#");
@@ -370,7 +403,7 @@ export function reindentPython(code: string, target: IndentSettings): string {
                 }
                 prevColonLead = r.endsWithColon ? leadCols : null;
             }
-            recs.push({kind: isComment ? "comment" : "code", lead, body, colon: r.endsWithColon});
+            recs.push({kind: isComment ? "comment" : "code", lead, body, colon: r.endsWithColon, depthBefore: r.depth === depth ? depth : 0, depthAfter: r.depth, isCloser: false, backslash: false});
             continue;
         }
         const leadCols = leadColumns(lead);
@@ -381,7 +414,7 @@ export function reindentPython(code: string, target: IndentSettings): string {
             }
             prevColonLead = r.endsWithColon ? leadCols : null;
         }
-        recs.push({kind: isComment ? "comment" : "code", lead, body, colon: r.endsWithColon && !isComment});
+        recs.push({kind: isComment ? "comment" : "code", lead, body, colon: r.endsWithColon && !isComment, depthBefore: 0, depthAfter: r.depth, isCloser: false, backslash: false});
     }
 
     // ── Detect the SOURCE unit. Primary signal: the most common STEP
@@ -440,7 +473,29 @@ export function reindentPython(code: string, target: IndentSettings): string {
     const dstUnit = indentUnitOf(target);
     const dstUnitCols = target.style === "tab" ? 8 : indentUnitOf(target).length;
     let openBlocks = 0;
-    let pendingDelta: number | null = null; // column shift for continuations
+    /* True when the previous CODE line ended its logical line with a
+     * colon at depth 0 (opened a block) and nothing significant has
+     * followed yet — the very next code line is the would-be BODY.
+     * Python REQUIRES that line to sit at least one level deeper than
+     * the header, so a SHALLOWER first line is a syntactically
+     * impossible file (the blank-line Enter bug, a hand-mangled paste,
+     * a delete that ate the indentation). Instead of "closing" the
+     * block — which would keep the impossible layout — the body line
+     * is LIFTED to the header's level+1, repairing the structure the
+     * way the user described ("it should understand the whole
+     * functions, classes, etc. and determine"). The flag is consumed
+     * by every code line: a LEGAL later dedent (a body followed by a
+     * col-0 statement) is never touched — the lift applies only to
+     * the impossible first-body position. */
+    let justOpenedBlock = false;
+    // Column shift applied to backslash continuations (relative to the
+    // last code line's own shift) — kept for that family only.
+    let pendingDelta: number | null = null;
+    /** One entry per currently-open bracket: the ORIGINAL and EMITTED
+     *  lead columns of the physical line that opened it. Contents of the
+     *  bracket hang one unit below the opener's emitted column; closers
+     *  align back to it. */
+    const openers: Array<{origCols: number; newCols: number}> = [];
     const out: string[] = [];
     for (const rec of recs) {
         switch (rec.kind) {
@@ -451,30 +506,81 @@ export function reindentPython(code: string, target: IndentSettings): string {
                 out.push(rec.body); // verbatim — string content is sacred
                 continue;
             case "cont": {
-                const delta = pendingDelta ?? 0;
-                if (delta === 0) {
+                // Backslash continuation with no open brackets keeps the
+                // historical relative-delta alignment.
+                if (rec.depthBefore === 0 && !openers.length) {
+                    const delta = pendingDelta ?? 0;
+                    const newCols = Math.max(0, leadColumns(rec.lead) + delta);
+                    out.push(" ".repeat(newCols) + rec.body);
+                    continue;
+                }
+                const innermost = openers[openers.length - 1];
+                if (!innermost) {
                     out.push(rec.lead + rec.body);
                     continue;
                 }
-                const newCols = Math.max(0, leadColumns(rec.lead) + delta);
+                const rel = leadColumns(rec.lead) - innermost.origCols;
+                let newCols: number;
+                if (rec.isCloser) {
+                    // The closing-bracket line (incl. `):`) aligns with the
+                    // line that OPENED the bracket, not with the contents.
+                    const remaining = Math.max(0, Math.min(rec.depthAfter, openers.length - 1));
+                    newCols = openers[remaining]?.newCols ?? innermost.newCols;
+                } else if (rel >= dstUnitCols) {
+                    // Intentional aligned continuation — preserve the
+                    // source's relative alignment exactly.
+                    newCols = innermost.newCols + rel;
+                } else {
+                    // Flat / misindented / hanging content — one unit below
+                    // the opener (the configured number of spaces).
+                    newCols = innermost.newCols + dstUnitCols;
+                }
                 out.push(" ".repeat(newCols) + rec.body);
+                // Keep the openers stack in sync with the bracket depth.
+                while (openers.length > rec.depthAfter && openers.length > 0) openers.pop();
+                while (openers.length < rec.depthAfter) openers.push({origCols: leadColumns(rec.lead), newCols});
+                pendingDelta = newCols - leadColumns(rec.lead);
+                if (rec.colon) {
+                    openBlocks++;
+                    justOpenedBlock = true;
+                } else {
+                    justOpenedBlock = false;
+                }
                 continue;
             }
             case "comment": {
-                // Snap comments to the open-block grid, clamped to the range
-                // the file actually has open (never open/close blocks).
+                // Inside a multiline bracket the comment hangs with the
+                // other contents; at block level it snaps to the
+                // open-block grid, clamped to the range the file actually
+                // has open (never opens or closes blocks).
+                if (openers.length > 0) {
+                    const innermost = openers[openers.length - 1];
+                    const rel = leadColumns(rec.lead) - innermost.origCols;
+                    const newCols = rel >= dstUnitCols ? innermost.newCols + rel : innermost.newCols + dstUnitCols;
+                    out.push(" ".repeat(newCols) + rec.body);
+                    continue;
+                }
                 const lvl = Math.max(0, Math.min(leadUnits(rec.lead), openBlocks));
                 out.push(dstUnit.repeat(lvl) + rec.body);
                 continue;
             }
             case "code": {
                 const srcLevel = leadUnits(rec.lead);
-                // Close blocks the source says are closed.
-                while (openBlocks > 0 && srcLevel < openBlocks) openBlocks--;
+                if (justOpenedBlock && srcLevel < openBlocks) {
+                    // The impossible first-body position — LIFT (see
+                    // justOpenedBlock above) instead of closing the
+                    // block the source claims to close.
+                } else {
+                    // Close blocks the source says are closed.
+                    while (openBlocks > 0 && srcLevel < openBlocks) openBlocks--;
+                }
                 const emittedCols = openBlocks * dstUnitCols;
                 out.push(dstUnit.repeat(openBlocks) + rec.body);
                 pendingDelta = emittedCols - leadColumns(rec.lead);
+                while (openers.length > rec.depthAfter && openers.length > 0) openers.pop();
+                while (openers.length < rec.depthAfter) openers.push({origCols: leadColumns(rec.lead), newCols: emittedCols});
                 if (rec.colon) openBlocks++;
+                justOpenedBlock = rec.colon;
                 continue;
             }
         }

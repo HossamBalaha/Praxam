@@ -8,6 +8,7 @@ import {
     pruneConsoleSessions,
     startConsoleSession,
 } from "@/lib/console-sessions";
+import type {ConsoleSubmitMeta} from "@/lib/console-magics";
 import {deslugify, getScriptsRoot} from "@/lib/scripts";
 
 /**
@@ -16,10 +17,14 @@ import {deslugify, getScriptsRoot} from "@/lib/scripts";
  * Body / actions:
  *   { action: "start", cwd?: string, interpreter?: string }
  *       → { ok, id, interpreter }          spawns a new kernel session
- *   { action: "exec", id, code, mode?: "eval"|"exec", timeoutSeconds? }
+ *   { action: "exec", id, code, mode?: "eval"|"exec", timeoutSeconds?,
+ *     meta?: {filename?, startLine?} }
  *       → SSE stream of the submission's events (stdout / stderr /
  *         figure / end), then the stream closes. One submission at a
- *         time per session — concurrent execs get a 409.
+ *         time per session — concurrent execs get a 409. `meta` is the
+ *         editor provenance (Run Selection / Run file in console): the
+ *         kernel compiles with the file name + a line offset so
+ *         tracebacks point at the EDITOR's lines.
  *   { action: "inspect", id|session, expr?: string, deep?: number }
  *       → { ok, vars | var | error }        ONE kernel round-trip in
  *                                         the guarded INSPECT mode —
@@ -81,6 +86,28 @@ function resolveCwd(requested?: string): string {
     return getScriptsRoot();
 }
 
+/** Sanitize the exec meta (editor provenance for traceback mapping):
+ *  a filename (trimmed, capped) and/or a 1-based integer startLine.
+ *  Anything else — or nothing at all — yields undefined, which keeps
+ *  the kernel's pre-meta "<console>" behavior. */
+function sanitizeConsoleMeta(raw: unknown): ConsoleSubmitMeta | undefined {
+    if (!raw || typeof raw !== "object") return undefined;
+    const m = raw as {filename?: unknown; startLine?: unknown};
+    const out: ConsoleSubmitMeta = {};
+    if (typeof m.filename === "string" && m.filename.trim()) {
+        out.filename = m.filename.trim().slice(0, 256);
+    }
+    if (
+        typeof m.startLine === "number" &&
+        Number.isInteger(m.startLine) &&
+        m.startLine >= 1 &&
+        m.startLine <= 10_000_000
+    ) {
+        out.startLine = m.startLine;
+    }
+    return out.filename || out.startLine ? out : undefined;
+}
+
 interface ConsoleBody {
     action?: unknown;
     id?: unknown;
@@ -98,6 +125,9 @@ interface ConsoleBody {
     session?: unknown;
     interpreter?: unknown;
     timeoutSeconds?: unknown;
+    /** exec: editor provenance for traceback mapping ({filename,
+     *  startLine} — both optional, 1-based line). */
+    meta?: unknown;
 }
 
 export async function POST(request: NextRequest) {
@@ -330,6 +360,7 @@ export async function POST(request: NextRequest) {
         const id = typeof body.id === "string" ? body.id : "";
         const code = typeof body.code === "string" ? body.code : "";
         const mode = body.mode === "exec" ? "exec" : "eval";
+        const meta = sanitizeConsoleMeta(body.meta);
         if (!id || !code.trim()) {
             return NextResponse.json(
                 {ok: false, error: "Missing session id or empty code."},
@@ -446,9 +477,11 @@ export async function POST(request: NextRequest) {
                     });
                 }, timeoutMs);
 
-                // Feed the submission to the kernel.
+                // Feed the submission to the kernel. `meta` (the editor
+                // provenance) is omitted from the JSON line entirely when
+                // absent — old kernels simply never see the field.
                 try {
-                    const payload = JSON.stringify({id: seq, code, mode}) + "\n";
+                    const payload = JSON.stringify({id: seq, code, mode, meta}) + "\n";
                     session.child.stdin?.write(payload, "utf-8");
                 } catch {
                     finish({
@@ -464,9 +497,19 @@ export async function POST(request: NextRequest) {
             cancel() {
                 // Client disconnected mid-submission. The kernel itself keeps
                 // running (state persistence is the whole point) — the next
-                // status/exec call re-attaches. Just detach the line handler.
-                session.busy = false;
-                session.onLine = null;
+                // status/exec call re-attaches. The line handler STAYS
+                // attached and the session stays BUSY until the kernel
+                // answers its `end`: resetting busy here (the old behavior)
+                // let a SECOND exec be written into a kernel still running
+                // the first, and left the submission watchdog armed with no
+                // line handler — its later finish() then stomped the NEW
+                // submission's busy/onLine state and/or killed the healthy
+                // kernel mid-answer. The watchdog stays armed on purpose:
+                // a truly stuck submission is still killed at its deadline
+                // (killConsoleSession + finish() both consumer-agnostic —
+                // send() no-ops into the closed controller), and while busy
+                // is held the 409 gate above blocks any newer submission
+                // the watchdog could ever corrupt.
             },
         });
 

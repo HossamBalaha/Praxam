@@ -1,5 +1,5 @@
 /**
- * The v0.3.1 ecosystem-round unit tests: the shared E2E crypto
+ * The v0.4.0 ecosystem-round unit tests: the shared E2E crypto
  * envelope, the encrypted snippet sync, the session-replay engine
  * (recording + timeline math), the notebook refinery and the data
  * profiler.

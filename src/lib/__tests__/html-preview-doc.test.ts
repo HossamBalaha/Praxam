@@ -56,9 +56,14 @@ describe("html-preview-doc — linked stylesheet capture", () => {
         expect(doc).toContain(`/api/file?folder=F&file=${encodeURIComponent(encodeSlug("app.js"))}`);
     });
 
-    it("returns the html untouched when nothing is relative", async () => {
+    it("returns the html untouched (besides the injected CSP) when nothing is relative", async () => {
         const html = `<p>No assets at all.</p>`;
         const doc = await buildHtmlPreviewDoc(html, "F", encodeSlug("index.html"));
-        expect(doc).toBe(html);
+        // The one deliberate mutation on the no-asset path is the preview
+        // CSP meta ("iframes carry sandbox but no explicit CSP header
+        // inside the frame") — prepended, with the payload byte-identical.
+        expect(doc.endsWith(html)).toBe(true);
+        expect(doc).toContain('http-equiv="Content-Security-Policy"');
+        expect(doc).toContain("object-src 'none'");
     });
 });

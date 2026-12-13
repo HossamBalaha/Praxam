@@ -141,9 +141,12 @@ sys.stdout.write(s.getvalue())
             clearTimeout(timeoutHandle);
             resolve({ok: code === 0, stdout, stderr});
         });
-        child.on("error", () =>
-            resolve({ok: false, stdout: "", stderr: "spawn error"})
-        );
+        // A failed spawn must drop the kill timer too — every sibling
+        // helper clears both settle paths.
+        child.on("error", () => {
+            clearTimeout(timeoutHandle);
+            resolve({ok: false, stdout: "", stderr: "spawn error"});
+        });
     });
 
     // Check pstats file exists.

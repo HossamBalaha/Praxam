@@ -197,16 +197,26 @@ export function GitGraphView({
     const [detailLoading, setDetailLoading] = React.useState(false);
     const [detailError, setDetailError] = React.useState<string | null>(null);
 
+    // Overlapping loads (a Refresh click racing a praxam:git-refresh
+    // event) used to have no abort/ordering guard, so a stale response
+    // could resolve LAST and overwrite the newer list. The in-flight
+    // controller is aborted on re-entry; AbortError is swallowed (the
+    // replacement run owns the UI) and the finally never un-busies it.
+    const loadAbortRef = React.useRef<AbortController | null>(null);
     const loadAll = React.useCallback(async () => {
+        loadAbortRef.current?.abort();
+        const controller = new AbortController();
+        loadAbortRef.current = controller;
         setLoading(true);
         setNotRepo(null);
         try {
             const [logRes, stashRes] = await Promise.all([
-                fetch("/api/git-log"),
+                fetch("/api/git-log", {signal: controller.signal}),
                 fetch("/api/git-command", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({action: "stashList"}),
+                    signal: controller.signal,
                 }).catch(() => null),
             ]);
             const logJson = (await logRes.json().catch(() => ({}))) as {
@@ -215,6 +225,9 @@ export function GitGraphView({
                 commits?: CommitSummary[];
                 hint?: string;
             };
+            // Superseded mid-flight (response already arrived when the
+            // newer load aborted us): let the newer run own the state.
+            if (controller.signal.aborted) return;
             if (logJson.ok && Array.isArray(logJson.commits)) {
                 setCommits(logJson.commits);
             } else {
@@ -231,10 +244,13 @@ export function GitGraphView({
                 setStashes([]);
             }
         } catch (err) {
+            // Superseded by a newer load — its own run owns the UI.
+            if ((err as Error).name === "AbortError") return;
             setCommits([]);
             setNotRepo((err as Error).message || "Could not read the repository history.");
         } finally {
-            setLoading(false);
+            // An aborted load must not un-busy its own replacement.
+            if (!controller.signal.aborted) setLoading(false);
         }
     }, []);
 

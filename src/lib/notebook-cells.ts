@@ -73,7 +73,12 @@ export function parseCells(source: string): NotebookCell[] {
     }
     for (let i = 0; i < lines.length; i++) {
         if (isCellMarker(lines[i])) {
-            if (hasMarker && cellStart >= 0) {
+            // i === cellStart happens only when the leading-region
+            // pre-scan already set cellStart to this FIRST marker —
+            // pushing there would emit a phantom zero-width cell before
+            // the marker's own cell (issue #85). An intentionally empty
+            // cell between two markers (i > cellStart) still survives.
+            if (hasMarker && cellStart >= 0 && i > cellStart) {
                 cells.push({
                     startLine: cellStart + 1,
                     endLine: i,

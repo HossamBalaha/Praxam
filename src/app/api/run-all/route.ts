@@ -7,6 +7,7 @@ import {createRunTmpDir, deslugify, getScriptsRoot, listFigures, listFolders, sl
 import {wrapScript} from "@/lib/python-prelude";
 import {findInterpreter} from "@/lib/python-interpreter";
 import {runMeta, runningChildren, stopRequested} from "@/lib/run-registry";
+import {appendRunJournal} from "@/lib/run-journal";
 // the timeout-marker line — byte-identical to the one /api/run stamps
 // (sniffed downstream by src/lib/run-format.ts's isTimeoutRun).
 import {runTimeoutMarkerLine} from "@/lib/run-format";
@@ -70,6 +71,30 @@ const MAX_OUTPUT_BYTES = 200_000; // 200 KB per file (batch is more tolerant)
 const TIMEOUT_MS = 60_000;
 /** Hard cap on batch size. */
 const MAX_BATCH_FILES = 50;
+/** BOUNDED-PARALLEL EXECUTION — the batch runs MIN(MAX_PARALLEL, files)
+ *  files at once instead of strictly one-after-another ("bounded-
+ *  parallel run-all (worker pool) instead of sequential batch
+ *  execution"): a folder of twenty ~2 s scripts spends its wall time in
+ *  2s*ceil(20/4) ≈ 10 s, not 40 s of serial waiting. The bound stays
+ *  SMALL on purpose — each parallel file is a real spawned runtime with
+ *  its own output caps and temp dir, and a herd of 20 concurrent
+ *  interpreters on a laptop thrashes harder than it parallelizes.
+ *  Overridable with PRAXAM_RUN_ALL_CONCURRENCY (clamped to [1, 8]; the
+ *  default 4 keeps a quad-core dev box busy without starving the
+ *  primary run). */
+const MAX_PARALLEL_DEFAULT = 4;
+const MAX_PARALLEL_CEILING = 8;
+const MAX_PARALLEL = (() => {
+    const raw = Number(process.env.PRAXAM_RUN_ALL_CONCURRENCY);
+    if (!Number.isFinite(raw) || raw < 1) return MAX_PARALLEL_DEFAULT;
+    return Math.min(MAX_PARALLEL_CEILING, Math.max(1, Math.floor(raw)));
+})();
+/** The registry key every batch child ALSO registers under, so the
+ *  batch's own cancel/end paths can sweep ALL live children of the
+ *  batch (with parallel children the old single `runningChildren.set
+ *  (batchId, child)` entry held only the LAST spawn — the rest were
+ *  unreachable for the sweep and kept running as orphans). */
+const batchChildKey = (batchId: string, runId: string) => `${batchId}#${runId}`;
 
 interface BatchResult {
     file: string;
@@ -126,9 +151,13 @@ function collectChild(
             return;
         }
         // register the child under BOTH ids so /api/stop
-        // (which knows the batch id) and any per-file lookup can cancel it.
+        // (which knows the per-file id) and any per-file lookup can cancel
+        // it, PLUS the composite batch key so the batch's cancel/end sweep
+        // reaches EVERY live child of the batch (parallel batches have
+        // several at once — a single batchId entry would hold only the
+        // last spawn).
         runningChildren.set(runId, child);
-        runningChildren.set(batchId, child);
+        runningChildren.set(batchChildKey(batchId, runId), child);
         // (Run Queue): batch children used to register ONLY the
         // child process, so /api/run/queue listed them as label "Background
         // run", kind "run", startedAt 0 → durationMs 0. Mirror api/run/
@@ -160,6 +189,7 @@ function collectChild(
         const cleanup = () => {
             clearTimeout(timeoutHandle);
             runningChildren.delete(runId);
+            runningChildren.delete(batchChildKey(batchId, runId));
             // mirror api/run/route.ts's finalize cleanup — the meta entry must
             // not outlive the child (the Run Queue would list a dead run).
             runMeta.delete(runId);
@@ -517,22 +547,105 @@ export async function POST(request: Request) {
             });
 
             const results: BatchResult[] = [];
-            for (let i = 0; i < runnableFiles.length; i++) {
-                const file = runnableFiles[i];
-                // Stop requested for the batch → stop scheduling new files and
-                // kill the current child.
-                if (stopRequested.has(batchId)) break;
-                send({type: "file-start", file: file.name, index: i, total: runnableFiles.length});
-                // nested files carry their relative path in
-                // `path` (their `name` is just the basename) — resolving via
-                // the basename used to ENOENT on every subfolder file.
-                const language = runLanguageForFile(file.kind, file.name) ?? "python";
-                const result = await runOne(folder.name, file.path ?? file.name, batchId, language);
-                results.push(result);
-                send({type: "file-end", result});
-            }
+            // ── BOUNDED-PARALLEL WORKER POOL ─────────────────────────
+            // MIN(MAX_PARALLEL, files) workers pull the next file off the
+            // shared cursor; each file's events fire exactly as before
+            // (file-start when a slot picks it up, file-end when its child
+            // resolves) — the batch dialog fills in COMPLETION order now,
+            // which is the honest progressive view of a parallel batch.
+            // A stop request stops every worker's scheduling; the sweep
+            // below kills the still-running children.
+            let nextFileIndex = 0;
+            const runWorker = async () => {
+                while (true) {
+                    // Claim the next file (single cursor, no double claims).
+                    const i = nextFileIndex;
+                    if (i >= runnableFiles.length) return;
+                    nextFileIndex = i + 1;
+                    // Stop requested for the batch → stop scheduling new
+                    // files (the sweep kills the running children).
+                    if (stopRequested.has(batchId)) return;
+                    const file = runnableFiles[i];
+                    send({type: "file-start", file: file.name, index: i, total: runnableFiles.length});
+                    // nested files carry their relative path in
+                    // `path` (their `name` is just the basename) — resolving via
+                    // the basename used to ENOENT on every subfolder file.
+                    const language = runLanguageForFile(file.kind, file.name) ?? "python";
+                    // LOOP-BODY GUARD: runOne reads the file, mkdirs the run
+                    // tmp dir and spawns — ANY of that can throw (the file
+                    // vanished between listing and run, ENOENT, a spawn
+                    // rejection). Unhandled, the throw rejected start() itself:
+                    // the SSE stream died with NO end event, the client saw a
+                    // truncated batch, and the runningChildren/runMeta entries
+                    // under this batchId leaked forever (a phantom Run Queue
+                    // row /api/stop could still act on). One failing file now
+                    // reports as its own failed result and the batch continues;
+                    // the registry cleanup below always runs.
+                    let result: BatchResult;
+                    try {
+                        result = await runOne(folder.name, file.path ?? file.name, batchId, language);
+                    } catch (err) {
+                        const fileName = file.path ?? file.name;
+                        result = {
+                            file: fileName,
+                            fileSlug: slugify(fileName),
+                            runId: randomUUID(),
+                            ok: false,
+                            exitCode: -1,
+                            durationMs: 0,
+                            stdout: "",
+                            stderr: `batch scheduler: file failed to run — ${(err as Error)?.message ?? String(err)}`,
+                            truncated: false,
+                            killed: false,
+                            timedOut: false,
+                            figures: [],
+                            figureUrls: [],
+                            stdoutBytes: 0,
+                            stderrBytes: 0,
+                            language,
+                        };
+                    }
+                    results.push(result);
+                    send({type: "file-end", result});
+                    // The structured run metadata journal — one JSON line
+                    // per finished file-run (.praxam/runs.jsonl), same
+                    // shape the primary run route writes. Fire-and-forget
+                    // and best-effort (see lib/run-journal.ts).
+                    void appendRunJournal({
+                        At: Date.now(),
+                        Kind: "run-all",
+                        File: `${folder.name}/${result.file}`,
+                        Language: result.language ?? "python",
+                        Interpreter: result.interpreter,
+                        Ok: result.ok,
+                        ExitCode: result.exitCode,
+                        DurationMs: result.durationMs,
+                        TimedOut: result.timedOut,
+                        Stopped: result.killed && !result.timedOut,
+                        StdoutBytes: result.stdoutBytes,
+                        StderrBytes: result.stderrBytes,
+                        Figures: result.figures.length,
+                    });
+                }
+            };
+            // Launch the pool — MIN(concurrency, files) workers.
+            const workerCount = Math.min(MAX_PARALLEL, runnableFiles.length);
+            await Promise.all(Array.from({length: workerCount}, () => runWorker()));
 
             const stopped = stopRequested.has(batchId);
+            // Sweep EVERY composite-registered child of the batch (a stop
+            // request or a normal end both clear stragglers; with the
+            // sequential loop the single batchId delete covered the only
+            // child, the pool needs the scan).
+            for (const key of Array.from(runningChildren.keys())) {
+                if (!key.startsWith(`${batchId}#`)) continue;
+                const child = runningChildren.get(key);
+                try {
+                    if (stopped) child?.kill("SIGKILL");
+                } catch { /* dead */
+                }
+                runningChildren.delete(key);
+            }
             runningChildren.delete(batchId);
             runMeta.delete(batchId);
             stopRequested.delete(batchId);
@@ -551,8 +664,18 @@ export async function POST(request: Request) {
             }
         },
         cancel() {
-            // Client disconnected — kill whichever child is running under the
-            // batch id and drop the registry entries.
+            // Client disconnected — kill EVERY child running under the
+            // batch (the composite keys cover the whole pool) and drop the
+            // registry entries.
+            for (const key of Array.from(runningChildren.keys())) {
+                if (!key.startsWith(`${batchId}#`)) continue;
+                const child = runningChildren.get(key);
+                try {
+                    child?.kill("SIGKILL");
+                } catch { /* dead */
+                }
+                runningChildren.delete(key);
+            }
             const child = runningChildren.get(batchId);
             try {
                 child?.kill("SIGKILL");
@@ -560,7 +683,7 @@ export async function POST(request: Request) {
             }
             runningChildren.delete(batchId);
             runMeta.delete(batchId);
-            stopRequested.add(batchId); // stops the loop from scheduling more
+            stopRequested.add(batchId); // stops every worker from scheduling more
         },
     });
 

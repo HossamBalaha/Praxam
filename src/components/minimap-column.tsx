@@ -32,6 +32,7 @@ import {
     MINIMAP_MAX_LINES,
     minimapLineStats,
     minimapLineY,
+    minimapMatchRows,
     minimapScrollTargetForRatio,
     minimapShouldRender,
     minimapViewportRect,
@@ -41,12 +42,17 @@ export function MinimapColumn({
                                   scrollRef,
                                   text,
                                   dark,
+                                  searchQuery,
                               }: {
     /** The scroll container to mirror + steer. */
     scrollRef: React.RefObject<HTMLDivElement | null>;
     /** The live buffer (drives the density rows). */
     text: string;
     dark: boolean;
+    /** The ACTIVE find-bar query (#44) - matching lines paint as amber
+     *  ticks so search hits are visible in the overview, VS Code style.
+     *  Empty/undefined = no highlight pass. */
+    searchQuery?: string;
 }) {
     const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
     const draggingRef = React.useRef(false);
@@ -59,6 +65,12 @@ export function MinimapColumn({
     // per-line density inputs — memoized so a render-per-keystroke
     // (the parent passes fresh `text`) only recomputes on real change.
     const stats = React.useMemo(() => minimapLineStats(text), [text]);
+    // SEARCH-HIT ROWS (#44) - recomputed only when the query or the
+    // buffer changes; the paint pass colors these rows' bars amber.
+    const matchRowSet = React.useMemo(() => {
+        if (!searchQuery || searchQuery.length === 0) return new Set<number>();
+        return new Set(minimapMatchRows(text.split("\n"), searchQuery));
+    }, [text, searchQuery]);
     const lineCount = stats.length;
     const withinCap = minimapShouldRender(lineCount);
     const scrollableNow = geo.scrollHeight > geo.clientHeight + 1;
@@ -147,7 +159,10 @@ export function MinimapColumn({
             if (s.length === 0) continue;
             const y = minimapLineY(i, lineCount, h);
             const barW = Math.max(1, Math.min(maxBar, Math.round(s.length * 0.5)));
-            ctx.fillStyle = tones[s.bucket];
+            // SEARCH HITS (#44) - a matching line's bar paints amber
+            // (VS Code's minimap find-marker look) instead of its
+            // indent tone, so hits are glanceable in the overview.
+            ctx.fillStyle = matchRowSet.has(i) ? (dark ? "#f59e0b" : "#d97706") : tones[s.bucket];
             ctx.fillRect(x0 + s.bucket * xInset, y, barW, 1);
         }
         const rect = minimapViewportRect(geo, h);
@@ -156,7 +171,7 @@ export function MinimapColumn({
         ctx.strokeStyle = dark ? "rgba(52,211,153,0.55)" : "rgba(5,150,105,0.50)";
         ctx.lineWidth = 1;
         ctx.strokeRect(0.5, rect.top + 0.5, Math.max(1, w - 1), Math.max(1, rect.height - 1));
-    }, [stats, lineCount, geo, dark, railH]);
+    }, [stats, lineCount, geo, dark, railH, matchRowSet]);
 
     // ── CLICK + DRAG → scroll (pointer capture keeps the drag steering
     //    even outside the rail's box).

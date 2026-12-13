@@ -21,10 +21,19 @@ export interface TermSession {
     detached: boolean;
     cwd: string;
     createdAt: number;
+    /** LAST-ACTIVITY stamp (output chunk, stdin write or reader attach) —
+     *  the TTL pruner used to measure from createdAt, so an hour-old but
+     *  ACTIVELY USED terminal (live SSE listeners, ongoing I/O) was
+     *  SIGTERM'd mid-use once it crossed SESSION_TTL_MS. */
+    lastUsedAt: number;
     closed: boolean;
     exitCode: number | null;
     /** Output backlog (capped) replayed when an SSE reader connects. */
     history: string[];
+    /** Running sum of history lengths — pushToSession used to re-reduce
+     *  the WHOLE backlog per output chunk (O(n²) CPU on chatty sessions
+     *  with thousands of chunks). */
+    historyChars: number;
     listeners: Set<(payload: string) => void>;
 }
 
@@ -78,10 +87,13 @@ export function resolveCwd(requested?: string): string {
 }
 
 export function pushToSession(s: TermSession, chunk: string): void {
+    // ACTIVITY — any output refreshes the TTL clock (see lastUsedAt).
+    s.lastUsedAt = Date.now();
     s.history.push(chunk);
-    let total = s.history.reduce((n, c) => n + c.length, 0);
-    while (total > MAX_HISTORY_CHARS && s.history.length > 1) {
-        total -= s.history[0].length;
+    // RUNNING TOTAL (was a full reduce over the whole backlog per chunk).
+    s.historyChars += chunk.length;
+    while (s.historyChars > MAX_HISTORY_CHARS && s.history.length > 1) {
+        s.historyChars -= s.history[0].length;
         s.history.shift();
     }
     const payload = JSON.stringify({out: chunk});
@@ -114,6 +126,7 @@ export function closeTermSession(s: TermSession, code: number | null): void {
  *  scrollback. */
 export function clearTermHistory(s: TermSession): void {
     s.history.length = 0;
+    s.historyChars = 0;
 }
 
 /** Signal the session's whole process GROUP (POSIX) — the shell AND any
@@ -167,11 +180,13 @@ export function killChildGroup(child: ChildProcess, sig: NodeJS.Signals = "SIGTE
     }
 }
 
-/** Prune closed/expired sessions; hard-cap concurrent sessions. */
+/** Prune closed/expired sessions; hard-cap concurrent sessions. The
+ *  TTL measures LAST ACTIVITY (see TermSession.lastUsedAt), not age —
+ *  an actively used terminal is never the prune pick. */
 export function pruneTermSessions(): void {
     const now = Date.now();
     for (const [id, s] of sessions) {
-        if (now - s.createdAt > SESSION_TTL_MS || (s.closed && s.listeners.size === 0)) {
+        if (now - s.lastUsedAt > SESSION_TTL_MS || (s.closed && s.listeners.size === 0)) {
             try {
                 if (!s.closed) killTermTree(s);
             } catch {
@@ -181,7 +196,7 @@ export function pruneTermSessions(): void {
         }
     }
     while (sessions.size > MAX_SESSIONS) {
-        const oldest = [...sessions.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
+        const oldest = [...sessions.values()].sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
         if (!oldest) break;
         try {
             if (!oldest.closed) killTermTree(oldest);
@@ -234,9 +249,11 @@ export async function startTermSession(
         detached,
         cwd,
         createdAt: Date.now(),
+        lastUsedAt: Date.now(),
         closed: false,
         exitCode: null,
         history: [],
+        historyChars: 0,
         listeners: new Set(),
     };
     sessions.set(session.id, session);
@@ -267,7 +284,11 @@ export async function startTermSession(
 
 /** Wrap a source/cleanup pair into a standard SSE Response. */
 export function sseResponse(
-    source: (send: (data: string) => void, done: () => void) => () => void
+    source: (
+        send: (data: string) => void,
+        done: () => void,
+        comment: (text: string) => void
+    ) => () => void
 ): Response {
     const encoder = new TextEncoder();
     let cleanup: () => void = () => {
@@ -281,13 +302,36 @@ export function sseResponse(
                     /* stream closed — ignore */
                 }
             };
+            // COMMENT channel — a true `: ping` comment line: keepalive
+            // pings used to ride send("") as `data: \n\n`, an EMPTY DATA
+            // event that fired every attached EventSource's onmessage
+            // (and parsers that treat it as an empty payload) every 20 s.
+            const comment = (text: string) => {
+                try {
+                    controller.enqueue(encoder.encode(`: ${text}\n\n`));
+                } catch {
+                    /* stream closed — ignore */
+                }
+            };
             cleanup = source(send, () => {
                 try {
                     controller.close();
                 } catch {
                     /* already closed */
                 }
-            });
+                // TEARDOWN ON COMPLETION — the normal done() path (a
+                // one-shot exec finishing, the watcher's timeout) never
+                // ran the source's teardown, so every completed one-shot
+                // leaked its keep-alive interval (a 20 s no-op timer) and
+                // listener registrations for the process lifetime; only
+                // cancel() (client disconnect) cleaned up. Idempotent by
+                // contract — sources guard their own double-teardown.
+                try {
+                    cleanup();
+                } catch {
+                    /* teardown threw — the stream itself already closed */
+                }
+            }, comment);
         },
         cancel() {
             cleanup();

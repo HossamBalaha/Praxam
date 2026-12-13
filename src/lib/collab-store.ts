@@ -126,6 +126,30 @@ export interface CollabSettings {
      *  rasterized to pixel frames (smoothest; one share prompt). The
      *  host can also switch it live from the session card. */
     displayEngine: "dom" | "screen";
+    /** What the DOM engine MIRRORS (Settings → Collaboration → DOM mirror
+     *  scope): "content" — the workspace region (editor + output) as
+     *  clean themeless HTML ("it should view without themes/design —
+     *  like html only; not everything mirrored" — the default); "app"
+     *  — the whole app shell with the host's theme and chrome (the
+     *  remote-desktop look). Ignored by the screen engine. */
+    domScope: "content" | "app";
+    /** CONFIRM DESTRUCTIVE GUEST ACTIONS — when on (default), a guest
+     *  click landing on a delete/remove/clear-styled control asks the
+     *  HOST for confirmation before it is injected ("destructive guest
+     *  clicks inject with no host-side confirmation gate"). */
+    confirmDestructiveGuestClicks: boolean;
+    /** Whether a GUEST may ask the host to switch the DOM mirror scope
+     *  (content vs app) from their popup — the host applies honored
+     *  requests live. Off = guest scope requests are ignored (the
+     *  scope stays host-controlled, the pre-#19 behavior). */
+    allowGuestScopeRequests: boolean;
+    /** Whether guests' Stream-menu TIER asks (sharp/balanced/fast) may
+     *  raise the session's tier above the HOST's own default. The tier
+     *  is the expensive axis (webfont embedding + JPEG quality — one
+     *  guest picking Sharp used to inflate EVERYONE's frames through
+     *  the shared uplink); fps and resolution asks still merge by max
+     *  either way. Default OFF: the host's tier is authoritative. */
+    guestTierEscalation: boolean;
     /** The stream-quality defaults (Settings → Collaboration → Stream
      *  defaults): the targets your HOSTED sessions capture at AND the
      *  request your guest popup sends when you join someone else.
@@ -208,9 +232,13 @@ const DEFAULT_SETTINGS: CollabSettings = {
     cursorColor: "",
     guestPermission: "edit",
     displayEngine: "dom",
+    domScope: "content",
+    confirmDestructiveGuestClicks: true,
+    allowGuestScopeRequests: true,
+    guestTierEscalation: false,
     // The stream defaults start in "auto": the DOM engine resolves to
-    // 8 fps + the Sharp tier (fidelity first), the screen engine to
-    // 15 fps + Balanced (bandwidth first), and the resolution tracks
+    // 10 fps + the Sharp tier (fidelity first), the screen engine to
+    // 10 fps + Balanced (bandwidth first), and the resolution tracks
     // the actual viewport — concrete picks in the settings tab override.
     streamFps: "auto",
     streamResolution: "auto",
@@ -364,6 +392,10 @@ export function loadCollabSettings(): CollabSettings {
                         : "",
                 guestPermission: parsed.guestPermission === "read" ? "read" : "edit",
                 displayEngine: parsed.displayEngine === "screen" ? "screen" : "dom",
+                domScope: parsed.domScope === "app" ? "app" : "content",
+                confirmDestructiveGuestClicks: parsed.confirmDestructiveGuestClicks !== false,
+                allowGuestScopeRequests: parsed.allowGuestScopeRequests !== false,
+                guestTierEscalation: parsed.guestTierEscalation === true,
                 // Stream defaults — the legacy 2–10 screenFrameFps migrates
                 // into the fps cap; the "auto" sentinel is preserved and
                 // resolved per engine at use time; anything odd falls to

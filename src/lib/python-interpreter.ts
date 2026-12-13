@@ -314,6 +314,7 @@ async function runCommand(
             env: process.env,
         });
         let stdout = "";
+        let stderr = "";
         const timeout = setTimeout(() => {
             try {
                 child.kill("SIGKILL");
@@ -321,6 +322,13 @@ async function runCommand(
             }
         }, SPAWN_TIMEOUT_MS);
         child.stdout.on("data", (c: Buffer) => (stdout += c.toString("utf-8")));
+        // Drain stderr or the child deadlocks: stderr is piped but was
+        // never read, so a chatty command (conda warnings, uv notes)
+        // fills the OS pipe buffer, blocks the child, and the timeout
+        // keeps burning with nothing progressing (issue #83). Mirrors
+        // probeInterpreter; the buffer is kept for diagnostics — only
+        // stdout is parsed.
+        child.stderr.on("data", (c: Buffer) => (stderr += c.toString("utf-8")));
         child.on("close", () => {
             clearTimeout(timeout);
             resolve(stdout.trim() || null);
@@ -500,7 +508,10 @@ async function scanEnvs(): Promise<DiscoveredEnv[]> {
             // only ever reads it at RUNTIME.)
             if (venvName === ".venv") {
                 try {
-                    const nested = await (fs as any).readdir(/*turbopackIgnore: true*/ venvDir, {withTypes: true});
+                    // {withFileTypes: true} — the old {withTypes} spelling
+                    // returned bare strings, so entry.isDirectory() threw and the
+                    // catch silently disabled ALL nested per-folder venv discovery.
+                    const nested = await (fs as any).readdir(/*turbopackIgnore: true*/ venvDir, {withFileTypes: true});
                     for (const entry of nested as Array<{name: string; isDirectory: () => boolean}>) {
                         if (!entry.isDirectory()) continue;
                         addCandidate(
@@ -519,7 +530,10 @@ async function scanEnvs(): Promise<DiscoveredEnv[]> {
     // opt-outs as the .venv scan above: runtime-only directory reads.)
     try {
         const projectsRoot = getProjectsParentRoot();
-        const projectEntries = (await (fs as any).readdir(/*turbopackIgnore: true*/ projectsRoot, {withTypes: true})) as Array<{name: string; isDirectory: () => boolean}>;
+        // {withFileTypes: true} — same typo fix as the nested .venv scan
+        // above: {withTypes} returned strings and killed sibling-project
+        // venv discovery inside the silent catch.
+        const projectEntries = (await (fs as any).readdir(/*turbopackIgnore: true*/ projectsRoot, {withFileTypes: true})) as Array<{name: string; isDirectory: () => boolean}>;
         for (const entry of projectEntries) {
             if (!entry.isDirectory()) continue;
             for (const venvName of ["venv", ".venv"]) {

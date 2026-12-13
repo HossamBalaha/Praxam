@@ -120,6 +120,10 @@ export interface CodeViewerToolbarProps {
     codeZoom: number;
     /** Updates the zoom level. */
     setCodeZoom: React.Dispatch<React.SetStateAction<number>>;
+    /** The EFFECTIVE zoom percent (base font size × codeZoom vs the
+     *  13 px default) — shown between − and + so wheel zooms (font-size
+     *  steps) and multiplier zooms both move the label. */
+    zoomPercent?: number;
     /** True when the backdrop is permanently plain. */
     editPlainPermanent: boolean;
     /** The live edit buffer. */
@@ -177,6 +181,7 @@ export function CodeViewerToolbar(props: CodeViewerToolbarProps) {
         handleStartEdit,
         codeZoom,
         setCodeZoom,
+        zoomPercent,
         editPlainPermanent,
         editContent,
         EDIT_PLAIN_MAX_CHARS,
@@ -506,8 +511,8 @@ Clicking View while editing = the Cancel action
                     <ZoomOut className="size-3.5"/>
                 </button>
                 <span className="text-[10px] font-mono w-10 text-center text-muted-foreground tabular-nums select-none"
-                      title="Zoom level for this editor (persisted — praxam.codeZoom)">
-             {Math.round(codeZoom * 100)}%
+                      title="Effective zoom for this editor — base font size (⌘= / Ctrl+wheel) × the persisted multiplier (praxam.codeZoom)">
+             {zoomPercent ?? Math.round(codeZoom * 100)}%
            </span>
                 <button
                     type="button"

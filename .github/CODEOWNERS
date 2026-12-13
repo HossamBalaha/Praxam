@@ -1,0 +1,17 @@
+# CODEOWNERS — the review routing for Praxam.
+# (https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
+
+# The whole repository defaults to the maintainer.
+* @HossamBalaha
+
+# The collaboration transport + the remote-display/input engines carry
+# security-sensitive surface (door auth, relay routing, input
+# injection) — every change routes to the maintainer explicitly.
+/src/app/api/collab/        @HossamBalaha
+/src/lib/remote-*.ts        @HossamBalaha
+/src/lib/collab-*.ts        @HossamBalaha
+/src/lib/e2e-crypto.ts      @HossamBalaha
+
+# The relay's API guard + the desktop main process.
+/src/proxy.ts               @HossamBalaha
+/electron-main.js           @HossamBalaha

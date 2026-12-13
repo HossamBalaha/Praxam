@@ -26,7 +26,7 @@ import {test, expect, type Page, type Locator} from "@playwright/test";
 // Dismiss the first-launch tutorial overlay if it appears.
 async function skipTutorial(page: Page): Promise<void> {
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(500);

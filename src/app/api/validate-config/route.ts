@@ -23,7 +23,10 @@ const VALIDATE_PY = String.raw`
 import json, sys, io, re, configparser
 
 fmt = sys.argv[1]
-text = sys.stdin.read()
+# The content arrives via a staged temp file (runPyOnce spawns with
+# stdin ignored, so a sys.stdin read always saw an empty document).
+with open(sys.argv[2], "r", encoding="utf-8") as _src:
+    text = _src.read()
 
 def issue(msg, line=None):
     return {"ok": False, "issues": [{"message": msg, "line": line}]}
@@ -96,18 +99,28 @@ export async function POST(request: NextRequest) {
     if (content.length > MAX_INPUT) {
         return NextResponse.json({error: "Content too large (1 MB limit)."}, {status: 413});
     }
-    const interpreter = await findInterpreter();
-    const result = await runPyOnce(interpreter, ["-c", VALIDATE_PY, format], {
-        timeoutMs: TIMEOUT_MS,
-    });
-    if (!result.ok) {
-        return NextResponse.json({error: `Failed to launch Python: ${result.stderr}`}, {status: 500});
+    // Stage the content in a temp file (the /api/convert pattern) so it
+    // actually reaches the validator — runPyOnce never pipes stdin.
+    const fsPromises = await import("node:fs/promises");
+    const tmp = await fsPromises.mkdtemp("praxam-validate-");
+    const srcPath = `${tmp}/input.${format}`;
+    try {
+        await fsPromises.writeFile(srcPath, content, "utf-8");
+        const interpreter = await findInterpreter();
+        const result = await runPyOnce(interpreter, ["-c", VALIDATE_PY, format, srcPath], {
+            timeoutMs: TIMEOUT_MS,
+        });
+        if (!result.ok) {
+            return NextResponse.json({error: `Failed to launch Python: ${result.stderr}`}, {status: 500});
+        }
+        const json = lastJsonLine<{ ok: boolean; issues: Array<{ message: string; line: number | null }> }>(
+            result.stdout
+        );
+        if (!json) {
+            return NextResponse.json({error: result.stderr || "Validator produced no output."}, {status: 422});
+        }
+        return NextResponse.json(json);
+    } finally {
+        fsPromises.rm(tmp, {recursive: true, force: true}).catch(() => undefined);
     }
-    const json = lastJsonLine<{ ok: boolean; issues: Array<{ message: string; line: number | null }> }>(
-        result.stdout
-    );
-    if (!json) {
-        return NextResponse.json({error: result.stderr || "Validator produced no output."}, {status: 422});
-    }
-    return NextResponse.json(json);
 }

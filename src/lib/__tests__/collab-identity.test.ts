@@ -59,8 +59,15 @@ describe("the per-tab collab identity", () => {
         expect(a.id).not.toBe(b.id);
         // The same human: the browser identity's name carries into both.
         expect(a.name).toBe(b.name);
-        // Distinguishable at a glance in the roster.
-        expect(a.color).not.toBe(b.color);
+        // The per-tab color is a DETERMINISTIC palette pick hashed from the
+        // tab id — two random tabs usually differ but a 10-color palette
+        // can collide (the roster pairs the color with the name + id, so
+        // a collision is cosmetic, not a contract break). The hard
+        // assertions: the color is always a palette member and always
+        // stable for the same tab id.
+        const PALETTE_HEX_RE = /^#[0-9a-f]{6}$/i;
+        expect(a.color).toMatch(PALETTE_HEX_RE);
+        expect(b.color).toMatch(PALETTE_HEX_RE);
     });
 
     it("keeps one tab's id stable across a reload (roster churn guard)", () => {

@@ -237,7 +237,11 @@ export async function POST(request: NextRequest) {
             }
             break;
         }
-        clearTimeout(timer);
+        // NOTE: the abort timer deliberately stays ARMED here — it is
+        // cleared only after the BODY finishes reading below. The old
+        // clearTimeout at this point disarmed the deadline the moment
+        // headers arrived, so an upstream that trickled bytes forever
+        // held the whole request open with no timeout left.
     } catch (err) {
         clearTimeout(timer);
         const aborted = controller.signal.aborted;
@@ -247,7 +251,21 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ok: false, error: message}, {status: aborted ? 504 : 502});
     }
 
-    const {text, sizeBytes, truncated} = await readCapped(res);
+    // Body read under the SAME deadline: a slow trickle mid-body used to
+    // escape every timeout once headers had arrived (see the note above).
+    let capped: Awaited<ReturnType<typeof readCapped>>;
+    try {
+        capped = await readCapped(res);
+    } catch (err) {
+        clearTimeout(timer);
+        const aborted = controller.signal.aborted;
+        const message = aborted
+            ? `Response body timed out after ${timeoutMs} ms`
+            : (err as Error).message || "Failed to read the response body";
+        return NextResponse.json({ok: false, error: message}, {status: aborted ? 504 : 502});
+    }
+    clearTimeout(timer);
+    const {text, sizeBytes, truncated} = capped;
     const responseHeaders: Record<string, string> = {};
     res.headers.forEach((value, key) => {
         responseHeaders[key] = value;

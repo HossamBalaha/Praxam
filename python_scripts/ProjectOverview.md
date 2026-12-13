@@ -1,6 +1,7 @@
 # Project overview
 
-This file sits in the project ROOT — at the same level as the folders, not inside a new sub-folder — which is exactly where the explorer's first (drive-icon) entry looks for root files.
+This file sits in the project ROOT — at the same level as the folders, not inside a new sub-folder — which is exactly
+where the explorer's first (drive-icon) entry looks for root files.
 
 What this suite exercises:
 
@@ -24,4 +25,6 @@ What this suite exercises:
 | `Structure & Edge Cases` | `Unsupported Types`                             | Files marked unsupported (archives moved to `Archives`)                                                                            |
 | `Structure & Edge Cases` | `Extensionless Names`                           | Well-known extensionless text names (`LICENSE`, `Makefile`, `Dockerfile`) — opened as editable text, never the hex viewer          |
 
-Added in `Stress Lab/` (runs of ~10 s, ~20 s and ~60 s with live progress output) and `Long Files/` (a ~950-line module, a ~700-line markdown report, a ~2,600-line log, a ~4,000-row CSV, a deep JSON catalog, a 16-table SQL schema and a 40-page PDF).
+Added in `Stress Lab/` (runs of ~10 s, ~20 s and ~60 s with live progress output) and `Long Files/` (a ~950-line module,
+a ~700-line markdown report, a ~2,600-line log, a ~4,000-row CSV, a deep JSON catalog, a 16-table SQL schema and a
+40-page PDF).

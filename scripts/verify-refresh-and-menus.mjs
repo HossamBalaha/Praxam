@@ -1,6 +1,14 @@
 /**
  * Live browser verification for the "major issues" round — run against
- * the dev server (PRAXAM_DEV_PORT=3337 bun run dev):
+ * a Praxam server instance. Both this script and its sibling
+ * verify-collab-relay.mjs honor the SAME base-URL override:
+ *
+ *   PROBE_BASE=http://localhost:3333 bun scripts/verify-refresh-and-menus.mjs
+ *
+ * (the default below is the script's original dev-server port; the CI
+ * "verify-live" job points both at one production server via
+ * `PROBE_BASE` — see .github/workflows/ci.yml and
+ * `bun run verify:live`).
  *
  *  A. REAL-REFRESH STATE (the "it opens only the last used one; not the
  *     full current state" report): open TWO tabs, execute code in the
@@ -32,13 +40,30 @@ import {chromium} from "@playwright/test";
 
 const BASE = process.env.PROBE_BASE ?? "http://localhost:3337";
 
+/* The workspace root the trust gate keys decisions by — fetched once
+ * so every context can pre-seed the SAME localStorage doc the trust
+ * dialog itself writes (src/lib/workspace-trust.ts). Without it the
+ * auto-opening "Do you trust…?" modal would sit on top of both pages
+ * and swallow every menu/tree click this script drives. Best-effort:
+ * when /api/workspace-info is unreachable the seed is skipped and the
+ * script simply degrades to whatever the app does. */
+let trustRoot = null;
+try {
+    const info = await (await fetch(`${BASE}/api/workspace-info`)).json();
+    if (typeof info.root === "string" && info.root) trustRoot = info.root;
+} catch {
+    /* offline / not ready — leave unseeded */
+}
+
 const results = [];
 const check = (name, ok, note = "") => {
     results.push({name, ok, note});
     console.log(`${ok ? "PASS" : "FAIL"}  ${name}${note ? ` — ${note}` : ""}`);
 };
 
-/** Per-context boot: tutorial off + a collab display name + MIRROR mode. */
+/** Per-context boot: tutorial off + a collab display name + MIRROR
+ * mode + (when the workspace root is known) a TRUSTED trust decision
+ * so the auto-opening trust modal never blocks the driven UI. */
 function contextInit(displayName) {
     return `
         try {
@@ -49,6 +74,15 @@ function contextInit(displayName) {
             s.displayName = ${JSON.stringify(displayName)};
             s.collabInteractionMode = "mirror";
             window.localStorage.setItem(KEY, JSON.stringify(s));
+            ${trustRoot ? `
+            window.localStorage.setItem(
+                "praxam.workspace-trust",
+                JSON.stringify({
+                    v: 2,
+                    entries: {[${JSON.stringify(trustRoot)}]: {trusted: true, decidedAt: Date.now(), root: ${JSON.stringify(trustRoot)}}},
+                    dismissals: {},
+                })
+            );` : ""}
         } catch (e) { /* storage blocked — the app degrades gracefully */ }
     `;
 }

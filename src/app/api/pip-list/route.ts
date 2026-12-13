@@ -327,7 +327,9 @@ export async function POST(request: Request) {
                 ? ["install", "--upgrade", pkg]
                 : ["uninstall", "-y", pkg];
             const res = await runPip(interpreter, args);
-            return NextResponse.json({ok: res.ok, package: pkg, action, output: res.output});
+            // The pip exit code decides ok — a failed upgrade/uninstall
+            // must not report success to the dialog's toast.
+            return NextResponse.json({ok: res.ok && res.code === 0, package: pkg, action, output: res.output});
         }
 
         if (action === "install") {
@@ -341,7 +343,9 @@ export async function POST(request: Request) {
                 );
             }
             const res = await runPipLong(interpreter, ["install", pkg]);
-            return NextResponse.json({ok: res.ok, package: pkg, action, output: res.output});
+            // The pip exit code decides ok — a failed install must not
+            // report success to the dialog's toast.
+            return NextResponse.json({ok: res.ok && res.code === 0, package: pkg, action, output: res.output});
         }
 
         if (action === "upgrade-all") {
@@ -360,7 +364,9 @@ export async function POST(request: Request) {
                 }
             }
             const res = await runPipLong(interpreter, ["install", "--upgrade", ...pkgs]);
-            return NextResponse.json({ok: res.ok, action, count: pkgs.length, output: res.output});
+            // The pip exit code decides ok — a partially failed batch
+            // must not report success to the dialog's toast.
+            return NextResponse.json({ok: res.ok && res.code === 0, action, count: pkgs.length, output: res.output});
         }
 
         if (action === "pin") {

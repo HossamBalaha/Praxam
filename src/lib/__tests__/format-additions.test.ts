@@ -12,6 +12,7 @@ import {
     collapseBlankRuns,
     convertIndentStyle,
     hygieneFrozenRanges,
+    pyInlineCommentSpacing,
     trimTrailingWhitespace,
 } from "@/lib/format-post";
 import {DEFAULT_SETTINGS} from "@/lib/settings";
@@ -19,6 +20,36 @@ import {formatMarkdown, reindentMarkdown} from "@/lib/md-format";
 import {formatHtml, normalizeHtmlAttrQuotes} from "@/lib/html-format";
 import {formatJs} from "@/lib/code-format";
 import {pascalCaseLabel} from "@/lib/examples-data/_helpers";
+import {reindentPython} from "@/lib/indent";
+
+describe("auto-indent inline-comment spacing (the Auto-Indent path)", () => {
+    it("the auto-indent chain spaces a trailing comment (default 2)", () => {
+        // reindentPython rewrites ONLY leading whitespace — the comment
+        // pass after it closes the gap the user reported:
+        // "df = len(observed) - 1# Calculate the DOF…" → two spaces
+        // before the `#`.
+        const src = "df = len(observed) - 1# Calculate the DOF for goodness-of-fit.";
+        const spaced = pyInlineCommentSpacing(
+            reindentPython(src, {style: "spaces", width: 2}),
+            2
+        );
+        expect(spaced).toBe("df = len(observed) - 1  # Calculate the DOF for goodness-of-fit.");
+    });
+
+    it("the spacing is configurable (1 and 4 clamp through the setter)", () => {
+        const src = "x = 1  # note";
+        expect(pyInlineCommentSpacing(src, 1)).toBe("x = 1 # note");
+        expect(pyInlineCommentSpacing(src, 4)).toBe("x = 1    # note");
+        // Already correct at the configured width — idempotent.
+        expect(pyInlineCommentSpacing("x = 1  # note", 2)).toBe("x = 1  # note");
+    });
+
+    it("full-line comments, `#` inside strings, and shebangs stay untouched", () => {
+        expect(pyInlineCommentSpacing("# full-line comment", 2)).toBe("# full-line comment");
+        expect(pyInlineCommentSpacing('x = "a#b"', 2)).toBe('x = "a#b"');
+        expect(pyInlineCommentSpacing("#!/usr/bin/env python3", 2)).toBe("#!/usr/bin/env python3");
+    });
+});
 
 describe("quote-style defaults", () => {
     it("DEFAULT_SETTINGS normalize single quotes to double for Python", () => {

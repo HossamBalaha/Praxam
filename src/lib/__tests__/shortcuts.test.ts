@@ -126,6 +126,22 @@ describe("SHORTCUT_GROUPS", () => {
         const ids = SHORTCUT_GROUPS.flatMap((g) => g.items.map((i) => i.id));
         expect(new Set(ids).size).toBe(ids.length);
     });
+
+    it("documents the clipboard-ring paste chord (#85)", () => {
+        const item = SHORTCUT_GROUPS
+            .flatMap((g) => g.items)
+            .find((i) => i.id === "edit.pasteRingSlot");
+        expect(item).toBeDefined();
+        // The chord: Ctrl/Cmd+Shift+V then a digit 0-9 pastes ring slot N.
+        expect(item?.keys).toContain("⌘⇧V");
+        expect(item?.action).toContain("Paste from clipboard ring");
+        expect(item?.action).toContain("0-9");
+        expect(item?.action).toContain("ring slot N");
+        // …and the entry sits in the Edit group with the other clipboard
+        // actions so the shortcuts help dialog renders it there.
+        const group = SHORTCUT_GROUPS.find((g) => g.items.some((i) => i.id === "edit.pasteRingSlot"));
+        expect(group?.group).toBe("Edit");
+    });
 });
 
 /* ─── localStorage persistence ─────────────────────────────────────── */

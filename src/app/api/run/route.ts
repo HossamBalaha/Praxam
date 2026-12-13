@@ -3,10 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {type ChildProcess, spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {createRunTmpDir, listFigures, readRunMetadata, resolveScriptPath,} from "@/lib/scripts";
+import {createRunTmpDir, getScriptsRoot, listFigures, readRunMetadata, resolveScriptPath,} from "@/lib/scripts";
+import {workspaceTrustGate} from "@/lib/server-trust";
 import {wrapScript} from "@/lib/python-prelude";
 import {findInterpreter} from "@/lib/python-interpreter";
 import {openStdins, runMeta, runningChildren, stdinTimeoutResets, stopRequested} from "@/lib/run-registry";
+import {appendRunJournal} from "@/lib/run-journal";
 // the non-Python language runtimes (node / tsx / MATLAB /
 // Octave / Rscript / bash / java / gcc / g++ / ruby / php / go).
 import {resolveLanguageRun} from "@/lib/language-runtimes";
@@ -15,6 +17,10 @@ import {resolveLanguageRun} from "@/lib/language-runtimes";
 // ~28 KB must run from a temp file there
 // uv_spawn). Linux keeps the 100 KB MAX_ARG_STRLEN guard.
 import {MAX_INLINE_SCRIPT_BYTES} from "@/lib/spawn-limits";
+// the real per-run isolation layer (issue #69) — an opt-in Linux
+// bubblewrap profile that wraps the interpreter spawn, plus the
+// cached availability probe the fail-safe gate below uses.
+import {DetectBwrapAvailability, WrapSandboxSpawn} from "@/lib/run-sandbox";
 
 /**
  * POST /api/run  (Server-Sent Events stream)
@@ -98,6 +104,11 @@ function genericRunStream(cfg: {
     runId: string;
     stdin?: string;
     interactive: boolean;
+    /** When true, launch the child through the Linux bubblewrap
+     *  profile (WrapSandboxSpawn) — the caller (POST) has ALREADY
+     *  verified availability; the spawn below is sync and cannot
+     *  probe on its own. */
+    sandbox?: boolean;
     env?: Record<string, string>;
     args: string[];
     timeoutMs: number;
@@ -141,8 +152,16 @@ function genericRunStream(cfg: {
                     : {}),
             };
 
+            // The sandbox wrap: the SAME command + argv, launched through
+            // bubblewrap so the child sees the isolation profile
+            // (read-only system, writable project dir only, private
+            // /tmp, no network — src/lib/run-sandbox.ts).
+            const spawnPlan = cfg.sandbox
+                ? WrapSandboxSpawn(cfg.command, cfg.argv, cfg.cwd, childEnv)
+                : {command: cfg.command, argv: cfg.argv};
+
             try {
-                child = spawn(cfg.command, cfg.argv, {
+                child = spawn(spawnPlan.command, spawnPlan.argv, {
                     cwd: cfg.cwd,
                     env: childEnv,
                     stdio: ["pipe", "pipe", "pipe"],
@@ -307,6 +326,26 @@ function genericRunStream(cfg: {
                 stopRequested.delete(cfg.runId);
                 runMeta.delete(cfg.runId);
                 openStdins.delete(cfg.runId);
+                // The structured run metadata journal — one JSON line per
+                // finished run (.praxam/runs.jsonl), the base the future
+                // run-comparison UI reads. Fire-and-forget: the journal is
+                // best-effort and must never delay or break the stream's
+                // close.
+                void appendRunJournal({
+                    At: Date.now(),
+                    Kind: "run",
+                    File: `${cfg.folderName}/${cfg.fileName}`,
+                    Language: cfg.language,
+                    Interpreter: cfg.command,
+                    Ok: !finalKilled && code === 0,
+                    ExitCode: code ?? (finalKilled ? -1 : 0),
+                    DurationMs: Date.now() - started,
+                    TimedOut: killed && !wasStopped,
+                    Stopped: wasStopped,
+                    StdoutBytes: stdoutTotal,
+                    StderrBytes: stderrTotal,
+                    Figures: 0,
+                });
                 try {
                     controller.close();
                 } catch { /* already closed */
@@ -349,6 +388,11 @@ function genericRunStream(cfg: {
 }
 
 export async function POST(request: NextRequest) {
+    // #90 — server-side workspace-trust gate (fail-open mirror): this
+    // route executes code; an explicitly declined workspace gets a 403
+    // (no entry / trusted → unchanged, exactly as before).
+    const trustGate = workspaceTrustGate(getScriptsRoot());
+    if (trustGate) return trustGate;
     let body: {
         folder?: string;
         file?: string;
@@ -381,6 +425,12 @@ export async function POST(request: NextRequest) {
          *  while the script is running. The hard timeout above still
          *  applies; a run that ends with stdin open simply exits. */
         interactive?: boolean;
+        /** If true, wrap this run's interpreter in the Linux bubblewrap
+         *  sandbox profile (see src/lib/run-sandbox.ts). OPT-IN and
+         *  FAIL-SAFE: when the profile is requested but unavailable on
+         *  this host, the run is rejected with an error event instead of
+         *  silently running unsandboxed. */
+        sandbox?: boolean;
         /** — the language to run this file with. Defaults to
          *  "python" (the legacy behavior); "javascript" | "typescript" |
          *  "matlab" | "r" | "shell" | "java" | "c" | "cpp" route through
@@ -463,6 +513,57 @@ export async function POST(request: NextRequest) {
     // bash / java / gcc+run / g+++run / ruby / php / go run) and share
     // the exact same SSE + stop + timeout + output-cap machinery.
     const language = typeof body.language === "string" && body.language !== "" ? body.language : "python";
+
+    // ── Sandbox gating (fail-safe) ────────────────────────
+    // Availability is probed HERE — before any stream is built, because
+    // the spawn sites inside the SSE streams are synchronous. When the
+    // client opted into the bubblewrap profile but this host cannot
+    // provide it, the run is REJECTED with a friendly SSE error + end:
+    // NEVER silently run unsandboxed.
+    const sandboxRequested = body.sandbox === true;
+    let sandboxActive = false;
+    if (sandboxRequested) {
+        const availability = await DetectBwrapAvailability();
+        if (!availability.supported) {
+            const encoder = new TextEncoder();
+            const stream = new ReadableStream({
+                start(controller) {
+                    const send = (obj: Record<string, unknown>) => {
+                        try {
+                            controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+                        } catch { /* client gone */
+                        }
+                    };
+                    send({
+                        type: "start",
+                        runId,
+                        interpreter: language,
+                        folder: resolved.folderName,
+                        file: resolved.fileName,
+                        startedAt: Date.now()
+                    });
+                    send({
+                        type: "error",
+                        message: `Sandbox requested but unavailable: ${availability.reason}. Disable Settings → Run → Run in sandbox to run without isolation.`,
+                    });
+                    send({type: "end", ok: false, exitCode: -1, durationMs: 0, figures: [], runId});
+                    try {
+                        controller.close();
+                    } catch { /* already closed */
+                    }
+                },
+            });
+            return new Response(stream, {
+                headers: {
+                    "Content-Type": "text/event-stream; charset=utf-8",
+                    "Cache-Control": "no-cache, no-transform",
+                    "X-Accel-Buffering": "no",
+                },
+            });
+        }
+        sandboxActive = true;
+    }
+
     if (language !== "python") {
         const runArgs = Array.isArray(body.args) ? body.args : [];
         const cwd = path.dirname(resolved.absPath);
@@ -510,10 +611,18 @@ export async function POST(request: NextRequest) {
         // C / C++: compile first; stream the compiler's diagnostics, then
         // run the artifact with the shared child machinery.
         if (plan.compile && plan.runCompiled) {
+            // The compile step runs under the SAME bubblewrap profile as
+            // the run below — an unsandboxed compiler feeding a sandboxed
+            // binary would defeat the isolation this run asked for.
+            const compileCommand = plan.compile.command;
+            const compileArgv = plan.compile.argv;
+            const compilePlan = sandboxActive
+                ? WrapSandboxSpawn(compileCommand, compileArgv, cwd, process.env)
+                : {command: compileCommand, argv: compileArgv};
             const compileResult = await new Promise<{ ok: boolean; output: string }>((resolveP) => {
                 let out = "";
                 try {
-                    const cc = spawn(plan.compile!.command, plan.compile!.argv, {
+                    const cc = spawn(compilePlan.command, compilePlan.argv, {
                         cwd,
                         stdio: ["ignore", "pipe", "pipe"]
                     });
@@ -584,6 +693,8 @@ export async function POST(request: NextRequest) {
             // matches that truthiness. (The app's own runner always sends an
             // explicit boolean, so its behavior is unchanged.)
             interactive: body.interactive === true,
+            // The sandbox gate above already verified availability.
+            sandbox: sandboxActive,
             env: body.env,
             args: runArgs,
             timeoutMs: effectiveTimeoutMs,
@@ -700,30 +811,44 @@ export async function POST(request: NextRequest) {
                 startedAt: started,
             });
 
+            // Build the child env ONCE (hoisted out of the spawn options)
+            // so the sandbox wrap below derives its minimal pass-through
+            // set from the SAME environment the child gets — the values
+            // themselves are unchanged.
+            const childEnv = {
+                ...process.env,
+                // Headless matplotlib + unbuffered output.
+                MPLBACKEND: "Agg",
+                PYTHONUNBUFFERED: "1",
+                PYTHONIOENCODING: "utf-8",
+                // Tell the script where it can write figures (also read by prelude).
+                STATCOMP_RUN_TMP_DIR: runTmpDir,
+                STATCOMP_RUN_ID: runId,
+                // Merge in any user-supplied env vars (override existing),
+                // minus keys that can hijack the dynamic linker or the
+                // interpreter startup of the child.
+                ...(body.env && typeof body.env === "object"
+                    ? Object.fromEntries(
+                        Object.entries(body.env).filter(
+                            ([k, v]) =>
+                                typeof v === "string" && !BLOCKED_ENV_KEYS.test(k)
+                        )
+                    )
+                    : {}),
+            };
+
+            // The sandbox wrap: the SAME interpreter + argv, launched
+            // through bubblewrap so the child sees the isolation profile
+            // (read-only system, writable project dir only, private
+            // /tmp, no network — src/lib/run-sandbox.ts).
+            const spawnPlan = sandboxActive
+                ? WrapSandboxSpawn(interpreter, argv, path.dirname(resolved.absPath), childEnv)
+                : {command: interpreter, argv};
+
             try {
-                child = spawn(interpreter, argv, {
+                child = spawn(spawnPlan.command, spawnPlan.argv, {
                     cwd: path.dirname(resolved.absPath),
-                    env: {
-                        ...process.env,
-                        // Headless matplotlib + unbuffered output.
-                        MPLBACKEND: "Agg",
-                        PYTHONUNBUFFERED: "1",
-                        PYTHONIOENCODING: "utf-8",
-                        // Tell the script where it can write figures (also read by prelude).
-                        STATCOMP_RUN_TMP_DIR: runTmpDir,
-                        STATCOMP_RUN_ID: runId,
-                        // Merge in any user-supplied env vars (override existing),
-                        // minus keys that can hijack the dynamic linker or the
-                        // interpreter startup of the child.
-                        ...(body.env && typeof body.env === "object"
-                            ? Object.fromEntries(
-                                Object.entries(body.env).filter(
-                                    ([k, v]) =>
-                                        typeof v === "string" && !BLOCKED_ENV_KEYS.test(k)
-                                )
-                            )
-                            : {}),
-                    },
+                    env: childEnv,
                     stdio: ["pipe", "pipe", "pipe"],
                 });
             } catch (err) {
@@ -731,7 +856,13 @@ export async function POST(request: NextRequest) {
                     type: "error",
                     message: `Failed to launch ${interpreter}: ${(err as Error).message}`,
                 });
-                send({type: "end", ok: false, durationMs: 0, figures: []});
+                // END EVENT PARITY — every other end event in this file
+                // (the generic path at ~307, the compile-failure path at
+                // ~635, and the normal exit at ~1140) carries runId and
+                // exitCode; this spawn-failure one omitted BOTH, so a
+                // client keying runs by runId saw an orphaned end. -1 is
+                // the conventional "the child never ran" code.
+                send({type: "end", ok: false, exitCode: -1, durationMs: 0, figures: [], runId});
                 controller.close();
                 return;
             }
@@ -888,7 +1019,7 @@ export async function POST(request: NextRequest) {
                     truncated = true;
                     send({
                         type: "stderr",
-                        text: `\n[statcomp] output truncated at ${formatBytes(maxOutputBytes)}.\n`,
+                        text: `\n[praxam] output truncated at ${formatBytes(maxOutputBytes)}.\n`,
                     });
                     return true;
                 }
@@ -983,7 +1114,10 @@ export async function POST(request: NextRequest) {
 
                 // Read optional metadata files the prelude may have written.
                 let variables: unknown[] | null = null;
-                let coverage: Record<string, number[]> | null = null;
+                // coverage.json now carries TRUE BRANCH COVERAGE arcs too — the value
+// shape is number[] (legacy) or {lines, arcs}; the client normalizes
+// (lib/branch-coverage). Typed as the JSON passthrough it is.
+let coverage: Record<string, number[] | {lines?: number[]; arcs?: Array<[number, number]>}> | null = null;
                 let dataframes: Array<{
                     html_file: string;
                     name: string;
@@ -991,25 +1125,32 @@ export async function POST(request: NextRequest) {
                     dtype: string;
                 }> | null = null;
                 let tests: string[] | null = null;
+                // The four reads used to share ONE Promise.all with a
+                // blanket catch — a single failed read (file absent, JSON
+                // corrupt, run dir swept) threw away the values of the reads
+                // that DID succeed (a missing tests.json discarded a good
+                // variables.json). Each file now reads independently with
+                // its OWN try/catch and attaches whichever succeeded;
+                // readRunMetadata itself already swallows per-file errors as
+                // null, so these guards are belt-and-braces for the day that
+                // helper's no-reject contract changes.
                 try {
-                    const [v, c, d, t] = await Promise.all([
-                        readRunMetadata<unknown[]>(runId, "variables.json"),
-                        readRunMetadata<Record<string, number[]>>(runId, "coverage.json"),
-                        readRunMetadata<Array<{
-                            html_file: string;
-                            name: string;
-                            shape: number[];
-                            dtype: string;
-                        }>>(runId, "dataframes.json"),
-                        readRunMetadata<string[]>(runId, "tests.json"),
-                    ]);
-                    variables = v;
-                    coverage = c;
-                    dataframes = d;
-                    tests = t;
-                } catch {
-                    /* ignore */
-                }
+                    variables = await readRunMetadata<unknown[]>(runId, "variables.json");
+                } catch { /* absent */ }
+                try {
+                    coverage = await readRunMetadata<Record<string, number[] | {lines?: number[]; arcs?: Array<[number, number]>}>>(runId, "coverage.json");
+                } catch { /* absent */ }
+                try {
+                    dataframes = await readRunMetadata<Array<{
+                        html_file: string;
+                        name: string;
+                        shape: number[];
+                        dtype: string;
+                    }>>(runId, "dataframes.json");
+                } catch { /* absent */ }
+                try {
+                    tests = await readRunMetadata<string[]>(runId, "tests.json");
+                } catch { /* absent */ }
 
                 // Surface DataFrame captures as figure-like events so the UI can
                 // render them in the Figures tab.

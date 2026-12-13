@@ -88,4 +88,11 @@ const child = spawn("bun", [serverEntry], {
         PORT: String(port),
     },
 });
+// #70 — a spawn failure (ENOENT: bun missing from PATH) surfaces as an
+// async "error" event, not a sync throw and not an "exit" code; without
+// a listener it is silent and this launcher just hangs doing nothing.
+child.on("error", (err) => {
+    console.error(`[start] failed to start the standalone server: ${err.message}`);
+    process.exit(1);
+});
 child.on("exit", (code) => process.exit(code ?? 0));

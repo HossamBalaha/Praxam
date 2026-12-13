@@ -32,6 +32,13 @@ import {createHash, randomBytes, randomUUID} from "node:crypto";
  *                                 client (the stream of the owner's
  *                                 running application; every guest's
  *                                 popup renders it).
+ *            op {Kind:"audio"}   — HOST only, one screen-share audio
+ *                                 chunk (issue #33): routed to the
+ *                                 audio SIDECAR connections (?audio=1,
+ *                                 the guest popups' players) exactly
+ *                                 like a droppable frame — but never
+ *                                 stored in the at-rest frame cache
+ *                                 and never part of session replay.
  *            op {kind:"input"}   — GUEST only, relayed to the HOST
  *                                 alone (the executor); refused in a
  *                                 read-only room (guestPermission
@@ -99,6 +106,11 @@ interface CollabClient {
     close: () => void;
     /** Remove from the room + clear the heartbeat (idempotent). */
     dispose: () => void;
+    /** An AUDIO SIDECAR connection (GET ?audio=1 — the guest popups'
+     *  screen-audio + frame-meta stream): it receives control traffic,
+     *  audio ops and META-ONLY frame ops, never the heavy frame/video
+     *  broadcast itself (see broadcast's audience split). */
+    audioOnly: boolean;
     joinedAt: number;
     lastSeenAt: number;
 }
@@ -135,6 +147,12 @@ interface CollabRoom {
     /** The CURRENT door password, in memory only — needed so the host's
      *  session card can display/copy it and share with guests. */
     passwordPlainVisibleToHost: string;
+    /** Recently-retired verifiers (door rotations) with their retirement
+     *  timestamps — connected guests' POSTs still carry the password they
+     *  authenticated with, so a rotation must not 401 clients that were
+     *  already through the door (they receive the fresh password in the
+     *  same rotation broadcast and switch over on their next send). */
+    retiredVerifiers: Array<{verifier: string; at: number}>;
     /** Rotation cadence in minutes (0 = never rotate). */
     rotationMinutes: number;
     /** Armed rotation timer (null when not rotating). */
@@ -143,6 +161,17 @@ interface CollabRoom {
      *  creation) — handed to every authenticated client in the hello
      *  frame and used by them as the AES-GCM key material. */
     sessionSecret: string;
+    /* ── AT-REST FRAME CACHE (the relay's last-state storage) ─────────
+     * The LAST validated frame op stays stored at the relay (sealed
+     * ciphertext — the relay cannot read it) so a guest who REFRESHES
+     * their popup or reconnects gets the current picture IMMEDIATELY
+     * in the hello sequence instead of a blank stream until the host's
+     * next visual change/heartbeat. Bounded by the frame cap at
+     * validation time and a freshness TTL; dies with the room (the
+     * session secret is random per room, so a cross-PROCESS replay is
+     * cryptographically impossible — that is the documented boundary
+     * of "at-rest relay storage" for an ephemeral-room relay). */
+    lastFrame: {payload: string; at: number} | null;
 }
 
 interface CollabRegistry {
@@ -183,7 +212,30 @@ type ValidPresence =
      *  the popup's Stream menu — resolution / fps / quality — rides the
      *  same authenticated presence channel; the host merges every
      *  active request (the max) and adapts the live engine. */
-    | { kind: "quality"; user: CollabUser; fps: number; resolution: number; quality: "sharp" | "balanced" | "fast" };
+    | { kind: "quality"; user: CollabUser; fps: number; resolution: number; quality: "sharp" | "balanced" | "fast" }
+    /* Live host-pointer position (host → guests; the GUESTS consume it):
+     *  the owner's cursor in FRAME coordinates plus an in-region flag.
+     *  The DOM engine's frames only ship on VISUAL CHANGE, so the
+     *  frame-carried cx/cy goes stale the moment the host's screen is
+     *  quiet — an idle screen + a moving host mouse rendered NOTHING on
+     *  the guests (the "i don't see the cursors and when to move the
+     *  mouse" report). This tiny op streams at the host's pointer-move
+     *  cadence instead, droppable under congestion exactly like a frame. */
+    | { kind: "pointer"; user: CollabUser; x: number; y: number; inside: boolean }
+    /* LIVE LINK TELEMETRY (guest → host): a ping carrying the guest's
+     *  own Date.now() timestamp; the host echoes it back as a pong so
+     *  the guest measures the relay's round-trip time + jitter ("slow"
+     *  used to be undiagnosable in-app — fps alone cannot separate a
+     *  slow relay from a slow capture). */
+    | { kind: "ping"; user: CollabUser; t: number }
+    /* The host's echo of a guest's ping (host → everyone; the pinging
+     *  guest filters for its own timestamp). */
+    | { kind: "pong"; user: CollabUser; t: number }
+    /* A guest's request to switch the DOM mirror's scope (content ↔
+     *  app) — the HOST consumes it and, when its settings allow guest
+     *  scope requests, flips the capture root (the scope used to be
+     *  host-global with no guest path to ask). */
+    | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" };
 
 type ValidOp =
     /* The remote-display stream: one frame of the owner's running
@@ -208,21 +260,34 @@ type ValidOp =
     cx?: number;
     cy?: number;
     engine: "dom" | "screen";
+    /* Screen-engine disclosure (issue #37 residual): the host's window
+     *  carries non-standard chrome (docked DevTools/side panel) — the
+     *  guest badges "Cursor approximate" from it. */
+    chromeSkew?: boolean;
 }
     /* Guest input (clicks, keys, wheel, text) — sealed, tiny, and
      *  routed to the HOST alone (the executor injects it into the
      *  owner's DOM; the next frames carry the change back). GUEST
      *  only; refused outright in a read-only room. */
-    | { kind: "input"; user: CollabUser; data: string };
+    | { kind: "input"; user: CollabUser; data: string }
+    /* One chunk of the SCREEN engine's system audio (issue #33). The
+     *  internal member carries the relay's lowercase `kind` tag; the
+     *  BROADCAST payload is re-serialized into the RemoteAudioChunk
+     *  wire shape (capitalized fields — see deliverOp) that the guest
+     *  popups parse. HOST only; routed to the audio sidecars like a
+     *  droppable frame, but never stored in the at-rest frame cache
+     *  and never part of session replay. */
+    | { kind: "audio"; user: CollabUser; Mime: string; Seq: number; Data: string };
 
 /* ── Registry (globalThis pattern) ─────────────────────────────── */
 
 const GLOBAL_KEY = "__praxam_collab_registry__";
 const MAX_ROOMS = 20;
-/** Connections per room (tabs + reconnects) — deliberately above the
- *  participant cap so one user can hold several tabs without evicting
- *  anyone. */
-const MAX_CLIENTS_PER_ROOM = 32;
+/** Connections per room (tabs + reconnects + the guest popups' audio
+ *  sidecar connections while the screen engine streams) — deliberately
+ *  above the participant cap so one user can hold several tabs (and
+ *  their popup's sidecar) without evicting anyone. */
+const MAX_CLIENTS_PER_ROOM = 64;
 /** Per-room PARTICIPANT cap (distinct user ids) — the host sets it when
  *  creating the room (the Create Session dialog clamps to this range). */
 const MAX_USERS_MIN = 2;
@@ -233,6 +298,10 @@ const HEARTBEAT_MS = 15_000;
 const CLIENT_TTL_MS = 45_000;
 /** Empty rooms are forgotten after this long. */
 const ROOM_IDLE_TTL_MS = 10 * 60_000;
+/** The at-rest frame cache's freshness window — a reconnecting guest
+ * gets the stored frame only while it still describes a RECENT host
+ * state (a stale hour-old picture would mislead more than help). */
+const FRAME_CACHE_TTL_MS = 10 * 60_000;
 /** Frame payloads are AES-GCM sealed + (usually) deflated + base64 —
  *  a big-workspace SVG frame inflates to this ceiling. */
 const MAX_FRAME_CHARS = 4 * 1024 * 1024;
@@ -246,6 +315,10 @@ const MAX_FRAME_CSS_CHARS = 2 * 1024 * 1024;
 const STYLE_HASH_RE = /^[a-z0-9]+:[0-9]+$/;
 /** Input ops are one event each — anything past this is hostile. */
 const MAX_INPUT_CHARS = 8 * 1024;
+/** One screen-share AUDIO chunk (MediaRecorder's ~500 ms of 24 kbps
+ *  Opus, sealed + base64 — mirrors AUDIO_CHUNK_MAX_CHARS in
+ *  lib/audio-frames.ts). */
+const MAX_AUDIO_CHUNK_CHARS = 64 * 1024;
 const MAX_PASSWORD_CHARS = 128;
 const MAX_ROTATION_MINUTES = 1440;
 const ROOM_ID_RE = /^[a-z0-9-]{3,40}$/;
@@ -305,21 +378,25 @@ function makeRotatedPassword(): string {
 }
 
 /** Arm the rotation timer (no-op when rotation is off). Rotation
- * changes the DOOR password only: the verifier + the host-visible
- * plain value update, and the fresh password is told to the host
- * alone — already-connected clients stay (their streams were
- * authenticated at the door). */
+ *  changes the DOOR password: the verifier + the host-visible plain
+ *  value update, and the fresh password is broadcast to EVERY
+ *  AUTHENTICATED participant (the host's card AND the guests' share
+ *  surfaces refresh - the rotation used to reach the host card only).
+ *  Already-connected clients stay; their still-in-flight POSTs carry
+ *  the retired password, so the old verifier stays acceptable for a
+ *  grace window (see verifyPassword). */
 function armRotation(room: CollabRoom): void {
     clearRotationTimer(room);
     if (!(room.rotationMinutes > 0)) return;
     room.rotateTimer = setInterval(() => {
         const next = makeRotatedPassword();
         room.passwordPlainVisibleToHost = next;
+        room.retiredVerifiers.push({verifier: room.passwordVerifier, at: Date.now()});
+        if (room.retiredVerifiers.length > 3) room.retiredVerifiers.shift();
         room.passwordVerifier = makePasswordVerifier(room.id, next);
-        broadcastToUser(
+        broadcast(
             room,
-            JSON.stringify({kind: "password", password: next}),
-            room.hostId
+            JSON.stringify({kind: "password", password: next})
         );
     }, room.rotationMinutes * 60_000);
 }
@@ -333,13 +410,112 @@ function clearRotationTimer(room: CollabRoom): void {
     }
 }
 
-function broadcast(room: CollabRoom, data: string, excludeUserId?: string, opts?: {droppable?: boolean}): void {
+/* ── PER-IP JOIN RATE LIMIT ──────────────────────────────────────
+ * "collab join attempts have no per-IP rate limit at the route — door
+ * password brute force is only bounded client-side." Failed password
+ * attempts are counted per client IP AND PER ROOM (the registry key is
+ * `ip::roomId`): a successful entry into one room clears only that
+ * room's window, so an attacker holding one room's valid credential
+ * can no longer interleave successes to reset the brute-force budget
+ * against every OTHER room's door password. The threshold (10
+ * failures per 60 s) blocks that IP for that room for 60 s. The
+ * limiter is in-memory and per-process — it matches the relay's own
+ * ephemeral, in-memory room registry. */
+const PW_FAIL_LIMIT = 10;
+const PW_FAIL_WINDOW_MS = 60_000;
+/** How long a RETIRED door verifier still authenticates POSTs/GETs of
+ *  already-connected clients after a rotation (they switch to the
+ *  fresh password on their next send - the rotation broadcast carries
+ *  it to everyone). */
+const RETIRED_VERIFIER_GRACE_MS = 10 * 60_000;
+
+/** The failure limiter's registry lives on globalThis with the room
+ *  registry: Next.js dev-mode module reloads used to silently reset
+ *  the brute-force budget, and the two registries must age together
+ *  (same lifecycle, same process). */
+function getPwFailureRegistry(): Map<string, number[]> {
+    const g = globalThis as unknown as {[k: string]: unknown};
+    const KEY = "__praxam_pw_failures__";
+    if (!(g[KEY] instanceof Map)) g[KEY] = new Map<string, number[]>();
+    return g[KEY] as Map<string, number[]>;
+}
+
+/** Verify a door attempt against the CURRENT verifier plus the
+ *  recently-retired ones (rotation grace - see RETIRED_VERIFIER_GRACE_MS). */
+function verifyPassword(room: CollabRoom, roomId: string, attempt: string): boolean {
+    const candidate = makePasswordVerifier(roomId, attempt);
+    if (candidate === room.passwordVerifier) return true;
+    const now = Date.now();
+    return room.retiredVerifiers.some(
+        (r) => r.verifier === candidate && now - r.at <= RETIRED_VERIFIER_GRACE_MS
+    );
+}
+
+function clientIpOf(request: Request): string {
+    const fwd = request.headers.get("x-forwarded-for") ?? "";
+    const first = fwd.split(",")[0]?.trim();
+    if (first) return first;
+    return request.headers.get("x-real-ip") ?? "unknown";
+}
+
+/** The failure-registry key — per IP AND per room, so one room's
+ * successful verification never resets another room's budget. */
+function pwFailuresKey(ip: string, roomId: string): string {
+    return `${ip}::${roomId}`;
+}
+
+/** Record a FAILED password attempt against one room; returns true
+ * when that IP is now BLOCKED for that room (this attempt included). */
+function notePasswordFailure(ip: string, roomId: string): boolean {
+    const pwFailuresByIp = getPwFailureRegistry();
+    const now = Date.now();
+    const key = pwFailuresKey(ip, roomId);
+    const window = (pwFailuresByIp.get(key) ?? []).filter((t) => now - t < PW_FAIL_WINDOW_MS);
+    window.push(now);
+    pwFailuresByIp.set(key, window);
+    if (pwFailuresByIp.size > 5_000) {
+        // Bounded registry — drop the oldest entries (a Map iterates in
+        // insertion order).
+        for (const staleKey of pwFailuresByIp.keys()) {
+            pwFailuresByIp.delete(staleKey);
+            if (pwFailuresByIp.size <= 5_000) break;
+        }
+    }
+    return window.length > PW_FAIL_LIMIT;
+}
+
+/** Is this IP currently blocked for this room? */
+function ipBlocked(ip: string, roomId: string): boolean {
+    const window = getPwFailureRegistry().get(pwFailuresKey(ip, roomId)) ?? [];
+    return window.filter((t) => Date.now() - t < PW_FAIL_WINDOW_MS).length > PW_FAIL_LIMIT;
+}
+
+/** A successful verification clears the IP's failure window FOR THAT
+ * ROOM only — the alternating-credential reset stays impossible. */
+function clearPasswordFailures(ip: string, roomId: string): void {
+    getPwFailureRegistry().delete(pwFailuresKey(ip, roomId));
+}
+
+function broadcast(
+    room: CollabRoom,
+    data: string,
+    excludeUserId?: string,
+    opts?: {droppable?: boolean; audience?: "all" | "main" | "audioSidecar"}
+): void {
     const droppable = opts?.droppable === true;
+    const audience = opts?.audience ?? "all";
     for (const client of room.clients.values()) {
         // Exclude by user id: the sender never hears their own relay
         // (other tabs of the same user are silent too — they already have
         // the local state).
         if (excludeUserId !== undefined && client.user.id === excludeUserId) continue;
+        // The AUDIENCE split keeps the popups' audio sidecars lean:
+        // "main" skips them (a sidecar never downloads the video
+        // stream twice), "audioSidecar" addresses ONLY them (audio
+        // chunks + the meta-only frame mirror).
+        const sidecar = client.audioOnly === true;
+        if (audience === "main" && sidecar) continue;
+        if (audience === "audioSidecar" && !sidecar) continue;
         try {
             client.send(data, droppable);
         } catch {
@@ -366,6 +542,16 @@ function removeConnection(room: CollabRoom, connId: string): void {
     const client = room.clients.get(connId);
     if (!client) return;
     room.clients.delete(connId);
+    // The client's heartbeat interval MUST die here too: the TTL sweep
+    // below reaches this path for connections whose cancel() never fired
+    // (a tab killed outright) — the interval otherwise keeps firing
+    // forever against the removed client and its touchRoom() keeps an
+    // empty room from ever expiring. dispose() re-enters
+    // removeConnection, which no-ops (the id is already out of the map).
+    try {
+        client.dispose();
+    } catch { /* dispose is always assigned before registration */
+    }
     try {
         client.close();
     } catch {
@@ -428,9 +614,11 @@ function getOrCreateRoom(
         guestPermission: create.guestPermission,
         passwordVerifier: makePasswordVerifier(roomId, create.password),
         passwordPlainVisibleToHost: create.password,
+        retiredVerifiers: [],
         rotationMinutes: create.rotationMinutes,
         rotateTimer: null,
         sessionSecret: makeSessionSecret(),
+        lastFrame: null,
     };
     reg.rooms.set(roomId, room);
     armRotation(room);
@@ -524,6 +712,34 @@ function validatePresence(
         const snapped = [640, 960, 1280, 1600, 1920].find((r) => resolution <= r) ?? 1920;
         return {kind: "quality", user, fps, resolution: snapped, quality};
     }
+    if (kind === "pointer") {
+        // The HOST's live cursor position in frame coordinates (plus the
+        // in-region flag that hides the guests' arrow when the pointer
+        // leaves the mirrored region). Coordinates are bounded like
+        // every frame coordinate the relay carries; a hostile value
+        // must never ride to a guest.
+        const {x, y, inside} = payload;
+        if (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > 30000) return null;
+        if (typeof y !== "number" || !Number.isFinite(y) || y < 0 || y > 30000) return null;
+        return {kind: "pointer", user, x: Math.round(x), y: Math.round(y), inside: inside !== false};
+    }
+    if (kind === "ping" || kind === "pong") {
+        // LIVE LINK TELEMETRY - the guest's timestamp echoed by the host.
+        // Bounded to a sane clock range so a hostile peer cannot push
+        // arbitrary numbers at every popup (the value is only ever
+        // compared against the PINGER's own clock by its owner).
+        const {t} = payload;
+        if (typeof t !== "number" || !Number.isFinite(t) || t < 0 || t > Number.MAX_SAFE_INTEGER) return null;
+        return {kind, user, t: Math.round(t)};
+    }
+    if (kind === "scopereq") {
+        // A guest's DOM-mirror scope request (content vs app) - the HOST
+        // consumes it and decides (its settings gate whether guests may
+        // ask at all); the relay only validates the shape.
+        const {scope} = payload;
+        if (scope !== "content" && scope !== "app") return null;
+        return {kind: "scopereq", user, scope};
+    }
     return null;
 }
 
@@ -533,7 +749,7 @@ function validateOp(
     user: CollabUser
 ): ValidOp | null {
     if (kind === "frame") {
-        const {data, cssData, styleHash, fmt, enc, w, h, seq, cx, cy, engine} = payload;
+        const {data, cssData, styleHash, fmt, enc, w, h, seq, ox, oy, cx, cy, engine, chromeSkew} = payload;
         if (typeof data !== "string" || data.length === 0 || data.length > MAX_FRAME_CHARS) {
             return null;
         }
@@ -562,6 +778,16 @@ function validateOp(
         if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0 || seq > Number.MAX_SAFE_INTEGER) {
             return null;
         }
+        // The DOM frame's capture-root origin (client px, may be negative
+        // on an unusual root but bounded) — the coordinate-space anchor
+        // for guest input mapping + the host cursor paint (content
+        // scope). Optional: legacy/screen frames ship without it.
+        if (ox !== undefined && ox !== null) {
+            if (typeof ox !== "number" || !Number.isFinite(ox) || Math.abs(ox) > MAX_COORD) return null;
+        }
+        if (oy !== undefined && oy !== null) {
+            if (typeof oy !== "number" || !Number.isFinite(oy) || Math.abs(oy) > MAX_COORD) return null;
+        }
         const base: {kind: "frame"; user: CollabUser; data: string; fmt: "svg" | "jpeg"; enc: "z" | "p"; w: number; h: number; seq: number; engine: "dom" | "screen"; cssData?: string; styleHash?: string} = {
             kind: "frame",
             user,
@@ -584,10 +810,16 @@ function validateOp(
         if (cy !== undefined && cy !== null) {
             if (typeof cy !== "number" || !Number.isFinite(cy) || cy < 0 || cy > MAX_COORD) return null;
         }
+        // The screen-engine chromeSkew disclosure flag — a boolean, or
+        // absent; a hostile value must never reach the guest's badge.
+        if (chromeSkew !== undefined && chromeSkew !== null && typeof chromeSkew !== "boolean") return null;
         const out: ValidOp = {
             ...base,
+            ...(ox !== undefined && ox !== null ? {ox} : {}),
+            ...(oy !== undefined && oy !== null ? {oy} : {}),
             ...(cx !== undefined && cx !== null ? {cx} : {}),
             ...(cy !== undefined && cy !== null ? {cy} : {}),
+            ...(chromeSkew === true ? {chromeSkew: true} : {}),
         };
         return out;
     }
@@ -597,6 +829,19 @@ function validateOp(
             return null;
         }
         return {kind: "input", user, data};
+    }
+    if (kind === "audio") {
+        // One screen-share audio chunk (issue #33) — the RemoteAudioChunk
+        // wire shape (capitalized fields; see lib/remote-display.ts). The
+        // base64 body is AES-GCM sealed ciphertext — opaque to the relay,
+        // bounded like every op. Mirrors ParseRemoteAudioChunk in
+        // lib/audio-frames.ts.
+        const {Mime, Seq, Data} = payload;
+        if (typeof Mime !== "string" || Mime.length === 0 || Mime.length > 64) return null;
+        if (/[\u0000-\u001f\u007f]/.test(Mime)) return null;
+        if (typeof Seq !== "number" || !Number.isInteger(Seq) || Seq < 0 || Seq > Number.MAX_SAFE_INTEGER) return null;
+        if (typeof Data !== "string" || Data.length === 0 || Data.length > MAX_AUDIO_CHUNK_CHARS) return null;
+        return {kind: "audio", user, Mime, Seq, Data};
     }
     return null;
 }
@@ -633,8 +878,55 @@ function deliverOp(room: CollabRoom, stamped: ValidOp, senderId: string): void {
             // — the stream stays near-live at a lower fps rather than
             // arriving perfectly but ever later.
             if (!senderIsHost) return;
-            broadcast(room, frame, senderId, {droppable: true});
+            broadcast(room, frame, senderId, {droppable: true, audience: "main"});
+            // META-ONLY MIRROR for the audio sidecars — the same frame
+            // op minus the sealed payloads (data/cssData, typically the
+            // whole frame): a few hundred bytes that let the guest
+            // popup follow the live engine flags (the chromeSkew
+            // disclosure) WITHOUT downloading the video a second time.
+            const {data: _data, cssData: _cssData, ...metaOnly} = stamped;
+            broadcast(
+                room,
+                JSON.stringify({kind: "op", payload: metaOnly}),
+                senderId,
+                {droppable: true, audience: "audioSidecar"}
+            );
+            // AT-REST STORAGE — the newest VALIDATED frame stays held at
+            // the relay (sealed ciphertext) so the NEXT connecting client
+            // gets an instant catch-up picture in their hello sequence
+            // (see the GET registration below). A throw from the send
+            // loop above cannot reach this record — broadcast guards its
+            // own try/catch per client. (Audio chunks never reach this
+            // record — see the audio case below.)
+            room.lastFrame = {payload: frame, at: Date.now()};
             return;
+        case "audio": {
+            // The screen share's system audio (issue #33) — HOST only,
+            // and addressed to the AUDIO SIDECAR connections alone (the
+            // guest popups' players; the main transports ignore unknown
+            // op kinds). DROPPABLE exactly like a frame — a backed-up
+            // pipe skips a chunk rather than queueing behind it, and
+            // the guest's player flushes + re-anchors on the resulting
+            // seq gap (see lib/audio-frames.ts). NEVER stored in the
+            // at-rest frame cache (a reconnecting guest catches up on
+            // the PICTURE, not mid-stream audio) and never recorded in
+            // session replay (the host posts it outside the
+            // frame-sent event's path). The payload is re-serialized
+            // into the RemoteAudioChunk WIRE shape — the capitalized
+            // fields the guest's parser (ParseRemoteAudioChunk)
+            // expects.
+            if (!senderIsHost) return;
+            broadcast(
+                room,
+                JSON.stringify({
+                    kind: "op",
+                    payload: {Kind: "audio", user: stamped.user, Mime: stamped.Mime, Seq: stamped.Seq, Data: stamped.Data},
+                }),
+                senderId,
+                {droppable: true, audience: "audioSidecar"}
+            );
+            return;
+        }
         case "input":
             // Only guests inject; a read-only room refuses outright.
             if (senderIsHost) return;
@@ -666,7 +958,7 @@ export async function GET(request: Request) {
         if (!probed) {
             return NextResponse.json({exists: false});
         }
-        const needsPassword = probed.passwordVerifier !== makePasswordVerifier(roomId, pwProbe);
+        const needsPassword = !verifyPassword(probed, roomId, pwProbe);
         const distinct = new Set([...probed.clients.values()].map((c) => c.user.id));
         return NextResponse.json({
             exists: true,
@@ -706,12 +998,22 @@ export async function GET(request: Request) {
             : 0;
 
     pruneRegistry();
-    const existing = getRoom(roomId);
-    if (existing && existing.passwordVerifier !== makePasswordVerifier(roomId, pwAttempt)) {
-        // The door password is checked on EVERY GET — the client sees
-        // the 401 {error:"password"} and prompts for the real one.
-        return NextResponse.json({error: "password"}, {status: 401});
+    const getIp = clientIpOf(request);
+    if (ipBlocked(getIp, roomId)) {
+        return NextResponse.json({error: "Too many attempts — try again in a minute."}, {status: 429});
     }
+    const existing = getRoom(roomId);
+    if (existing && !verifyPassword(existing, roomId, pwAttempt)) {
+        // The door password is checked on EVERY GET — the client sees
+        // the 401 {error:"password"} and prompts for the real one. The
+        // failure feeds the per-IP limiter (brute force is server-bounded).
+        const blockedNow = notePasswordFailure(getIp, roomId);
+        return NextResponse.json(
+            {error: blockedNow ? "Too many attempts — try again in a minute." : "password"},
+            {status: blockedNow ? 429 : 401}
+        );
+    }
+    if (existing) clearPasswordFailures(getIp, roomId);
     // A /join GUEST connection never creates the room: knocking on a
     // nonexistent room must leave it nonexistent (the "waiting for the
     // host" story). Otherwise the first early knocker would become the
@@ -769,7 +1071,30 @@ export async function GET(request: Request) {
             guestPermission,
             mode: roomMode,
         });
+    // SESSION-SECRET ROTATION ON HOST RECONNECT - the room's content
+    // key used to live unchanged for the room's whole life (a relay
+    // core dump exposed every live room's key). When the HOST opens a
+    // NEW connection on an existing room while holding no live one
+    // (a genuine reconnect after a drop/network change), the secret
+    // rotates and every connected client re-derives its key from the
+    // broadcast {kind:"secret"} frame - a pre-rotation dump decrypts
+    // nothing of the ongoing session.
+    if (existing && existing.hostId === uid) {
+        const hostLive = [...existing.clients.values()].some((c) => c.user.id === uid);
+        if (!hostLive && existing.clients.size > 0) {
+            existing.sessionSecret = makeSessionSecret();
+            broadcast(
+                existing,
+                JSON.stringify({kind: "secret", secret: existing.sessionSecret})
+            );
+        }
+    }
     touchRoom(room);
+    // An AUDIO SIDECAR connection (the guest popups' screen-audio +
+    // frame-meta stream — see CollabClient.audioOnly): it receives
+    // control traffic, audio ops and META-ONLY frame ops, never the
+    // heavy frame broadcast itself. Same door, same identity rules.
+    const audioOnly = url.searchParams.get("audio") === "1";
 
     const encoder = new TextEncoder();
     const connId = randomUUID();
@@ -779,19 +1104,39 @@ export async function GET(request: Request) {
     const stream = new ReadableStream<Uint8Array>({
         start(controller) {
             let closed = false;
+            // PENDING-FRAME COUNTER — "presence updates and frames share
+            // one SSE stream — a frame burst starves presence". Frames
+            // already enqueued but not yet flushed count here; once TWO
+            // are pending (a full frame burst), further frames are DROPPED
+            // for this client instead of queueing ahead of the control
+            // traffic (presence/mode/join) that follows. Control frames
+            // always enqueue.
+            let pendingFrames = 0;
             const send = (data: string, droppable = false) => {
                 if (closed) return;
-                // A droppable payload (a frame) is skipped only once the
+                // A droppable payload (a frame) is skipped once the
                 // stream's queue is actually FULL (desiredSize < 0 — with
                 // the 1-chunk default capacity, 0 is the steady state
                 // right after any enqueue, so a mere scheduling jitter
-                // must never drop a frame): the client is behind, and
+                // must never drop a frame) — OR once two frames are
+                // already pending (a frame burst must never starve the
+                // control traffic behind it). The client is behind, and
                 // only a fresher frame can catch them up. Control
                 // traffic (hello / join / mode / input) always enqueues
                 // — commands must arrive.
+                if (droppable && pendingFrames >= 2) return;
                 if (droppable && controller.desiredSize !== null && controller.desiredSize < 0) return;
+                if (droppable) pendingFrames += 1;
                 try {
                     controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+                    // The chunk flushed synchronously into the transport —
+                    // flush progress resets the pending count (a healthy
+                    // stream that keeps up never accumulates).
+                    if (droppable) {
+                        void Promise.resolve().then(() => {
+                            if (pendingFrames > 0) pendingFrames -= 1;
+                        });
+                    }
                 } catch {
                     closed = true;
                 }
@@ -821,6 +1166,7 @@ export async function GET(request: Request) {
                 close: closeStream,
                 dispose: () => {
                 },
+                audioOnly,
                 joinedAt: Date.now(),
                 lastSeenAt: Date.now(),
             };
@@ -838,9 +1184,24 @@ export async function GET(request: Request) {
 
             // Heartbeat: a `:` comment ping every 15 s keeps proxies from
             // idling the stream and marks the connection as alive for the
-            // TTL pruner.
+            // TTL pruner — but liveness is stamped ONLY when the ping
+            // actually WENT OUT: the old unconditional refresh kept a
+            // dead-but-uncancelled connection (a killed tab, a dropped
+            // socket whose cancel() never fired) looking alive forever,
+            // defeating CLIENT_TTL_MS and pinning an empty room in
+            // memory. A ping that cannot be written means the stream is
+            // a zombie — the connection is torn down properly (interval
+            // cleared, registry entry removed, leave broadcast).
             const heartbeat = setInterval(() => {
+                if (closed) {
+                    dispose();
+                    return;
+                }
                 comment("ping");
+                if (closed) {
+                    dispose();
+                    return;
+                }
                 client.lastSeenAt = Date.now();
                 touchRoom(room);
             }, HEARTBEAT_MS);
@@ -884,6 +1245,25 @@ export async function GET(request: Request) {
                         : null,
                 })
             );
+
+            // AT-REST CATCH-UP — a (re)connecting client immediately
+            // receives the LAST stored frame (non-droppable, straight
+            // after the hello): a refreshed guest popup paints the
+            // current picture instead of a blank canvas until the host's
+            // next heartbeat, and the host's own reconnection sees
+            // nothing rendered anyway (it consumes no frames). The stored
+            // payload is the exact validated op the relay broadcast —
+            // same seq numbering, so a live frame that lands later
+            // simply supersedes it. An AUDIO SIDECAR skips the catch-up
+            // — its consumer reads META only (the main popup connection
+            // already carries the picture).
+            if (
+                !audioOnly &&
+                room.lastFrame &&
+                Date.now() - room.lastFrame.at < FRAME_CACHE_TTL_MS
+            ) {
+                send(room.lastFrame.payload);
+            }
 
             cleanup = dispose;
         },
@@ -935,6 +1315,10 @@ export async function POST(request: Request) {
     if (pwAttempt.length > MAX_PASSWORD_CHARS) {
         return NextResponse.json({error: "Invalid password."}, {status: 400});
     }
+    const postIp = clientIpOf(request);
+    if (ipBlocked(postIp, roomId)) {
+        return NextResponse.json({error: "Too many attempts — try again in a minute."}, {status: 429});
+    }
 
     pruneRegistry();
     const room = getRoom(roomId);
@@ -943,11 +1327,17 @@ export async function POST(request: Request) {
         // the relay simply has no audience.
         return NextResponse.json({ok: true});
     }
-    if (room.passwordVerifier !== makePasswordVerifier(roomId, pwAttempt)) {
+    if (!verifyPassword(room, roomId, pwAttempt)) {
         // Same door check as the GET — every POST action is authenticated
-        // against the room's password verifier.
-        return NextResponse.json({error: "password"}, {status: 401});
+        // against the room's password verifier. A failure feeds the
+        // per-IP limiter (door-password brute force is server-bounded).
+        const blockedNow = notePasswordFailure(postIp, roomId);
+        return NextResponse.json(
+            {error: blockedNow ? "Too many attempts — try again in a minute." : "password"},
+            {status: blockedNow ? 429 : 401}
+        );
     }
+    clearPasswordFailures(postIp, roomId);
     touchRoom(room);
     for (const c of room.clients.values()) {
         if (c.user.id === user.id) c.lastSeenAt = Date.now();
@@ -992,7 +1382,13 @@ export async function POST(request: Request) {
         return NextResponse.json({error: "Missing payload."}, {status: 400});
     }
     const payload = rawPayload as Record<string, unknown>;
-    const kind = typeof payload.kind === "string" ? payload.kind : "";
+    // The AUDIO op's discriminator is capitalized (the RemoteAudioChunk
+    // wire shape — Kind/Mime/Seq/Data) while every other payload uses
+    // the lowercase `kind`; accept both spellings at the door.
+    const kind =
+        typeof payload.kind === "string"
+            ? payload.kind
+            : (typeof payload.Kind === "string" ? payload.Kind : "");
 
     if (action === "presence") {
         const stamped = validatePresence(kind, payload, user);
@@ -1007,7 +1403,24 @@ export async function POST(request: Request) {
         if (stamped.kind === "viewport" && room.mode !== "mirror") {
             return NextResponse.json({ok: true});
         }
-        broadcast(room, JSON.stringify({kind: "presence", payload: stamped}), user.id);
+        // The host's live POINTER stream is small (a few dozen bytes) and
+        // carries the owner's cursor position between frames — the
+        // "i don't see the cursors and when to move the mouse" report.
+        // It used to be DROPPABLE exactly like a frame op, so a frame
+        // burst on a congested link silently ate the cursor stream and
+        // the guest's arrow froze; a pointer op is TINY (never a
+        // bandwidth problem) and self-healing (a newer op supersedes an
+        // older one within 50 ms host-side), so it now rides
+        // NON-droppable: control-traffic class, like hello/mode/join.
+        // The host's own 50 ms throttle (REMOTE_HOST_POINTER_POST_MS)
+        // keeps the volume bounded; the pointerHealTimer's 800 ms re-echo
+        // still heals any single loss.
+        broadcast(
+            room,
+            JSON.stringify({kind: "presence", payload: stamped}),
+            user.id,
+            {droppable: stamped.kind === "pointer" ? false : undefined, audience: "main"}
+        );
         return NextResponse.json({ok: true});
     }
 
@@ -1021,6 +1434,11 @@ export async function POST(request: Request) {
     // client surfaces immediately.
     if (stamped.kind === "frame" && user.id !== room.hostId) {
         return NextResponse.json({error: "Only the host streams frames."}, {status: 403});
+    }
+    // The audio twin of the frame wall — only the owner's machine
+    // streams the shared screen's system audio.
+    if (stamped.kind === "audio" && user.id !== room.hostId) {
+        return NextResponse.json({error: "Only the host streams audio."}, {status: 403});
     }
     if (stamped.kind === "input" && user.id === room.hostId) {
         return NextResponse.json({error: "Hosts act locally; input ops are a guest channel."}, {status: 403});

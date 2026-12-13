@@ -89,6 +89,12 @@ async function resolveRunTarget(request: APIRequestContext): Promise<{ folder: A
  * still renders (e.g. the key name changes), skip it via its own button.
  */
 async function loadApp(page: Page): Promise<void> {
+  // PINNED VIEWPORT (#75) — the shell assertion is order-of-load
+  // sensitive at the default 1280x720 only because mid-width layout
+  // breakpoints (the menu bar's scroll affordance, the sidebar's
+  // collapsed rail) change WHICH chrome mounts first; pinning the
+  // viewport makes the expected chrome deterministic on every run.
+  await page.setViewportSize({width: 1366, height: 800});
   await page.addInitScript(() => {
     try {
       window.localStorage.setItem("praxam.tutorial-done", "1");
@@ -170,8 +176,13 @@ test.describe("Praxam smoke", () => {
     await loadApp(page);
 
     // Header/brand carries the app name; so does the document title.
+    // The heading may render EITHER as the page heading or as the
+    // menu bar's inline brand (the showBrandLogo layout) — accept the
+    // FIRST of the two that lands (#75: order-of-load sensitivity).
     await expect(page).toHaveTitle(/Praxam/);
-    await expect(page.getByRole("heading", { name: "Praxam" })).toBeVisible({ timeout: 20_000 });
+    const heading = page.getByRole("heading", { name: "Praxam" });
+    const brandInMenubar = page.getByRole("banner").getByText("Praxam", { exact: true });
+    await expect(heading.or(brandInMenubar).first()).toBeVisible({ timeout: 20_000 });
     // Menu bar rendered.
     await expect(page.getByRole("menuitem", { name: "File" })).toBeVisible();
 

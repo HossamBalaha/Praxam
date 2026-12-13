@@ -86,7 +86,7 @@ const SPOTLIGHT_PLUGINS: readonly SpotlightPlugin[] = [
         author: "Praxam Examples",
         description: "Three Markdown snippets — a table skeleton, a task list and a fenced code block — contributed declaratively.",
         contributions: "Three snippets — zero imperative code",
-        anchor: "snippet-pack-markdown",
+        anchor: "examples",
     },
     {
         name: "Hex Color Preview",
@@ -100,7 +100,7 @@ const SPOTLIGHT_PLUGINS: readonly SpotlightPlugin[] = [
         author: "Praxam Examples",
         description: "Notifies the line-ending mix of the active document — CRLF, LF and lone CR counts.",
         contributions: "One command — encoding hygiene",
-        anchor: "line-ends-report",
+        anchor: "examples",
     },
     {
         name: "ASCII Header",

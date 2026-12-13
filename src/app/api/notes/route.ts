@@ -78,6 +78,25 @@ async function saveAll(notes: Record<string, string>) {
     await fs.rename(tmpFile, file);
 }
 
+/* ── in-process serialization of mutations ─────────────────────────
+ * The atomic rename made each single save crash-safe, but POST's
+ * loadAll → mutate → saveAll read-modify-write still races: two
+ * concurrent POSTs for DIFFERENT (folder, file) keys both load the same
+ * notes.json and the later rename silently drops the earlier note (a
+ * lost update — the rename only protects against torn writes, not
+ * interleaved loads). POST's critical section now runs through ONE
+ * module-level promise chain, stored on globalThis so Turbopack HMR
+ * re-instantiations can't drop it — the same idiom /api/git-command
+ * and /api/snippets use. GET is read-only and stays un-serialized. */
+const g = globalThis as unknown as { __notesMutationChain?: Promise<unknown> };
+if (!g.__notesMutationChain) g.__notesMutationChain = Promise.resolve();
+
+function serialize<T>(job: () => Promise<T>): Promise<T> {
+    const run = g.__notesMutationChain!.then(job, job);
+    g.__notesMutationChain = run.catch(() => undefined);
+    return run;
+}
+
 export async function GET(request: Request) {
     const {searchParams} = new URL(request.url);
     const pair = validatePair(
@@ -121,20 +140,30 @@ export async function POST(request: Request) {
             {status: 413}
         );
     }
-    const all = await loadAll();
-    const key = `${pair.folderName}/${pair.fileName}`;
-    if (body.notes === "") {
-        delete all[key];
-    } else {
-        all[key] = body.notes;
-    }
-    try {
-        await saveAll(all);
-    } catch (err) {
-        return NextResponse.json(
-            {error: `Failed to persist notes: ${(err as Error).message}`},
-            {status: 500}
-        );
-    }
-    return NextResponse.json({ok: true});
+    // narrowed copy of body.notes — TS property narrowing does not
+    // survive INTO the closure below (a mutation between checks could
+    // theoretically widen it again), so the string type is pinned here.
+    const notes = body.notes;
+    // Lost-update fix: the loadAll→saveAll critical section below runs
+    // through the module-level chain (see serialize above) so a concurrent
+    // POST can no longer interleave its own load between this load and
+    // this save — the later rename used to drop the earlier note.
+    return serialize(async () => {
+        const all = await loadAll();
+        const key = `${pair.folderName}/${pair.fileName}`;
+        if (notes === "") {
+            delete all[key];
+        } else {
+            all[key] = notes;
+        }
+        try {
+            await saveAll(all);
+        } catch (err) {
+            return NextResponse.json(
+                {error: `Failed to persist notes: ${(err as Error).message}`},
+                {status: 500}
+            );
+        }
+        return NextResponse.json({ok: true});
+    });
 }

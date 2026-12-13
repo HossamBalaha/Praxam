@@ -46,24 +46,24 @@ describe("parseCells", () => {
     it("treats content before the first marker as its own leading code cell", () => {
         const src = "import os\nx = 1\n# %%\ny = 2\n";
         const cells = parseCells(src);
-        // THREE cells: the leading block, a degenerate empty cell the
-        // marker re-scan emits (original quirk, preserved), and the
-        // marker's own cell.
-        expect(cells).toHaveLength(3);
+        // TWO cells: the leading block and the marker's own cell — the
+        // phantom zero-width cell the first-marker re-scan used to emit
+        // between them is gone (issue #85).
+        expect(cells).toHaveLength(2);
         expect(cells[0]).toMatchObject({startLine: 1, endLine: 2, type: "code"});
         expect(cells[0].source).toBe("import os\nx = 1");
-        expect(cells[1]).toMatchObject({startLine: 3, endLine: 2, source: ""});
-        expect(cells[2]).toMatchObject({startLine: 3, endLine: 5});
-        expect(cells[2].source).toBe("y = 2\n");
+        expect(cells[1]).toMatchObject({startLine: 3, endLine: 5});
+        expect(cells[1].source).toBe("y = 2\n");
     });
 
     it("drops an all-blank leading region (no phantom first cell)", () => {
         const src = "\n\n# %%\nx = 1\n";
         const cells = parseCells(src);
-        // The degenerate re-scan cell + the real marker cell.
-        expect(cells).toHaveLength(2);
-        expect(cells[0]).toMatchObject({startLine: 3, endLine: 2, source: ""});
-        expect(cells[1]).toMatchObject({startLine: 3, endLine: 5});
+        // Just the real marker cell — the degenerate zero-width cell the
+        // first-marker re-scan used to emit is gone (issue #85).
+        expect(cells).toHaveLength(1);
+        expect(cells[0]).toMatchObject({startLine: 3, endLine: 5});
+        expect(cells[0].source).toBe("x = 1\n");
     });
 
     it("returns one whole-file code cell for marker-less files with content", () => {

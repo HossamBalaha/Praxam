@@ -191,7 +191,8 @@ export function EnvEditor({content, onSave, onDirtyChange}: EnvEditorProps) {
                                 </td>
                                 <td className="text-center">
                                     <Button variant="ghost" size="sm" className="h-7 px-1.5"
-                                            onClick={() => removePair(i)} title="Remove this pair">
+                                            onClick={() => removePair(i)} title="Remove this pair"
+                                            aria-label="Remove this pair">
                                         <Trash2 className="size-3.5 text-red-500/70"/>
                                     </Button>
                                 </td>

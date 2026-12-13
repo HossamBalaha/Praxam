@@ -24,13 +24,19 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
     // Lazy start: arm the periodic pass on the FIRST local-history call.
     ensureSnapshotScheduler();
+    // Malformed JSON is a client error — answer 400 like the sibling routes.
+    let body: {
+        folder?: string;
+        file?: string;
+        content?: string;
+        label?: string;
+    };
     try {
-        const body = (await request.json()) as {
-            folder?: string;
-            file?: string;
-            content?: string;
-            label?: string;
-        };
+        body = await request.json();
+    } catch {
+        return NextResponse.json({ok: false, error: "Invalid JSON body."}, {status: 400});
+    }
+    try {
         const {folder, file, content, label} = body;
         if (!folder || !file || content === undefined) {
             return NextResponse.json(

@@ -116,6 +116,10 @@ export async function POST(request: Request) {
             retryable: ce.retryable,
         })}\n\n`;
 
+    // Hoisted so the `cancel` handler below can tear them down on a
+    // client abort — the stream itself owns nothing else.
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
             const safeEnqueue = (chunk: Uint8Array | string) => {
@@ -129,13 +133,20 @@ export async function POST(request: Request) {
                     /* controller may already be closed — ignore */
                 }
             };
+            // SAFE CLOSE — the idle-timer path already closes the
+            // controller; a racing tail close() threw a TypeError that
+            // escaped start() as an unhandled rejection.
+            const safeClose = () => {
+                try {
+                    controller.close();
+                } catch { /* already closed — ignore */
+                }
+            };
 
             // Send the filename first so the client can display it in the
             // preview dialog before any tokens arrive.
             safeEnqueue(`data: ${JSON.stringify({fileName})}\n\n`);
 
-            let idleTimer: ReturnType<typeof setTimeout> | null = null;
-            let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
             const resetIdleTimer = () => {
                 if (idleTimer) clearTimeout(idleTimer);
                 idleTimer = setTimeout(() => {
@@ -152,10 +163,7 @@ export async function POST(request: Request) {
                         })
                     );
                     safeEnqueue("data: [DONE]\n\n");
-                    try {
-                        controller.close();
-                    } catch { /* ignore */
-                    }
+                    safeClose();
                 }, UPSTREAM_IDLE_TIMEOUT_MS);
             };
 
@@ -199,7 +207,7 @@ export async function POST(request: Request) {
                         safeEnqueue(`data: ${JSON.stringify({delta: out})}\n\n`);
                     }
                     safeEnqueue("data: [DONE]\n\n");
-                    controller.close();
+                    safeClose();
                     return;
                 }
 
@@ -221,13 +229,23 @@ export async function POST(request: Request) {
                 } catch { /* ignore */
                 }
                 safeEnqueue("data: [DONE]\n\n");
-                controller.close();
+                safeClose();
             } catch (err) {
                 if (idleTimer) clearTimeout(idleTimer);
                 const ce = classifyAiError(err);
                 safeEnqueue(errorEvent(ce));
                 safeEnqueue("data: [DONE]\n\n");
-                controller.close();
+                safeClose();
+            }
+        },
+        cancel() {
+            // Client disconnected — stop the idle timer and release the
+            // upstream reader instead of reading the provider dry.
+            if (idleTimer) clearTimeout(idleTimer);
+            try {
+                reader?.cancel().catch(() => {
+                });
+            } catch { /* already closed */
             }
         },
     });

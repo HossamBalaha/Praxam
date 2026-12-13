@@ -2,6 +2,17 @@
 
 import * as React from "react";
 import {
+    applyNamedProfile,
+    deleteNamedProfile,
+    importNamedProfileText,
+    isProfileCurrent,
+    listNamedProfiles,
+    type NamedProfile,
+    profileFileName,
+    saveNamedProfile,
+    serializeNamedProfile,
+} from "@/lib/settings-profiles-store";
+import {
     Dialog,
     DialogContent,
     DialogDescription,
@@ -10,6 +21,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger} from "@/components/ui/dropdown-menu";
 import {Checkbox} from "@/components/ui/checkbox";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -27,6 +39,7 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+    Layers,
     Accessibility,
     Activity,
     AlignLeft,
@@ -56,6 +69,7 @@ import {
     Eye,
     FileCode2,
     FileImage,
+    FileText,
     FlaskConical,
     FolderClosed,
     FolderCog,
@@ -89,6 +103,7 @@ import {
     Save,
     Search,
     Settings as SettingsIcon,
+    ShieldAlert,
     ShieldCheck,
     TerminalSquare,
     ShieldQuestion,
@@ -118,6 +133,8 @@ import {
     Rocket,
     Github,
     RotateCw,
+    Rss,
+    MonitorCog,
 } from "lucide-react";
 import {playRunChime, requestRunNotifyPermission} from "@/lib/run-notify";
 import {applyUiTheme, UI_THEMES} from "@/lib/ui-themes";
@@ -135,9 +152,13 @@ import {
     loadSettings,
     mergeProjectSettings,
     nextProviderId,
+    pushSettingsHistory,
+    readSettingsHistory,
     saveSettings,
     type Settings,
 } from "@/lib/settings";
+// relative "applied …" notes on the named-profile rows.
+import {relativeTimeFrom} from "@/lib/toolbox-utils";
 // the clipboard history store (the Clear button in the Clipboard section).
 import {ClearClipboardHistory} from "@/lib/ClipboardHistory";
 // per-language one-line intros — shared with the run picker + context menus.
@@ -151,7 +172,7 @@ import {
     type ShortcutItem,
 } from "@/lib/shortcuts";
 import {useToast} from "@/hooks/use-toast";
-import {setChromeLanguage} from "@/lib/i18n-react";
+import {setChromeLanguage, useChromeLanguage} from "@/lib/i18n-react";
 import {useMiddleMousePan} from "@/lib/middle-pan";
 import {FocusTabSection} from "@/components/settings/focus-tab";
 import {CollaborationTabSection} from "@/components/settings/collaboration-tab";
@@ -160,6 +181,14 @@ import {SettingRow, SettingsRowContext} from "@/components/settings/setting-row"
 import {loadCollabSettings} from "@/lib/collab-store";
 import {APP_VERSION} from "@/lib/config";
 import {checkForUpdate, noteUpdateCheckRan} from "@/lib/update-check";
+// the encrypted GitHub-Gist settings-profile cloud sync (the Backup tab's "Cloud sync" block).
+import {
+    DecryptProfilePayload,
+    EncryptProfilePayload,
+    GIST_PROFILE_FILE_NAME,
+    PullProfileEnvelope,
+    PushProfileToGist,
+} from "@/lib/gist-sync";
 import {
     DEFAULT_FOCUS_SETTINGS,
     FOCUS_PRESETS,
@@ -368,15 +397,24 @@ interface SettingIndexEntry {
      * every row gets the same `setting-row-<key>` id (invalid HTML:
      * duplicate ids, search-jump always lands on the first). */
     rowId?: string;
-    /** Optional live value reader for rows whose value does NOT live
-     *  in the Settings draft (the collab / focus stores). Shown in
-     *  the search-results list; absent → the draft lookup, else "—". */
-    valueFrom?: () => unknown;
+    /** Optional live value reader for rows whose displayed value is
+     *  better derived than read raw (the collab / focus stores own their
+     *  rows — those keys are not part of the Settings object; the Ruler
+     * master-switch alias renders On/Off from the ruler keys). Receives
+     * the dialog's DRAFT so in-dialog edits are reflected immediately.
+     * Shown in the search-results list; absent → the draft lookup, else "—". */
+    valueFrom?: (draft: Settings) => unknown;
 }
 
 const SETTINGS_INDEX: SettingIndexEntry[] = [
     // ─── Cache tab ───────────────────────────────────────────────────
     {key: "autoLoadCachedOutput", label: "Auto-load cached output on script selection", tab: "cache"},
+    // ─── Desktop updater + interactive-window rows (added v0.4.0) ───
+    {key: "updateChannel", label: "Update channel", tab: "desktop"},
+    {key: "updateChannelGroup", label: "Update channel and GPU fallback", tab: "desktop"},
+    {key: "gpuFallback", label: "GPU fallback", tab: "desktop"},
+    {key: "crashReports", label: "Crash reports (local minidumps)", tab: "desktop"},
+    {key: "runSelectionTarget", label: "Run selection target", tab: "editor"},
     {
         key: "cacheTtlSeconds",
         label: "Cache TTL (seconds)",
@@ -401,6 +439,12 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         key: "undoHistoryMax",
         label: "Max history size (states)",
         hint: "How many undo states are kept per open buffer — the oldest groups are evicted beyond the limit.",
+        tab: "history"
+    },
+    {
+        key: "mcUndoGranularity",
+        label: "Multi-cursor undo granularity",
+        hint: "All cursors at once (grouped) vs one cursor's edit per Ctrl+Z (per-cursor).",
         tab: "history"
     },
     {
@@ -526,6 +570,13 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "advanced"
     },
     {
+        key: "desktopServerPort",
+        label: "Desktop server port",
+        hint: "The desktop app's serving port (default 3333, auto-incremented when busy). Saved to the user-writable config and applied at the next restart — the same pick the Windows installer's Advanced setup asks for, editable without elevation. Desktop app only.",
+        tab: "advanced",
+        valueFrom: () => undefined
+    },
+    {
         key: "tutorViewSuggestions",
         label: "Tutor view suggestions",
         hint: "Auto-suggest Run with Tutor View for files in Getting Started folders.",
@@ -550,6 +601,12 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {key: "captureDataframes", label: "Capture DataFrames (pandas HTML repr)", tab: "capture"},
     {key: "inspectVariables", label: "Inspect variables at exit", tab: "capture"},
     {key: "traceCoverage", label: "Trace code coverage (slower)", tab: "capture"},
+    {
+        key: "snapshotProvenance",
+        label: "Snapshot provenance note",
+        hint: "Published snapshots carry a small PRAXAM-SNAPSHOT-INFO.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous.",
+        tab: "capture"
+    },
     // ─── Nav tab ─────────────────────────────────────────────
     {
         key: "topRightQuickActions",
@@ -557,11 +614,50 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         hint: "Choose which quick-action buttons the top-right cluster shows: Run, Jump, Screenshots, Developer Toolbox, Layout presets, Terminal, Search, AI chat, Run history, Refresh, Settings, Theme, active-project chip — plus eleven opt-in extras (project symbols, snippets, snippet manager, local history, commit history, git diff, chart preview, SQLite workbench, fullscreen, shortcut trainer, shortcuts reference) that stay hidden until switched on. When everything is on, the cluster scrolls horizontally inside its width-capped strip (half the bar) and pans with the wheel / middle-click drag / Shift+wheel.",
         tab: "nav"
     },
+    // One entry per quick-action SWITCH below the group entry — those
+    // rows are DYNAMIC (an inline row array feeding label={qa.label}),
+    // and without an entry each is invisible to search (the drift guard
+    // now asserts them). Shared key + DISTINCT rowId: the rowId-based
+    // search dedupe keeps the rows apart, every jump lands on the exact
+    // switch, and valueFrom renders its On/Off in the results list.
+    {key: "topRightQuickActions", rowId: "qa-run", label: "Run", hint: "The Run button (plus the pinned entry-point badge).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.run !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-jump", label: "Jump to anything", hint: "Ctrl+Shift+J — pinned tabs, favorites, recents, last runs.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.jump !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-screenshot", label: "Screenshots", hint: "The camera dropdown — Screenshot: window / code / region.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.screenshot !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-toolbox", label: "Developer Toolbox", hint: "The toolbox icon next to the camera — one click, Tools ▸ Developer Toolbox.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.toolbox !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-layout", label: "Layout presets", hint: "The preset picker dropdown.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.layout !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-terminal", label: "Terminal toggle", hint: "Shows / hides the bottom terminal panel (Ctrl+`).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.terminal !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-search", label: "Search", hint: "The script search dialog (Ctrl+K).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.search !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-ai", label: "AI chat", hint: "Opens / closes the AI chat sidebar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.ai !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-history", label: "Run history", hint: "The history list (⌘⇧H) with its count badge.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.history !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-refresh", label: "Refresh", hint: "Refreshes the project tree (⌘⇧R).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.refresh !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-settings", label: "Settings", hint: "Opens this dialog (⌘,).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.settings !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-theme", label: "Theme picker", hint: "The interface-theme dropdown (Light, Dark, One Dark, Nord, Dracula…).", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.theme !== false ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-project", label: "Active-project chip", hint: "The little chip naming the active project.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.project !== false ? "On" : "Off")},
+    // the opt-in extras — visible only while their switch holds true.
+    {key: "topRightQuickActions", rowId: "qa-palette", label: "Command palette", hint: "⌘⇧P — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.palette === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-distractionFree", label: "Distraction-free", hint: "⇧F11 — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.distractionFree === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-runQueue", label: "Run queue", hint: "The queued-runs dialog — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.runQueue === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-scheduler", label: "Scheduled runs", hint: "The cron scheduler dialog — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.scheduler === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-goToFile", label: "Go to file", hint: "⌘T file jumper — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.goToFile === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-bookmarks", label: "Bookmarks", hint: "Favorites + line bookmarks — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.bookmarks === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-dependencyManager", label: "Dependency Manager", hint: "pip package browser — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.dependencyManager === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-jumpList", label: "Jump list", hint: "Symbols + outline places in the open file — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.jumpList === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-projectSymbols", label: "Go to symbol in project", hint: "Project-wide symbol search — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.projectSymbols === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-snippets", label: "Snippets palette", hint: "Ctrl+/ snippet inserter — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.snippets === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-snippetManager", label: "Snippet Manager", hint: "The snippet library CRUD + import / export packs — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.snippetManager === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-localHistory", label: "Local file history", hint: "Per-file save snapshots + rollback — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.localHistory === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-gitLog", label: "Commit history", hint: "The Git log dialog — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.gitLog === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-gitDiff", label: "Git changes", hint: "The Git Diff tab with a modified-count badge — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.gitDiff === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-chartPreview", label: "Chart preview", hint: "Instant chart from the current CSV's X/Y columns — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.chartPreview === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-sqlWorkbench", label: "SQLite workbench", hint: "Pick a .db file, browse the schema, run read-only queries — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.sqlWorkbench === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-fullscreen", label: "Fullscreen", hint: "F11 browser fullscreen — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.fullscreen === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-shortcutTrainer", label: "Shortcut trainer", hint: "Practice the keyboard shortcuts with instant feedback — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.shortcutTrainer === true ? "On" : "Off")},
+    {key: "topRightQuickActions", rowId: "qa-shortcuts", label: "Keyboard shortcuts", hint: "The full shortcuts reference dialog — off by default; flip on to show the button on the bar.", tab: "nav", valueFrom: (d) => (d.topRightQuickActions?.shortcuts === true ? "On" : "Off")},
     {key: "fullTextSearchByDefault", label: "Full-text search by default in palette", tab: "nav"},
     {
         key: "menuTooltips",
         label: "Menu tooltips",
-        hint: "The hover tooltips over the menu bar's menus and menu items (styled cards + their native title fallbacks). On by default; turn off for clean, tooltip-free menus.",
+        hint: "The hover tooltips over the menu bar's menus and menu items (styled cards + their native title fallbacks). Off by default; turn on for the hover cards.",
         tab: "nav"
     },
     {
@@ -909,6 +1005,37 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {key: "showSymbolOutline", label: "Show symbol outline (functions/classes)", tab: "editor"},
     {key: "inlineDiagnostics", label: "Inline diagnostics (squiggly underlines from ruff/mypy)", tab: "editor"},
+    // ─── Language servers (#31/#32) — the per-server LSP switches. ──
+    {
+        key: "lspPythonServerEnabled",
+        label: "Python language server (pyright)",
+        hint: "The pyright sidecar serves typed hovers, go-to-definition, references, rename and live type diagnostics for .py files.",
+        tab: "editor"
+    },
+    {
+        key: "lspGoServerEnabled",
+        label: "Go language server (gopls)",
+        hint: "Needs gopls on PATH — the Diagnostics panel's Language servers rows show the install hint when it is missing.",
+        tab: "editor"
+    },
+    {
+        key: "lspTypescriptServerEnabled",
+        label: "TypeScript language server (tsserver)",
+        hint: "Needs typescript-language-server on PATH (npm install -g typescript typescript-language-server). Serves .ts/.tsx and — see the pairing row below — plain JavaScript too.",
+        tab: "editor"
+    },
+    {
+        key: "lspRustServerEnabled",
+        label: "Rust language server (rust-analyzer)",
+        hint: "Needs rust-analyzer on PATH (rustup component add rust-analyzer).",
+        tab: "editor"
+    },
+    {
+        key: "lspJavascriptTypescriptServer",
+        label: "Use the TypeScript server for .js / .jsx files",
+        hint: "tsserver understands plain JavaScript too, so .js/.jsx/.mjs/.cjs ride it by default. Off = JavaScript files get no language server (TypeScript files keep theirs).",
+        tab: "editor"
+    },
     {key: "showGitDiffGutter", label: "Show git diff gutter markers", tab: "editor"},
     {key: "showBlameGutter", label: "Show the git blame gutter", tab: "editor"},
     {key: "showPerfHud", label: "Show the performance HUD", tab: "advanced"},
@@ -976,14 +1103,52 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "rulerLastColumn",
+        // valueFrom reads the LIVE on/off state — the parked-column key
+        // itself would show a stale-looking number after "Column ruler"
+        // was set to 0 ("when i change a value in the settings let us say
+        // ruler from 75 to 0, and then search for the ruler, it shows the
+        // old or default values"). The reader takes the DRAFT so the
+        // value follows unsaved in-dialog edits the same way the
+        // rulerColumn row does.
         label: "Ruler",
         hint: "Master switch for the column ruler — Off parks the column in rulerLastColumn, On restores it. Renders for every code file in view AND edit mode.",
-        tab: "editor"
+        tab: "editor",
+        valueFrom: (d) => (d.rulerColumn > 0 ? `On — column ${d.rulerColumn}` : "Off")
     },
     {
         key: "rulerLineWidth",
         label: "Ruler line width",
         hint: "Thickness of the column-ruler guide in pixels (1 = hairline … 6 = bold). Only visible when the ruler column is not 0.",
+        tab: "editor"
+    },
+    {
+        key: "multiCursorModifier",
+        label: "Multi-cursor modifier",
+        hint: "The mouse modifier that places extra carets in the editor (Alt + Click by default; Ctrl swaps it — then go-to-definition rides Alt).",
+        tab: "editor"
+    },
+    {
+        key: "runtimeInlayHints",
+        label: "Run-value inlay hints",
+        hint: "The gray `: type = value` ghosts beside assignments after a run — master switch (mypy TYPE inlays have their own gate in Settings → Python).",
+        tab: "editor"
+    },
+    {
+        key: "autoSaveOnRun",
+        label: "Auto-save on run",
+        hint: "Save a dirty buffer first when a run starts instead of prompting Save & Run / Run saved version. Default OFF.",
+        tab: "python"
+    },
+    {
+        key: "formatCommentSpacing",
+        label: "Spaces before inline comments",
+        hint: "Python Format Document normalizes the gap between a statement and its trailing # comment to this many spaces (default 2).",
+        tab: "editor"
+    },
+    {
+        key: "formatBlankLinesAfterImports",
+        label: "Blank lines after imports",
+        hint: "Python Format Document separates the last top-level import from the following code with exactly this many blank lines (PEP 8 asks for 2).",
         tab: "editor"
     },
     {
@@ -1016,7 +1181,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         label: "Chime volume",
         tab: "python"
     },
-    {key: "sessionRestore", label: "Restore the last session on reload (auto / ask / off)", tab: "nav"},
+    {key: "sessionRestore", label: "Restore the last session on reload", tab: "nav"},
     {key: "showWordCountInFooter", label: "Word count in the footer", tab: "nav"},
     // ─── History tab rows (previously invisible to search) ─────────
     {
@@ -1181,19 +1346,32 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     // — the screenshot entries renamed to the word "Screenshot"
     // and now MATCH the rendered SettingRow labels exactly, so search jumps
     // highlight the right rows.)
-    // search-dedupe: the THREE defaultCaptureMode rows used to
-    // each appear in the index — searching "screenshot" then listed the
-    // SAME setting three times (plus DPI + format = five near-identical
-    // rows — the same config listed multiple times). One entry now
-    // covers the whole capture-kind group; its label still matches the
-    // first SettingRow ("Screenshot of the IDE window") so the search
-    // jump highlights the right block, and the hint names all three
-    // kinds so the row is still discoverable by any of their words.
+    // The three defaultCaptureMode rows are DYNAMIC rows (an inline row
+    // array feeding label={row.label}); each carries its own entry with a
+    // DISTINCT rowId (shared key, unique DOM anchor), so searching
+    // "screenshot" lists each capture kind once and a jump highlights the
+    // exact row — no duplicate hits (the rowId-based search dedupe) and
+    // no invisible rows (the drift guard asserts every dynamic row label
+    // has an entry).
     {
         key: "defaultCaptureMode",
         rowId: "defaultCaptureMode-window",
         label: "Screenshot of the IDE window",
         hint: "The camera quick-action's DEFAULT capture kind — IDE window / the whole file / a dragged region (pick per kind in Capture → Screenshot Capture).",
+        tab: "capture"
+    },
+    {
+        key: "defaultCaptureMode",
+        rowId: "defaultCaptureMode-code",
+        label: "Screenshot of the whole file",
+        hint: "Camera capture kind — render the ENTIRE open file into a single PNG (filename header, line numbers, syntax-tinted). Make Default sets the camera button's default kind.",
+        tab: "capture"
+    },
+    {
+        key: "defaultCaptureMode",
+        rowId: "defaultCaptureMode-selection",
+        label: "Screenshot of a dragged region",
+        hint: "Camera capture kind — freeze the IDE, drag a scissors-style rectangle over the frame, snip exactly that region. Make Default sets the camera button's default kind.",
         tab: "capture"
     },
     {
@@ -1294,6 +1472,12 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "advanced"
     },
     {
+        key: "runSandboxMode",
+        label: "Run in sandbox (Linux bubblewrap)",
+        hint: "Runs are wrapped in a bubblewrap (bwrap) profile on Linux: the system mounts read-only, the project folder is the only writable path, /tmp and HOME are a private tmpfs, and the sandbox has no network. Fail-safe: when bwrap is missing the run fails with a clear error instead of silently running unsandboxed.",
+        tab: "advanced"
+    },
+    {
         key: "confirmCloseUnsavedTab",
         label: "Confirm before closing unsaved tab",
         hint: "When you close an editor tab with unsaved changes, ask first.",
@@ -1380,6 +1564,20 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         valueFrom: () => loadCollabSettings().displayEngine,
     },
     {
+        key: "domScope",
+        label: "DOM mirror scope",
+        hint: "What the DOM-frames engine mirrors: the workspace content (editor + output) as clean themeless HTML — no host theme, no chrome — or the whole themed app (remote desktop).",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().domScope,
+    },
+    {
+        key: "confirmDestructiveGuestClicks",
+        label: "Confirm destructive guest actions",
+        hint: "A guest click on a delete/remove/clear-styled control asks the host for confirmation before it is injected.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().confirmDestructiveGuestClicks !== false,
+    },
+    {
         key: "liveSessionsEnabled",
         label: "Enable live sessions",
         hint: "Master switch for hosting and joining live collaboration sessions. When off, the Collaborate share actions are disabled.",
@@ -1427,6 +1625,27 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         hint: "0 = never. When >0 the join password changes automatically on this cadence — connected participants keep working, new joiners need the fresh password from the session card.",
         tab: "collaboration",
         valueFrom: () => loadCollabSettings().liveSessionRotationMinutes,
+    },
+    {
+        key: "collabInteractionMode",
+        label: "Default interaction mode",
+        hint: "The mode sessions you HOST start in — Mirror (one shared view, shared zoom) or Individual (each guest pans/zooms their own view; actions still execute on the host).",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().collabInteractionMode,
+    },
+    {
+        key: "streamResolution",
+        label: "Default stream targets",
+        hint: "The screen engine's raster width cap plus the frame-rate ask — each may be Auto (follow the viewport / the live engine).",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().streamResolution,
+    },
+    {
+        key: "streamQuality",
+        label: "Default quality tier",
+        hint: "Sharp (webfonts embedded, high-JPEG), Balanced, Fast (latency first) — Auto picks per engine.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().streamQuality,
     },
     // ─── Focus tab rows ────────────────────────────────────────────────
     // The tab owns its own store (focus-settings.ts) — same pattern.
@@ -1567,6 +1786,240 @@ function formatSettingValue(v: unknown): string {
  *  report: the missing slugs here were History / Collaboration /
  *  Accessibility / Media / Export, so visiting any of them reset the
  *  memory). */
+/** DESKTOP SERVER PORT — the in-app twin of the installer's Advanced-mode
+ *  ask ("praxam-desktop.json sits next to the exe — editing the port
+ *  later under Program Files needs elevation; there is no in-app setting
+ *  to change it post-install"). The pick POSTs to /api/desktop-port,
+ *  which writes the USER-DATA config (writable without elevation);
+ *  electron-main reads it FIRST at the next launch. The row is honest in
+ *  the WEB build: no desktop shell, no port setting. */
+function DesktopServerPortRow() {
+    const {toast} = useToast();
+    const isDesktop = React.useMemo(() => {
+        if (typeof navigator === "undefined") return false;
+        // The Electron shell loads the page with its own UA token.
+        return /Praxam|Electron/.test(navigator.userAgent);
+    }, []);
+    const [portDraft, setPortDraft] = React.useState("3333");
+    const [savingPort, setSavingPort] = React.useState(false);
+    if (!isDesktop) {
+        return (
+            <SettingRow
+                icon={<Hash className="size-3.5"/>}
+                label="Desktop server port"
+                hint="The serving port setting exists only in the Praxam desktop app — the web build's port belongs to whoever runs the server."
+            >
+                <span className="text-xs text-muted-foreground">Desktop app only</span>
+            </SettingRow>
+        );
+    }
+    return (
+        <SettingRow
+            icon={<Hash className="size-3.5"/>}
+            label="Desktop server port"
+            hint="The port Praxam serves on (default 3333, auto-incremented when busy). Saved to the user-writable config and applied at the next restart — the same pick the installer's Advanced setup asks for."
+        >
+            <div className="flex items-center gap-1.5">
+                <Input
+                    value={portDraft}
+                    onChange={(e) => setPortDraft(e.target.value)}
+                    inputMode="numeric"
+                    className="h-7 w-20 font-mono text-xs"
+                    aria-label="Desktop server port"
+                />
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={savingPort}
+                    onClick={() => {
+                        const parsed = Number(portDraft);
+                        if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+                            toast({title: "Invalid port", description: "Pick a port between 1024 and 65535.", variant: "destructive"});
+                            return;
+                        }
+                        setSavingPort(true);
+                        fetch("/api/desktop-port", {
+                            method: "POST",
+                            headers: {"Content-Type": "application/json"},
+                            body: JSON.stringify({port: parsed})
+                        })
+                            .then((r) => r.json())
+                            .then((data: {ok?: boolean; message?: string; error?: string}) => {
+                                if (data?.ok) {
+                                    toast({title: "Port saved", description: data.message, variant: "success"});
+                                } else if (data?.error === "not-desktop") {
+                                    toast({title: "Desktop app only", description: "The web build's port is the server operator's setting."});
+                                } else {
+                                    toast({title: "Could not save the port", description: data?.message ?? data?.error, variant: "destructive"});
+                                }
+                            })
+                            .catch(() => toast({title: "Could not save the port", variant: "destructive"}))
+                            .finally(() => setSavingPort(false));
+                    }}
+                >
+                    Apply
+                </Button>
+            </div>
+        </SettingRow>
+    );
+}
+
+/** UPDATE CHANNEL + GPU FALLBACK — the desktop config rows that share
+ *  the /api/desktop-port endpoint with the port picker. The channel
+ *  (#49) picks stable vs beta feeds; the GPU fallback (#53) disables
+ *  hardware acceleration or picks an ANGLE backend for broken-driver
+ *  machines (both applied at the NEXT app launch — the rows say so);
+ *  and the ACTIVE CONFIG SOURCE (#46) is displayed so the two
+ *  praxam-desktop.json locations (userData + next-to-the-exe) never
+ *  read as a mystery. */
+function DesktopConfigRows() {
+    const {toast} = useToast();
+    const isDesktop = React.useMemo(() => {
+        if (typeof navigator === "undefined") return false;
+        return /Praxam|Electron/.test(navigator.userAgent);
+    }, []);
+    const [channel, setChannel] = React.useState<"stable" | "beta">("stable");
+    const [gpuDisabled, setGpuDisabled] = React.useState(false);
+    const [source, setSource] = React.useState<string>("");
+    // The crash-report CONSENT + the local minidump listing (opt-in,
+    // local-only — nothing is ever uploaded).
+    const [crashReports, setCrashReports] = React.useState(false);
+    const [crashDumps, setCrashDumps] = React.useState<Array<{name: string; size: number; at: number}>>([]);
+    React.useEffect(() => {
+        if (!isDesktop) return;
+        let cancelled = false;
+        void fetch("/api/desktop-port")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data: {ok?: boolean; config?: Record<string, unknown>; source?: string; crashReports?: boolean; crashDumps?: Array<{name: string; size: number; at: number}>} | null) => {
+                if (cancelled || !data?.ok) return;
+                setChannel(data.config?.updateChannel === "beta" ? "beta" : "stable");
+                setGpuDisabled(data.config?.gpuDisabled === true);
+                setSource(data.source ?? "");
+                setCrashReports(data.crashReports === true);
+                setCrashDumps(Array.isArray(data.crashDumps) ? data.crashDumps : []);
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [isDesktop]);
+    if (!isDesktop) {
+        return (
+            <SettingRow
+                icon={<MonitorCog className="size-3.5"/>}
+                label="Update channel and GPU fallback"
+                hint="The desktop-only config rows (update channel, GPU/ANGLE fallback) live in the Praxam desktop app."
+            >
+                <span className="text-xs text-muted-foreground">Desktop app only</span>
+            </SettingRow>
+        );
+    }
+    const save = (patch: Record<string, unknown>, title: string) => {
+        void fetch("/api/desktop-port", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(patch),
+        })
+            .then((r) => r.json())
+            .then((data: {ok?: boolean; message?: string}) => {
+                toast({title, description: data?.ok ? (data.message ?? "Saved.") : "The pick was not saved — try again.", variant: data?.ok ? "success" : "destructive"});
+            })
+            .catch(() => toast({title, variant: "destructive", description: "The pick was not saved — try again."}));
+    };
+    return (
+        <>
+            <SettingRow
+                icon={<Rss className="size-3.5"/>}
+                label="Update channel"
+                hint={`Where the desktop updater looks for releases. Beta tracks pre-releases (latest-beta.yml). Applied at the next launch.${source ? ` Config source: ${source === "exe-dir" ? "next to the executable" : source === "userData" ? "the user-writable config" : "defaults (nothing written yet)"}.` : ""}`}
+            >
+                <div className="flex items-center gap-1">
+                    {(["stable", "beta"] as const).map((c) => (
+                        <Button
+                            key={c}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            aria-pressed={channel === c}
+                            className={cn("h-6 px-2 text-[10.5px]", channel === c && "border-sky-500/50 bg-sky-500/10 text-sky-600 dark:text-sky-400")}
+                            onClick={() => {
+                                setChannel(c);
+                                save({updateChannel: c}, "Update channel saved");
+                            }}
+                        >
+                            {c === "stable" ? "Stable" : "Beta"}
+                        </Button>
+                    ))}
+                </div>
+            </SettingRow>
+            <SettingRow
+                icon={<MonitorCog className="size-3.5"/>}
+                label="GPU fallback"
+                hint="For machines with broken graphics drivers: disable hardware acceleration entirely (software rendering — the most compatible), or pick a specific ANGLE backend. Applied at the next launch; the default uses the driver's own choice."
+            >
+                <div className="flex items-center gap-1">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-pressed={gpuDisabled}
+                        className={cn("h-6 px-2 text-[10.5px]", gpuDisabled && "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-400")}
+                        onClick={() => {
+                            const next = !gpuDisabled;
+                            setGpuDisabled(next);
+                            save({gpuDisabled: next}, "GPU fallback saved");
+                        }}
+                    >
+                        {gpuDisabled ? "Software rendering (on)" : "Disable GPU"}
+                    </Button>
+                    <select
+                        aria-label="ANGLE backend"
+                        className="h-6 rounded-md border bg-background px-1.5 text-[10.5px]"
+                        defaultValue=""
+                        onChange={(e) => {
+                            const backend = e.target.value;
+                            if (!backend) return;
+                            save({angleBackend: backend}, "ANGLE backend saved");
+                        }}
+                    >
+                        <option value="">ANGLE backend…</option>
+                        <option value="gl">OpenGL</option>
+                        <option value="d3d11">Direct3D 11</option>
+                        <option value="vulkan">Vulkan</option>
+                        <option value="swiftshader">SwiftShader</option>
+                    </select>
+                </div>
+            </SettingRow>
+
+            <SettingRow
+                icon={<ShieldAlert className="size-3.5"/>}
+                label="Crash reports (local minidumps)"
+                hint="Opt-in and strictly local: when ON, native crashes write minidump files into the app's own data folder to attach to a bug report. Nothing is ever uploaded — no URL, no telemetry. The switch applies at the next launch; existing dumps stay listed until you delete them from the folder."
+            >
+                <div className="flex flex-col items-end gap-1">
+                    <div className="flex items-center gap-1">
+                        <Switch
+                            checked={crashReports}
+                            onCheckedChange={(v) => {
+                                setCrashReports(v);
+                                save({crashReports: v}, v ? "Crash reports enabled" : "Crash reports disabled");
+                            }}
+                            aria-label="Crash reports consent"
+                        />
+                        <span className="text-[10.5px] text-muted-foreground">{crashReports ? "On (local only)" : "Off"}</span>
+                    </div>
+                    {crashDumps.length > 0 && (
+                        <span className="max-w-[280px] truncate text-[10.5px] text-muted-foreground" title={crashDumps.map((d) => `${d.name} (${Math.ceil(d.size / 1024)} KB)`).join("\n")}>
+                            {crashDumps.length} local dump{crashDumps.length === 1 ? "" : "s"} on disk
+                        </span>
+                    )}
+                </div>
+            </SettingRow>
+        </>
+    );
+}
+
 const TAB_LABELS: Record<string, string> = {
     cache: "Cache",
     python: "Python",
@@ -1672,9 +2125,13 @@ last. */
         }>
     >([]);
     // Confirmation dialog state for destructive actions (clear cache /
-    // clear history). null = dialog closed; string = which action is
-    // pending confirmation.
-    const [confirmClear, setConfirmClear] = React.useState<null | "cache" | "history">(null);
+    // clear history / the backup zip restore). null = dialog closed;
+    // string = which action is pending confirmation.
+    const [confirmClear, setConfirmClear] = React.useState<null | "cache" | "history" | "importBackup">(null);
+    // The backup zip the user picked — held until the Import-backup
+    // confirmation resolves (the restore replaces the live settings,
+    // so it must never fire from the file picker alone).
+    const [pendingBackupFile, setPendingBackupFile] = React.useState<File | null>(null);
 
     // Controlled tab state so search-result clicks can jump to a tab.
     // FIRST-TIME + LAST-TAB MEMORY: the very first open (no remembered
@@ -1709,6 +2166,19 @@ last. */
     // Search query — when non-empty, the dialog shows a flat list of
     // matching settings instead of the tabbed view.
     const [search, setSearch] = React.useState("");
+    // The translated chrome (tab rail, search box, footer actions) —
+    // the settings ROW labels themselves remain English (the honest
+    // scope documented in lib/i18n.ts).
+    const {t} = useChromeLanguage();
+    // SCOPED SEARCH — "settings search is flat across all tabs — no scoped
+    // search within a section hierarchy": when on, results come from the
+    // ACTIVE TAB only.
+    const [searchScoped, setSearchScoped] = React.useState(false);
+    // SETTINGS HISTORY — the last saved settings blobs ("no undo/history
+    // for settings changes — saves are immediate"). Each Save (and each
+    // named-profile Apply, through the SAME push) records the PREVIOUS
+    // persisted blob; a row can be restored into the draft.
+    const [settingsHistory, setSettingsHistory] = React.useState<Array<{at: number; settings: Settings}>>(() => readSettingsHistory());
     // Row ID of the setting to briefly highlight (after a search jump).
     // Cleared after 2s by a setTimeout. Keyed by the row's DOM id
     // (entry.rowId ?? entry.key) — NOT the label — so alias entries
@@ -1846,6 +2316,20 @@ last. */
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
+    /* ── LIVE RE-SYNC on praxam:settings-saved ─────────────────
+     * A settings save from ANYWHERE while the dialog is open (the page's
+     * own listeners, another surface's quick toggle…) must refresh the
+     * draft, or the SEARCH results keep showing the pre-save values
+     * ("when i change a value in the settings ... and then search for
+     * the ruler, it shows the old or default values"). */
+    React.useEffect(() => {
+        const onSaved = () => {
+            setDraft(mergeProjectSettings(loadSettings(), projectOverrides));
+        };
+        window.addEventListener("praxam:settings-saved", onSaved);
+        return () => window.removeEventListener("praxam:settings-saved", onSaved);
+    }, [projectOverrides]);
+
     /* ── Interface-theme LIVE PREVIEW ───────────────────────────
 * Picking a theme in the select applies it to the document right
 * away.
@@ -1935,6 +2419,18 @@ last. */
     };
 
     const handleSave = () => {
+        // HISTORY — snapshot the PREVIOUS persisted settings before the
+        // save lands, so a "Revert" restores what Save replaced. The
+        // push lives in settings.ts (pushSettingsHistory) and is shared
+        // with the named-profile APPLY path, so every settings write is
+        // revertable the same way.
+        try {
+            const previous = loadSettings();
+            if (previous && typeof previous === "object") {
+                setSettingsHistory(pushSettingsHistory(previous as Settings));
+            }
+        } catch { /* unreadable store — skip the snapshot */
+        }
         saveSettings(draft);
         // Broadcast the save so settings-reactive readers (e.g. the data
         // table presentation) refresh WITHOUT a remount or page reload.
@@ -2249,31 +2745,305 @@ last. */
         setDraft(DEFAULT_SETTINGS);
     };
 
+    /** Reset ONLY the active tab's rows to defaults ("no per-tab 'reset
+     *  this page to defaults'"). The tab's keys come from the search
+     *  index; rows owned by other stores (collab/focus) are handled by
+     *  their own tabs and are skipped here. */
+    const handleResetTab = () => {
+        const tabKeys = new Set(
+            SETTINGS_INDEX
+                .filter((e) => e.tab === tab && !e.valueFrom)
+                .map((e) => e.key as keyof Settings)
+        );
+        if (tabKeys.size === 0) {
+            toast({title: "Nothing to reset on this page.", variant: "warning"});
+            return;
+        }
+        setDraft((prev) => {
+            const next = {...prev};
+            for (const key of tabKeys) {
+                (next as Record<string, unknown>)[key as string] = DEFAULT_SETTINGS[key];
+            }
+            return next;
+        });
+        toast({
+            title: "Page reset",
+            description: "This page's settings were reset to their defaults in the draft — Save applies them.",
+        });
+    };
+
+    /** Serialize the CURRENT draft + the sibling stores (never secrets)
+     *  into the portable settings-profile object — the ONE builder the
+     *  file EXPORT and the gist PUSH both use, so the two payloads can
+     *  never drift apart. Returns null when the draft cannot be
+     *  serialized. */
+    const buildSettingsProfile = (): Record<string, unknown> | null => {
+        try {
+            const profile: Record<string, unknown> = {
+                kind: "praxam-settings-profile",
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                settings: JSON.parse(JSON.stringify(draft)),
+            };
+            const extraKeys: Array<[string, string]> = [
+                ["customShortcuts", `${STORAGE_PREFIX}-custom-shortcuts`],
+                ["collab", `${STORAGE_PREFIX}.collab`],
+                ["focus", `${STORAGE_PREFIX}.focus-settings`],
+                ["codeTheme", `${STORAGE_PREFIX}.code-theme`],
+                ["appearance", `${STORAGE_PREFIX}.appearance`],
+            ];
+            for (const [name, key] of extraKeys) {
+                const raw = window.localStorage.getItem(key);
+                if (raw) {
+                    try {
+                        profile[name] = JSON.parse(raw);
+                    } catch {
+                        /* skip malformed */
+                    }
+                }
+            }
+            return profile;
+        } catch {
+            return null;
+        }
+    };
+
+    /** EXPORT the settings profile as a JSON file ("no settings
+     *  export/import — no profile portability"). Covers the settings
+     *  blob + the sibling stores (appearance, collab, focus, custom
+     *  shortcuts, code theme) — never secrets. */
+    const handleExportProfile = () => {
+        const profile = buildSettingsProfile();
+        if (!profile) {
+            toast({title: "Export failed", variant: "destructive"});
+            return;
+        }
+        const blob = new Blob([JSON.stringify(profile, null, 2)], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `praxam-settings-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast({title: "Settings profile exported", variant: "success"});
+    };
+
+    /** The shared outcome of loading one settings-profile JSON text
+     *  into the draft. */
+    type ProfileImportOutcome =
+        | {Status: "Loaded"; Extras: number}
+        | {Status: "NotAProfile"}
+        | {Status: "NotJson"};
+
+    /** Validate one settings-profile JSON text and merge it into the
+     *  DRAFT (Save applies it) — the ONE validation + merge flow BOTH
+     *  the file IMPORT and the gist PULL call (never duplicated): the
+     *  settings blob patches the draft, the sibling stores are written
+     *  straight to localStorage. */
+    const applyImportedProfileText = (text: string): ProfileImportOutcome => {
+        let parsed: {kind?: string; settings?: Settings};
+        try {
+            parsed = JSON.parse(text) as {kind?: string; settings?: Settings};
+        } catch {
+            return {Status: "NotJson"};
+        }
+        if (parsed?.kind !== "praxam-settings-profile" || !parsed.settings || typeof parsed.settings !== "object") {
+            return {Status: "NotAProfile"};
+        }
+        setDraft((prev) => ({...prev, ...parsed.settings}));
+        const siblings: Array<[string, string]> = [
+            ["customShortcuts", `${STORAGE_PREFIX}-custom-shortcuts`],
+            ["collab", `${STORAGE_PREFIX}.collab`],
+            ["focus", `${STORAGE_PREFIX}.focus-settings`],
+            ["codeTheme", `${STORAGE_PREFIX}.code-theme`],
+            ["appearance", `${STORAGE_PREFIX}.appearance`],
+        ];
+        let extras = 0;
+        for (const [name, key] of siblings) {
+            const value = (parsed as unknown as Record<string, unknown>)[name];
+            if (value && typeof value === "object") {
+                try {
+                    window.localStorage.setItem(key, JSON.stringify(value));
+                    extras++;
+                } catch { /* quota */
+                }
+            }
+        }
+        return {Status: "Loaded", Extras: extras};
+    };
+
+    /** IMPORT a settings profile JSON (the twin of handleExportProfile).
+     *  Validates the shape, merges into the DRAFT (Save applies it). */
+    const handleImportProfile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        e.target.value = "";
+        const file = (e.target.files ?? [])[0];
+        if (!file) return;
+        let text: string;
+        try {
+            text = await file.text();
+        } catch {
+            toast({title: "Import failed", description: "The file could not be read.", variant: "destructive"});
+            return;
+        }
+        const outcome = applyImportedProfileText(text);
+        if (outcome.Status === "NotJson") {
+            toast({title: "Import failed", description: "The file is not valid JSON.", variant: "destructive"});
+            return;
+        }
+        if (outcome.Status === "NotAProfile") {
+            toast({title: "Not a Praxam settings profile", variant: "destructive"});
+            return;
+        }
+        toast({
+            title: "Settings profile loaded",
+            description: "The draft now carries the imported settings — Save applies them." + (outcome.Extras > 0 ? ` ${outcome.Extras} companion store(s) restored.` : ""),
+            variant: "success",
+        });
+    };
+
+    /* CLOUD SYNC (GitHub Gist) — the encrypted settings-profile travel:
+     * the draft is sealed with PBKDF2(passphrase) → AES-256-GCM and
+     * pushed to a SECRET gist on the user's OWN GitHub account; a pull
+     * on any machine decrypts it and merges it back into the draft. The
+     * token and the passphrase are SESSION-ONLY (component state, never
+     * localStorage, cleared whenever the dialog closes); only the gist
+     * id + last revision are remembered, so future pulls on this
+     * machine are one click. */
+    const [gistToken, setGistToken] = React.useState("");
+    const [gistPassphrase, setGistPassphrase] = React.useState("");
+    const [gistId, setGistId] = React.useState<string>(() => {
+        if (typeof window === "undefined") return "";
+        try {
+            return window.localStorage.getItem(`${STORAGE_PREFIX}.gist-sync.id`) ?? "";
+        } catch {
+            return "";
+        }
+    });
+    const [gistSyncBusy, setGistSyncBusy] = React.useState(false);
+    const [gistSyncStatus, setGistSyncStatus] = React.useState<{Ok: boolean; Text: string} | null>(null);
+
+    // Clear the sensitive gist credentials on EVERY close path — the
+    // `open` prop flips false whether the dialog was dismissed by Esc,
+    // the backdrop, Cancel or Save (the footer buttons call the prop
+    // directly, so wrapping Dialog's onOpenChange alone would miss
+    // them); this effect is the one hook that sees them all. The
+    // open-gated wrapper's unmount discards the state anyway.
+    React.useEffect(() => {
+        if (!open) {
+            setGistToken("");
+            setGistPassphrase("");
+            setGistSyncStatus(null);
+        }
+    }, [open]);
+
+    /** PUSH the current draft — the exact export payload — to the
+     *  gist: serialize → encrypt → create-or-update the secret gist,
+     *  remember gist id + revision in localStorage, report in the
+     *  inline status line. */
+    const handleGistPush = async () => {
+        const token = gistToken.trim();
+        if (!token) {
+            setGistSyncStatus({Ok: false, Text: "Enter your GitHub token (gist scope) first."});
+            return;
+        }
+        if (!gistPassphrase) {
+            setGistSyncStatus({Ok: false, Text: "Enter the passphrase to encrypt the profile with."});
+            return;
+        }
+        setGistSyncBusy(true);
+        try {
+            const profile = buildSettingsProfile();
+            if (!profile) throw new Error("Could not serialize the current settings draft.");
+            const envelope = await EncryptProfilePayload(JSON.stringify(profile, null, 2), gistPassphrase);
+            const pushed = await PushProfileToGist(token, gistId.trim() || null, GIST_PROFILE_FILE_NAME, envelope);
+            // Remember the gist id + revision — the next pull on this
+            // machine becomes one click.
+            setGistId(pushed.GistId);
+            try {
+                window.localStorage.setItem(`${STORAGE_PREFIX}.gist-sync.id`, pushed.GistId);
+                window.localStorage.setItem(`${STORAGE_PREFIX}.gist-sync.revision`, pushed.Revision);
+            } catch { /* quota — session-only memory */
+            }
+            setGistSyncStatus({Ok: true, Text: `Pushed — gist ${pushed.GistId} (revision ${pushed.Revision || "n/a"}).`});
+        } catch (err) {
+            setGistSyncStatus({Ok: false, Text: err instanceof Error ? err.message : String(err)});
+        } finally {
+            setGistSyncBusy(false);
+        }
+    };
+
+    /** PULL the profile back: fetch the envelope from the gist, decrypt
+     *  it with the passphrase, then run the SAME validation + merge
+     *  flow the file import uses (applyImportedProfileText). */
+    const handleGistPull = async () => {
+        const token = gistToken.trim();
+        const id = gistId.trim();
+        if (!token) {
+            setGistSyncStatus({Ok: false, Text: "Enter your GitHub token (gist scope) first."});
+            return;
+        }
+        if (!gistPassphrase) {
+            setGistSyncStatus({Ok: false, Text: "Enter the passphrase the profile was encrypted with."});
+            return;
+        }
+        if (!id) {
+            setGistSyncStatus({Ok: false, Text: "Enter the gist id (auto-filled after a push on this machine)."});
+            return;
+        }
+        setGistSyncBusy(true);
+        try {
+            const envelope = await PullProfileEnvelope(id, token);
+            const text = await DecryptProfilePayload(envelope, gistPassphrase);
+            const outcome = applyImportedProfileText(text);
+            if (outcome.Status !== "Loaded") {
+                throw new Error("The gist does not hold a valid Praxam settings profile.");
+            }
+            setGistSyncStatus({Ok: true, Text: "Pulled — profile loaded into the draft (Save applies it)."});
+        } catch (err) {
+            setGistSyncStatus({Ok: false, Text: err instanceof Error ? err.message : String(err)});
+        } finally {
+            setGistSyncBusy(false);
+        }
+    };
+
     // Search filtering: case-insensitive match against the setting's
     // label AND hint. Empty query → empty results (the tabbed view is
     // shown instead).
     // results are additionally DEDUPLICATED per
-    // (tab + key): several index rows can legitimately share one
-    // Settings key (per-language overrides, the capture kinds…) — the
-    // search list only ever shows the FIRST of each, so one logical
-    // setting can never appear as repeated rows.
+    // (tab + ROW TARGET): the rowId (when an alias carries one) is the
+    // physical row — two alias entries pointing at the SAME row (the
+    // "Chime volume" slider lives INSIDE the "Play a chime…" row)
+    // collapse to ONE hit, and two rows sharing one Settings key
+    // (per-language overrides, the capture kinds…) also collapse —
+    // "there are repetitions during the settings search; i searched for
+    // example for hints, i found play a chime when a run finishes
+    // twice". The row-target key also keeps the React list keys unique.
     const searchResults = React.useMemo(() => {
         const q = search.trim().toLowerCase();
         if (!q) return [];
         const seen = new Set<string>();
         return SETTINGS_INDEX.filter((e) => {
+            // SCOPED SEARCH — the active tab only, when toggled.
+            if (searchScoped && e.tab !== tab) return false;
             const inLabel = e.label.toLowerCase().includes(q);
             const inHint = e.hint ? e.hint.toLowerCase().includes(q) : false;
             if (!inLabel && !inHint) return false;
-            const dedupeKey = `${e.tab}::${e.key}`;
+            const dedupeKey = `${e.tab}::${e.rowId ?? e.key}`;
             if (seen.has(dedupeKey)) return false;
             seen.add(dedupeKey);
             return true;
         });
-    }, [search]);
+    }, [search, searchScoped, tab]);
 
     /** Jump from a search result to the setting's tab + briefly
-     *  highlight the row. The highlight is cleared after 2s. */
+     *  highlight the row. The highlight's 2 s countdown starts only
+     *  when the ROW IS ACTUALLY MOUNTED — the tab swap can take a beat
+     *  (a lazily-mounted tab chunk on a cold load), and the old
+     *  click-time timer used to expire while the row was still mounting,
+     *  so the ring flashed for a few milliseconds or never painted at
+     *  all (the search "jump lands but nothing highlights" flake). The
+     *  row is polled for up to 2 s; the first sighting scrolls it into
+     *  view and arms the real 2 s clear. */
     const jumpToSetting = (entry: SettingIndexEntry) => {
         setTab(entry.tab);
         setSearch("");
@@ -2282,17 +3052,22 @@ last. */
         // entry's label differs from the row's label ("Chime volume"
         // lives inside the "Play a chime…" row).
         setHighlightedRowId(entry.rowId ?? entry.key);
-        // Scroll the row into view after the tab swaps. Two RAFs ensure
-        // the new TabsContent has painted before we look up the element.
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                const el = document.getElementById(
-                    `setting-row-${entry.rowId ?? entry.key}`
-                );
-                if (el) el.scrollIntoView({block: "center", behavior: "smooth"});
-            });
-        });
-        window.setTimeout(() => setHighlightedRowId(null), 2000);
+        const rowDomId = `setting-row-${entry.rowId ?? entry.key}`;
+        const startedAt = Date.now();
+        const poll = window.setInterval(() => {
+            const el = document.getElementById(rowDomId);
+            if (!el && Date.now() - startedAt < 2000) return; // still mounting
+            window.clearInterval(poll);
+            if (el) {
+                el.scrollIntoView({block: "center", behavior: "smooth"});
+                // The row is VISIBLE now — its full 2 s ring starts here.
+                window.setTimeout(() => setHighlightedRowId(null), 2000);
+            } else {
+                // Never mounted (renamed/removed row) — drop the flag so a
+                // later jump isn't blocked by a stale id.
+                setHighlightedRowId(null);
+            }
+        }, 80);
     };
 
     // Project settings: "Save as project settings" persists the current
@@ -2995,7 +3770,11 @@ md preview capped at one fixed width). */}
             }}
         >
             <Dialog open={open} onOpenChange={onOpenChange}>
+                {/* data-redact="block" — the collaboration DOM mirror (app
+                    scope) strips this subtree from every frame: a settings
+                    page open during a share never streams to guests. */}
                 <DialogContent
+                    data-redact="block"
                     className="sm:max-w-7xl w-[calc(100vw-2rem)] max-h-[85vh] flex flex-col overflow-hidden overflow-y-hidden overflow-x-hidden gap-0 p-0">
                     {/* ── FIXED TOP — title + source badges + search. The dialog is a flex column:
 header/search strip → tab strip → scrollable content →
@@ -3064,7 +3843,7 @@ pinned footer. Only the middle region scrolls. */}
                             <Input
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search settings by name or description…"
+                                placeholder={t("settingsSearch")}
                                 className="pl-8 h-9 text-sm"
                                 aria-label="Search settings"
                             />
@@ -3074,10 +3853,30 @@ pinned footer. Only the middle region scrolls. */}
                                     size="sm"
                                     className="absolute right-1 top-1/2 -translate-y-1/2 h-7 px-2 text-xs"
                                     onClick={() => setSearch("")}
-                                    aria-label="Clear search"
+                                    aria-label={t("settingsSearchClear")}
                                 >
                                     Clear
                                 </Button>
+                            )}
+                        </div>
+                        {/* SCOPED SEARCH + result count — "settings search is
+                            flat across all tabs — no scoped search within a
+                            section hierarchy". */}
+                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                            <label className="flex cursor-pointer items-center gap-1.5 select-none">
+                                <input
+                                    type="checkbox"
+                                    className="accent-emerald-600 size-3"
+                                    checked={searchScoped}
+                                    onChange={(e) => setSearchScoped(e.target.checked)}
+                                />
+                                Current tab only
+                            </label>
+                            {search.trim() && (
+                                <span className="tabular-nums">
+                                    {searchResults.length} match{searchResults.length === 1 ? "" : "es"}
+                                    {searchScoped ? ` in ${TAB_LABELS[tab] ?? tab}` : " across all tabs"}
+                                </span>
                             )}
                         </div>
                     </div>
@@ -3139,54 +3938,54 @@ content (bg-background, no seams). */}
                 tabs last. Radix renders TabsContent by value, not DOM
                 order — the content blocks below keep their own order. */}
                                         <TabsTrigger value="editor"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Editor</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabEditor")}</TabsTrigger>
                                         {/* History tab — the undo + clipboard history
               configuration in ONE discoverable place (moved out of the
               long Editor tab; the user asked for the configs to be
               visible: grouping timeout, stack size, capture rules…). */}
                                         <TabsTrigger value="history"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">History</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabHistory")}</TabsTrigger>
                                         {/* Every formatter setting moved here
 from the Editor tab, plus the new language families. */}
                                         <TabsTrigger value="formatting" data-settings-tab="formatting"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Formatting</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabFormatting")}</TabsTrigger>
                                         <TabsTrigger value="python"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Python</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabPython")}</TabsTrigger>
                                         {/* the runtime panel merged INTO the Formatting tab (the "merge languages and formatting" ask) — the
 per-language blocks there carry the identity (title,
 description, version, green/gray dot) + every option. */}
                                         <TabsTrigger value="collaboration"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Collaboration</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabCollaboration")}</TabsTrigger>
                                         <TabsTrigger value="focus"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Focus</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabFocus")}</TabsTrigger>
                                         <TabsTrigger value="ai"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">AI</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabAI")}</TabsTrigger>
                                         <TabsTrigger value="nav"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Nav</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabNav")}</TabsTrigger>
                                         <TabsTrigger value="a11y"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Accessibility</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabAccessibility")}</TabsTrigger>
                                         <TabsTrigger value="capture"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Capture</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabCapture")}</TabsTrigger>
                                         {/* media gallery / slideshow defaults. */}
                                         <TabsTrigger value="media"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Media</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabMedia")}</TabsTrigger>
                                         {/* "export EVERYTHING": which sections every
               report export bundles (default: ALL of them). */}
                                         <TabsTrigger value="export" data-settings-tab="export"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Export</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabExport")}</TabsTrigger>
                                         <TabsTrigger value="backup"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Backup</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabBackup")}</TabsTrigger>
                                         <TabsTrigger value="cache"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Cache</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabCache")}</TabsTrigger>
                                         <TabsTrigger value="advanced"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Advanced</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabAdvanced")}</TabsTrigger>
                                         {/* Project + Shortcuts close the strip on the SAME row —
               they can no longer wrap onto a new line (nowrap above),
               and stay adjacent at any width. */}
                                         <TabsTrigger value="project"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Project</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabProject")}</TabsTrigger>
                                         <TabsTrigger value="shortcuts"
-                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">Shortcuts</TabsTrigger>
+                                                     className="text-[11px] h-7 px-2 whitespace-nowrap shrink-0 md:w-full md:justify-start md:h-8 md:px-3 md:text-[12px] md:rounded-md md:border-l-2 md:border-transparent md:data-[state=active]:border-l-emerald-500">{t("settingsTabShortcuts")}</TabsTrigger>
                                     </div>
                                 </TabsList>
                             </div>
@@ -4167,6 +4966,20 @@ misses (arbitrary locations — the Ubuntu report). */}
                                                 onCheckedChange={(v) => update("runNotifyOnFailure", v)}
                                             />
                                         </SettingRow>
+                                        {/* ─── AUTO-SAVE ON RUN — the run guard's opt-in
+                ("in the settings add this features with default value of
+                off"). While off, running a dirty buffer prompts Save &
+                Run / Run saved version; while on the save is quiet. */}
+                                        <SettingRow
+                                            icon={<Save className="size-3.5"/>}
+                                            label="Auto-save on run"
+                                            hint="When a run starts and the editor buffer is dirty, save it first instead of showing the unsaved-code prompt (Save & Run / Run saved version). Default OFF — the prompt itself offers this switch."
+                                        >
+                                            <Switch
+                                                checked={draft.autoSaveOnRun === true}
+                                                onCheckedChange={(v) => update("autoSaveOnRun", v)}
+                                            />
+                                        </SettingRow>
                                         {/* ─── the completion chime — same gating as
                 the notification but needs NO browser permission (pure
                 Web Audio), so it works even with notifications denied. */}
@@ -4476,6 +5289,19 @@ about Python. ──────────────────────
                                             <Switch
                                                 checked={draft.traceCoverage}
                                                 onCheckedChange={(v) => update("traceCoverage", v)}
+                                            />
+                                        </SettingRow>
+                                        {/* SNAPSHOT PROVENANCE — the watermark-ish
+                                            note that travels inside published
+                                            snapshots. */}
+                                        <SettingRow
+                                            icon={<FileText className="size-3.5"/>}
+                                            label="Snapshot provenance note"
+                                            hint="Published snapshots carry a small PRAXAM-SNAPSHOT-INFO.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous."
+                                        >
+                                            <Switch
+                                                checked={draft.snapshotProvenance !== false}
+                                                onCheckedChange={(v) => update("snapshotProvenance", v)}
                                             />
                                         </SettingRow>
                                     </section>
@@ -4944,10 +5770,10 @@ block below. */}
                                         <SettingRow
                                             icon={<MousePointerClick className="size-3.5"/>}
                                             label="Menu tooltips"
-                                            hint="The hover tooltips over the menu bar's menus and menu items. On by default; off keeps the menus clean and tooltip-free."
+                                            hint="The hover tooltips over the menu bar's menus and menu items. Off by default; on enables the hover cards and their native title fallbacks."
                                         >
                                             <Switch
-                                                checked={draft.menuTooltips !== false}
+                                                checked={draft.menuTooltips === true}
                                                 onCheckedChange={(v) => update("menuTooltips", v)}
                                             />
                                         </SettingRow>
@@ -5276,14 +6102,16 @@ anchor for its index entry. */}
                                             <Languages className="size-3"/>
                                             Language
                                         </h3>
-                                        {/* interface language — translated menu-bar
-                chrome + RTL shell flip for Arabic. Scaffold coverage:
-                menus are translated; dialogs/tooltips remain English
-                (extend lib/i18n.ts to translate more). */}
+                                        {/* interface language — translated chrome
+                (menu bar, settings dialog tabs/actions, reader view)
+                + RTL shell flip for Arabic. Scaffold coverage: the
+                chrome surface above is translated; row labels,
+                tooltips and dialog bodies remain English (extend
+                lib/i18n.ts to translate more). */}
                                         <SettingRow
                                             icon={<Languages className="size-3.5"/>}
                                             label="Interface language"
-                                            hint="Translates the menu bar chrome and flips the app shell to right-to-left for Arabic. This is a scaffold: dialogs, settings and tooltips remain English for now."
+                                            hint="Translates the menu bar, the settings dialog chrome and the reader view, and flips the app shell to right-to-left for Arabic. The settings row labels, tooltips and dialog bodies remain English for now."
                                         >
                                             <Select
                                                 value={draft.language ?? "en"}
@@ -6205,6 +7033,55 @@ document above). */}
                                                 onCheckedChange={(v) => update("autoFormatOnSave", v)}
                                             />
                                         </SettingRow>
+                                        {/* ── Inline-comment spacing — "the comment should
+                                    be spaced two spaces after the statement auto +
+                                    make the number of spaces configurable also in the
+                                    settings with default value of 2". */}
+                                        <SettingRow
+                                            icon={<MessageSquareText className="size-3.5"/>}
+                                            label="Spaces before inline comments"
+                                            hint={"Python Format Document / Auto-format — AND Auto-Indent (the re-indent path runs the same pass) — normalize the gap between a statement and its trailing # comment to EXACTLY this many spaces (`df = len(x) - 1  # DOF.`). Config key: formatCommentSpacing — 1–4."}
+                                        >
+                                            <Select
+                                                value={String(draft.formatCommentSpacing ?? 2)}
+                                                onValueChange={(v) => update("formatCommentSpacing", parseInt(v, 10))}
+                                            >
+                                                <SelectTrigger className="font-mono text-xs h-8 w-24"
+                                                               aria-label="Spaces before inline comments">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {[1, 2, 3, 4].map((n) => (
+                                                        <SelectItem key={n} value={String(n)}
+                                                                    className="text-xs">{n}</SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
+                                        {/* ── Blank lines after imports — "also after
+                                    imports there should be 2 lines separators (make this
+                                    configurable also in the formatting)". */}
+                                        <SettingRow
+                                            icon={<ListOrdered className="size-3.5"/>}
+                                            label="Blank lines after imports"
+                                            hint={"Python Format Document / Auto-format separates the last top-level import of the leading import block from the code that follows with EXACTLY this many blank lines (PEP 8 asks for 2). Config key: formatBlankLinesAfterImports — 0–4."}
+                                        >
+                                            <Select
+                                                value={String(draft.formatBlankLinesAfterImports ?? 2)}
+                                                onValueChange={(v) => update("formatBlankLinesAfterImports", parseInt(v, 10))}
+                                            >
+                                                <SelectTrigger className="font-mono text-xs h-8 w-24"
+                                                               aria-label="Blank lines after imports">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {[0, 1, 2, 3, 4].map((n) => (
+                                                        <SelectItem key={n} value={String(n)}
+                                                                    className="text-xs">{n}</SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
                                         {/* organize imports on save — ruff's import-block pass
                 (sort / merge / dedupe) that runs BEFORE black when both
                 save-time toggles are on. Requires ruff (no fallback).
@@ -6716,6 +7593,73 @@ comment. */}
                                         </SettingRow>
                                     </section>
 
+                                    {/* ── Language servers (#31/#32) — the per-server
+                     * LSP switches + the js→typescript pairing opt-out.
+                     * A disabled group stops every LSP call for its
+                     * language (client-side skip + the routes refuse to
+                     * spawn); the built-in regex features stay. */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Languages className="size-3"/>
+                                            Language servers
+                                        </h3>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Which language-server sidecars run behind the editor's LSP features
+                                            (typed hovers, F12/F2, live diagnostics). Off = the built-in regex
+                                            features only.
+                                        </p>
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="Python language server (pyright)"
+                                            hint="The pyright sidecar serves typed hovers, go-to-definition, references, rename and live type diagnostics for .py files."
+                                        >
+                                            <Switch
+                                                checked={draft.lspPythonServerEnabled}
+                                                onCheckedChange={(v) => update("lspPythonServerEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="Go language server (gopls)"
+                                            hint="Needs gopls on PATH — the Diagnostics panel's Language servers rows show the install hint when it is missing."
+                                        >
+                                            <Switch
+                                                checked={draft.lspGoServerEnabled}
+                                                onCheckedChange={(v) => update("lspGoServerEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="TypeScript language server (tsserver)"
+                                            hint="Needs typescript-language-server on PATH (npm install -g typescript typescript-language-server). Serves .ts/.tsx and — see the pairing row below — plain JavaScript too."
+                                        >
+                                            <Switch
+                                                checked={draft.lspTypescriptServerEnabled}
+                                                onCheckedChange={(v) => update("lspTypescriptServerEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="Rust language server (rust-analyzer)"
+                                            hint="Needs rust-analyzer on PATH (rustup component add rust-analyzer)."
+                                        >
+                                            <Switch
+                                                checked={draft.lspRustServerEnabled}
+                                                onCheckedChange={(v) => update("lspRustServerEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="Use the TypeScript server for .js / .jsx files"
+                                            hint="tsserver understands plain JavaScript too, so .js/.jsx/.mjs/.cjs ride it by default. Off = JavaScript files get no language server (TypeScript files keep theirs)."
+                                        >
+                                            <Switch
+                                                checked={draft.lspJavascriptTypescriptServer}
+                                                onCheckedChange={(v) => update("lspJavascriptTypescriptServer", v)}
+                                            />
+                                        </SettingRow>
+                                    </section>
+
                                     {/* ── editor enhancements ── */}
                                     <section className="space-y-2.5">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -6858,6 +7802,42 @@ configurable but the hairline's thickness was hardcoded
                                             <Switch
                                                 checked={draft.tabSnippetExpansion}
                                                 onCheckedChange={(v) => update("tabSnippetExpansion", v)}
+                                            />
+                                        </SettingRow>
+                                        {/* ── Multi-cursor modifier — the click key that adds
+                                    extra carets. Alt is the classic gesture; Ctrl is the
+                                    alternative for layouts where the OS takes Alt+Click
+                                    ("make it configurable to use CTRL or ALT in the
+                                    settings/configs"). */}
+                                        <SettingRow
+                                            icon={<MousePointerClick className="size-3.5"/>}
+                                            label="Multi-cursor modifier"
+                                            hint={"The mouse modifier that places extra carets in the editor. Alt is the classic VS Code / Sublime gesture; Ctrl swaps it (then go-to-definition rides Alt) — useful on layouts where the window manager takes Alt+Click. Config key: multiCursorModifier."}
+                                        >
+                                            <Select
+                                                value={draft.multiCursorModifier ?? "alt"}
+                                                onValueChange={(v) => update("multiCursorModifier", v === "ctrl" ? "ctrl" : "alt")}
+                                            >
+                                                <SelectTrigger className="font-mono text-xs h-8 w-32">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="alt">Alt + Click</SelectItem>
+                                                    <SelectItem value="ctrl">Ctrl + Click</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
+                                        {/* ── Run-value inlay hints master switch — the gray
+                                    `: type = value` ghosts after a run ("i don't see it in
+                                    the configs/settings to turn it on and off"). */}
+                                        <SettingRow
+                                            icon={<Sparkles className="size-3.5"/>}
+                                            label="Run-value inlay hints"
+                                            hint={"After a run, assignment lines for the captured variables show a gray `: type = value` inlay beside the code. This is the master switch (the mypy TYPE inlays have their own gate in Settings → Python → Type checking). Config key: runtimeInlayHints."}
+                                        >
+                                            <Switch
+                                                checked={draft.runtimeInlayHints !== false}
+                                                onCheckedChange={(v) => update("runtimeInlayHints", v)}
                                             />
                                         </SettingRow>
                                         <SettingRow
@@ -7080,6 +8060,32 @@ length and the app-copy switch.
                                         </SettingRow>
                                         <SettingRow
                                             icon={<History className="size-3.5"/>}
+                                            label="Multi-cursor undo granularity"
+                                            hint="While several cursors are active: Grouped records ONE undo group for the whole batch (a single Ctrl+Z reverts every cursor at once, VS Code semantics); Per-cursor records one group PER cursor, so each Ctrl+Z steps back through the batch one cursor's edit at a time (the caret lands on the reverted cursor's row)."
+                                        >
+                                            <div className="flex gap-1.5">
+                                                <Button
+                                                    variant={(draft.mcUndoGranularity ?? "grouped") === "grouped" ? "default" : "outline"}
+                                                    size="sm"
+                                                    className="h-8 px-3 text-xs"
+                                                    onClick={() => update("mcUndoGranularity", "grouped")}
+                                                    title="One Ctrl+Z reverts every cursor's edit at once"
+                                                >
+                                                    Grouped
+                                                </Button>
+                                                <Button
+                                                    variant={(draft.mcUndoGranularity ?? "grouped") === "per-caret" ? "default" : "outline"}
+                                                    size="sm"
+                                                    className="h-8 px-3 text-xs"
+                                                    onClick={() => update("mcUndoGranularity", "per-caret")}
+                                                    title="Each Ctrl+Z reverts one cursor's edit, stepping back through the batch"
+                                                >
+                                                    Per cursor
+                                                </Button>
+                                            </div>
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<History className="size-3.5"/>}
                                             label="Undo History timeline"
                                             hint="Edit ▸ Undo History… opens the visual timeline of every recorded state — jump straight to any of them, backward or forward, instead of walking Ctrl+Z one group at a time."
                                         >
@@ -7267,6 +8273,27 @@ which the running widget reacts to live.
 
                                 <TabsContent value="backup"
                                              className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
+                                    {/* ── NAMED PROFILES (parity): one-click local
+                                        quick-switch of FULL settings snapshots.
+                                        Distinct from the Gist cloud sync below —
+                                        that one travels snapshots between machines. */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Layers className="size-3"/>
+                                            Named profiles
+                                        </h3>
+                                        <NamedProfilesBlock
+                                            draft={draft}
+                                            onApplied={(applied) => {
+                                                setDraft(applied);
+                                                // The store's apply pushed the previous live
+                                                // settings onto the revert-history in
+                                                // localStorage — refresh the dialog's copy so
+                                                // the Revert menu shows it immediately.
+                                                setSettingsHistory(readSettingsHistory());
+                                            }}
+                                        />
+                                    </section>
                                     <section className="space-y-2.5">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                                             <Database className="size-3"/>
@@ -7331,8 +8358,13 @@ which the running widget reacts to live.
                                                 id="settings-import-zip"
                                                 onChange={(e) => {
                                                     const f = e.target.files?.[0];
-                                                    if (f) void handleImportBackup(f);
                                                     e.target.value = "";
+                                                    if (!f) return;
+                                                    // The restore REPLACES the live settings — hold the
+                                                    // file and confirm first (same pattern as Clear
+                                                    // cache / Clear run history).
+                                                    setPendingBackupFile(f);
+                                                    setConfirmClear("importBackup");
                                                 }}
                                             />
                                             <Button
@@ -7348,6 +8380,112 @@ which the running widget reacts to live.
                                                 Import settings
                                             </Button>
                                         </div>
+                                    </section>
+
+                                    {/* ── Cloud sync (GitHub Gist) ──
+The settings profile travels between machines as an
+ENCRYPTED secret gist on the user's OWN GitHub account:
+PBKDF2 (passphrase, 250 000 iterations, random salt) →
+AES-256-GCM, so only the ciphertext ever leaves this
+device. The token and the passphrase live in memory for
+this session only — never persisted, never sent anywhere
+except github.com for the API call itself — and are
+cleared when the dialog closes; the gist id (+ last
+revision) is remembered in localStorage so future pulls on
+this machine are one click. */}
+                                    <section className="space-y-2.5">
+                                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                            <Github className="size-3"/>
+                                            Cloud sync (GitHub Gist)
+                                        </h3>
+                                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                            Push the settings profile as an encrypted <span
+                                            className="font-mono">secret</span> gist on your own GitHub account and
+                                            pull it back on any machine with the same token and passphrase. Only the
+                                            ciphertext is stored in the gist; the token and the passphrase never
+                                            leave this device except for the github.com API call, and the gist id is
+                                            remembered in this browser so future pulls are one click.
+                                        </p>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <div className="space-y-1">
+                                                <Label className="text-[10px] text-muted-foreground">GitHub token
+                                                    (gist scope)</Label>
+                                                <Input
+                                                    type="password"
+                                                    value={gistToken}
+                                                    onChange={(e) => setGistToken(e.target.value)}
+                                                    className="font-mono text-xs h-8"
+                                                    placeholder="ghp_… (a personal access token with the gist scope)"
+                                                    autoComplete="off"
+                                                    spellCheck={false}
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-[10px] text-muted-foreground">Encryption
+                                                    passphrase</Label>
+                                                <Input
+                                                    type="password"
+                                                    value={gistPassphrase}
+                                                    onChange={(e) => setGistPassphrase(e.target.value)}
+                                                    className="font-mono text-xs h-8"
+                                                    placeholder="Encrypts the profile — the same one pulls it back"
+                                                    autoComplete="off"
+                                                    spellCheck={false}
+                                                />
+                                            </div>
+                                            <div className="space-y-1 sm:col-span-2">
+                                                <Label className="text-[10px] text-muted-foreground">Gist id</Label>
+                                                <Input
+                                                    value={gistId}
+                                                    onChange={(e) => setGistId(e.target.value)}
+                                                    className="font-mono text-xs h-8"
+                                                    placeholder="Auto-filled after a push — paste one to pull on a new machine"
+                                                    spellCheck={false}
+                                                />
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 gap-1.5 text-xs"
+                                                onClick={() => void handleGistPush()}
+                                                disabled={gistSyncBusy}
+                                                title="Encrypt the current draft (the exact export payload) and push it to the secret gist"
+                                            >
+                                                {gistSyncBusy ? <Loader2 className="size-3.5 animate-spin"/> :
+                                                    <Upload className="size-3.5"/>}
+                                                Push profile to Gist
+                                            </Button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 gap-1.5 text-xs"
+                                                onClick={() => void handleGistPull()}
+                                                disabled={gistSyncBusy}
+                                                title="Pull the encrypted profile from the gist, decrypt it and merge it into the draft"
+                                            >
+                                                {gistSyncBusy ? <Loader2 className="size-3.5 animate-spin"/> :
+                                                    <Download className="size-3.5"/>}
+                                                Pull profile from Gist
+                                            </Button>
+                                        </div>
+                                        <p
+                                            className={cn(
+                                                "text-[11px] font-mono break-words",
+                                                gistSyncStatus?.Ok
+                                                    ? "text-emerald-600 dark:text-emerald-400"
+                                                    : gistSyncStatus
+                                                        ? "text-destructive"
+                                                        : "text-muted-foreground"
+                                            )}
+                                        >
+                                            {gistSyncBusy
+                                                ? "Working…"
+                                                : gistSyncStatus
+                                                    ? gistSyncStatus.Text
+                                                    : "Idle — push the draft to create or update the gist, pull to restore it."}
+                                        </p>
                                     </section>
 
                                     {/* ── Settings profiles ──
@@ -7649,6 +8787,24 @@ survives even if the dialog is dismissed with Escape. */}
                                             />
                                         </SettingRow>
                                         <SettingRow
+                                            icon={<Terminal className="size-3.5"/>}
+                                            label="Run selection target"
+                                            hint="Interactive window: send the editor selection to the persistent console kernel (REPL — variables survive across runs) or to a fresh script process (classic Run)."
+                                        >
+                                            <Select
+                                                value={draft.runSelectionTarget ?? "script"}
+                                                onValueChange={(v) => update("runSelectionTarget", v === "console" ? "console" : "script")}
+                                            >
+                                                <SelectTrigger className="h-8 w-44 text-xs">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="script" className="text-xs">Fresh script (classic)</SelectItem>
+                                                    <SelectItem value="console" className="text-xs">Console kernel (REPL)</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
+                                        <SettingRow
                                             icon={<Wrench className="size-3.5"/>}
                                             label="Auto-switch to Diagnostics on error"
                                             hint="When a lint/typecheck finishes with errors, switch the bottom panel to the Diagnostics tab."
@@ -7661,7 +8817,7 @@ survives even if the dialog is dismissed with Escape. */}
                                         <SettingRow
                                             icon={<Terminal className="size-3.5"/>}
                                             label="Default run mode"
-                                            hint="Which mode the Run button uses by default: normal or coverage. (Sandbox mode was removed — the server never implemented isolation; re-add once firejail/bwrap/docker support lands.)"
+                                            hint="Which mode the Run button uses by default: normal or coverage."
                                         >
                                             <Select
                                                 value={draft.defaultRunMode === "sandbox" ? "normal" : draft.defaultRunMode}
@@ -7675,6 +8831,37 @@ survives even if the dialog is dismissed with Escape. */}
                                                     <SelectItem value="coverage">Coverage</SelectItem>
                                                 </SelectContent>
                                             </Select>
+                                        </SettingRow>
+                                        {/* RUN IN SANDBOX — the real isolation layer
+                                        (src/lib/run-sandbox.ts): read-only system,
+                                        writable project only, tmpfs /tmp + HOME, no
+                                        network, dies with the server; fail-safe when
+                                        bwrap is missing (the run is rejected). */}
+                                        <SettingRow
+                                            icon={<ShieldCheck className="size-3.5"/>}
+                                            label="Run in sandbox (Linux bubblewrap)"
+                                            hint="Every run is wrapped in a bubblewrap (bwrap) profile on Linux: the system mounts read-only, the project folder is the only writable path, /tmp and HOME are a private tmpfs, and the sandbox has no network. Fail-safe: when bwrap is missing the run fails with an install hint instead of silently running unsandboxed."
+                                        >
+                                            <div className="flex gap-1.5">
+                                                <Button
+                                                    variant={(draft.runSandboxMode ?? "off") === "off" ? "default" : "outline"}
+                                                    size="sm"
+                                                    className="h-8 px-3 text-xs"
+                                                    onClick={() => update("runSandboxMode", "off")}
+                                                    title="Run unsandboxed (the classic behavior)"
+                                                >
+                                                    Off
+                                                </Button>
+                                                <Button
+                                                    variant={draft.runSandboxMode === "linux-bwrap" ? "default" : "outline"}
+                                                    size="sm"
+                                                    className="h-8 px-3 text-xs"
+                                                    onClick={() => update("runSandboxMode", "linux-bwrap")}
+                                                    title="Wrap every run in the Linux bubblewrap isolation profile"
+                                                >
+                                                    Linux sandbox
+                                                </Button>
+                                            </div>
                                         </SettingRow>
                                         <SettingRow
                                             icon={<StickyNote className="size-3.5"/>}
@@ -7790,6 +8977,12 @@ survives even if the dialog is dismissed with Escape. */}
                                                 onCheckedChange={(v) => update("extensionsEnabled", v)}
                                             />
                                         </SettingRow>
+                                        {/* DESKTOP SERVER PORT — the in-app twin of the
+                                            installer's Advanced ask ("no in-app setting to
+                                            change it post-install"). Desktop app only; the
+                                            web build's row explains it does not apply. */}
+                                        <DesktopServerPortRow/>
+                                        <DesktopConfigRows/>
                                         <SettingRow
                                             icon={<Hash className="size-3.5"/>}
                                             label="Show whitespace"
@@ -7939,11 +9132,13 @@ survives even if the dialog is dismissed with Escape. */}
                                     </section>
                                 </TabsContent>
 
-                                {/* Keyboard shortcuts tab — rebind any shortcut. The actual
-              global handlers in use-keyboard-shortcuts.ts still read
-              hardcoded keys (TODO: wire them to these custom bindings);
-              for now the customization is saved + surfaced in the Help →
-              Keyboard shortcuts dialog. */}
+                                {/* Keyboard shortcuts tab — rebind any shortcut. The live
+              handlers (use-keyboard-shortcuts.ts + the editor) route
+              through matchesShortcut(), which reads the EFFECTIVE
+              binding (custom first, default fallback) — a rebind takes
+              effect immediately; the recording flow refuses a combo
+              another action already owns (findShortcutOwner), and the
+              AUDIT list below surfaces any pre-existing double-binds. */}
                                 <TabsContent value="shortcuts"
                                              className="space-y-2.5 mt-3 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:pt-3">
                                     <section className="space-y-2.5">
@@ -7985,6 +9180,44 @@ survives even if the dialog is dismissed with Escape. */}
                                                 </div>
                                             </div>
                                         )}
+                                        {/* CROSS-GROUP DOUBLE-BIND AUDIT — LIVE and unconditional:
+                   the recording flow refuses new conflicts, but bindings
+                   that pre-date an index fix (or defaults that collide) can
+                   still double-bind; the audit lists every combo owned by
+                   more than one action so the user sees it at a glance. It
+                   used to be nested INSIDE the conflict banner block, so a
+                   pre-existing double-bind rendered NOTHING until a live
+                   conflict happened to open the banner. */}
+                                        {(() => {
+                                            const byCombo = new Map<string, string[]>();
+                                            for (const g of SHORTCUT_GROUPS) {
+                                                for (const it of g.items) {
+                                                    const combo = customShortcuts[it.id] ?? it.keys;
+                                                    const owners = byCombo.get(combo) ?? [];
+                                                    owners.push(it.action);
+                                                    byCombo.set(combo, owners);
+                                                }
+                                            }
+                                            const clashes = [...byCombo.entries()]
+                                                .filter(([, owners]) => owners.length > 1)
+                                                .sort((a, b) => a[0].localeCompare(b[0]));
+                                            if (clashes.length === 0) return null;
+                                            return (
+                                                <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                                                    <TriangleAlert className="size-3.5 shrink-0 mt-0.5"/>
+                                                    <div className="min-w-0">
+                                                        <span className="font-semibold">Double bindings detected:</span>{" "}
+                                                        {clashes.map(([combo, owners], i) => (
+                                                            <span key={combo}>
+                                                                {i > 0 && "; "}
+                                                                <span className="font-mono font-semibold">{combo}</span>{" "}
+                                                                ({owners.join(" / ")})
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                         <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
                                             {SHORTCUT_GROUPS.map((g) => (
                                                 <div key={g.group} className="space-y-1.5">
@@ -8057,13 +9290,69 @@ survives even if the dialog is dismissed with Escape. */}
                     <DialogFooter className="shrink-0 gap-2 border-t px-6 py-3 bg-background">
                         <Button variant="ghost" size="sm" onClick={handleReset} className="gap-1.5">
                             <RotateCcw className="size-3.5"/>
-                            Reset To Defaults
+                            {t("settingsResetDefaults")}
                         </Button>
+                        {/* PER-TAB RESET — only the active page's rows. */}
+                        <Button variant="ghost" size="sm" onClick={handleResetTab} className="gap-1.5">
+                            <RotateCcw className="size-3.5"/>
+                            {t("settingsResetPage")}
+                        </Button>
+                        {/* PROFILE PORTABILITY — export/import the settings
+                            profile as JSON. */}
+                        <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="sm" onClick={handleExportProfile} className="gap-1.5">
+                                <Download className="size-3.5"/>
+                                {t("settingsExport")}
+                            </Button>
+                            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                                <Upload className="size-3.5"/>
+                                {t("settingsImport")}
+                                <input
+                                    type="file"
+                                    accept="application/json,.json"
+                                    className="sr-only"
+                                    onChange={(e) => void handleImportProfile(e)}
+                                />
+                            </label>
+                        </div>
+                        <span className="flex-1"/>
+                        {/* SETTINGS HISTORY — revert to any of the last 10
+                            saved blobs ("no undo/history for settings
+                            changes — saves are immediate"). */}
+                        {settingsHistory.length > 0 && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="sm" className="gap-1.5">
+                                        <History className="size-3.5"/>
+                                        {t("settingsRevert")}
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="w-64">
+                                    <DropdownMenuLabel className="text-[10px]">Recent saves</DropdownMenuLabel>
+                                    {settingsHistory.map((h) => (
+                                        <DropdownMenuItem
+                                            key={h.at}
+                                            onClick={() => {
+                                                setDraft(h.settings);
+                                                toast({
+                                                    title: "Draft restored to an earlier save",
+                                                    description: `${new Date(h.at).toLocaleString()} — Save applies it.`,
+                                                });
+                                            }}
+                                            className="gap-2"
+                                        >
+                                            <History className="size-3.5 shrink-0"/>
+                                            <span className="flex-1 truncate text-xs">{new Date(h.at).toLocaleString()}</span>
+                                        </DropdownMenuItem>
+                                    ))}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
                         <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                            Cancel
+                            {t("settingsCancel")}
                         </Button>
                         <Button size="sm" onClick={handleSave}>
-                            Save
+                            {t("settingsSave")}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -8087,23 +9376,37 @@ survives even if the dialog is dismissed with Escape. */}
                     }}
                 />
 
-                {/* Confirmation dialog for destructive cache / history actions. */}
+                {/* Confirmation dialog for destructive cache / history /
+                    backup-restore actions. */}
                 <AlertDialog
                     open={confirmClear !== null}
                     onOpenChange={(v) => {
-                        if (!v) setConfirmClear(null);
+                        if (!v) {
+                            setConfirmClear(null);
+                            setPendingBackupFile(null);
+                        }
                     }}
                 >
                     <AlertDialogContent className="sm:max-w-md">
                         <AlertDialogHeader>
                             <AlertDialogTitle className="flex items-center gap-2">
-                                <Trash2 className="size-5 text-destructive"/>
-                                {confirmClear === "cache" ? "Clear output cache?" : "Clear run history?"}
+                                {confirmClear === "importBackup" ? (
+                                    <Upload className="size-5 text-destructive"/>
+                                ) : (
+                                    <Trash2 className="size-5 text-destructive"/>
+                                )}
+                                {confirmClear === "cache"
+                                    ? "Clear output cache?"
+                                    : confirmClear === "history"
+                                        ? "Clear run history?"
+                                        : "Import backup?"}
                             </AlertDialogTitle>
                             <AlertDialogDescription>
                                 {confirmClear === "cache"
                                     ? "This will permanently delete all cached run outputs stored in your browser's localStorage. The scripts themselves are not affected. This action cannot be undone."
-                                    : "This will permanently delete all entries in the run history drawer. The scripts themselves are not affected. This action cannot be undone."}
+                                    : confirmClear === "history"
+                                        ? "This will permanently delete all entries in the run history drawer. The scripts themselves are not affected. This action cannot be undone."
+                                        : "This replaces your current settings (and saved profiles) with the backup's contents."}
                             </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -8117,11 +9420,21 @@ survives even if the dialog is dismissed with Escape. */}
                                     } else if (confirmClear === "history") {
                                         const {saveHistory} = await import("@/components/run-history");
                                         saveHistory([]);
+                                    } else if (confirmClear === "importBackup") {
+                                        // Runs the EXISTING restore unchanged once the
+                                        // user confirmed the replacement.
+                                        const f = pendingBackupFile;
+                                        setPendingBackupFile(null);
+                                        if (f) void handleImportBackup(f);
                                     }
                                     setConfirmClear(null);
                                 }}
                             >
-                                {confirmClear === "cache" ? "Clear cache" : "Clear history"}
+                                {confirmClear === "cache"
+                                    ? "Clear cache"
+                                    : confirmClear === "history"
+                                        ? "Clear history"
+                                        : "Import backup"}
                             </AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
@@ -8160,12 +9473,18 @@ function SearchResultsView({
     return (
         <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
             {results.map((entry) => {
-                // Current value for the results list: the Settings draft
-                // key when it is one (most rows), else the entry's own
-                // valueFrom reader (the collaboration / focus stores own
-                // their rows) — absent both, "—".
+                // Current value for the results list. PRECEDENCE: an entry
+                // that ships a valueFrom reader OWNS its display (the
+                // collab / focus stores read their own stores; the Ruler
+                // master-switch alias renders On/Off) — the reader gets the
+                // dialog DRAFT so unsaved in-dialog edits are reflected
+                // immediately. Otherwise the Settings DRAFT key when it is
+                // one (most rows — "when i change a value in the settings
+                // let us say ruler from 75 to 0, and then search for the
+                // ruler, it shows the old or default values; it should be
+                // the same defined values"), else "—".
                 const draftValue = (draft as unknown as Record<string, unknown>)[entry.key];
-                const value = entry.valueFrom ? entry.valueFrom() : draftValue;
+                const value = entry.valueFrom ? entry.valueFrom(draft) : draftValue;
                 return (
                 <button
                     key={`${entry.tab}-${entry.rowId ?? entry.key}`}
@@ -8208,6 +9527,278 @@ function SearchResultsView({
  * exit animation plays), so a closed settings dialog costs ZERO
  * hook work no matter how often the parent re-renders.
  */
+
+/* ── Named profiles block (Backup tab) ──────────────────────────────
+ * Lists every local profile — most-recently-APPLIED first, with an
+ * "applied …" note and a "current" badge on the profile matching the
+ * LIVE saved settings — plus a ONE-CLICK Apply (snapshots the
+ * previous settings onto the revert-history, normalizes + writes
+ * through saveSettings + the settings-saved broadcast, then refreshes
+ * the dialog's draft), confirmed Overwrite and Delete, a per-profile
+ * Export and an Import profile… file picker; "Save as…" captures the
+ * dialog's CURRENT DRAFT (unsaved edits included — that is the point
+ * of capturing here rather than after Save). */
+function NamedProfilesBlock({draft, onApplied}: {draft: Settings; onApplied: (applied: Settings) => void}) {
+    const {toast} = useToast();
+    const [profiles, setProfiles] = React.useState<NamedProfile[]>([]);
+    const [nameInput, setNameInput] = React.useState("");
+    // PENDING DESTRUCTIVE ACTION — profile Delete / Overwrite only run
+    // after the AlertDialog confirms (the same pattern as Clear cache /
+    // Clear run history below).
+    const [confirmAction, setConfirmAction] = React.useState<null | {kind: "delete" | "overwrite"; name: string}>(null);
+    // The hidden file input behind "Import profile…" (single-profile
+    // portability — distinct from the whole-config export above).
+    const importInputRef = React.useRef<HTMLInputElement | null>(null);
+    // Bumps on every praxam:settings-saved broadcast so the "current"
+    // badge recomputes when the LIVE saved settings change (Save,
+    // Apply, backup import…), not just when this list refreshes.
+    const [savedTick, setSavedTick] = React.useState(0);
+    const refresh = React.useCallback(() => {
+        setProfiles(listNamedProfiles());
+    }, []);
+    React.useEffect(() => {
+        refresh();
+    }, [refresh]);
+    React.useEffect(() => {
+        const onSaved = () => setSavedTick((t) => t + 1);
+        window.addEventListener("praxam:settings-saved", onSaved);
+        return () => window.removeEventListener("praxam:settings-saved", onSaved);
+    }, []);
+    // CURRENT BADGE — memoized: the profile(s) whose settings deep-equal
+    // the LIVE saved settings (loadSettings, never the draft), keyed on
+    // the list + every settings-save broadcast.
+    const currentNames = React.useMemo(() => {
+        void savedTick;
+        const live = loadSettings();
+        const out = new Set<string>();
+        for (const p of profiles) {
+            if (isProfileCurrent(p, live)) out.add(p.name);
+        }
+        return out;
+    }, [profiles, savedTick]);
+
+    const save = () => {
+        const res = saveNamedProfile(nameInput, draft);
+        if (!res.ok) {
+            toast({title: "Could not save the profile", description: res.error, variant: "destructive"});
+            return;
+        }
+        toast({title: `Profile “${nameInput.trim()}” saved`, description: "The current settings dialog state was captured (unsaved edits included)."});
+        setNameInput("");
+        refresh();
+    };
+
+    const apply = (name: string) => {
+        const res = applyNamedProfile(name);
+        if (!res.ok) {
+            toast({title: "Could not apply the profile", description: res.error, variant: "destructive"});
+            return;
+        }
+        onApplied(res.settings);
+        toast({title: `Switched to “${name}”`, description: "The full settings snapshot was applied and broadcast — every settings-reactive surface refreshed. The previous settings are on the Revert menu."});
+        refresh();
+    };
+
+    const exportOne = (name: string) => {
+        const payload = serializeNamedProfile(name);
+        if (!payload) {
+            toast({title: "Could not export the profile", variant: "destructive"});
+            return;
+        }
+        // The codebase's download-file helper (same as the whole-config
+        // export): blob → object URL → synthetic anchor click.
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${profileFileName(name)}.praxam-profile.json`;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast({title: `Profile “${name}” exported`, description: `${profileFileName(name)}.praxam-profile.json holds this one profile — import it on any machine.`});
+    };
+
+    const importOne = async (file: File) => {
+        let text: string;
+        try {
+            text = await file.text();
+        } catch {
+            toast({title: "Could not import the profile", description: "The file could not be read.", variant: "destructive"});
+            return;
+        }
+        const res = importNamedProfileText(text);
+        if (!res.ok) {
+            toast({title: "Could not import the profile", description: res.error, variant: "destructive"});
+            return;
+        }
+        refresh();
+        toast({
+            title: `Profile “${res.name}” imported`,
+            description: res.renamed
+                ? `A profile with that name already existed — imported as “${res.name}”.`
+                : "The profile is saved and ready to apply.",
+            variant: "success",
+        });
+    };
+
+    return (
+        <div className="space-y-2">
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Full settings snapshots under a name — one click switches the whole environment
+                (editor, keymaps, theme, run options). Local to this browser; the cloud sync below
+                travels the same shape between machines.
+            </p>
+            {profiles.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground italic">No profiles yet — save one below.</p>
+            ) : (
+                <div className="space-y-1">
+                    {profiles.map((p) => (
+                        <div key={p.name} className="flex items-center gap-2 text-xs">
+                            <span className="font-medium flex-1 min-w-0 truncate">
+                                {p.name}
+                                {currentNames.has(p.name) && (
+                                    <Badge variant="outline" className="ml-1.5 text-[9px] uppercase tracking-wider">
+                                        current
+                                    </Badge>
+                                )}
+                            </span>
+                            {typeof p.appliedAt === "number" && (
+                                <span
+                                    className="text-[10px] text-muted-foreground shrink-0"
+                                    title={new Date(p.appliedAt).toLocaleString()}
+                                >
+                                    applied {relativeTimeFrom(p.appliedAt)}
+                                </span>
+                            )}
+                            <span className="text-[10px] text-muted-foreground shrink-0">
+                                {new Date(p.savedAt).toLocaleDateString()}
+                            </span>
+                            <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]" onClick={() => apply(p.name)}>
+                                Apply
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-[11px]"
+                                title="Download this one profile as a .praxam-profile.json file"
+                                onClick={() => exportOne(p.name)}
+                            >
+                                Export
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-[11px]"
+                                onClick={() => setConfirmAction({kind: "overwrite", name: p.name})}
+                            >
+                                Overwrite
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-[11px] text-rose-500 hover:text-rose-400"
+                                onClick={() => setConfirmAction({kind: "delete", name: p.name})}
+                            >
+                                Delete
+                            </Button>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <div className="flex items-center gap-2">
+                <Input
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") save();
+                    }}
+                    placeholder="Profile name (e.g. Teaching, Dark-focus, Screencast)"
+                    className="h-8 text-xs flex-1"
+                    maxLength={40}
+                />
+                <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={save} disabled={!nameInput.trim()}>
+                    <Save className="size-3.5"/>
+                    Save as profile
+                </Button>
+            </div>
+            <div className="flex items-center gap-2">
+                <input
+                    ref={importInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(e) => {
+                        const file = (e.target.files ?? [])[0];
+                        e.target.value = "";
+                        if (file) void importOne(file);
+                    }}
+                />
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() => importInputRef.current?.click()}
+                    title="Import a single .praxam-profile.json file as a new profile"
+                >
+                    <Upload className="size-3.5"/>
+                    Import profile…
+                </Button>
+            </div>
+
+            {/* Confirmation for the destructive profile actions (the
+                confirmClear pattern — Delete / Overwrite never fire
+                straight from the row buttons). */}
+            <AlertDialog
+                open={confirmAction !== null}
+                onOpenChange={(v) => {
+                    if (!v) setConfirmAction(null);
+                }}
+            >
+                <AlertDialogContent className="sm:max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2">
+                            {confirmAction?.kind === "delete" ? (
+                                <Trash2 className="size-5 text-destructive"/>
+                            ) : (
+                                <Save className="size-5 text-destructive"/>
+                            )}
+                            {confirmAction?.kind === "delete"
+                                ? `Delete profile “${confirmAction.name}”?`
+                                : `Overwrite profile “${confirmAction?.name ?? ""}” with current settings?`}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {confirmAction?.kind === "delete"
+                                ? "The saved profile will be removed. This cannot be undone."
+                                : "The profile's stored snapshot is replaced by the current dialog settings (unsaved edits included). This cannot be undone."}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+                            onClick={() => {
+                                if (confirmAction?.kind === "delete") {
+                                    deleteNamedProfile(confirmAction.name);
+                                    toast({title: `Profile “${confirmAction.name}” deleted`});
+                                    refresh();
+                                } else if (confirmAction?.kind === "overwrite") {
+                                    const res = saveNamedProfile(confirmAction.name, draft);
+                                    if (res.ok) {
+                                        toast({title: `Profile “${confirmAction.name}” overwritten`});
+                                        refresh();
+                                    }
+                                }
+                                setConfirmAction(null);
+                            }}
+                        >
+                            {confirmAction?.kind === "delete" ? "Delete profile" : "Overwrite profile"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
+    );
+}
+
 export function SettingsDialog(props: SettingsDialogProps) {
     const {open} = props;
     const [rendered, setRendered] = React.useState(open);

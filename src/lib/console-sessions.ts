@@ -85,6 +85,24 @@ export function getConsoleSession(id: string): ConsoleSession | undefined {
 /** Kill + forget a session (safe to call twice). */
 export function killConsoleSession(s: ConsoleSession): void {
     if (!s.closed) {
+        // The in-flight submission's `end` event fires BEFORE the closed
+        // flag parks the child's close handler — the old order (closed
+        // first, then SIGKILL) made the close handler early-return, so a
+        // stopped/busy session answered NOTHING: the exec SSE stream
+        // dangled until its own watchdog (up to 600 s).
+        if (s.busy && s.onLine) {
+            try {
+                s.onLine({
+                    id: s.seq,
+                    event: "end",
+                    ok: false,
+                    error: "The console session was stopped.",
+                    figures: [],
+                    variables: [],
+                    died: true,
+                });
+            } catch { /* consumer already gone */ }
+        }
         s.closed = true;
         try {
             s.child.kill("SIGKILL");
@@ -104,9 +122,14 @@ export function pruneConsoleSessions(): void {
         }
     }
     while (reg.sessions.size > MAX_SESSIONS) {
-        const oldest = [...reg.sessions.values()].sort(
-            (a, b) => a.lastUsedAt - b.lastUsedAt
-        )[0];
+        // BUSY kernels are never the eviction pick — a mid-submission
+        // kernel is doing live user work (its lastUsedAt only refreshes
+        // at submission start), and SIGKILLing it corrupted exactly the
+        // run the user was watching. Only idle sessions are evictable;
+        // if every slot is busy the cap waits for one to answer.
+        const oldest = [...reg.sessions.values()]
+            .filter((s) => !s.busy)
+            .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
         if (!oldest) break;
         killConsoleSession(oldest);
     }

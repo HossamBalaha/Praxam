@@ -17,6 +17,7 @@ import {
     Sparkles,
     X,
     Zap,
+    TriangleAlert,
 } from "lucide-react";
 // the viewer renders with the LIGHT Prism build
 // (only the registered languages) instead of the full build that
@@ -27,14 +28,16 @@ import {
 // view mode renders through WorkerOrPlainHighlightBlock and the edit
 // backdrop is the keep-color EditHighlightBackdrop, which carries its
 // own main-thread fallback.)
-import {EditorUndoHistory, type EditorUndoSnapshot} from "@/lib/editor-undo";
-import {clampOffset, offsetAtLineCol, spliceAtOffset} from "@/lib/caret-insert";
+import {EditorUndoHistory, NotifyUndoEvicted, type EditorUndoSnapshot} from "@/lib/editor-undo";
+import {clampOffset, offsetAtLineCol, remapCaretOffset, remapExtraCarets, spliceAtOffset, type CaretEdit} from "@/lib/caret-insert";
 import {RegisterUndoHistoryApi} from "@/lib/UndoHistoryRegistry";
 import {EditHighlightBackdrop} from "@/components/code-viewer-edit-backdrop";
 // REAL worker tokenization — renders serialized Prism tokens through
 // the identical span pipeline (see the highlight-worker header).
 import {WorkerOrPlainHighlightBlock} from "@/components/worker-highlight";
 import {MinimapColumn} from "@/components/minimap-column";
+import {EmmetAppliesToKind, ExpandEmmetAtCaret, TryExpandEmmet} from "@/lib/emmet";
+import {MINIMAP_MAX_LINES} from "@/lib/minimap";
 // Inline git blame gutter (Settings → Editor → git blame gutter).
 import {BlameGutter} from "@/components/blame-gutter";
 // Inline AI chat (Ctrl+I at a selection) — streams from /api/ai-chat
@@ -91,13 +94,13 @@ import {dispatchOpenReference, hitIsCurrentFile, type ReferenceHit, wordAt} from
 import {usePyrightLsp} from "@/hooks/use-pyright-lsp";
 import {useLiveLintDiagnostics} from "@/hooks/use-live-lint-diagnostics";
 import {mergeLspDiagnostics} from "@/lib/pyright-client";
-import {gotoDefinitionViaLsp, referencesViaLsp} from "@/lib/editor-lsp-actions";
+import {peekDefinitionViaLsp,gotoDefinitionViaLsp, referencesViaLsp} from "@/lib/editor-lsp-actions";
 // ─── persisted code-folding (folds survive reload) ────────────────
 import {restoreFoldKeys, saveFoldState} from "@/lib/fold-state";
 // KaTeX math for # %% [markdown] cells ($…$ / $$…$$).
 import {formatRequestSettings, getActiveChatProvider, getNamingStyles, loadSettings} from "@/lib/settings";
 import {getIndentSettings, reindentPython} from "@/lib/indent";
-import {applyFormatPostProcessors} from "@/lib/format-post";
+import {applyFormatPostProcessors, pyInlineCommentSpacing} from "@/lib/format-post";
 // spell check the comment/string prose scanner, the
 // HTML/CSS markup skip-list and the tab-stop / soft-wrap geometry all
 // live in pure lib modules (unit-tested) so the overlay math here stays
@@ -110,7 +113,7 @@ import {filterMarkupSpellIssues} from "@/lib/spell-skip";
 // (temperature / max_tokens / top_p, persisted to localStorage) into
 // completion requests too — see fetchAiSuggestion below.
 import {completionLanguageFromFileName, readPersistedSampling} from "@/lib/ai-shared";
-import {pixelXOfColumn, visualPositionOf, wrapColumnCount, wrappedRowCount} from "@/lib/editor-geometry";
+import {columnSelectionRanges, logicalColOfVisual, logicalLineOfVisualRow, pixelXOfColumn, splitWrapSegments, visualPositionOf, wrapColumnCount, wrappedRowCount} from "@/lib/editor-geometry";
 import {replaceWordEverywhere, SpellWordSpan, WaveUnderline} from "@/lib/spell-marks";
 import {useToast} from "@/hooks/use-toast";
 import {blocksForFile, renderTemplate, spliceTemplate} from "@/lib/code-templates";
@@ -139,11 +142,13 @@ import {
     windowedOverlayRange
 } from "@/layout/code-overlay-engine";
 import {
+    blankLineInheritedIndent,
     centeredTextareaScrollTop,
     commentContinuationPrefix,
     convertIdentifierCase,
     deleteLinesBlock,
     duplicateLinesBlock,
+    enterScopeAdjustment,
     joinLinesBlock,
     lineNumberAtOffset,
     lineTextAt,
@@ -168,6 +173,17 @@ import {parseCells} from "@/lib/notebook-cells";
 import {scanRainbowMarks} from "@/lib/rainbow-brackets";
 import {whitespaceMarksForLine} from "@/lib/whitespace-marks";
 import {breakpointListKey, sanitizeBreakpointList, VIEW_GUTTER_BREAKPOINT_PX} from "@/lib/breakpoint-list";
+// The debugger-breakpoint persistence store (#16) — the gutter's dots
+// seed from it on every file switch and write to it on every toggle,
+// the same document the Diagnostics panel's Debug tab reads/writes, so
+// a reload (or a remount) restores both surfaces.
+import {
+    debugBreakpointsFileKey,
+    mergeStoredBreakpointLines,
+    readDebugBreakpointsForFile,
+    storedSpecsToLines,
+    writeDebugBreakpointsForFile,
+} from "@/lib/debug-breakpoints-store";
 
 // ─── Phase 2b decomposition: the memoized subcomponents + the props
 // contract extracted into their own files (same JSX, zero behavior
@@ -391,7 +407,22 @@ const BUILTIN_TAB_SNIPPETS: Record<string, string> = {
  * editor is a 390KB component and must not re-render unless its own
  * props actually change. page.tsx keeps every callback prop
  * referentially stable for this to bite. */
-const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(function CodeViewer({
+
+/** The active pdb stop's local variables (a LIVE debugger session's
+ *  frame, bounded by the debug route) — the editor renders them as
+ *  inline-value chips beside the stopped line and as a `name = value`
+ *  line on the hover card when an identifier matches. Null/undefined
+ *  means no stopped session: both layers are inert then. Declared HERE
+ *  (not in code-viewer-types.ts) so the debug-layer surface stays with
+ *  the debug-layer code. */
+export interface DebugLocalsProp {
+    /** The 1-indexed line the debugger is stopped at. */
+    line: number;
+    /** The frame's locals, name → repr (bounded: ≤40 entries). */
+    values: Array<{name: string; value: string}>;
+}
+
+const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {debugLocals?: DebugLocalsProp | null}>(function CodeViewer({
                                                                                                     fileName,
                                                                                                     code,
                                                                                                     folderName,
@@ -427,6 +458,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                                                                                                     onClearTiming,
                                                                                                     codeLens = true,
                                                                                                     runtimeVariables = null,
+                                                                                                    runtimeInlayHints = true,
+                                                                                                    multiCursorModifier = "alt",
                                                                                                     showSymbolOutline = false,
                                                                                                     aiCompletionEnabled = false,
                                     diagnostics,
@@ -448,6 +481,11 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                                                                                                     breakpoints,
                                                                                                     onBreakpointsChange,
                                                                                                     debugStoppedLine,
+                                                                                                    // The LIVE pdb stop's locals (see DebugLocalsProp) — the
+                                                                                                    // stopped-line band + gutter marker stay driven by
+                                                                                                    // debugStoppedLine / the stopped-line event; this prop adds
+                                                                                                    // the variable layer on top.
+                                                                                                    debugLocals = null,
                                                                                                     codeFolding = false,
                                                                                                     showMinimap = false,
                                                                                                     webWorkerHighlighting = true,
@@ -468,6 +506,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                                                                                                     typeInlays,
                                                                                                     lineProfileHeat,
                                                                                                     coverageUncovered,
+                                                                                                    coveragePartialLines,
                                                                                                     showWhitespace = false,
                                                                                                     maxLineLengthHint = 0,
                                                                                                     autoSaveOnBlur = false,
@@ -592,6 +631,16 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const [showReplace, setShowReplace] = React.useState(false);
     const [replaceText, setReplaceText] = React.useState("");
     const [findText, setFindText] = React.useState("");
+    // OVERTYPE MODE (#31) - Insert toggles; while on, a typed character
+    // REPLACES the next character (VS Code overtype semantics: never
+    // past the line end) instead of inserting. The textarea has no
+    // native overtype, so the keydown pre-selects the next character
+    // and the browser's default insertion replaces the selection.
+    const [overtype, setOvertype] = React.useState(false);
+    const overtypeRef = React.useRef(false);
+    React.useEffect(() => {
+        overtypeRef.current = overtype;
+    }, [overtype]);
     // Regex toggle — when on, the find query is treated as a regex
     // pattern (e.g., `def\s+\w+\(self`). When off, literal substring
     // matching (case-insensitive).
@@ -624,9 +673,28 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         }
     }, [codeZoom]);
     const fontSize = Math.round(baseFontSize * codeZoom * 100) / 100;
+    // Effective zoom for the toolbar's −/label/+ cluster — the union of
+    // the persisted codeZoom multiplier AND the base font-size setting
+    // (⌘= / Ctrl+wheel steps). The old label read codeZoom alone, so a
+    // wheel zoom left the number between − and + frozen at 100% ("when i
+    // zoom in and out in the editor, the value between + and - does not
+    // change in the navbar"). 13 px is the editor's default base size.
+    const effectiveZoomPercent = Math.round((fontSize / 13) * 100);
 
     const textareaRef = React.useRef<HTMLTextAreaElement>(null);
     const [editContent, setEditContent] = React.useState("");
+    /* ── EXTERNAL-CHANGE CONFLICT TRACKING ──────────────────────
+     * The disk content (`code`) can move while the user edits (an
+     * external tool rewrote the file). Clean buffers silently resync;
+     * a DIRTY buffer used to keep editing against a stale base and the
+     * next save was a blind last-write-wins. The tracker keeps the
+     * last-known disk state; a dirty-vs-disk divergence raises the
+     * conflict banner (see the overlay render). */
+    const [externalConflict, setExternalConflict] = React.useState(false);
+    const externalBaseCodeRef = React.useRef<string>("");
+    const externalNewCodeRef = React.useRef<string>("");
+    const externalLastCodeRef = React.useRef<string>("");
+    const externalLastFileRef = React.useRef<string>("");
     const autoSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     // ─── real undo/redo history ──────────────────────────────
     // The old code relied on the browser's native textarea undo stack,
@@ -671,6 +739,25 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         readUndoMode();
         window.addEventListener("praxam:settings-saved", readUndoMode);
         return () => window.removeEventListener("praxam:settings-saved", readUndoMode);
+    }, []);
+    /** MULTI-CARET UNDO GRANULARITY (Settings ▸ History): "grouped"
+     *  (default) — one undo group per multi-caret batch, one Ctrl+Z
+     *  reverts every caret at once; "per-caret" — one group PER edited
+     *  caret, so Ctrl+Z steps back through the batch one caret's edit
+     *  at a time ("no per-caret granularity option for undo"). Applied
+     *  live through the same praxam:settings-saved re-read pattern. */
+    const mcPerCaretUndoRef = React.useRef(false);
+    React.useEffect(() => {
+        const readUndoGranularity = () => {
+            try {
+                mcPerCaretUndoRef.current = loadSettings().mcUndoGranularity === "per-caret";
+            } catch {
+                mcPerCaretUndoRef.current = false;
+            }
+        };
+        readUndoGranularity();
+        window.addEventListener("praxam:settings-saved", readUndoGranularity);
+        return () => window.removeEventListener("praxam:settings-saved", readUndoGranularity);
     }, []);
     /* undo CONFIGURATION (Settings → History → Undo): the engine's
      * GROUPING TIMEOUT (how long consecutive keystrokes merge into one
@@ -767,7 +854,10 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // The Pyright session — only for Python buffers with a file identity
     // (the same .py/.pyw test isPythonFile applies further down; declared
     // locally because the hook call precedes that binding).
-    const lspIsPythonBuffer = !!folderSlug && !!fileSlug && /\.(py|pyw)$/i.test(fileName ?? "");
+    // The LSP session gate — Python (pyright) AND the generic-sidecar
+    // languages (gopls / tsserver / rust-analyzer behind the same
+    // /api/lsp pipe; see lib/lsp-server-registry.ts).
+    const lspIsPythonBuffer = !!folderSlug && !!fileSlug && /\.(py|pyw|go|tsx?|jsx?|mts|cts|mjs|cjs|rs)$/i.test(fileName ?? "");
     const lsp = usePyrightLsp({
         enabled: lspIsPythonBuffer,
         folderSlug: folderSlug ?? "",
@@ -779,6 +869,31 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // a dependency array — every callback below reads it fresh instead.
     const lspRef = React.useRef(lsp);
     lspRef.current = lsp;
+    /* ── Hierarchy views (parity): the context menu dispatches
+     * praxam:call-hierarchy / praxam:type-hierarchy; THIS component
+     * owns the caret context (resolveCaretSymbol + position) and
+     * re-dispatches the enriched praxam:hierarchy-open the dialog
+     * listens for. */
+    React.useEffect(() => {
+        const openHierarchy = (kind: "call" | "type") => {
+            const symbol = resolveCaretSymbol() || null;
+            if (!symbol) return;
+            window.dispatchEvent(
+                new CustomEvent("praxam:hierarchy-open", {
+                    detail: {kind, symbol, folderSlug: folderSlug ?? undefined, fileSlug: fileSlug ?? undefined},
+                })
+            );
+        };
+        const onCall = () => openHierarchy("call");
+        const onType = () => openHierarchy("type");
+        window.addEventListener("praxam:call-hierarchy", onCall);
+        window.addEventListener("praxam:type-hierarchy", onType);
+        return () => {
+            window.removeEventListener("praxam:call-hierarchy", onCall);
+            window.removeEventListener("praxam:type-hierarchy", onType);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [folderSlug, fileSlug]);
     // The diagnostics the editor should SHOW right now: live buffer
     // results while editing, the disk-based prop otherwise — plus the
     // pyright type rows in BOTH modes (deduped by line + message).
@@ -1374,11 +1489,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // ─── debugger gutter breakpoints ──────────────────────────────────
     // Clicking the gutter's reserved left strip toggles a red-dot
     // breakpoint (Python files only; see the gutter JSX for the x-offset
-    // hit-test). The set is kept across file switches — mirroring the
-    // Diagnostics panel's long-standing "breakpoints survive file
-    // selection" behavior (line numbers are stable enough that users
-    // expect the list to persist). Semi-controlled via the `breakpoints`
-    // prop (contents-diff adoption — see the props comment).
+    // hit-test). The set is PER FILE now (#16): every file switch seeds
+    // the dots from the shared persistence store (the same document the
+    // Diagnostics panel's Debug tab reads/writes), and every toggle
+    // writes back — a reload restores the gutter AND the panel's list.
+    // Semi-controlled via the `breakpoints` prop (contents-diff adoption
+    // — see the props comment).
     const isPythonFile = /\.(py|pyw)$/i.test(fileName);
     const [gutterBreakpoints, setGutterBreakpoints] = React.useState<number[]>(() =>
         sanitizeBreakpointList(breakpoints)
@@ -1402,6 +1518,15 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     React.useEffect(() => {
         onBreakpointsChangeRef.current = onBreakpointsChange;
     }, [onBreakpointsChange]);
+    // ── Store seeding (#16): on mount + every file switch, adopt the
+    // persisted specs for THIS file (the panel seeds its own list from
+    // the same doc, so both surfaces agree without any wiring).
+    React.useEffect(() => {
+        const stored = readDebugBreakpointsForFile(debugBreakpointsFileKey(folderSlug, fileSlug));
+        const lines = storedSpecsToLines(stored);
+        breakpointSeedKeyRef.current = breakpointListKey(lines);
+        setGutterBreakpoints(lines);
+    }, [folderSlug, fileSlug]);
     const toggleBreakpointAt = React.useCallback(
         (line: number) => {
             if (!Number.isInteger(line) || line < 1) return;
@@ -1411,6 +1536,15 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 : [...cur, line].sort((a, b) => a - b);
             setGutterBreakpoints(next);
             onBreakpointsChangeRef.current?.(next);
+            // Persist the new line set (surviving lines keep their
+            // condition / logpoint extras — the panel owns those).
+            writeDebugBreakpointsForFile(
+                debugBreakpointsFileKey(folderSlug, fileSlug),
+                mergeStoredBreakpointLines(
+                    readDebugBreakpointsForFile(debugBreakpointsFileKey(folderSlug, fileSlug)),
+                    next
+                )
+            );
             // The Diagnostics panel's debug tab listens for this (matching
             // on the file identity) — gutter dots drive debug runs with ZERO
             // page wiring.
@@ -1442,6 +1576,26 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         };
         window.addEventListener("praxam:breakpoints-request", onBreakpointsRequest);
         return () => window.removeEventListener("praxam:breakpoints-request", onBreakpointsRequest);
+    }, [folderSlug, fileSlug]);
+    // ── Panel-initiated pushes (#16): the Diagnostics panel's Add /
+    //     Remove / Import dispatch the SAME breakpoints-changed event the
+    //     gutter itself emits — adopt lists for THIS file so panel edits
+    //     reflect in the gutter live (contents-equal events are no-ops,
+    //     and the viewer never re-dispatches on adoption — no loop).
+    React.useEffect(() => {
+        const onPanelBreakpoints = (e: Event) => {
+            const d = (e as CustomEvent).detail as
+                | { folderSlug?: string; fileSlug?: string; breakpoints?: number[] }
+                | undefined;
+            if (!d || !Array.isArray(d.breakpoints)) return;
+            if (d.folderSlug !== folderSlug || d.fileSlug !== fileSlug) return;
+            const next = sanitizeBreakpointList(d.breakpoints);
+            if (breakpointListKey(next) === breakpointListKey(activeBreakpointsRef.current)) return;
+            breakpointSeedKeyRef.current = breakpointListKey(next);
+            setGutterBreakpoints(next);
+        };
+        window.addEventListener("praxam:breakpoints-changed", onPanelBreakpoints);
+        return () => window.removeEventListener("praxam:breakpoints-changed", onPanelBreakpoints);
     }, [folderSlug, fileSlug]);
     // ─── the debugger's stopped-line highlight ────────────────────────
     // Two feeds, explicit prop first, zero-wiring event second (the
@@ -1481,6 +1635,52 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         typeof debugStoppedLine === "number" && debugStoppedLine >= 1
             ? debugStoppedLine
             : stoppedLineEvent;
+    // ─── the logpoint flash highlight (#15) ─────────────────────────
+    // A logpoint HIT never stops the program (the route prints the
+    // message and auto-continues), so the stopped-line band above can't
+    // mark it. The Diagnostics panel dispatches
+    // praxam:debug-logpoint-line with the file identity; this shows a
+    // short-lived AMBER band on that line — the same mechanism the
+    // stopped-line band uses, a different class, cleared after ~1.5 s
+    // (the auto-clear timer resets on every hit, so a hot logpoint
+    // keeps its line lit).
+    const [logpointLine, setLogpointLine] = React.useState<number | null>(null);
+    const logpointTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    React.useEffect(() => {
+        const onLogpointLine = (e: Event) => {
+            const d = (e as CustomEvent).detail as
+                | { line?: number | null; folderSlug?: string; fileSlug?: string }
+                | undefined;
+            if (!d) return;
+            // Same identity gate as the stopped-line markers above.
+            if (
+                (typeof d.folderSlug === "string" || typeof d.fileSlug === "string") &&
+                (d.folderSlug !== folderSlug || d.fileSlug !== fileSlug)
+            ) {
+                return;
+            }
+            if (typeof d.line !== "number" || d.line < 1) return;
+            setLogpointLine(d.line);
+            if (logpointTimerRef.current) clearTimeout(logpointTimerRef.current);
+            logpointTimerRef.current = setTimeout(() => {
+                logpointTimerRef.current = null;
+                setLogpointLine(null);
+            }, 1500);
+        };
+        window.addEventListener("praxam:debug-logpoint-line", onLogpointLine);
+        return () => {
+            window.removeEventListener("praxam:debug-logpoint-line", onLogpointLine);
+            if (logpointTimerRef.current) {
+                clearTimeout(logpointTimerRef.current);
+                logpointTimerRef.current = null;
+            }
+        };
+    }, [folderSlug, fileSlug]);
+    // A flash from file A must never paint file B — cleared by the same
+    // render-phase file-switch reset the stopped line uses above.
+    if (stoppedLineFileKey !== `${folderSlug}/${fileSlug}`) {
+        setLogpointLine(null);
+    }
     // Edit-mode line metrics — must mirror the textarea exactly:
     // paddingTop 16px (1rem) and lineHeight 1.6 × fontSize. Same formula
     // the edit-mode squiggle overlay uses (see the squiggle block).
@@ -1515,6 +1715,74 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     React.useEffect(() => {
         extraCaretsRef.current = extraCarets;
     }, [extraCarets]);
+    /* ── MULTI-CARET OVERLAY OF THE NATIVE CARET ──────────────────
+     * While extra carets are active the FIRST (native) caret must look
+     * EXACTLY like the others ("multi cursor select should make the
+     * first cursor style similar to others"): the browser's own caret
+     * is hidden (caretColor transparent on the textarea below) and the
+     * native caret is drawn by the SAME overlay layer, with the same
+     * color/width/metrics, as the first mark. Its position only needs
+     * to reach render WHILE extras exist — in single-caret mode the
+     * native caret is the browser's and needs no mirror (and no state
+     * churn per caret move). */
+    const [nativeCaretOverlay, setNativeCaretOverlay] = React.useState<{ start: number; end: number } | null>(null);
+    /* ── TEXTUAL CARET-POSITION ANNOUNCEMENT ────────────────────
+     * The overlay marks are aria-hidden (decorative pixels), so the
+     * count-level live region alone never says WHERE the caret set
+     * stands. Ctrl+Alt+↑/↓ traversal (and the first engage) append a
+     * spoken "Caret N of M, line L, column C" line to the same live
+     * region — the screen-reader answer to "no textual caret-position
+     * announcement". */
+    const [mcCaretAnnounce, setMcCaretAnnounce] = React.useState("");
+    /* ── MULTI-CARET COMPLETION-PAUSE CUE ─────────────────────
+     * While extra carets are active the AI completion popup is
+     * suppressed by design (its geometry is native-caret-only) — but
+     * the suppression was INVISIBLE: "no visual cue telling the user
+     * why nothing pops". A chip (rendered in the overlay layer) shows
+     * for a few seconds the first time extras engage per file. */
+    const [mcCompletionCue, setMcCompletionCue] = React.useState(false);
+    const mcCueShownRef = React.useRef(false);
+    React.useEffect(() => {
+        if (extraCarets.length > 0 && !mcCueShownRef.current) {
+            mcCueShownRef.current = true;
+            setMcCompletionCue(true);
+            const t = window.setTimeout(() => setMcCompletionCue(false), 3200);
+            return () => window.clearTimeout(t);
+        }
+    }, [extraCarets.length]);
+    /* ── MULTI-CARET BATCH UNDO ──────────────────────────────────
+     * While applyToAllCarets runs its per-caret execCommand loop, the
+     * engine's noteChange must NOT record each intermediate buffer
+     * (they used to land as separate undo groups — one Ctrl+Z then
+     * only undid SOME carets' lines and parked the caret on another
+     * caret's row: "when writing in multi cursor and then ctrl+z, it
+     * goes to other lines"). The batch flag suspends recording; the
+     * loop pushes ONE pushGroup for the whole edit when it ends. */
+    const mcBatchRef = React.useRef(false);
+    /* The last multi-caret edit's pre/post state — undo/redo restore
+     * the caret SET (extras included), not just the native caret.
+     * PER-CARET GRANULARITY (Settings ▸ History ▸ "Multi-cursor undo
+     * granularity" = "per-caret"): the batch records ONE group PER
+     * EDITED CARET (stepContentsPre[k] = the buffer before that caret's
+     * edit, stepContentsPost[k] = after it), so each Ctrl+Z steps back
+     * through the batch ONE caret's edit at a time; stepsRemaining
+     * counts down to the full revert, where the pre-edit caret SET
+     * comes back. "grouped" (default) keeps the single whole-batch
+     * group — one Ctrl+Z reverts every caret at once. */
+    const mcGroupRef = React.useRef<{
+        preContent: string; preSelStart: number; preSelEnd: number; preExtras: Array<{ start: number; end: number }>;
+        postContent: string; postSelStart: number; postSelEnd: number; postExtras: Array<{ start: number; end: number }>;
+        perCaret?: boolean;
+        stepContentsPre?: string[];
+        stepContentsPost?: string[];
+        stepsRemaining?: number;
+    } | null>(null);
+    /* LINE-clipboard lane — set when Ctrl+X / Ctrl+C ran with a collapsed
+     * selection (whole-line cut/copy). The next Ctrl+V with a collapsed
+     * caret inserts the clipboard on a NEW LINE BELOW the current one
+     * (pushing the code below down); any selection-based copy clears it
+     * so a normal paste resumes. */
+    const lineClipboardRef = React.useRef(false);
     // Carets never survive a mode/file switch.
     React.useEffect(() => {
         if (!editMode) setExtraCarets([]);
@@ -1553,6 +1821,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const schedulePyCompletion = React.useCallback(() => {
         requestAnimationFrame(() => {
             const ta = textareaRef.current;
+            // MULTI-CARET: no completion popup while extra carets are
+            // active — "in that case, don't show auto complete". The
+            // popup computes its geometry from the NATIVE caret only,
+            // so with several carets it points at the wrong cell anyway.
+            if (extraCaretsRef.current.length > 0) {
+                setPyCompletion(null);
+                return;
+            }
             if (!ta || !editModeRef.current) {
                 setPyCompletion(null);
                 return;
@@ -1594,6 +1870,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (probe) {
                 const w = probe.getBoundingClientRect().width;
                 if (w > 0) cw = w / 100;
+            } else if (measuredCharWidthRef.current > 0) {
+                // The probe has not mounted/measured yet on this pass —
+                // reuse the LAST measured glyph width (a prior render's
+                // probe) instead of the raw fontSize*0.6 monospace guess,
+                // so the very first popup is not mis-anchored. A ref keeps
+                // the read order-independent (measuredCharWidth the STATE
+                // is declared further down the component).
+                cw = measuredCharWidthRef.current;
             }
             setPyCompletion({
                 items,
@@ -1794,6 +2078,11 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         if (probe) {
             const w = probe.getBoundingClientRect().width;
             if (w > 0) cw = w / 100;
+        } else if (measuredCharWidthRef.current > 0) {
+            // Probe not mounted on this pass — reuse the LAST measured glyph
+            // width instead of the raw monospace guess (same fallback the
+            // completion popup uses).
+            cw = measuredCharWidthRef.current;
         }
         const left = Math.max(8, col * cw + 8);
         setInlineAi({open: true, anchor: {top, left}, sel: start === end ? null : {start, end, text}});
@@ -1869,6 +2158,9 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         /** Semantic (LSP) hits — when set, the popup shows these verbatim
          *  and skips its full-text-search fetch. */
         hitsOverride?: ReferenceHit[];
+        /** PEEK DEFINITION (#45) — "definition" re-titles the popup (the
+         *  Alt+F12 gesture); "references" keeps the ⇧F12 behavior. */
+        mode?: "references" | "definition";
     }>({open: false, symbol: "", anchor: {top: 0, left: 0}});
 
     /** Resolve the symbol the ⇧F12 / popup acts on: the edit-mode caret
@@ -1954,6 +2246,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 setSigHelp(null);
                 return;
             }
+            // MULTI-CARET: the signature popup anchors at the NATIVE caret
+            // (same geometry problem as the completion popup) — no popup
+            // while several carets are active. The completion-pause chip
+            // explains the suppression.
+            if (extraCaretsRef.current.length > 0) {
+                setSigHelp(null);
+                return;
+            }
             // The extracted scanner: null → no popup.
             setSigHelp(resolveSignatureHelp(editContentRef.current, pos, editSymbolsRef.current));
         },
@@ -2023,6 +2323,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         ): boolean => {
             const ta = textareaRef.current;
             if (!ta || !editModeRef.current) return false;
+            // The PRE state of the whole multi-caret edit — ONE undo
+            // group is pushed for the batch when it ends (see the
+            // mcBatchRef comment at the top of the component).
+            const preContent = ta.value;
+            const preSelStart = ta.selectionStart;
+            const preSelEnd = ta.selectionEnd;
+            const preExtras = extraCaretsRef.current.map((c) => ({start: c.start, end: c.end}));
             const carets = [
                 {start: ta.selectionStart, end: ta.selectionEnd},
                 ...extraCaretsRef.current,
@@ -2032,21 +2339,41 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (carets.length === 0) return false;
             const finals: number[] = new Array(carets.length).fill(0);
             let any = false;
-            for (let i = carets.length - 1; i >= 0; i--) {
-                const buf = ta.value; // live DOM truth (earlier carets applied)
-                const res = compute(buf, carets[i].start, carets[i].end);
-                if (!res) {
-                    finals[i] = carets[i].end;
-                    continue;
+            // PER-CARET GRANULARITY: in "per-caret" mode each edited caret
+            // contributes its OWN undo group (pushed right before its edit,
+            // with that caret's own position as the restore selection), so
+            // Ctrl+Z walks the batch back one caret at a time — the
+            // whole-batch single pushGroup is skipped then.
+            const perCaretUndo = mcPerCaretUndoRef.current && carets.length > 1;
+            const stepContentsPre: string[] = [];
+            const stepContentsPost: string[] = [];
+            mcBatchRef.current = true;
+            try {
+                for (let i = carets.length - 1; i >= 0; i--) {
+                    const buf = ta.value; // live DOM truth (earlier carets applied)
+                    const res = compute(buf, carets[i].start, carets[i].end);
+                    if (!res) {
+                        finals[i] = carets[i].end;
+                        continue;
+                    }
+                    any = true;
+                    if (perCaretUndo) {
+                        stepContentsPre.push(buf);
+                        undoHistoryRef.current.pushGroup(buf, carets[i].start, carets[i].end);
+                    }
+                    ta.setSelectionRange(res.selStart, res.selEnd);
+                    document.execCommand("insertText", false, res.text);
+                    if (perCaretUndo) {
+                        stepContentsPost.push(ta.value);
+                    }
+                    // This edit shifts every already-computed final position ABOVE
+                    // it (all later carets sit at higher offsets).
+                    const delta = res.text.length - (res.selEnd - res.selStart);
+                    for (let k = i + 1; k < carets.length; k++) finals[k] += delta;
+                    finals[i] = res.finalCaret;
                 }
-                any = true;
-                ta.setSelectionRange(res.selStart, res.selEnd);
-                document.execCommand("insertText", false, res.text);
-                // This edit shifts every already-computed final position ABOVE
-                // it (all later carets sit at higher offsets).
-                const delta = res.text.length - (res.selEnd - res.selStart);
-                for (let k = i + 1; k < carets.length; k++) finals[k] += delta;
-                finals[i] = res.finalCaret;
+            } finally {
+                mcBatchRef.current = false;
             }
             if (!any) return false;
             // The native selection ended at the LAST edit (the lowest caret);
@@ -2054,9 +2381,44 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             setExtraCarets(
                 finals.slice(1).map((p) => ({start: p, end: p}))
             );
-            requestAnimationFrame(() => {
-                ta.setSelectionRange(finals[0], finals[0]);
-            });
+            // Place the native caret SYNCHRONOUSLY (no rAF): a keystroke
+            // landing between the loop's end and a deferred frame raced
+            // the placement — the key applied at the LAST-EDITED (lowest)
+            // position instead of the native caret's own row. The execCommand
+            // loop has fully settled by this point, so the immediate call
+            // is safe and removes the race window entirely.
+            ta.setSelectionRange(finals[0], finals[0]);
+            // ONE undo group for the WHOLE multi-caret edit (the per-caret
+            // execCommand input events were swallowed by mcBatchRef (their
+            // intermediate buffers would have landed as separate undo
+            // groups — one Ctrl+Z then undid only SOME carets' lines and
+            // jumped the caret to another caret's row: "when writing in
+            // multi cursor and then ctrl+z, it goes to other lines").
+            // pushGroup ALWAYS starts a fresh group and clears the redo
+            // stack — exactly one Ctrl+Z now reverts every caret at once.
+            // (In PER-CARET mode the groups were already pushed per caret
+            // inside the loop — no whole-batch group then.)
+            if (!perCaretUndo) {
+                undoHistoryRef.current.pushGroup(preContent, preSelStart, preSelEnd);
+            }
+            // The pre/post caret SETS — undo restores the pre-extras, redo
+            // re-lands the post-extras (see undoFn / redoFn). The per-caret
+            // mode additionally carries the step contents so each Ctrl+Z
+            // can recognize (and count down) its own batch step.
+            mcGroupRef.current = {
+                preContent,
+                preSelStart,
+                preSelEnd,
+                preExtras,
+                postContent: ta.value,
+                postSelStart: finals[0],
+                postSelEnd: finals[0],
+                postExtras: finals.slice(1).map((p) => ({start: p, end: p})),
+                perCaret: perCaretUndo || undefined,
+                stepContentsPre: perCaretUndo ? stepContentsPre : undefined,
+                stepContentsPost: perCaretUndo ? stepContentsPost : undefined,
+                stepsRemaining: perCaretUndo ? stepContentsPre.length : undefined,
+            };
             return true;
         },
         []
@@ -2067,7 +2429,11 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      *  unit after a colon-terminated header). COMMENT CONTINUATION
      *  : a line-comment line carries its token onto the new line
      *  at the same indent (an empty comment exits the run) — the same
-     *  commentContinuationPrefix helper the single-caret path uses. */
+     *  commentContinuationPrefix helper the single-caret path uses.
+     *  BLANK-LINE INHERITANCE: a caret on a blank line inherits the
+     *  ENCLOSING block's level (the same blankLineInheritedIndent
+     *  helper the single-caret path uses) so a multi-caret Enter never
+     *  parks at column 0 mid-function either. */
     const enterIndentFor = React.useCallback(
         (buf: string, caret: number): string => {
             const lineStart = buf.lastIndexOf("\n", caret - 1) + 1;
@@ -2088,6 +2454,11 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                     j++;
                 }
                 units += Math.floor(run / Math.max(1, indentWidth));
+            }
+            // Blank line → the enclosing structure's level.
+            if (lineText.trim() === "") {
+                const inherited = blankLineInheritedIndent(buf, lineStart, indentUnit);
+                if (inherited !== null) units = inherited;
             }
             // A line comment continues at the same indent with its token
             // (no colon extra level — the ":" sits inside the comment).
@@ -2137,8 +2508,26 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             while (idx !== -1 && occupied(idx)) idx = src.indexOf(text, idx + text.length);
         }
         if (idx === -1) return; // every occurrence already has a caret
-        setExtraCarets((prev) => [...prev, {start, end}]);
+        // Never stack a duplicate of a range an extra already holds
+        // (the native selection can coincide with one after a mode
+        // switch or a re-select).
+        const prevExtras = extraCaretsRef.current;
+        const nextExtras = prevExtras.some((r) => r.start === start && r.end === end)
+            ? prevExtras
+            : [...prevExtras, {start, end}];
+        // Sync the ref SYNCHRONOUSLY: the select event that the
+        // setSelectionRange below dispatches lands BEFORE the passive
+        // ref-updating effect — the onSelect mirror guard
+        // (`extraCaretsRef.current.length > 0`) used to read the STALE
+        // (pre-push) value on that event, so Ctrl+D never seeded the
+        // native-caret mirror either.
+        extraCaretsRef.current = nextExtras;
+        setExtraCarets(nextExtras);
         ta.setSelectionRange(idx, idx + text.length);
+        // Seed the native-caret mirror directly — the browser caret is
+        // transparent while extras are active and the FIRST Ctrl+D
+        // selection must paint through the overlay like every other.
+        setNativeCaretOverlay((p) => (p && p.start === idx && p.end === idx + text.length ? p : {start: idx, end: idx + text.length}));
         // Scroll the new caret into view (same formula as applyMatch).
         const lineNumber = src.slice(0, idx).split("\n").length - 1;
         const lh = fontSizeRef.current * 1.6;
@@ -2156,7 +2545,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // (line-1)×row formula then). One pass over the buffer, only while
     // wrapping is on AND spell marks exist.
     const editRowPrefix = React.useMemo(() => {
-        if (!wordWrap || !Number.isFinite(editWrapCols) || spellIssues.length === 0) return null;
+        // Computed while ANY wrap-row consumer needs it: the spell
+        // underlines (spellIssues) AND the multi-caret overlay (extra
+        // carets / the native-caret mirror) — the caret markers used to
+        // paint at the UNwrapped (line-1)×row position on wrapped long
+        // lines ("carets misplace on wrapped long lines").
+        const caretOverlayActive = extraCarets.length > 0;
+        if (!wordWrap || !Number.isFinite(editWrapCols)) return null;
+        if (spellIssues.length === 0 && !caretOverlayActive) return null;
         const out: number[] = new Array(editLines.length).fill(0);
         let extra = 0;
         for (let i = 0; i < editLines.length; i++) {
@@ -2164,7 +2560,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             extra += wrappedRowCount(editLines[i], indentWidth, editWrapCols) - 1;
         }
         return out;
-    }, [editLines, wordWrap, editWrapCols, indentWidth, spellIssues.length]);
+    }, [editLines, wordWrap, editWrapCols, indentWidth, spellIssues.length, extraCarets.length]);
     // the gutter ROWS now live in a memoized child
     // (EditLineGutterRows, module level) whose props are the line COUNT,
     // the caret LINE and the fold-set key — plain primitives that stay
@@ -2182,6 +2578,29 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 : [...editFoldedLineNumbers].sort((a, b) => a - b).join(","),
         [editFoldedLineNumbers]
     );
+    // FOLD HYGIENE — extra carets sitting inside a line that just
+    // became FOLDED would render beneath the fold cover (invisible but
+    // still EDITING: keystrokes apply into hidden rows). The native
+    // caret is auto-unfolded by unfoldAroundCaret; the extras are
+    // simply dropped when the fold set covers their line.
+    React.useEffect(() => {
+        if (extraCaretsRef.current.length === 0) return;
+        if (editFoldedLineNumbers.size === 0) return;
+        setExtraCarets((prev) => {
+            const kept = prev.filter((c) => {
+                // 1-based line of each extra caret's start.
+                const before = editContentRef.current.slice(0, c.start);
+                const ln = before.split("\n").length;
+                return !editFoldedLineNumbers.has(ln);
+            });
+            return kept.length === prev.length ? prev : kept;
+        });
+        // editFoldedLineNumbers (the Set) is deliberately NOT a dep: its
+        // identity churns on every deferred symbol re-parse, and the
+        // effect's own body no-ops when nothing is folded — the STABLE
+        // key string + the size carry every state change worth reacting to.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editFoldedKey, editFoldedLineNumbers.size]);
     // Coverage gutter: the executed-lines array is turned into the same
     // stable comma-joined KEY pattern as editFoldedKey above — the
     // memoized EditLineGutterRows child parses it into a Set and does not
@@ -2384,6 +2803,77 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     const [measuredLineHeight, setMeasuredLineHeight] = React.useState(fontSize * 1.6);
     const [measuredCodeTop, setMeasuredCodeTop] = React.useState(16);
     const [measuredCharWidth, setMeasuredCharWidth] = React.useState(fontSize * 0.6);
+    // Mirror for order-independent readers (the completion popup's probe
+    // fallback reads this BEFORE the probe has measured — see
+    // schedulePyCompletion far above).
+    const measuredCharWidthRef = React.useRef(fontSize * 0.6);
+    React.useEffect(() => {
+        measuredCharWidthRef.current = measuredCharWidth;
+    }, [measuredCharWidth]);
+    /* ── COLUMN (BOX) SELECTION — Shift+Alt+drag ─────────────────────
+     * The VS Code gesture this editor was missing: dragging with Shift+Alt
+     * sweeps a RECTANGLE over the visual rows — every row in the band gets
+     * one selection spanning [min(col), max(col)] (clamped to the row's
+     * own content), expressed through the SAME multi-caret engine the
+     * modifier-click uses (the head row rides the NATIVE selection, the
+     * rest become extras), so typing after a column select replaces the
+     * rectangle one row at a time. Wrap-aware end to end: the pointer maps
+     * through logicalLineOfVisualRow/logicalColOfVisual (the inverse twins
+     * of the overlay's visualPositionOf math) so a band over a wrapped
+     * long line lands on the right VISUAL rows, tabbed columns snap to the
+     * tab grid, and rows past the file's end dedupe onto one caret at the
+     * end (lib/editor-geometry columnSelectionRanges). */
+    const columnDragRef = React.useRef<{row: number; col: number} | null>(null);
+    const columnCellOfPointer = React.useCallback(
+        (ta: HTMLTextAreaElement, clientX: number, clientY: number) => {
+            const rect = ta.getBoundingClientRect();
+            const x = clientX - rect.left + ta.scrollLeft;
+            const y = clientY - rect.top + ta.scrollTop;
+            // The edit rows are (fontSize × 1.6) tall with a 16px top pad —
+            // the same metrics every overlay marker uses (EDIT_LINE_HEIGHT
+            // / EDIT_PADDING_TOP inlined so the hook's deps stay complete).
+            return {
+                row: Math.max(0, Math.floor((y - 16) / (fontSize * 1.6))),
+                col: Math.max(0, Math.round(x / Math.max(0.5, measuredCharWidthRef.current))),
+            };
+        },
+        [fontSize]
+    );
+    const updateColumnSelection = React.useCallback(
+        (anchorRow: number, anchorCol: number, headRow: number, headCol: number) => {
+            const ta = textareaRef.current;
+            if (!ta) return;
+            const ranges = columnSelectionRanges(
+                editLines,
+                anchorRow,
+                anchorCol,
+                headRow,
+                headCol,
+                indentWidth,
+                Number.isFinite(editWrapCols) ? editWrapCols : Infinity
+            );
+            const head = ranges.find((r) => r.isHead) ?? ranges[ranges.length - 1];
+            if (!head) return;
+            const extras = ranges
+                .filter((r) => r !== head)
+                .map((r) => ({start: r.start, end: r.end}));
+            // The head row's range becomes the NATIVE selection; the rest of
+            // the rectangle rides the extra-caret set. The native-caret mirror
+            // is re-seeded so the first caret paints immediately (the same
+            // first-caret-visibility rule the modifier-click follows).
+            try {
+                ta.setSelectionRange(Math.min(head.start, head.end), Math.max(head.start, head.end));
+            } catch {
+                /* detached textarea — the gesture ends with the capture */
+            }
+            extraCaretsRef.current = extras;
+            setExtraCarets(extras);
+            setNativeCaretOverlay((p) =>
+                p && p.start === head.start && p.end === head.end ? p : {start: head.start, end: head.end}
+            );
+        },
+        [editLines, editWrapCols, indentWidth]
+    );
     // MEASURED left offset of the code text from the codeBodyRef's left
     // edge. This is the line-number gutter width + any SyntaxHighlighter
     // padding. We measure it (rather than using the formula fontSize*3.5)
@@ -2585,6 +3075,10 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             return hints.length > 0 ? hints : null;
         }
         if (!runtimeVariables || runtimeVariables.length === 0 || wordWrap) return null;
+        // RUNTIME-value inlays have their own master switch (Settings →
+        // Editor → "Run-value inlay hints") — "i don't see it in the
+        // configs/settings to turn it on and off".
+        if (!runtimeInlayHints) return null;
         const byName = new Map(runtimeVariables.map((v) => [v.name, v]));
         const editLinesArr = editContent.split("\n");
         const hints: Array<{ line: number; left: number; text: string; title: string }> = [];
@@ -2599,13 +3093,52 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             hints.push({
                 line: i + 1,
                 left: (m[1].length + ln.trimEnd().length) * measuredCharWidth + 6,
-                text: `: ${v.type} = ${repr}`,
-                title: `${v.name}: ${v.type} = ${v.repr}`
+                // A typeless entry (a time-travel replay STEP's locals —
+                // the trace records reprs only) renders `x = 42`; a typed
+                // run-variable keeps `: int = 42`.
+                text: v.type ? `: ${v.type} = ${repr}` : ` = ${repr}`,
+                title: `${v.name}${v.type ? `: ${v.type}` : ""} = ${v.repr}`
             });
             if (hints.length >= 120) break; // cap for very long files
         }
         return hints.length > 0 ? hints : null;
-    }, [runtimeVariables, editContent, wordWrap, measuredCharWidth, typeInlays]);
+    }, [runtimeVariables, editContent, wordWrap, measuredCharWidth, typeInlays, runtimeInlayHints]);
+
+    // ── pdb DEBUG INLINE VALUES ─────────────────────────────────────
+    // While a pdb session is STOPPED, the frame's locals paint as INLINE
+    // VALUE CHIPS at the end of the stopped line — the SAME rendering
+    // family as the runtimeVariables run-value inlays (identical chip
+    // styling, the same typeless `x = 42` ghost text, the same 44-char
+    // display truncation). Deliberately NOT gated by the "Run-value
+    // inlay hints" setting: the run-value ghosts describe a FINISHED
+    // run, these describe a LIVE debugger stop. wordWrap suspends them
+    // for the same geometry reason as the runtime inlays (a chip cannot
+    // follow a soft-wrapped row). Inert when debugLocals is null, and
+    // never merged into the runtime inlays themselves — a runtime/type
+    // inlay already sitting on the stopped line just pushes the debug
+    // chips right, so the two families never overlap.
+    const debugInlayChips = React.useMemo<
+        Array<{line: number; left: number; text: string; title: string}> | null
+    >(() => {
+        if (!debugLocals || debugLocals.values.length === 0 || wordWrap) return null;
+        const ln = editContent.split("\n")[debugLocals.line - 1];
+        if (ln === undefined || ln.includes("\t")) return null;
+        let left = ln.trimEnd().length * measuredCharWidth + 6;
+        const existing = (inlayHints ?? []).find((h) => h.line === debugLocals.line);
+        if (existing) {
+            left = Math.max(left, existing.left + existing.text.length * measuredCharWidth + 8);
+        }
+        const chips: Array<{line: number; left: number; text: string; title: string}> = [];
+        for (const v of debugLocals.values) {
+            const repr = v.value.length > 44 ? v.value.slice(0, 41) + "…" : v.value;
+            const text = `${v.name} = ${repr}`;
+            chips.push({line: debugLocals.line, left, text, title: `${v.name} = ${v.value}`});
+            left += text.length * measuredCharWidth + 10;
+            // A wide frame's chips must not paint across the whole editor.
+            if (left > 1600) break;
+        }
+        return chips.length > 0 ? chips : null;
+    }, [debugLocals, editContent, wordWrap, measuredCharWidth, inlayHints]);
 
     // ── Progressive full-code rendering (see splitSafeChunks up top):
     // a long EXPANDED file (view mode, no cells) renders in per-frame
@@ -2701,6 +3234,16 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // width that matches the rendered monospace font (JetBrains Mono,
     // Geist Mono, or whatever fallback is in use).
     React.useLayoutEffect(() => {
+        // ── CHAR-WIDTH PROBE (both modes) ────────────────────────────
+        // The probe span exists in BOTH the view and the edit branch, so
+        // the width is re-measured on every fontSize/zoom change even while
+        // the textarea is the live surface — this is what keeps the ruler,
+        // inlay chips and squiggles glued to the glyphs during zoom. It
+        // runs FIRST, before the early return for missing view DOM below.
+        if (measureSpanRef.current) {
+            const w = measureSpanRef.current.getBoundingClientRect().width;
+            if (w > 0) setMeasuredCharWidth(w / 100);
+        }
         if (!codeBodyRef.current) return;
         const measure = () => {
             if (!codeBodyRef.current) return false;
@@ -2826,7 +3369,19 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             setViewWrapCols(Infinity);
         }
         return observerCleanup;
-    }, [code, fontSize, webWorkerHighlighting, expanded, codeFolding, wordWrap, showLineNumbers, letterSpacing]);
+        // editMode + lineHeight in the deps — the measurement early-returns
+        // while the textarea is the live surface, so a zoom that happened
+        // in EDIT mode left the view-mode metrics (line height / code-left /
+        // code-top) at their PRE-ZOOM values, and switching back to view
+        // mode never re-ran the effect (no dep changed) — the squiggles,
+        // spell chips, ruler and find rects all sat at the old geometry
+        // "when i zoom in the edit mode the zigzags are ok good; but when i
+        // switch to the view mode, the zoom still, but their zigzags are the
+        // old view". Re-running on every mode flip re-measures against the
+        // freshly mounted view DOM at the current zoom (the view→edit
+        // direction harmlessly hits the early return); lineHeight rides
+        // along as a second latent geometry trigger.
+    }, [code, fontSize, editMode, lineHeight, webWorkerHighlighting, expanded, codeFolding, wordWrap, showLineNumbers, letterSpacing]);
 
     // Compute the y position for a given line number using the MEASURED
     // values (not the formula). Falls back to the formula if measurement
@@ -2892,6 +3447,20 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // Kept separate from hoveredLine so the tooltip works even with
     // highlight-current-line off. Set by handleCodeMouseMove below.
     const [hoverTipLine, setHoverTipLine] = React.useState<number | null>(null);
+    /** The pdb debug local under the cursor (view mode) — set by
+     *  handleCodeMouseMove when a stopped session's locals contain the
+     * hovered token (whole-word, via wordAt). Null = no match / no
+     * session; drives the small `name = value` pdb hover card. */
+    const [hoverPdbLocal, setHoverPdbLocal] = React.useState<{
+        line: number;
+        name: string;
+        value: string;
+    } | null>(null);
+    // A cleared debug session (or a file switch clearing the page-level
+    // state) takes the pdb hover card down with it.
+    React.useEffect(() => {
+        if (!debugLocals) setHoverPdbLocal(null);
+    }, [debugLocals]);
     /** Settings gate: the symbol/docstring hover tooltip (view mode).
      *  OFF by default — a settings toggle (Settings → Advanced →
      *  Symbol hover tooltips) enables it. The floating card never
@@ -2956,11 +3525,33 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // `hoveredLine` state, so it only re-renders when the line
             // changes — never per mouse pixel. Only tracked while the
             // tooltip (or the current-line highlight, which shares the
-            // hover line state) is enabled.
-            if (inBounds && (hoverSymbolTooltips || highlightCurrentLine)) {
+            // hover line state) is enabled — or while a pdb stop is
+            // live, so the debug hover card below has a line to anchor
+            // on even with both settings off.
+            if (inBounds && (hoverSymbolTooltips || highlightCurrentLine || !!debugLocals)) {
                 setHoverTipLine((prev) => (prev === line ? prev : line));
             } else if (hoverTipLine !== null) {
                 setHoverTipLine(null);
+            }
+            // ── pdb DEBUG HOVER — resolve the identifier under the cursor
+            // (wordAt, the SAME token-at-position helper the go-to-definition
+            // click uses) and match it against the stopped session's locals.
+            // Inert without a debug stop; the functional set keeps mouse
+            // pixels from re-rendering (same hit → same state → bail).
+            if (inBounds && debugLocals) {
+                const probe = measureSpanRef.current;
+                const charWidth = probe && probe.getBoundingClientRect().width > 0 ? probe.getBoundingClientRect().width / 100 : fontSize * 0.6;
+                const col = Math.max(1, Math.round((e.clientX - rect.left - measuredCodeLeftRef.current) / charWidth) + 1);
+                const token = wordAt(lines[line - 1] ?? "", col);
+                const hit = token ? debugLocals.values.find((v) => v.name === token) : undefined;
+                setHoverPdbLocal((prev) => {
+                    if (hit && prev && prev.line === line && prev.name === hit.name && prev.value === hit.value) {
+                        return prev;
+                    }
+                    return hit ? {line, name: hit.name, value: hit.value} : null;
+                });
+            } else {
+                setHoverPdbLocal((prev) => (prev === null ? prev : null));
             }
             // Pyright typed hover: resolve the hovered column from the mouse
             // X (the same probe-span char width the squiggles use) and ask
@@ -2975,12 +3566,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         },
         // `lines` (not lines.length): the LSP hover clamp reads the hovered
         // line's own text, and this is a plain DOM mousemove handler — the
-        // identity churn on content edits is invisible.
-        [editMode, fontSize, highlightCurrentLine, hoverSymbolTooltips, hoveredLine, hoverTipLine, measuredLineHeight, measuredCodeTop, lines]
+        // identity churn on content edits is invisible. debugLocals rides
+        // along so the pdb hover follows the active stop.
+        [editMode, fontSize, highlightCurrentLine, hoverSymbolTooltips, hoveredLine, hoverTipLine, measuredLineHeight, measuredCodeTop, lines, debugLocals]
     );
     const handleCodeMouseLeave = React.useCallback(() => {
         setHoveredLine(null);
         setHoverTipLine(null);
+        setHoverPdbLocal(null);
     }, []);
     // Clicking a line "pins" the highlight on it — useful for keyboard
     // users and screen-magnifier users who can't keep the mouse hovered.
@@ -3068,6 +3661,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             const w = probe.getBoundingClientRect().width;
             if (w > 0) return w / 100;
         }
+        if (measuredCharWidthRef.current > 0) return measuredCharWidthRef.current;
         return fontSize * 0.6;
     }, [fontSize]);
 
@@ -3077,9 +3671,52 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      *  the fallback. Declared AFTER probeCharWidth (it calls it, and a
      *  useCallback body may only reference bindings already
      *  initialized above it in the component body). */
-    const openPeekReferences = React.useCallback(async () => {
+    /** The popup anchor at the caret / last click (#45 — shared by both
+     *  peek modes; mirrors the math the references opener used inline). */
+    const peekAnchorForCaret = (): { top: number; left: number } => {
+        let top: number;
+        let left: number;
+        if (editMode) {
+            const ta = textareaRef.current;
+            const start = ta ? ta.selectionStart : 0;
+            const before = editContentRef.current.slice(0, start);
+            const line = before.split("\n").length;
+            const col = start - (before.lastIndexOf("\n") + 1);
+            top = 16 + (line - 1) * EDIT_LINE_HEIGHT + EDIT_LINE_HEIGHT + 4;
+            left = Math.max(8, col * probeCharWidth() + 8);
+        } else {
+            const cell = lastViewClickRef.current;
+            const line = cell ? cell.line : Math.max(1, Math.min(lines.length, caretLineRef.current || 1));
+            const col = cell ? cell.col : 1;
+            top = lineTopRef.current(line) + EDIT_LINE_HEIGHT + 4;
+            left = Math.max(8, measuredCodeLeftRef.current + col * probeCharWidth());
+        }
+        const visibleH = scrollContainerRef.current?.clientHeight ?? 600;
+        top = Math.max(8, Math.min(top, Math.max(8, visibleH - 300)));
+        left = Math.min(left, 480);
+        return {top, left};
+    };
+
+    const openPeekReferences = React.useCallback(async (mode: "references" | "definition" = "references") => {
         const symbol = resolveCaretSymbol();
         if (!symbol) return;
+        // PEEK DEFINITION (#45) — Alt+F12 asks the LSP for the DEFINITION
+        // targets first; when the sidecar answers, the popup lists them
+        // under a "Definition" title. Without the sidecar (or without an
+        // answer) the gesture falls back to the references popup so the
+        // keystroke is never a dead end.
+        if (mode === "definition") {
+            const defs = await peekDefinitionViaLsp(
+                lspRef.current.status === "ready" ? lspRef.current : null,
+                resolveCaretPosition()
+            );
+            if (defs && defs.length > 0) {
+                setPeekRefs({open: true, symbol, anchor: peekAnchorForCaret(), hitsOverride: defs, mode: "definition"});
+                return;
+            }
+            setPeekRefs({open: true, symbol, anchor: peekAnchorForCaret(), mode: "definition"});
+            return;
+        }
         let top: number;
         let left: number;
         if (editMode) {
@@ -3230,7 +3867,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     // NOTE: uses onDirtyChangeRef.current (set in the effect below) so
     // the callback identity doesn't enter this memo's deps and cause
     // re-creation on every parent render.
-    const handleSaveEdit = React.useCallback(async (opts?: { keepEditMode?: boolean }) => {
+    const handleSaveEdit = React.useCallback(async (_opts?: { keepEditMode?: boolean }) => {
         if (!onSaveEdit) return;
         // cancel any pending autosave timer before
         // saving manually — otherwise the timer fires afterwards and issues
@@ -3246,7 +3883,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // Pass the file identity so the parent can reject this save if
             // the user already switched to a different file.
             await onSaveEdit(contentToSave, {folderSlug, fileSlug});
-            if (!opts?.keepEditMode) setEditMode(false);
+            // SAVING STAYS IN EDIT MODE — "when i ctrl+s a file in edit
+            // mode, why it saves and goes to view mode? it should stay in
+            // the edit mode". Only an explicit mode change (toolbar View
+            // button, Escape confirmation) leaves the editor; ⌘S keeps the
+            // caret, selection and scroll exactly where they are. The
+            // legacy keepEditMode opt is kept for API compatibility and
+            // now means the same thing for every caller.
             // The save synced the buffer to disk — remote applies may
             // resume (the local buffer no longer diverges).
             localEditDirtyRef.current = false;
@@ -3382,6 +4025,36 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             if (!undoManagedRef.current) document.execCommand("undo");
             return;
         }
+        // MULTI-CARET UNDO — when the buffer being undone is the
+        // POST-state of the last multi-caret edit, the caret SET comes
+        // back too (the extras as they were BEFORE the edit), so one
+        // Ctrl+Z reverts the whole multi-caret edit in ONE step and the
+        // caret lands back where the group started ("when writing in
+        // multi cursor and then ctrl+z, it goes to other lines" — the
+        // per-caret events used to record as separate groups and the
+        // restored caret was whichever one the loop happened to touch
+        // last). A DIFFERENT edit being undone while extras exist drops
+        // them instead of leaving carets at offsets the restore just
+        // invalidated.
+        {
+            const mcg = mcGroupRef.current;
+            if (mcg && mcg.perCaret && (mcg.stepContentsPre ?? []).includes(snap.content)) {
+                // PER-CARET GRANULARITY STEP — this Ctrl+Z reverts exactly
+                // ONE caret's edit: the extra-caret set STAYS as it is (the
+                // other carets' offsets are untouched by a line-local
+                // revert) and the native caret lands on the reverted
+                // caret's own position (the snapshot's selection). Only the
+                // LAST step of the batch restores the pre-edit caret set.
+                mcg.stepsRemaining = Math.max(0, (mcg.stepsRemaining ?? 1) - 1);
+                if (mcg.stepsRemaining === 0) {
+                    setExtraCarets(mcg.preExtras.map((c) => ({start: c.start, end: c.end})));
+                }
+            } else if (mcg && !mcg.perCaret && mcg.postContent === editContentRef.current) {
+                setExtraCarets(mcg.preExtras.map((c) => ({start: c.start, end: c.end})));
+            } else if (extraCaretsRef.current.length > 0) {
+                setExtraCarets([]);
+            }
+        }
         // The restore is a DIRECT state write (never through
         // handleEditChange), so nothing can be recorded for it; the
         // engine already closed the coalescing window (typing after an
@@ -3399,6 +4072,37 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         if (!snap) {
             if (!undoManagedRef.current) document.execCommand("redo");
             return;
+        }
+        // MULTI-CARET REDO — the redo snapshot of a multi-caret edit
+        // carries the selection captured at UNDO time (the pre-edit
+        // caret); the honest post-edit caret SET (native + extras) is
+        // re-landed after the restore: the extras return and the native
+        // caret moves to the batch's final position. Scheduled AFTER
+        // restoreUndoSnapshot's own rAF so it wins the last word.
+        {
+            const mcg = mcGroupRef.current;
+            if (mcg && mcg.perCaret && (mcg.stepContentsPost ?? []).includes(snap.content)) {
+                // PER-CARET GRANULARITY REDO STEP — every re-applied caret
+                // step re-lands the full post-edit caret SET (all carets
+                // stand at their finals while the batch is being redone).
+                setExtraCarets(mcg.postExtras.map((c) => ({start: c.start, end: c.end})));
+                requestAnimationFrame(() => {
+                    const t = textareaRef.current;
+                    if (t && editContentRef.current === mcg.postContent) {
+                        t.setSelectionRange(mcg.postSelStart, mcg.postSelEnd);
+                    }
+                });
+            } else if (mcg && snap.content === mcg.postContent) {
+                setExtraCarets(mcg.postExtras.map((c) => ({start: c.start, end: c.end})));
+                requestAnimationFrame(() => {
+                    const t = textareaRef.current;
+                    if (t && editContentRef.current === mcg.postContent) {
+                        t.setSelectionRange(mcg.postSelStart, mcg.postSelEnd);
+                    }
+                });
+            } else if (extraCaretsRef.current.length > 0) {
+                setExtraCarets([]);
+            }
         }
         // Same DIRECT-state-write restore as undoFn (never recorded).
         restoreUndoSnapshot(snap);
@@ -3464,7 +4168,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // restores the caret to where the group STARTED; a programmatic
         // edit without its own beforeinput falls back to the live
         // selection.
-        if (!undoSuspendRef.current) {
+        if (!undoSuspendRef.current && !mcBatchRef.current) {
             const prev = editContentRef.current;
             const ta = textareaRef.current;
             const pre = preEditSelRef.current;
@@ -3477,8 +4181,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // The captured selection is consumed by THIS change — a later
             // edit without its own beforeinput (programmatic paths) must
             // fall back to the live selection, not reuse a stale capture.
-            preEditSelRef.current = null;
         }
+        // A multi-caret batch swallows the per-caret noteChange calls —
+        // applyToAllCarets pushes ONE group for the whole edit when the
+        // batch ends. The beforeinput capture is consumed either way (it
+        // would otherwise leak into the batch's group as a stale caret).
+        preEditSelRef.current = null;
         // Sync the buffer ref SYNCHRONOUSLY: the effect mirror below can
         // lag a commit behind fast typing (passive effects flush at the
         // next discrete event), and every programmatic edit path reads
@@ -3538,6 +4246,9 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // edits — paths the textarea's onKeyUp handler misses). The
         // textareaRef may not have updated yet, so defer to next tick.
         requestAnimationFrame(() => {
+            // Whole-document rewrites (auto-indent / format) suppressed —
+            // the popup (and the auto-import menu) must not open for them.
+            if (performance.now() < suppressCompletionUntilRef.current) return;
             scheduleAiCompletionRef.current(textareaRef.current);
             // The offline Python completion popup tracks the caret too.
             schedulePyCompletion();
@@ -3835,7 +4546,40 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         if (findMatches.length === 0 || !findText) return;
         const m = findMatches[currentMatch];
         if (!m) return;
+        // ── FIND/REPLACE ACROSS A LIVE MULTI-CARET SET ─────────────
+        // The buffer shift used to force a full collapse of the caret set
+        // ("stale extras edit wrong cells on the next keystroke"). Now every
+        // caret RIDES the edit instead: offsets before the replacement stay,
+        // ones after shift by the length delta, ones inside the replaced
+        // range land just after it (lib/caret-insert remapExtraCarets). The
+        // pre/post caret SET is recorded in the shared multi-caret undo
+        // pair (mcGroupRef) so Ctrl+Z restores the set as it stood BEFORE the
+        // replace and redo re-lands the remapped one.
+        const edits: Array<CaretEdit> = [
+            {start: m.start, oldLen: m.end - m.start, newLen: replaceText.length},
+        ];
+        const hadExtras = extraCaretsRef.current.length > 0;
+        const preExtras = extraCaretsRef.current.map((c) => ({start: c.start, end: c.end}));
+        const preContent = editContent;
+        const taPre = textareaRef.current;
+        const preSelStart = taPre ? taPre.selectionStart : m.start;
+        const preSelEnd = taPre ? taPre.selectionEnd : m.start;
         const newContent = editContent.slice(0, m.start) + replaceText + editContent.slice(m.end);
+        if (hadExtras) {
+            const postExtras = remapExtraCarets(preExtras, edits);
+            extraCaretsRef.current = postExtras;
+            setExtraCarets(postExtras);
+            mcGroupRef.current = {
+                preContent,
+                preSelStart,
+                preSelEnd,
+                preExtras,
+                postContent: newContent,
+                postSelStart: remapCaretOffset(preSelStart, edits),
+                postSelEnd: remapCaretOffset(preSelEnd, edits),
+                postExtras,
+            };
+        }
         handleEditChange(newContent);
         // After replacing, the match indices shift by (replaceText.length - findText.length).
         // Easiest: re-derive matches on next render (findMatches is memoized
@@ -3853,13 +4597,40 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
 
     const handleReplaceAll = React.useCallback(() => {
         if (findMatches.length === 0 || !findText) return;
+        // Same multi-caret remap as handleReplaceCurrent, but through EVERY
+        // match at once: the whole buffer shifts in one pass, so every caret
+        // rides the cumulative edit list (all matches, ascending).
+        const edits: Array<CaretEdit> = findMatches.map((mm) => ({
+            start: mm.start,
+            oldLen: mm.end - mm.start,
+            newLen: replaceText.length,
+        }));
         // Split-and-join is the simplest correct approach for case-insensitive
         // replace. We use a global regex with escaped metacharacters so the
         // findText is treated as a literal.
         const newContent = replaceAllLiteral(editContent, findText, replaceText);
-        if (newContent !== editContent) {
-            handleEditChange(newContent);
+        if (newContent === editContent) return;
+        const hadExtras = extraCaretsRef.current.length > 0;
+        if (hadExtras) {
+            const preExtras = extraCaretsRef.current.map((c) => ({start: c.start, end: c.end}));
+            const taPre = textareaRef.current;
+            const preSelStart = taPre ? taPre.selectionStart : 0;
+            const preSelEnd = taPre ? taPre.selectionEnd : 0;
+            const postExtras = remapExtraCarets(preExtras, edits);
+            extraCaretsRef.current = postExtras;
+            setExtraCarets(postExtras);
+            mcGroupRef.current = {
+                preContent: editContent,
+                preSelStart,
+                preSelEnd,
+                preExtras,
+                postContent: newContent,
+                postSelStart: remapCaretOffset(preSelStart, edits),
+                postSelEnd: remapCaretOffset(preSelEnd, edits),
+                postExtras,
+            };
         }
+        handleEditChange(newContent);
         setCurrentMatch(0);
     }, [findMatches, editContent, findText, replaceText, handleEditChange]);
 
@@ -3947,6 +4718,49 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             ta.setSelectionRange(clamped, clamped);
         });
     }, []);
+    /* ── programmatic whole-document rewrite guards ──────────────────
+     * Two shared helpers for Auto-indent document / Format document:
+     *
+     * • suppressCompletionUntilRef — the offline Python completion
+     *   (auto-import menu included) must NOT open after a whole-file
+     *   rewrite: "when i do auto indentation in the edit mode, it
+     *   shows at the end the auto import menu why?". Set to a short
+     *   time window before the rewrite; handleEditChange's rAF honors
+     *   it (time-based so a pending earlier rAF cannot consume it).
+     *
+     * • preserveViewAfterRewrite — the browser parks the caret at the
+     *   END of a programmatically-replaced textarea value and scrolls
+     *   it into view, which read as "auto indent goes directly to the
+     *   last line; it should stay on the same view i am on". The helper
+     *   re-pins the caret to the SAME LINE NUMBER and restores the
+     *   container's scrollTop on the next frame. */
+    const suppressCompletionUntilRef = React.useRef(0);
+    const markProgrammaticRewrite = React.useCallback(() => {
+        suppressCompletionUntilRef.current = performance.now() + 400;
+    }, []);
+    const preserveViewAfterRewrite = React.useCallback((prevLine: number, prevScrollTop: number) => {
+        requestAnimationFrame(() => {
+            const ta = textareaRef.current;
+            const sc = scrollContainerRef.current;
+            const buf = editContentRef.current;
+            if (!ta) return;
+            // Clamp the pre-rewrite line index to the new buffer's shape.
+            const lineCount = buf.split("\n").length;
+            const line = Math.max(1, Math.min(prevLine, lineCount));
+            let pos = 0;
+            for (let i = 0; i < line - 1; i++) {
+                const nl = buf.indexOf("\n", pos);
+                if (nl < 0) break;
+                pos = nl + 1;
+            }
+            try {
+                ta.setSelectionRange(pos, pos);
+            } catch {
+                /* detached textarea — nothing to pin */
+            }
+            if (sc) sc.scrollTop = prevScrollTop;
+        });
+    }, []);
     /* clipboard history: the ClipboardHistoryDialog pastes a past
      * entry through this event (detail.text) — the insert mirrors the
      * imperative paste(): splice at the caret through handleEditChange
@@ -3966,9 +4780,131 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         window.addEventListener("praxam:clipboard-insert", onClipboardInsert);
         return () => window.removeEventListener("praxam:clipboard-insert", onClipboardInsert);
     }, [restoreCaretAfterEdit]);
+    /* MULTI-CARET SMART PASTE — the use-smart-paste interceptor now
+     * HOLDS a convertible paste (CSV / JSON / URL → Python) even while
+     * extra carets are active, and the dialog's chosen conversion comes
+     * back through this event (detail.text): the text inserts at EVERY
+     * caret through the same applyToAllCarets batch as multi-caret
+     * typing (one undo group — per the granularity setting). Extras
+     * having collapsed meanwhile falls back to the plain single-caret
+     * insert at the native caret (the clipboard-insert twin). */
+    React.useEffect(() => {
+        const onMulticaretPaste = (e: Event) => {
+            const detail = (e as CustomEvent<{ text?: string }>).detail;
+            const text = detail?.text;
+            if (!text || !editModeRef.current) return;
+            if (extraCaretsRef.current.length === 0) {
+                const ta = textareaRef.current;
+                const start = ta ? ta.selectionStart : editContentRef.current.length;
+                const end = ta ? ta.selectionEnd : start;
+                const newContent = editContentRef.current.slice(0, start) + text + editContentRef.current.slice(end);
+                handleEditChangeRef.current(newContent);
+                restoreCaretAfterEdit(start + text.length, newContent);
+                return;
+            }
+            applyToAllCarets((buf, s, en) => ({
+                selStart: s,
+                selEnd: en,
+                text,
+                finalCaret: s + text.length
+            }));
+        };
+        window.addEventListener("praxam:multicaret-paste", onMulticaretPaste);
+        return () => window.removeEventListener("praxam:multicaret-paste", onMulticaretPaste);
+    }, [restoreCaretAfterEdit, applyToAllCarets]);
+    /* EMMET PALETTE EXPANSION — the command palette's "Emmet: Expand
+     * Abbreviation" dispatches praxam:emmet-expand; this editor runs
+     * the SAME expansion path as Tab (lib/emmet.ts). A bare caret
+     * expands the word before it; a SELECTION that parses as an
+     * abbreviation is replaced by its expansion. A no-op in
+     * non-Emmet buffers and when the word is not an abbreviation. */
+    React.useEffect(() => {
+        const onEmmetExpand = () => {
+            if (!editModeRef.current) return;
+            const ta = textareaRef.current;
+            if (!ta) return;
+            const kind = completionLanguageFromFileName(fileNameRef.current);
+            if (!EmmetAppliesToKind(kind, fileNameRef.current)) return;
+            const src = editContentRef.current;
+            const start = ta.selectionStart;
+            const end = ta.selectionEnd;
+            if (start !== end) {
+                // A selection: replace it when it parses as one.
+                const abbr = src.slice(start, end).trim();
+                const expanded = TryExpandEmmet(abbr, {kind, fileName: fileNameRef.current});
+                if (!expanded) return;
+                const next = src.slice(0, start) + expanded + src.slice(end);
+                handleEditChangeRef.current(next);
+                restoreCaretAfterEdit(start + expanded.length, next);
+                return;
+            }
+            const expansion = ExpandEmmetAtCaret(src, start, {kind, fileName: fileNameRef.current});
+            if (!expansion) return;
+            const next = src.slice(0, expansion.start) + expansion.text + src.slice(expansion.end);
+            handleEditChangeRef.current(next);
+            restoreCaretAfterEdit(expansion.start + expansion.text.length, next);
+        };
+        window.addEventListener("praxam:emmet-expand", onEmmetExpand);
+        return () => window.removeEventListener("praxam:emmet-expand", onEmmetExpand);
+    }, [restoreCaretAfterEdit]);
     React.useEffect(() => {
         editContentRef.current = editContent;
     }, [editContent]);
+    // ── SESSION UNDO PERSISTENCE (the twin of the restore in
+    // handleStartEdit): the live timeline is serialized to
+    // sessionStorage (debounced 900 ms) keyed per file, capped at 40
+    // entries / 1.5 MB so a huge buffer can never blow the quota. A
+    // reload + re-enter-edit restores it while the disk is unchanged.
+    React.useEffect(() => {
+        if (!editMode) return;
+        const t = window.setTimeout(() => {
+            try {
+                const undoKey = `praxam.undo.${folderSlug}.${fileSlug}`;
+                const timeline = undoHistoryRef.current.serialize();
+                if (timeline.undo.length === 0 && timeline.redo.length === 0) return;
+                const bounded = {
+                    undo: timeline.undo.slice(-40),
+                    redo: timeline.redo.slice(-40),
+                };
+                // The mirror's 40-entry cap dropped the oldest entries
+                // (they remain in memory only) — notice it (#80).
+                if (timeline.undo.length > 40 || timeline.redo.length > 40) {
+                    NotifyUndoEvicted("persist-drop", 40);
+                }
+                const payload = JSON.stringify({code, timeline: bounded});
+                if (payload.length > 1_500_000) {
+                    // Too big to be worth persisting — the whole payload
+                    // drops; notice it (#80) instead of silently returning.
+                    NotifyUndoEvicted("bytes", 1_500_000);
+                    return;
+                }
+                window.sessionStorage.setItem(undoKey, payload);
+            } catch {
+                /* quota exceeded — persistence is best-effort */
+            }
+        }, 900);
+        return () => window.clearTimeout(t);
+    }, [editContent, editMode, folderSlug, fileSlug, code]);
+    /* UNDO-EVICTION NOTICE (#80) — the engine + the persistence mirror
+     * above dispatch praxam:undo-evicted (throttled, detail.reason)
+     * when undo states fall off a cap; surface it ONCE per session per
+     * reason so the trim is never silent (the Undo History modal shows
+     * what remains). */
+    const undoEvictShownRef = React.useRef<Set<string>>(new Set());
+    React.useEffect(() => {
+        const onUndoEvicted = (e: Event) => {
+            const detail = (e as CustomEvent<{reason?: string}>).detail;
+            const reason = typeof detail?.reason === "string" ? detail.reason : "unknown";
+            if (undoEvictShownRef.current.has(reason)) return;
+            undoEvictShownRef.current.add(reason);
+            aiToast({
+                title: "Undo history trimmed",
+                description: "Oldest undo states were evicted (history cap reached). Open Undo History to see what remains.",
+            });
+        };
+        window.addEventListener("praxam:undo-evicted", onUndoEvicted);
+        return () => window.removeEventListener("praxam:undo-evicted", onUndoEvicted);
+    }, [aiToast]);
     const editModeRef = React.useRef(editMode);
     React.useEffect(() => {
         editModeRef.current = editMode;
@@ -3979,6 +4915,63 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
     React.useEffect(() => {
         sourceRef.current = code;
     }, [code]);
+    // ─── EXTERNAL CODE-CHANGE RESOLUTION (see the state block near
+    // editContent). A `code` prop update while edit mode is active means
+    // the disk moved: a clean buffer adopts it silently; a dirty buffer
+    // raises the conflict banner instead of a silent last-write-wins.
+    React.useEffect(() => {
+        // A FILE SWITCH is not an external change — the edit state was
+        // reset by the fileName guard effect above; adopt the new file's
+        // code as the base without any conflict logic (otherwise the
+        // outgoing buffer read as "dirty" against the incoming file).
+        const fileKey = `${folderSlug}/${fileSlug}`;
+        if (externalLastFileRef.current !== fileKey) {
+            externalLastFileRef.current = fileKey;
+            externalLastCodeRef.current = code;
+            externalBaseCodeRef.current = code;
+            setExternalConflict(false);
+            // MULTI-CARET session state must not leak across files: the
+            // caret set is cleared by the file-switch effect; the batch-undo
+            // group and the native-caret mirror (offsets into the PREVIOUS
+            // file's buffer) are dropped here too.
+            mcGroupRef.current = null;
+            setNativeCaretOverlay(null);
+            return;
+        }
+        if (code === externalLastCodeRef.current) return;
+        const prev = externalLastCodeRef.current;
+        externalLastCodeRef.current = code;
+        if (externalBaseCodeRef.current === "") externalBaseCodeRef.current = prev || code;
+        if (!editModeRef.current) {
+            // View mode — the page's own fetch pipeline already refreshed
+            // `code`; just adopt it as the new base.
+            externalBaseCodeRef.current = code;
+            setExternalConflict(false);
+            return;
+        }
+        const buf = editContentRef.current;
+        if (buf === code) {
+            // The save path: the disk now matches the buffer.
+            externalBaseCodeRef.current = code;
+            setExternalConflict(false);
+            return;
+        }
+        if (buf === prev || buf === externalBaseCodeRef.current) {
+            // NOT dirty against the last known disk state — quietly resync
+            // the buffer to the external content (nothing to clobber).
+            externalBaseCodeRef.current = code;
+            setExternalConflict(false);
+            setEditContent(code);
+            clearUndoHistory();
+            return;
+        }
+        // Dirty buffer + the disk moved underneath — surface the
+        // conflict ("conflict detection when an external tool rewrites a
+        // file that has unsaved in-app edits"; last-write-wins silently
+        // was the old behavior).
+        externalNewCodeRef.current = code;
+        setExternalConflict(true);
+    }, [code, folderSlug, fileSlug, clearUndoHistory]);
     // Sync the edit-mode squiggle overlay when edit mode toggles,
     // content changes (which may change the textarea's scrollHeight),
     // or diagnostics update. Uses a rAF to ensure the textarea has
@@ -4395,6 +5388,39 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         onRunSelectionRef.current?.(trimmed);
     }, []);
 
+    /** Format Document / Auto-Indent busy flag — "when i click auto
+     *  indent or auto format, then add spinner and disable them until
+     *  completion". Drives the menubar items' spinner + disabled state
+     *  (through the page) and the editor right-click Format ▸ items
+     *  (direct prop). The heavy passes run on the MAIN thread (the
+     *  re-indent itself is linear and fast — the React re-render of a
+     *  long buffer is the slow part), so the async wrappers YIELD A
+     *  PAINT FRAME after setting the flag: the spinner is on screen
+     *  before the freeze starts, and the finally-clear guarantees the
+     *  buttons re-enable even on a failure path. */
+    const [docOpBusy, setDocOpBusy] = React.useState<"format" | "indent" | null>(null);
+    /** Twin ref so the second entry point can see an in-flight op. */
+    const docOpBusyRef = React.useRef<"format" | "indent" | null>(null);
+    /** Set the busy flag AND wait for the browser to actually paint it
+     *  (two rAFs + a macrotask) — setDocOpBusy alone schedules a render
+     *  that never reaches the screen before a synchronous main-thread
+     *  pass would block it. */
+    const beginDocOp = React.useCallback(async (kind: "format" | "indent") => {
+        if (docOpBusyRef.current) return false; // one whole-document op at a time
+        docOpBusyRef.current = kind;
+        setDocOpBusy(kind);
+        await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => setTimeout(resolve, 0));
+            });
+        });
+        return true;
+    }, []);
+    const endDocOp = React.useCallback(() => {
+        docOpBusyRef.current = null;
+        setDocOpBusy(null);
+    }, []);
+
     /** Format Document (whole buffer) — shared by the menu and
      * the imperative handle. Mirrors the handle's original `format`.
      * two bug fixes + configurability —
@@ -4409,6 +5435,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      * black is missing, so real failures are rare). */
     const formatDocumentFn = React.useCallback(async () => {
         if (!folderSlugRef.current || !fileSlugRef.current) return;
+        // BUSY LIFECYCLE — spinner paints before the fetch + the heavy
+        // client-side post passes; the finally-clear re-enables the
+        // menu items on every exit path ("add spinner and disable them
+        // until completion").
+        if (!(await beginDocOp("format"))) return;
+        try {
         // VIEW mode: Format Document no longer silently no-ops — the click
         // SWITCHES TO THE EDITOR seeded with the formatted buffer (the
         // original goes on the undo stack first), exactly like the file
@@ -4416,6 +5448,16 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // write path.
         const inEdit = editModeRef.current;
         const source = inEdit ? editContentRef.current : (sourceRef.current ?? "");
+        // Pre-rewrite view state — re-pinned after the buffer swap so the
+        // editor stays on the SAME line/scroll, not the buffer's end
+        // ("when i click auto indent or auto format, why it goes directly
+        // to the last line? it should stay on the same view i am on").
+        const caretLineNow = (() => {
+            const ta = textareaRef.current;
+            const at = ta && inEdit ? ta.selectionStart : source.length;
+            return source.slice(0, Math.min(at, source.length)).split("\n").length;
+        })();
+        const scrollTopNow = scrollContainerRef.current?.scrollTop ?? 0;
         try {
             const res = await fetch("/api/format", {
                 method: "POST",
@@ -4448,9 +5490,13 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             // belt-and-braces for any server that predates the settings
             // passthrough (identical options → identical output).
             const formatted = applyFormatPostProcessors(raw, loadSettings(), fileNameRef.current);
+            // The offline completion / auto-import menu stays CLOSED for
+            // the whole-document rewrite.
+            markProgrammaticRewrite();
             if (inEdit) {
                 if (formatted !== editContentRef.current) {
                     handleEditChangeRef.current(formatted);
+                    preserveViewAfterRewrite(caretLineNow, scrollTopNow);
                     // Plan 1d — the buffer changed shape in one shot; the spell
                     // underlines re-check now, not after the debounce.
                     spellRecheckNowRef.current?.();
@@ -4483,6 +5529,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 } finally {
                     undoSuspendRef.current = false;
                 }
+                preserveViewAfterRewrite(caretLineNow, scrollTopNow);
                 // Plan 1d — same immediate re-check for the view→edit format
                 // path (the editor now holds the formatted buffer).
                 spellRecheckNowRef.current?.();
@@ -4517,7 +5564,10 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 }
             }));
         }
-    }, [clearUndoHistory]);
+        } finally {
+            endDocOp();
+        }
+    }, [beginDocOp, endDocOp, clearUndoHistory, markProgrammaticRewrite, preserveViewAfterRewrite]);
     /** Organize Imports — ruff's import-block pass (`ruff check
      *  --select I --fix`) over the LIVE buffer via POST /api/format with
      *  mode:"organize". Same shape as Format Document: edit mode swaps
@@ -4598,11 +5648,38 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      *  it re-indents the live buffer; in VIEW mode it uses the same
      *  switch-then-apply flow as formatDocumentFn (enter the editor
      *  seeded with the re-indented text, ORIGINAL on the undo stack), so
-     *  the right-click menus offer the SAME pair in both modes. */
-    const viewAutoIndentFn = React.useCallback(() => {
+     *  the right-click menus offer the SAME pair in both modes.
+     *  ASYNC + BUSY-AWARE: the whole-file pass + the React re-render of
+     *  a long buffer block the main thread, so the busy flag is set
+     *  (and the spinner painted) BEFORE the heavy work starts and
+     *  cleared in a finally — "when i click auto indent or auto format,
+     *  then add spinner and disable them until completion". */
+    const viewAutoIndentFn = React.useCallback(async () => {
+        if (!(await beginDocOp("indent"))) return;
+        try {
         const inEdit = editModeRef.current;
         const source = inEdit ? editContentRef.current : (sourceRef.current ?? "");
-        const converted = reindentPython(source, getIndentSettings(loadSettings()));
+        // Pre-rewrite view state — the caret's LINE and the container's
+        // scrollTop are re-pinned after the rewrite ("auto indent goes
+        // directly to the last line; it should stay on the same view").
+        const caretLineNow = (() => {
+            const ta = textareaRef.current;
+            const buf = inEdit ? editContentRef.current : (sourceRef.current ?? "");
+            const at = ta && inEdit ? ta.selectionStart : buf.length;
+            return buf.slice(0, Math.min(at, buf.length)).split("\n").length;
+        })();
+        const scrollTopNow = scrollContainerRef.current?.scrollTop ?? 0;
+        // Re-indent, then the COMMENT-SPACING pass — "the comment should be
+        // spaced two spaces after the statement" (reindentPython only
+        // rewrites LEADING whitespace; a trailing `…- 1# note` keeps its
+        // zero-gap comment otherwise). The setting is the same one Format
+        // Document honors (Settings → Formatting → Spaces before inline
+        // comments, default 2).
+        const liveSettings = loadSettings();
+        const converted = pyInlineCommentSpacing(
+            reindentPython(source, getIndentSettings(liveSettings)),
+            liveSettings.formatCommentSpacing ?? 2
+        );
         if (converted === source) {
             window.dispatchEvent(new CustomEvent("praxam:announce", {
                 detail: {
@@ -4612,8 +5689,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
             }));
             return;
         }
+        // The offline completion / auto-import menu stays CLOSED for the
+        // whole-document rewrite.
+        markProgrammaticRewrite();
         if (inEdit) {
             handleEditChangeRef.current(converted);
+            preserveViewAfterRewrite(caretLineNow, scrollTopNow);
             // Plan 1d — the re-indent moved every line; re-check now.
             spellRecheckNowRef.current?.();
             window.dispatchEvent(new CustomEvent("praxam:announce", {
@@ -4637,13 +5718,17 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         } finally {
             undoSuspendRef.current = false;
         }
+        preserveViewAfterRewrite(caretLineNow, scrollTopNow);
         window.dispatchEvent(new CustomEvent("praxam:announce", {
             detail: {
                 title: "Re-indented in the editor — Ctrl+Z undoes",
                 description: "Switched to edit mode with the re-indented text — Save (⌘S / Ctrl+S) writes it to disk."
             }
         }));
-    }, [clearUndoHistory]);
+        } finally {
+            endDocOp();
+        }
+    }, [beginDocOp, endDocOp, clearUndoHistory, markProgrammaticRewrite, preserveViewAfterRewrite]);
     /** the text the AI submenu should work on — the selection
      *  when there is one, else the whole buffer (capped at ~4,000 chars
      *  so a chat prompt stays reasonable; the tail is the most relevant
@@ -4675,6 +5760,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         },
         format: async () => formatDocumentFn(),
         organizeImports: async () => organizeImportsFn(),
+        autoIndent: async () => viewAutoIndentFn(),
         undo: () => {
             // the snapshot-stack undo (the native execCommand undo
             // was dead — programmatic value writes clear its history).
@@ -4981,7 +6067,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                 });
             }
         }
-    }), [openFindBar, bumpBookmarks, commentToggleFn, duplicateLineFn, convertCaseFn, trimTrailingFn, formatSelectionFn, changeAllFn, foldAllFn, unfoldAllFn, foldCurrentFn, runSelectionFn, formatDocumentFn, undoFn, redoFn, deleteLinesFn, joinLinesFn, sortLinesFn, uniqueLinesFn, reverseLinesFn, shuffleLinesFn, restoreCaretAfterEdit, clearUndoHistory, fileName, getSelectionTextFn, organizeImportsFn, resolveCaretPosition, selectNextOccurrenceMulti, splitLinesFn, surroundSelectionFn, toggleBreakpointAt]);
+    }), [openFindBar, bumpBookmarks, commentToggleFn, duplicateLineFn, convertCaseFn, trimTrailingFn, formatSelectionFn, changeAllFn, foldAllFn, unfoldAllFn, foldCurrentFn, runSelectionFn, formatDocumentFn, viewAutoIndentFn, undoFn, redoFn, deleteLinesFn, joinLinesFn, sortLinesFn, uniqueLinesFn, reverseLinesFn, shuffleLinesFn, restoreCaretAfterEdit, clearUndoHistory, fileName, getSelectionTextFn, organizeImportsFn, resolveCaretPosition, selectNextOccurrenceMulti, splitLinesFn, surroundSelectionFn, toggleBreakpointAt]);
 
     // ─── Ref-stash wiring for textarea onKeyDown methods ───────────
     // (the Markdown-copy stash lives right after handleCopyAsMarkdown's
@@ -5296,6 +6382,19 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
      *  textarea area). */
     const scheduleAiCompletion = React.useCallback((ta: HTMLTextAreaElement | null) => {
         if (!aiCompletionEnabled || !ta) return;
+        // MULTI-CARET: the AI ghost completes for the NATIVE caret only —
+        // while extra carets are active the suggestion would insert into
+        // the wrong place, so the ghost stays off until the set collapses
+        // back to one caret ("in that case, don't show auto complete").
+        if (extraCaretsRef.current.length > 0) {
+            setAiSuggestion(null);
+            setAiGhostCaret(null);
+            if (aiDebounceRef.current) {
+                clearTimeout(aiDebounceRef.current);
+                aiDebounceRef.current = null;
+            }
+            return;
+        }
         // Compute whether to flip the popup above. The popup is ~120px
         // tall; if the caret is within 160px of the bottom of the
         // visible textarea area, flip up so the popup doesn't obscure
@@ -5403,6 +6502,27 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
         // file (the previous session's stack is meaningless against a new
         // buffer).
         clearUndoHistory();
+        // ── SESSION UNDO RESTORE — a reload used to lose every undo
+        // stack ("undo history is in-memory only — a reload loses every
+        // undo stack"). The per-file timeline was persisted to
+        // sessionStorage on every (debounced) edit; re-hydrate it when the
+        // disk content still matches the stamp it was saved against.
+        try {
+            const undoKey = `praxam.undo.${folderSlug}.${fileSlug}`;
+            const storedRaw = window.sessionStorage.getItem(undoKey);
+            if (storedRaw) {
+                const stored = JSON.parse(storedRaw) as {code?: string; timeline?: {undo?: unknown; redo?: unknown}};
+                if (stored && typeof stored.code === "string" && stored.timeline) {
+                    undoHistoryRef.current.restore(stored.timeline, stored.code, code);
+                }
+            }
+        } catch {
+            /* quota / parse errors — a fresh history is fine */
+        }
+        // The external-change tracker adopts the buffer the edit session
+        // STARTED from (see the external-code effect above the render).
+        externalBaseCodeRef.current = code;
+        setExternalConflict(false);
         savedSelectionRef.current = null;
         requestAnimationFrame(() => {
             const c = scrollContainerRef.current;
@@ -5711,9 +6831,12 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps>(func
                             {cell.heading && <span className="truncate text-foreground/60">{cell.heading}</span>}
                         </div>
                         {cell.type === "code" && onRunCell && (
+                            // title was a PLAIN string, so the braces were literal —
+                            // the tooltip always read "lines {cell.startLine}–{cell.endLine}".
+                            // A template literal now interpolates the real cell lines.
                             <Button variant="ghost" size="sm" onClick={() => onRunCell(cell.startLine, cell.endLine)}
                                     className="h-6 gap-1 text-[10px] px-2"
-                                    title="Run only this code cell (lines {cell.startLine}–{cell.endLine})">
+                                    title={`Run only this code cell (lines ${cell.startLine}–${cell.endLine})`}>
                                 <Play className="size-3 text-emerald-500"/> Run cell
                             </Button>
                         )}
@@ -5949,6 +7072,24 @@ wavy underlines and the glyphs can never drift apart. */
                 onMouseLeave={handleCodeMouseLeave}
                 onClick={handleCodeClick}
                 onDoubleClick={handleCodeDoubleClick}
+                /* VIEW-MODE Ctrl+A — with the caret inside the CODE pane the
+                select-all must grab THE CODE, not the whole page ("when i
+                press CTRL+A it selects the code good thing; but when i am
+                in the view mode? it does not"). The container is focusable;
+                the handler ranges the selection over this code body only —
+                the OUTPUT pane has its own twin so the two never race. */
+                tabIndex={0}
+                onKeyDown={(e) => {
+                    if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+                        e.preventDefault();
+                        const sel = window.getSelection();
+                        if (!sel) return;
+                        const range = document.createRange();
+                        range.selectNodeContents(e.currentTarget);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                    }
+                }}
             >
                 {/* Hidden char-width probe — 100 'M' glyphs in the same
             monospace font as the code body. We measure its bounding
@@ -5973,7 +7114,14 @@ wavy underlines and the glyphs can never drift apart. */
                         pointerEvents: "none"
                     }}
                 >{"M".repeat(100)}</span>
-                {maxLineLengthHint > 0 && (
+                {/* ─── max-line-length hint (view mode) ─────────────────
+            A DASHED warning marker at the configured column. It is
+            SUPPRESSED whenever the solid column ruler is on
+            (rulerColumn > 0): two near-parallel vertical guides at
+            (say) columns 80 and 99 read as two rulers — the solid
+            ruler is the single authoritative guide while it is on
+            ("there are two ruler… it should be one only"). */}
+                {maxLineLengthHint > 0 && rulerColumn === 0 && (
                     <div
                         aria-hidden="true"
                         className="absolute pointer-events-none top-0 bottom-0 z-0"
@@ -6504,7 +7652,7 @@ skipped instead of drifting into the preview's white space. */}
                         {coverageUncovered.filter((ln) => ln >= overlayFirst && ln <= overlayLast).slice(0, 4000).map((ln) => {
                             const t = viewRowTopOf(ln);
                             return t === null ? null : (
-                                <div key={`uncov${ln}`} className="absolute w-1 bg-red-500/40"
+                                <div key={`uncov${ln}`} className="absolute w-1 bg-red-500/40" data-coverage="miss"
                                      style={{top: `${t}px`, height: `${lineHeightPx}px`}}
                                      title={`Line ${ln} was NOT executed in the last coverage run`}/>
                             );
@@ -6519,9 +7667,27 @@ skipped instead of drifting into the preview's white space. */}
                             // beyond the collapsed preview cut draw nothing.
                             const t = viewRowTopOf(ln);
                             return t === null ? null : (
-                                <div key={`cov${ln}`} className="absolute w-1 bg-emerald-500/60"
+                                <div key={`cov${ln}`} className="absolute w-1 bg-emerald-500/60" data-coverage="hit"
                                      style={{top: `${t}px`, height: `${lineHeightPx}px`}}
                                      title={`Line ${ln} executed in the last coverage run`}/>
+                            );
+                        })}
+                    </div>
+                )}
+                {/* TRUE BRANCH COVERAGE — PARTIAL branches (the run tracer's
+            arc set): decisions that executed but only ever took ONE side.
+            Amber dash-pattern strip (data-coverage="partial" in
+            globals.css — the color-blind pattern layer): readable as
+            “covered, but the decision never went both ways”. */}
+                {coveragePartialLines && coveragePartialLines.length > 0 && (
+                    <div className="absolute left-3 top-4 bottom-0 w-1 pointer-events-none"
+                         aria-label="Branch decisions that only took one side in the last coverage run">
+                        {coveragePartialLines.filter((ln) => ln >= overlayFirst && ln <= overlayLast).slice(0, 4000).map((ln) => {
+                            const t = viewRowTopOf(ln);
+                            return t === null ? null : (
+                                <div key={`covp${ln}`} className="absolute w-1 bg-amber-500/70" data-coverage="partial"
+                                     style={{top: `${t}px`, height: `${lineHeightPx}px`}}
+                                     title={`Line ${ln}: this branch decision only ever took ONE side in the last coverage run`}/>
                             );
                         })}
                     </div>
@@ -6759,13 +7925,56 @@ wavy underline spans the FULL token width. */}
                     codeLeftOffsetPx={codeLeftOffsetPx}
                 />
 
+                {/* ─── the pdb DEBUG hover value (view mode) ──────────
+            An extension of the floating hover-card family above: while
+            a pdb stop is live, hovering an identifier that names one of
+            the stopped frame's locals shows its CURRENT value — a
+            `name = value` line in the same popover styling, labeled
+            "pdb" like the pyright card labels its source. When the
+            symbol/diagnostics card is ALSO visible for the same line,
+            this one stacks below it (estimated card height) instead of
+            covering it; when it is the only card (the common case —
+            symbol hover tooltips are off by default) it takes the
+            card's own anchor. Inert while no debug session is stopped
+            (hoverPdbLocal is null then). */}
+                {hoverPdbLocal && !editMode && (() => {
+                    const rowTop = viewRowTopOf(hoverPdbLocal.line) ?? lineTop(hoverPdbLocal.line);
+                    const stackOffset =
+                        hoverTip && hoverTip.line === hoverPdbLocal.line
+                            ? 30 + (hoverTip.body ? 16 : 0) + (hoverTip.kind === "lsp" ? 13 : 0)
+                            : 0;
+                    const display =
+                        hoverPdbLocal.value.length > 200
+                            ? hoverPdbLocal.value.slice(0, 197) + "…"
+                            : hoverPdbLocal.value;
+                    return (
+                        <div
+                            className="pointer-events-none absolute z-40 w-72 rounded-md border bg-popover/95 px-2.5 py-1.5 text-popover-foreground shadow-lg backdrop-blur"
+                            style={{
+                                top: `${rowTop + lineHeightPx + 6 + stackOffset}px`,
+                                left: `${Math.max(8, codeLeftOffsetPx)}px`,
+                                fontFamily: "var(--font-jb-mono), monospace",
+                            }}
+                            role="status"
+                        >
+                            <p className="mt-0.5 text-[10px] leading-snug break-all text-amber-600 dark:text-amber-400"
+                               title="pdb — local variable at the stopped line">
+                                {hoverPdbLocal.name} = {display}
+                            </p>
+                            <p className="mt-0.5 text-[9px] leading-none text-muted-foreground/70">
+                                pdb
+                            </p>
+                        </div>
+                    );
+                })()}
+
                 {/* Minimap — the SAME canvas rail the Markdown edit surface
             uses (shared component): density rows per line, a live
             viewport-indicator rectangle, and click/drag-to-scroll.
             The old 2px-font <pre> showed only the first 8,000
             characters with no viewport indicator and no interaction. */}
                 {showMinimapHere && (
-                    <MinimapColumn scrollRef={scrollContainerRef} text={codeToShow} dark={isDark}/>
+                    <MinimapColumn scrollRef={scrollContainerRef} text={codeToShow} dark={isDark} searchQuery={findText}/>
                 )}
 
                 <AnimatePresence>
@@ -6867,6 +8076,17 @@ wavy underline spans the FULL token width. */}
                 ) {
                     e.preventDefault();
                     void openPeekReferences();
+                    return;
+                }
+                // ─── Alt+F12 — PEEK DEFINITION (#45) ────────────────────
+                //     The compact definition popup at the caret (VS Code
+                //     parity); LSP-first, the references popup as fallback.
+                if (
+                    !(e.target instanceof HTMLInputElement) &&
+                    matchesShortcut(e.nativeEvent, "editor.peekDefinition")
+                ) {
+                    e.preventDefault();
+                    void openPeekReferences("definition");
                     return;
                 }
                 if (targetIsTexty) {
@@ -7053,6 +8273,7 @@ wavy underline spans the FULL token width. */}
                         handleStartEdit={handleStartEdit}
                         codeZoom={codeZoom}
                         setCodeZoom={setCodeZoom}
+                        zoomPercent={effectiveZoomPercent}
                         editPlainPermanent={editPlainPermanent}
                         editContent={editContent}
                         EDIT_PLAIN_MAX_CHARS={EDIT_PLAIN_MAX_CHARS}
@@ -7155,6 +8376,7 @@ and Ctrl+Home/End jump to the file's top/bottom. */}
                         ref={scrollContainerRef}
                         tabIndex={0}
                         role="region"
+                        dir="ltr"
                         aria-label="Code viewport — click to focus, then Home/End/Ctrl+Home/Ctrl+End scroll the file"
                         /* COLLAPSED-STATE SCROLL LOCK: the "Show less" preview is
            sized by construction to fit the viewport, so there is
@@ -7255,6 +8477,28 @@ and Ctrl+Home/End jump to the file's top/bottom. */}
             in-flow loader at the bottom of the mounted chunks only
             helps at the tail; this one is visible from the moment
             "Show full code" starts rendering a long file. */}
+                        {/* LARGE-FILE DEGRADATION NOTICE (#43) - giant files
+            progressively shed features (syntax colors past the edit
+            plain-cap, the minimap past its line cap); the chip SAYS
+            what is disabled instead of degrading silently. */}
+                        {(() => {
+                            const shed: string[] = [];
+                            if (editMode && editContent.length > EDIT_PLAIN_MAX_CHARS) shed.push("syntax highlighting");
+                            if (lines.length > MINIMAP_MAX_LINES) shed.push("minimap");
+                            if (lines.length > MAX_RENDER_LINES) shed.push("syntax highlighting (view mode)");
+                            if (shed.length === 0) return null;
+                            return (
+                                <div className="pointer-events-none absolute left-4 top-2 z-40" role="status">
+                                    <span
+                                        className="flex items-center gap-1.5 rounded-full border bg-popover/95 px-2.5 py-1 text-[10.5px] font-medium text-amber-700 shadow-md backdrop-blur-sm dark:text-amber-400"
+                                        title="Large files progressively disable expensive features to keep the tab responsive"
+                                    >
+                                        <TriangleAlert className="size-3" aria-hidden="true"/>
+                                        Large file — {Array.from(new Set(shed)).join(", ")} off
+                                    </span>
+                                </div>
+                            );
+                        })()}
                         {fullChunks && fullChunkStartRows && fullChunkStartRows.length > 0 &&
                             (mountedRowLimit !== Number.POSITIVE_INFINITY) && (
                                 <div className="pointer-events-none absolute right-4 top-2 z-40" role="status"
@@ -7336,6 +8580,30 @@ syntax highlighting stays off for performance). */}
                 text), so syntax colors show through. Both layers
                 have identical font/padding/line-height for alignment. */}
                                 <div className="relative flex-1 min-w-0">
+                                    {/* EDIT-MODE CHAR-WIDTH PROBE — the same 100-'M' span the
+                            view mode renders (see measureSpanRef). Without it
+                            `measuredCharWidth` went STALE the moment the user zoomed while
+                            in edit mode (the measurement effect had no probe to read), so
+                            the column ruler, the inlay-value chips and the squiggles kept
+                            their OLD geometry while the text scaled — "the ruler is not
+                            adapting correctly to the zoom; the inlay overlaps the actual
+                            code". The two probes live in mutually exclusive mode branches,
+                            so exactly one carries the ref at any time. */}
+                                    <span
+                                        ref={measureSpanRef}
+                                        aria-hidden="true"
+                                        style={{
+                                            position: "absolute",
+                                            left: -9999,
+                                            top: -9999,
+                                            visibility: "hidden",
+                                            fontFamily: "var(--font-jb-mono), monospace",
+                                            fontSize: `${fontSize / 16}rem`,
+                                            ...(letterSpacing ? {letterSpacing: `${letterSpacing}px`} : null),
+                                            whiteSpace: "pre",
+                                            pointerEvents: "none"
+                                        }}
+                                    >{"M".repeat(100)}</span>
                                     {/* ─── Syntax-highlighted backdrop (edit mode) ──────────
 Uses the SAME rsStyle + metrics as read mode so the colors match
 EXACTLY. The textarea (transparent text) sits on top so only the
@@ -7510,6 +8778,22 @@ Advanced) stay permanently plain, exactly as before. */}
                                             aria-hidden="true"
                                         />
                                     )}
+                                    {logpointLine !== null && logpointLine >= 1 && logpointLine <= editLineCount && (
+                                        /* ─── Logpoint flash band (edit mode) ───────────────
+                    The AMBER twin of the stopped-line band — a
+                    logpoint HIT lights its line for ~1.5 s while the
+                    program keeps running (the panel's
+                    praxam:debug-logpoint-line event drives it; see
+                    the listener near the stopped-line handling). */
+                                        <div
+                                            className="pointer-events-none absolute left-0 right-0 border-y border-amber-500/70 bg-amber-400/[0.16]"
+                                            style={{
+                                                top: `${16 + (logpointLine - 1) * EDIT_LINE_HEIGHT}px`,
+                                                height: `${EDIT_LINE_HEIGHT}px`
+                                            }}
+                                            aria-hidden="true"
+                                        />
+                                    )}
                                     {/* ─── live-collaboration remote cursors (edit mode) ──
                     The SAME peer layer the view surface renders
                     (renderPeerOverlay above): a host sitting in EDIT
@@ -7526,6 +8810,13 @@ Advanced) stay permanently plain, exactly as before. */}
                                         // (see page.tsx) — only code editor textareas are
                                         // intercepted, never find bars or chat inputs.
                                         data-smart-paste-scope="code"
+                                        // MULTI-CARET flag for the Smart Paste interceptor:
+                                        // while extras are active a convertible clipboard must
+                                        // NOT be held into the single-caret Smart Paste dialog —
+                                        // the viewer's own onPaste applies it at EVERY caret
+                                        // through applyToAllCarets (one undo group). The
+                                        // interceptor stands down when this flag is set.
+                                        data-multicaret={extraCarets.length > 0 ? "1" : undefined}
                                         value={editContent}
                                         // BEFOREINPUT captures the PRE-edit selection (the value
                                         // is still the OLD one at this moment) — the undo snapshot
@@ -7555,11 +8846,34 @@ Advanced) stay permanently plain, exactly as before. */}
                                             preEditSelRef.current = {start: ta.selectionStart, end: ta.selectionEnd};
                                         }}
                                         onChange={(e) => handleEditChange(e.target.value)}
+                                        // MULTI-CARET PASTE — a native paste inserted at the
+                                        // NATIVE caret only, leaving the extras at stale offsets
+                                        // into the shifted buffer ("Smart Paste has no
+                                        // multi-caret variant"). While extras are active the
+                                        // clipboard text inserts at EVERY caret through the
+                                        // same applyToAllCarets batch as typing (one undo
+                                        // group, VS Code semantics). Ordering vs Smart Paste:
+                                        // the Python conversion interceptor is CAPTURE-phase
+                                        // on document and runs FIRST; when it holds the paste
+                                        // (defaultPrevented) this handler stands down.
+                                        onPaste={(e) => {
+                                            if (e.defaultPrevented) return;
+                                            if (extraCaretsRef.current.length === 0) return;
+                                            e.preventDefault();
+                                            const text = e.clipboardData.getData("text/plain");
+                                            if (!text) return;
+                                            applyToAllCarets((buf, s, en) => ({
+                                                selStart: s,
+                                                selEnd: en,
+                                                text,
+                                                finalCaret: s + text.length
+                                            }));
+                                        }}
                                         className="relative w-full font-mono text-[0.8125rem] leading-[1.6] border-0 outline-none resize-none"
                                         style={{
                                             background: "transparent",
                                             color: "transparent",
-                                            caretColor: isDark ? "#abb2bf" : "#383a42",
+                                            caretColor: extraCarets.length > 0 ? "transparent" : isDark ? "#abb2bf" : "#383a42",
                                             tabSize: indentWidth,
                                             fontFamily: "var(--font-jb-mono), monospace",
                                             fontSize: `${fontSize / 16}rem`,
@@ -7572,19 +8886,102 @@ Advanced) stay permanently plain, exactly as before. */}
                                         } as React.CSSProperties}
                                         spellCheck={false}
                                         autoFocus
+                                        // ── COLUMN (BOX) SELECTION — Shift+Alt+drag ────────
+                                        // pointerdown (capture-free) starts the rectangle and
+                                        // CLAIMS the pointer so moves keep arriving even past
+                                        // the textarea's edge; pointermove grows the band; the
+                                        // release COMMITS it (the caret set stays until a plain
+                                        // click / Esc dismisses it, exactly like the
+                                        // modifier-click set). preventDefault on the down stroke
+                                        // also swallows the native Shift+Click selection-extend
+                                        // the browser would otherwise run.
+                                        onPointerDown={(e) => {
+                                            if (e.button !== 0 || !e.shiftKey || !e.altKey || e.ctrlKey || e.metaKey) return;
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            const ta = e.currentTarget;
+                                            const cell = columnCellOfPointer(ta, e.clientX, e.clientY);
+                                            columnDragRef.current = cell;
+                                            try {
+                                                ta.setPointerCapture(e.pointerId);
+                                            } catch {
+                                                /* older browsers without capture — drag still tracks inside */
+                                            }
+                                            updateColumnSelection(cell.row, cell.col, cell.row, cell.col);
+                                        }}
+                                        onPointerMove={(e) => {
+                                            const g = columnDragRef.current;
+                                            if (!g) return;
+                                            e.preventDefault();
+                                            const ta = e.currentTarget;
+                                            const cell = columnCellOfPointer(ta, e.clientX, e.clientY);
+                                            updateColumnSelection(g.row, g.col, cell.row, cell.col);
+                                        }}
+                                        onPointerUp={(e) => {
+                                            if (!columnDragRef.current) return;
+                                            columnDragRef.current = null;
+                                            try {
+                                                e.currentTarget.releasePointerCapture(e.pointerId);
+                                            } catch {
+                                                /* capture already lost */
+                                            }
+                                        }}
+                                        // The capture can be stolen (a dialog opening mid-drag) —
+                                        // end the gesture cleanly instead of tracking a ghost.
+                                        onLostPointerCapture={() => {
+                                            columnDragRef.current = null;
+                                        }}
                                         onMouseDown={(e) => {
-                                            // Alt+Click — place an extra caret at the
-                                            // clicked cell without disturbing the native one (the
-                                            // classic VS Code / Sublime multi-cursor gesture). The
-                                            // click→cell math mirrors the squiggle-hover code above
-                                            // (1rem top padding, left padding 0, monospace charWidth).
-                                            if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                                            // Multi-cursor placement — a click with the CONFIGURED
+                                            // modifier (Settings → Editor → Multi-cursor modifier;
+                                            // Alt by default, Ctrl as the alternative) adds an extra
+                                            // caret at the clicked cell. The native caret is left
+                                            // UNTOUCHED: the old code also moved it here, so the
+                                            // FIRST placement landed TWO carets on one spot (the
+                                            // native + the extra) and typing applied the character
+                                            // twice — "multi cursor using alt when selecting multi
+                                            // points, it counts the first twice".
+                                            // SUBLIME SEMANTICS (this round): clicking the SAME
+                                            // spot again REMOVES that caret (toggle), and
+                                            // preventDefault fires as soon as the modifier check
+                                            // passes — even for clicks below the last line — so
+                                            // the browser's default Alt+Click behavior (selection
+                                            // jump / special-character menu) is always swallowed
+                                            // while the cursor modifier is held.
+                                            const cursorModifier = multiCursorModifier === "ctrl" ? e.ctrlKey : e.altKey;
+                                            const otherModifier = multiCursorModifier === "ctrl" ? e.altKey : e.ctrlKey;
+                                            if (cursorModifier && !otherModifier && !e.metaKey && !e.shiftKey) {
+                                                // Swallow the modifier-click's default behavior FIRST
+                                                // (the old late preventDefault left holes: the
+                                                // below-last-line early return and modifier combos
+                                                // let the browser's Alt default run).
+                                                e.preventDefault();
                                                 const ta = e.currentTarget;
                                                 const rect = ta.getBoundingClientRect();
                                                 const x = e.clientX - rect.left + ta.scrollLeft;
                                                 const y = e.clientY - rect.top + ta.scrollTop;
-                                                const line = Math.max(0, Math.floor((y - 16) / EDIT_LINE_HEIGHT));
-                                                const col = Math.max(0, Math.round(x / charWidth));
+                                                const visualRow = Math.max(0, Math.floor((y - 16) / EDIT_LINE_HEIGHT));
+                                                // WRAP-AWARE POINTER MAPPING: on a wrapped long line the
+                                                // VISUAL row is NOT the logical line — the old row==line
+                                                // guess could land the caret on the WRONG line (the y→line
+                                                // mapping ignored soft-wrap rows, the same class of gap the
+                                                // overlay positions had). Map through the inverse geometry
+                                                // twins the column selection already uses, so the clicked
+                                                // VISUAL row resolves to its owning logical line and column.
+                                                const wrapMapOn = wordWrap && Number.isFinite(editWrapCols);
+                                                let line: number;
+                                                let clampedCol: number;
+                                                if (wrapMapOn) {
+                                                    const mapped = logicalLineOfVisualRow(editLines, visualRow, indentWidth, editWrapCols);
+                                                    const wrappedLineText = (editLines[mapped.lineIndex] ?? "").replace(/\n$/, "");
+                                                    const visualCol = Math.max(0, Math.round(x / Math.max(0.5, charWidth)));
+                                                    line = mapped.lineIndex;
+                                                    clampedCol = logicalColOfVisual(wrappedLineText, mapped.rowInLine, visualCol, indentWidth, editWrapCols);
+                                                } else {
+                                                    const col = Math.max(0, Math.round(x / Math.max(0.5, charWidth)));
+                                                    line = visualRow;
+                                                    clampedCol = col;
+                                                }
                                                 const src = editContentRef.current;
                                                 const lineStarts: number[] = [0];
                                                 for (let i = 0; i < src.length; i++) {
@@ -7592,29 +8989,100 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 }
                                                 if (line >= lineStarts.length) return;
                                                 const lineText = src.slice(lineStarts[line], lineStarts[line + 1] ?? src.length);
-                                                const clampedCol = Math.min(col, lineText.replace(/\n$/, "").length);
+                                                if (!wrapMapOn) {
+                                                    clampedCol = Math.min(clampedCol, lineText.replace(/\n$/, "").length);
+                                                }
                                                 const pos = lineStarts[line] + clampedCol;
-                                                e.preventDefault();
-                                                setExtraCarets((prev) => [...prev, {start: pos, end: pos}]);
-                                                // Flash the native caret there too so the placement is
-                                                // visible — native stays the "active" caret.
-                                                ta.setSelectionRange(pos, pos);
+                                                // The NATIVE caret's spot — captured BEFORE the
+                                                // state update (the live selection is the native
+                                                // caret while extras are active).
+                                                const nativeStart = ta.selectionStart;
+                                                const nativeEnd = ta.selectionEnd;
+                                                const prev = extraCaretsRef.current;
+                                                const hit = prev.findIndex((c) => c.start === pos && c.end === pos);
+                                                let next = prev;
+                                                if (hit >= 0) {
+                                                    // Toggle-off: clicking the same collapsed point
+                                                    // again removes that caret (Sublime / VS Code
+                                                    // behavior) — "if i want to deselect a point,
+                                                    // then i should point to the same place".
+                                                    // Selection-bearing extras stay re-clickable
+                                                    // (only collapsed duplicates match).
+                                                    next = prev.filter((_, i) => i !== hit);
+                                                } else if (!(nativeStart === nativeEnd && pos === nativeStart)) {
+                                                    // NEVER duplicate the NATIVE caret — a click that
+                                                    // lands exactly on the first caret's spot must
+                                                    // not stack a second caret there ("why i can
+                                                    // select the first cursor twice?"). The native
+                                                    // caret is the one caret that cannot be toggled
+                                                    // off; a re-click on it is a no-op.
+                                                    next = [...prev, {start: pos, end: pos}];
+                                                }
+                                                // Sync the ref SYNCHRONOUSLY with the state write so any
+                                                // select event that fires inside this same user event reads
+                                                // the FRESH caret set (Ctrl+D's race below was the same bug).
+                                                if (next !== prev) {
+                                                    extraCaretsRef.current = next;
+                                                    setExtraCarets(next);
+                                                }
+                                                // FIRST-CARET MIRROR SEED: this handler preventDefaults
+                                                // the mousedown, so NO select event ever fires — yet the
+                                                // textarea's caretColor turns transparent the moment
+                                                // extras engage. Without seeding the mirror here the FIRST
+                                                // (native) caret was INVISIBLE from engagement until the
+                                                // next native-selection change (arrow key / click).
+                                                if (next.length > 0) {
+                                                    setNativeCaretOverlay((p) => (p && p.start === nativeStart && p.end === nativeEnd ? p : {start: nativeStart, end: nativeEnd}));
+                                                } else {
+                                                    setNativeCaretOverlay(null);
+                                                }
+                                                // The extra caret itself is rendered by the overlay
+                                                // layer below — the native selection stays where it
+                                                // was so the caret set is [native, ...extras].
                                             }
                                         }}
                                         onClick={(e) => {
+                                            // ── PLAIN click dismisses multi-cursor mode ──
+                                            // "if i changed my mind and clicked outside those
+                                            // points without the ctrl or alt, it should dismiss
+                                            // the selections" — a click with NO modifier at all
+                                            // collapses to single-caret. Modifier clicks (cursor
+                                            // placement, go-to-definition) keep their own meaning.
+                                            if (
+                                                extraCarets.length > 0 &&
+                                                !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+                                            ) {
+                                                setExtraCarets([]);
+                                                // The ghost popups are caret-position-driven — kill
+                                                // them immediately so a stale completion does not
+                                                // linger over the collapsed caret.
+                                                setPyCompletion(null);
+                                                setAiSuggestion(null);
+                                                setAiGhostCaret(null);
+                                                if (aiDebounceRef.current) {
+                                                    clearTimeout(aiDebounceRef.current);
+                                                    aiDebounceRef.current = null;
+                                                }
+                                            }
                                             // ── Ctrl/Cmd+Click on a word → go-to-definition ──
                                             // (Windows/Linux Ctrl, macOS Cmd). Guarded to a PLAIN
                                             // modifier click: no Alt (multi-cursor placement
                                             // above), no Shift, and a COLLAPSED selection — a
                                             // drag-select leaves selectionStart≠selectionEnd and
-                                            // must keep its native meaning. Ctrl+D (next
+                                            // must keep its native meaning. When the multi-cursor
+                                            // modifier is set to Ctrl (Settings → Editor), the
+                                            // plain Ctrl+Click belongs to cursor placement and
+                                            // go-to-definition rides ALT instead. Ctrl+D (next
                                             // occurrence) is a keyboard shortcut and never routes
                                             // through here. The browser has already placed the
                                             // caret at the clicked cell by the time onClick
                                             // fires, so wordAroundCaret() resolves the word under
                                             // it; the page's goto-declaration handler re-derives
                                             // the same word through getSelectedSymbol().
-                                            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+                                            const gotoUsesCtrl = multiCursorModifier !== "ctrl";
+                                            const gotoMod = gotoUsesCtrl ? (e.ctrlKey || e.metaKey) : e.altKey;
+                                            const gotoOther = gotoUsesCtrl ? e.altKey : (e.ctrlKey || e.metaKey);
+                                            if (gotoMod && !gotoOther && !e.shiftKey) {
                                                 const ta = e.currentTarget;
                                                 if (ta.selectionStart === ta.selectionEnd) {
                                                     const target = wordAroundCaret();
@@ -7752,6 +9220,30 @@ Advanced) stay permanently plain, exactly as before. */}
                                             //     actions on dead keys). Bail out and let the IME own
                                             //     the keystroke — the composed text lands via onChange.
                                             if (e.nativeEvent.isComposing) return;
+                                            // ─── OVERTYPE (#31) — Insert toggles the mode; a
+                                            //     printable keystroke with a collapsed caret
+                                            //     pre-selects the NEXT character (never past the
+                                            //     line end) so the default insertion replaces it.
+                                            if (e.key === "Insert" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+                                                e.preventDefault();
+                                                setOvertype((o) => !o);
+                                                return;
+                                            }
+                                            if (
+                                                overtypeRef.current &&
+                                                e.key.length === 1 &&
+                                                !e.ctrlKey && !e.metaKey && !e.altKey &&
+                                                extraCarets.length === 0
+                                            ) {
+                                                const ta = e.currentTarget;
+                                                if (ta.selectionStart === ta.selectionEnd) {
+                                                    const buf = editContentRef.current;
+                                                    const pos = ta.selectionStart;
+                                                    if (pos < buf.length && buf[pos] !== "\n") {
+                                                        ta.setSelectionRange(pos, pos + 1);
+                                                    }
+                                                }
+                                            }
                                             // ─── Ctrl/Cmd+Shift+R — the REFACTOR PALETTE ───────
                                             //     The palette (page-mounted dialog) covers the tier-2
                                             //     refactors: organize imports, inline, move symbol,
@@ -7766,7 +9258,14 @@ Advanced) stay permanently plain, exactly as before. */}
                                             //     keys never reach the editor paths below; insert-mode
                                             //     typing returns unconsumed and stays native (the
                                             //     engine diffs the buffer on the Esc that exits insert).
-                                            if (vimMode && vimRef.current && !e.ctrlKey && !e.metaKey) {
+                                            //     MULTI-CARET COMPOSABILITY: while extra carets are
+                                            //     active the multi-caret block BELOW owns the keys —
+                                            //     vim's handler used to run first and swallow the
+                                            //     plain typing/arrows into its own modal state,
+                                            //     making the two features mutually exclusive.
+                                            //     Ctrl/Cmd keys never reach vim anyway, so Ctrl+D
+                                            //     (next occurrence) always stays multi-caret.
+                                            if (vimMode && vimRef.current && !e.ctrlKey && !e.metaKey && extraCarets.length === 0) {
                                                 // ":" in NORMAL mode opens the EX COMMAND BAR (:w / :q /
                                                 // :%s/…/…/ / :set nu) — the engine's executeCommand runs
                                                 // the entered line; Esc closes the bar.
@@ -7798,6 +9297,15 @@ Advanced) stay permanently plain, exactly as before. */}
                                             // ─── Escape first dismisses the signature
                                             //     popup (when no extra carets are active) — the same
                                             //     key otherwise keeps its single-caret meanings.
+                                            // ── Esc mid-drag CANCELS the in-flight column
+                                            //    selection (nothing is committed) — before the
+                                            //    completed-set Esc below, which merely dismisses.
+                                            if (columnDragRef.current && e.key === "Escape") {
+                                                e.preventDefault();
+                                                columnDragRef.current = null;
+                                                setExtraCarets([]);
+                                                return;
+                                            }
                                             if (extraCarets.length === 0 && sigHelp && e.key === "Escape") {
                                                 e.preventDefault();
                                                 setSigHelp(null);
@@ -7814,6 +9322,41 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 if (e.key === "Escape") {
                                                     e.preventDefault();
                                                     setExtraCarets([]);
+                                                    return;
+                                                }
+                                                // ── Ctrl/Cmd+Alt+Up/Down — NEXT/PREV CARET traversal
+                                                //    (the VS Code binding): the native caret (the one
+                                                //    receiving clipboard/IME) cycles through the caret
+                                                //    set in offset order; the displaced native becomes
+                                                //    an extra. Nothing else moves.
+                                                if (e.altKey && (e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                                                    e.preventDefault();
+                                                    const ta2 = e.currentTarget;
+                                                    const sorted = [
+                                                        {start: ta2.selectionStart, end: ta2.selectionEnd},
+                                                        ...extraCaretsRef.current,
+                                                    ].sort((a, b) => a.start - b.start);
+                                                    const nativeIdx = sorted.findIndex((c) => c.start === ta2.selectionStart && c.end === ta2.selectionEnd);
+                                                    const targetIdx = e.key === "ArrowDown" ? Math.min(sorted.length - 1, nativeIdx + 1) : Math.max(0, nativeIdx - 1);
+                                                    if (targetIdx !== nativeIdx && sorted[targetIdx]) {
+                                                        const target = sorted[targetIdx];
+                                                        const oldNative = sorted[nativeIdx >= 0 ? nativeIdx : 0];
+                                                        setExtraCarets(() =>
+                                                            sorted
+                                                                .filter((_, i) => i !== targetIdx)
+                                                                .map((c) => ({start: c.start, end: c.end}))
+                                                        );
+                                                        ta2.setSelectionRange(target.start, target.end);
+                                                        // Keep the caret-visible math honest for the overlay.
+                                                        setNativeCaretOverlay((prev) => (prev && prev.start === target.start && prev.end === target.end ? prev : {start: target.start, end: target.end}));
+                                                        // Spoken position — see mcCaretAnnounce (the overlay
+                                                        // itself is aria-hidden; this is the textual channel).
+                                                        const before = ta2.value.slice(0, target.start);
+                                                        const ln = before.split("\n").length;
+                                                        const cl = target.start - (before.lastIndexOf("\n") + 1) + 1;
+                                                        setMcCaretAnnounce(`Caret ${targetIdx + 1} of ${sorted.length}, line ${ln}, column ${cl}.`);
+                                                        void oldNative;
+                                                    }
                                                     return;
                                                 }
                                                 if (
@@ -7924,6 +9467,164 @@ Advanced) stay permanently plain, exactly as before. */}
                                                         e.preventDefault();
                                                         return;
                                                     }
+                                                }
+                                                // ── Tab under multi-caret ─────────────────────────
+                                                //    The single-caret Tab path (AI-ghost accept, snippet
+                                                //    expansion, tabstop cycling, Smart Tab) edits the
+                                                //    NATIVE caret only and used to fall through while
+                                                //    extras were active — shifting the buffer under the
+                                                //    extras and stranding them at STALE offsets. With
+                                                //    every caret collapsed, Tab now inserts the indent
+                                                //    unit at EVERY caret; when any caret holds a
+                                                //    selection the extras collapse and the single-caret
+                                                //    Smart Tab (indent/dedent of selected lines) runs
+                                                //    instead — and a SNIPPET TRIGGER before the native
+                                                //    caret expands at every caret (below).
+                                                if (noMods && !e.shiftKey && e.key === "Tab") {
+                                                    const ta3 = e.currentTarget as HTMLTextAreaElement;
+                                                    const anySelection = ta3.selectionStart !== ta3.selectionEnd || extraCaretsRef.current.some((c) => c.start !== c.end);
+                                                    if (!anySelection) {
+                                                        // ── EMMET ABBREVIATION EXPANSION (markup parity) ───
+                                                        //    In HTML/CSS-ish buffers, the word before the caret
+                                                        //    that parses as an Emmet abbreviation expands into
+                                                        //    markup FIRST (lib/emmet.ts owns the grammar; a
+                                                        //    non-abbreviation falls through to snippets/indent).
+                                                        if (EmmetAppliesToKind(completionLanguageFromFileName(fileName), fileName) && extraCaretsRef.current.length === 0) {
+                                                            // The shared expand-at-caret helper (lib/emmet.ts) owns
+                                                            // the word capture + routing — markup grammar for html-ish
+                                                            // buffers, CSS aliases + the !/html:5 boilerplate for the
+                                                            // css-ish ones; a non-abbreviation falls through to
+                                                            // snippets/indent.
+                                                            const srcE = editContentRef.current;
+                                                            const expansion = ExpandEmmetAtCaret(srcE, ta3.selectionStart, {
+                                                                kind: completionLanguageFromFileName(fileName),
+                                                                fileName,
+                                                            });
+                                                            if (expansion) {
+                                                                e.preventDefault();
+                                                                const nextBuffer = srcE.slice(0, expansion.start) + expansion.text + srcE.slice(expansion.end);
+                                                                handleEditChange(nextBuffer);
+                                                                restoreCaretAfterEdit(expansion.start + expansion.text.length, nextBuffer);
+                                                                return;
+                                                            }
+                                                        }
+                                                        // ── SNIPPETS UNDER MULTI-CARET ────────────────
+                                                        //    "tabstop snippets under multi-caret" — when the
+                                                        //    word before the NATIVE caret is a snippet trigger,
+                                                        //    the body expands at EVERY caret in one batch:
+                                                        //    trigger-bearing carets get the rendered body (its
+                                                        //    tabstops parsed exactly like the single-caret
+                                                        //    path), carets without a trigger keep the plain
+                                                        //    indent unit. The extras then collapse — the merged
+                                                        //    TABSTOP TOUR owns the caret: one session whose
+                                                        //    ranges are every expansion's placeholders,
+                                                        //    grouped by tabstop number ($1 of every site first,
+                                                        //    then $2…, $0 last) in document order. Tab cycles
+                                                        //    the whole tour; Esc ends it (the session's own
+                                                        //    rules — any edit also ends it, see handleEditChange).
+                                                        if (tabSnippetExpansion) {
+                                                            const src = editContentRef.current;
+                                                            const nativeCaret = ta3.selectionStart;
+                                                            const caretOffsets = [nativeCaret, ...extraCaretsRef.current.map((c) => c.start)].sort((a, b) => a - b);
+                                                            interface SnipSite { insertAt: number; replaceLen: number; rendered: string; tabstops: Array<{n: number; text: string}>; }
+                                                            const sites: SnipSite[] = [];
+                                                            let nativeHasTrigger = false;
+                                                            for (const caret of caretOffsets) {
+                                                                const before = src.slice(0, caret);
+                                                                const lineStartOff = before.lastIndexOf("\n") + 1;
+                                                                const prefix = before.slice(lineStartOff);
+                                                                const tm = prefix.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
+                                                                const trigger = tm?.[1];
+                                                                const body = trigger ? snippetMap[trigger] : undefined;
+                                                                if (caret === nativeCaret && trigger && body !== undefined) nativeHasTrigger = true;
+                                                                if (trigger && body !== undefined) {
+                                                                    const tabstops: Array<{n: number; text: string}> = [];
+                                                                    const rendered = body.replace(
+                                                                        /\$(\d+)(?::([^$\n]*))?|\$\{(\d+):([^}]*)\}/g,
+                                                                        (_mm, n1, def1, n2, def2) => {
+                                                                            const n = Number(n1 ?? n2 ?? 0);
+                                                                            const text = (def1 ?? def2 ?? "") as string;
+                                                                            tabstops.push({n, text});
+                                                                            return text;
+                                                                        }
+                                                                    );
+                                                                    sites.push({insertAt: caret - trigger.length, replaceLen: trigger.length, rendered, tabstops});
+                                                                } else {
+                                                                    sites.push({insertAt: caret, replaceLen: 0, rendered: indentUnit, tabstops: []});
+                                                                }
+                                                            }
+                                                            if (nativeHasTrigger) {
+                                                                e.preventDefault();
+                                                                // Splice every site in ascending order, recording each
+                                                                // rendered body's final start offset for the tabstop
+                                                                // ranges (the same one-pass builder the single-caret
+                                                                // path computes inline).
+                                                                let out = "";
+                                                                let last = 0;
+                                                                const placed: Array<{start: number; tabstops: Array<{n: number; text: string}>}> = [];
+                                                                for (const site of sites) {
+                                                                    out += src.slice(last, site.insertAt);
+                                                                    const start = out.length;
+                                                                    out += site.rendered;
+                                                                    last = site.insertAt + site.replaceLen;
+                                                                    placed.push({start, tabstops: site.tabstops});
+                                                                }
+                                                                out += src.slice(last);
+                                                                // The merged tour: every site's tabstop ranges
+                                                                // (occurrence order within a site), then reorder by
+                                                                // tabstop NUMBER across sites ($0 last regardless of
+                                                                // position — VS Code semantics).
+                                                                let anyTabstops = false;
+                                                                const entries: Array<{group: number; range: {start: number; end: number}}> = [];
+                                                                for (const p of placed) {
+                                                                    let cursor = p.start;
+                                                                    p.tabstops.forEach((t) => {
+                                                                        entries.push({group: t.n === 0 ? Infinity : t.n, range: {start: cursor, end: cursor + t.text.length}});
+                                                                        cursor += t.text.length;
+                                                                        anyTabstops = true;
+                                                                    });
+                                                                }
+                                                                setExtraCarets([]);
+                                                                handleEditChange(out);
+                                                                if (anyTabstops) {
+                                                                    const ranges = entries
+                                                                        .sort((a, b) => (a.group - b.group) || (a.range.start - b.range.start))
+                                                                        .map((x) => x.range);
+                                                                    setActiveTabstops({ranges, active: 0});
+                                                                    requestAnimationFrame(() => {
+                                                                        const t = textareaRef.current;
+                                                                        if (t) {
+                                                                            t.focus();
+                                                                            t.setSelectionRange(ranges[0].start, ranges[0].end);
+                                                                        }
+                                                                    });
+                                                                } else {
+                                                                    restoreCaretAfterEdit(sites[sites.length - 1].insertAt + sites[sites.length - 1].rendered.length, out);
+                                                                }
+                                                                return;
+                                                            }
+                                                        }
+                                                        const handled = applyToAllCarets((_buf, s, en) => (s === en ? {
+                                                            selStart: s,
+                                                            selEnd: en,
+                                                            text: indentUnit,
+                                                            finalCaret: s + indentUnit.length
+                                                        } : null));
+                                                        if (handled) {
+                                                            e.preventDefault();
+                                                            return;
+                                                        }
+                                                    } else {
+                                                        setExtraCarets([]);
+                                                        // Fall through to the single-caret Tab handler below
+                                                        // (it preventDefaults and runs Smart Tab on the
+                                                        // native selection).
+                                                    }
+                                                }
+                                                if (noMods && e.shiftKey && e.key === "Tab") {
+                                                    // Shift+Tab (dedent) is single-caret — collapse the
+                                                    // extras and let the single-caret dedent path run.
+                                                    setExtraCarets([]);
                                                 }
                                             }
 
@@ -8110,6 +9811,79 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 window.dispatchEvent(new CustomEvent("praxam:show-quickfixes"));
                                                 return;
                                             }
+                                            /* ─── LINE-level clipboard operations ─────────────
+                                             * With the caret (no selection) on a line: Ctrl+X cuts
+                                             * the WHOLE line (removed + copied), Ctrl+C copies it,
+                                             * and Ctrl+V pastes a LINE-copied buffer on a NEW LINE
+                                             * BELOW the current one, pushing the rest of the code
+                                             * down ("if the cursor (without selection) on a line
+                                             * and i used ctrl x, it should be removed and cut,
+                                             * ctrl c copies it, ctrl v pastes it in a new line
+                                             * below it and push the code below"). A normal
+                                             * selection keeps the browser's native semantics. */
+                                            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "x" || e.key === "X" || e.key === "c" || e.key === "C")) {
+                                                const ta = e.currentTarget;
+                                                const buf = ta.value;
+                                                if (ta.selectionStart === ta.selectionEnd) {
+                                                    const before = buf.slice(0, ta.selectionStart);
+                                                    const lineStart = before.lastIndexOf("\n") + 1;
+                                                    let lineEnd = buf.indexOf("\n", lineStart);
+                                                    const hasNewline = lineEnd !== -1;
+                                                    if (lineEnd === -1) lineEnd = buf.length;
+                                                    const lineText = buf.slice(lineStart, lineEnd);
+                                                    // Cut: drop the line AND its newline (the following
+                                                    // code moves up); Copy: only stage it.
+                                                    if (e.key === "x" || e.key === "X") {
+                                                        e.preventDefault();
+                                                        const removeThrough = hasNewline ? lineEnd + 1 : lineEnd;
+                                                        const newContent = buf.slice(0, lineStart) + buf.slice(removeThrough);
+                                                        lineClipboardRef.current = true;
+                                                        const payload = lineText + (hasNewline ? "\n" : "");
+                                                        handleEditChange(newContent);
+                                                        void navigator.clipboard?.writeText(payload).catch(() => undefined);
+                                                        restoreCaretAfterEdit(Math.min(lineStart, newContent.length), newContent);
+                                                        return;
+                                                    }
+                                                    e.preventDefault();
+                                                    lineClipboardRef.current = true;
+                                                    void navigator.clipboard?.writeText(lineText + "\n").catch(() => undefined);
+                                                    return;
+                                                } else {
+                                                    // A real selection copies normally — the next
+                                                    // Ctrl+V must not take the line-lane.
+                                                    lineClipboardRef.current = false;
+                                                }
+                                            }
+                                            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "v" || e.key === "V")) {
+                                                const ta = e.currentTarget;
+                                                const buf = ta.value;
+                                                if (ta.selectionStart === ta.selectionEnd && lineClipboardRef.current) {
+                                                    // Paste the staged LINE below the caret's line —
+                                                    // the clipboard holds `text\n`, so inserting at the
+                                                    // START of the next line puts the copy on its own
+                                                    // new line and pushes everything below it down.
+                                                    e.preventDefault();
+                                                    void (async () => {
+                                                        let text = "";
+                                                        try {
+                                                            text = await navigator.clipboard.readText();
+                                                        } catch {
+                                                            /* clipboard read blocked — nothing to do */
+                                                        }
+                                                        if (!text) return;
+                                                        const before = buf.slice(0, ta.selectionStart);
+                                                        const lineStart = before.lastIndexOf("\n") + 1;
+                                                        let lineEnd = buf.indexOf("\n", lineStart);
+                                                        if (lineEnd === -1) lineEnd = buf.length;
+                                                        const insertAt = Math.min(lineEnd + 1, buf.length);
+                                                        const newContent = buf.slice(0, insertAt) + text + buf.slice(insertAt);
+                                                        handleEditChange(newContent);
+                                                        const caret = insertAt + text.length;
+                                                        restoreCaretAfterEdit(Math.min(caret, newContent.length), newContent);
+                                                    })();
+                                                    return;
+                                                }
+                                            }
                                             // Escape dismisses an AI suggestion (and the find bar).
                                             if (e.key === "Escape") {
                                                 if (aiSuggestion) {
@@ -8266,6 +10040,23 @@ Advanced) stay permanently plain, exactly as before. */}
                                                     }
                                                     units += Math.floor(run / Math.max(1, indentUnit.length));
                                                 }
+                                                /* BLANK-LINE STRUCTURE INHERITANCE — "auto
+                                                 * indent issues that when there is a new line it
+                                                 * ignores earlier structure … the if came to
+                                                 * the beginning of the line". A BLANK line
+                                                 * (Auto-indent / Auto-format collapse them to
+                                                 * fully empty) carries no indent of its own, so
+                                                 * Enter used to start the next line at column 0
+                                                 * — mid-function. The new line instead inherits
+                                                 * the ENCLOSING block's level: the nearest
+                                                 * non-blank line above, +1 unit when that line
+                                                 * opens a block (`:`). Pure logic:
+                                                 * blankLineInheritedIndent in
+                                                 * lib/editor-block-ops.ts (unit-tested). */
+                                                if (currentLine.trim() === "") {
+                                                    const inherited = blankLineInheritedIndent(buf, lineStart, indentUnit);
+                                                    if (inherited !== null) units = inherited;
+                                                }
                                                 /* COMMENT CONTINUATION : pressing Enter
                                                  * INSIDE a line comment starts the next line with
                                                  * the SAME comment token, following the
@@ -8288,11 +10079,31 @@ Advanced) stay permanently plain, exactly as before. */}
                                                     restoreCaretAfterEdit(start + insert.length, newContent);
                                                     return;
                                                 }
-                                                // Check if the line ends with `:` (Python block start) —
-                                                // add one extra indent level (in the configured unit).
-                                                const trimmedBefore = currentLine.trimEnd();
-                                                if (trimmedBefore.endsWith(":")) {
-                                                    units += 1;
+                                                // SCOPE-AWARE ENTER — the single decision for whether the new
+                                                // line indents, dedents or keeps the level (lib/
+                                                // editor-block-ops.enterScopeAdjustment, unit-tested):
+                                                //   +1  block opener (`:`) or open bracket continuation
+                                                //       (`x = foo(` — the nested call scenario)
+                                                //   -1  block-EXITING statement (return / pass / break /
+                                                //       continue / raise — "after return" was the missing
+                                                //       scenario) or a closing-continuation line (`)`)
+                                                //    0  plain statement — the new line copies the level
+                                                // ("i am in a line and press enter to a new line; detect
+                                                //  if this new line should be indented or not").
+                                                // Comment-safe: the scanner strips a trailing `# …`
+                                                // before the `:`/statement checks, so `x = 1  # note:`
+                                                // no longer opens a block.
+                                                const scopeAdj = enterScopeAdjustment(currentLine);
+                                                if (scopeAdj !== 0) {
+                                                    units = Math.max(0, units + scopeAdj);
+                                                } else {
+                                                    // Keep the legacy colon check as a fallback (identical
+                                                    // outcome for plain `:` lines; enterScopeAdjustment
+                                                    // covers the string/comment-safe superset).
+                                                    const trimmedBefore = currentLine.trimEnd();
+                                                    if (trimmedBefore.endsWith(":")) {
+                                                        units += 1;
+                                                    }
                                                 }
                                                 const indent = indentUnit.repeat(units);
                                                 const insert = "\n" + indent;
@@ -8510,6 +10321,17 @@ Advanced) stay permanently plain, exactly as before. */}
                                             // reporter — the old onKeyUpCapture handler duplicated
                                             // this work on every keystroke.
                                             const ta = e.currentTarget;
+                                            // MULTI-CARET OVERLAY — while extra carets are
+                                            // active the native caret is drawn by the overlay
+                                            // layer (style parity with the extras), so its
+                                            // position must reach render. Updated ONLY while
+                                            // extras exist; the identity guard keeps an
+                                            // unchanged selection from re-rendering.
+                                            if (extraCaretsRef.current.length > 0) {
+                                                const ns = ta.selectionStart;
+                                                const ne = ta.selectionEnd;
+                                                setNativeCaretOverlay((prev) => (prev && prev.start === ns && prev.end === ne ? prev : {start: ns, end: ne}));
+                                            }
                                             const selCb = onSelectionChangeRef.current;
                                             const hasSel = ta.selectionEnd !== ta.selectionStart;
                                             // while the right-click menu is OPEN, Radix's
@@ -8705,9 +10527,22 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                 title={`Find every occurrence of ${sym.name} across the project`}
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
+                                                                    // The LIVE buffer rides along so the
+                                                                    // results reflect the UNSAVED editor
+                                                                    // (line numbers + hits) instead of the
+                                                                    // stale disk text — "the Usages button
+                                                                    // refers to old lines and requires me
+                                                                    // to save the code first".
                                                                     window.dispatchEvent(
                                                                         new CustomEvent("praxam:find-usages", {
-                                                                            detail: {symbol: sym.name}
+                                                                            detail: {
+                                                                                symbol: sym.name,
+                                                                                liveFile: fileName,
+                                                                                liveFolder: folderName,
+                                                                                liveContent: editModeRef.current
+                                                                                    ? editContentRef.current
+                                                                                    : undefined
+                                                                            }
                                                                         })
                                                                     );
                                                                 }}
@@ -8847,6 +10682,38 @@ Advanced) stay permanently plain, exactly as before. */}
                                         );
                                     })()}
 
+                                    {/* ─── pdb debug inline values (edit mode) ─────────────
+                    The stopped frame's locals as INLINE VALUE CHIPS at the
+                    end of the stopped line — the SAME chip styling and
+                    metrics as the run-value inlay hints above (the
+                    rendering family is shared; the geometry comes from the
+                    debugInlayChips memo). Only while a pdb stop is live. */}
+                                    {debugInlayChips && debugInlayChips.length > 0 && (() => {
+                                        const chips = debugInlayChips;
+                                        return (
+                                            <div className="absolute inset-0 pointer-events-none" style={{zIndex: 5}}>
+                                                {chips.map((chip, i) => (
+                                                    <span
+                                                        key={`debug-inlay-${i}`}
+                                                        className="absolute rounded px-1 select-none"
+                                                        style={{
+                                                            top: `${16 + (chip.line - 1) * EDIT_LINE_HEIGHT}px`,
+                                                            left: `${chip.left}px`,
+                                                            color: isDark ? "rgba(148,163,184,0.85)" : "rgba(71,85,105,0.9)",
+                                                            background: isDark ? "rgba(30,41,59,0.55)" : "rgba(241,245,249,0.7)",
+                                                            fontSize: `${Math.max(9, fontSize * 0.72)}px`,
+                                                            fontFamily: "var(--font-jb-mono), monospace",
+                                                            lineHeight: `${EDIT_LINE_HEIGHT}px`
+                                                        }}
+                                                        title={`pdb (stopped at line ${chip.line}): ${chip.title}`}
+                                                    >
+                        {chip.text}
+                      </span>
+                                                ))}
+                                            </div>
+                                        );
+                                    })()}
+
                                     {/* ─── Edit-mode diagnostics squiggle overlay ─────────────
                   (Moved INSIDE the code-area container: it used to be a
                   sibling of the whole edit row, so its left origin sat at
@@ -8932,9 +10799,13 @@ Advanced) stay permanently plain, exactly as before. */}
                                         {/* ─── extra caret markers + selection rects
                   (multi-caret editing). Positioned with the same
                   metrics as the squiggles/find rects (16px top padding,
-                  EDIT_LINE_HEIGHT rows, measured charWidth). The native
-                  selection is painted by the browser itself — only the
-                  EXTRA carets need painting here. */}
+                  EDIT_LINE_HEIGHT rows, measured charWidth) AND the same
+                  SOFT-WRAP row math as the spell layer (editRowPrefix +
+                  visualPositionOf) — the markers used to paint at the
+                  unwrapped (line-1)×row position on wrapped long lines.
+                  The native selection is painted by the browser itself —
+                  only the EXTRA carets need painting here (plus the
+                  native-caret mirror while extras are active). */}
                                         {extraCarets.length > 0 && (() => {
                                             const EDIT_PADDING_TOP = 16;
                                             const lineStarts: number[] = [0];
@@ -8950,31 +10821,97 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 }
                                                 return lo;
                                             };
-                                            return extraCarets.map((c, i) => {
+                                            // Visual (rowOffsetWithinLine, visualCol) for a logical
+                                            // (line, col) — SOFT-WRAP aware (null = unwrapped: the
+                                            // plain one-row formula applies).
+                                            const wrapPos = (li: number, logicalCol: number): {rowInLine: number; visualCol: number} | null => {
+                                                if (!editRowPrefix || !Number.isFinite(editWrapCols)) return null;
+                                                const lineText = editLines[li] ?? "";
+                                                const pos = visualPositionOf(lineText, logicalCol, indentWidth, editWrapCols);
+                                                return {rowInLine: pos.row, visualCol: pos.col};
+                                            };
+                                            return (() => {
+                                                // The FIRST mark is the NATIVE caret (style parity
+                                                // with the extras — "the first cursor style similar
+                                                // to others"), followed by the extras themselves.
+                                                const marks: Array<{start: number; end: number; key: string}> = [];
+                                                if (nativeCaretOverlay && nativeCaretOverlay.start <= editContent.length) {
+                                                    marks.push({start: nativeCaretOverlay.start, end: Math.min(nativeCaretOverlay.end, editContent.length), key: "native"});
+                                                }
+                                                extraCarets.forEach((c, i) => marks.push({start: c.start, end: c.end, key: `mc${i}`}));
+                                                return marks.map((c) => {
                                                 const li = lineOf(c.start);
                                                 const col = c.start - lineStarts[li];
-                                                const top = EDIT_PADDING_TOP + li * EDIT_LINE_HEIGHT;
-                                                const left = col * charWidth;
+                                                // Wrap-aware geometry: the visual row adds the wrapped
+                                                // rows of every line ABOVE (editRowPrefix) plus this
+                                                // line's own wrap row; the column lands inside its row.
+                                                const wp = wrapPos(li, col);
+                                                const liRows = wp ? wp.rowInLine : 0;
+                                                const row = li + (editRowPrefix ? editRowPrefix[li] ?? 0 : 0) + liRows;
+                                                const visualCol = wp ? wp.visualCol : col;
+                                                const top = EDIT_PADDING_TOP + row * EDIT_LINE_HEIGHT;
+                                                const left = visualCol * charWidth;
+                                                // A selection SPANNING WRAPPED ROWS renders as one rect
+                                                // PER visual row (the old single rect painted the whole
+                                                // range at the unwrapped start position, running past
+                                                // the editor's right edge).
+                                                const selRects: Array<{top: number; left: number; width: number}> = [];
+                                                if (c.end > c.start) {
+                                                    const segs = (editRowPrefix && Number.isFinite(editWrapCols))
+                                                        ? splitWrapSegments(editLines[li] ?? "", editWrapCols, indentWidth)
+                                                        : null;
+                                                    if (!segs) {
+                                                        selRects.push({top, left, width: Math.max(2, (c.end - c.start) * charWidth)});
+                                                    } else {
+                                                        // The selection's own rows: from the caret's row to the
+                                                        // end position's row (clamped into this line first — a
+                                                        // multi-LINE selection paints per-line rects below).
+                                                        const endLine = lineOf(c.end - 1);
+                                                        if (endLine !== li) {
+                                                            // Multi-line selection: paint the first row here; the
+                                                            // intermediate rows are covered by the browser's own
+                                                            // native selection highlight on those lines.
+                                                            selRects.push({top, left, width: Math.max(2, (editLines[li]?.length ?? col) - visualCol + 1) * charWidth});
+                                                        } else {
+                                                            const endCol = c.end - lineStarts[li];
+                                                            const endWp = wrapPos(li, endCol);
+                                                            const endRow = endWp ? endWp.rowInLine : 0;
+                                                            const endVisualCol = endWp ? endWp.visualCol : endCol;
+                                                            for (let r = liRows; r <= endRow; r++) {
+                                                                const segStartCol = r === liRows ? visualCol : 0;
+                                                                const segEndCol = r === endRow ? endVisualCol : editWrapCols;
+                                                                selRects.push({
+                                                                    top: EDIT_PADDING_TOP + (li + (editRowPrefix ? editRowPrefix[li] ?? 0 : 0) + r) * EDIT_LINE_HEIGHT,
+                                                                    left: segStartCol * charWidth,
+                                                                    width: Math.max(2, (segEndCol - segStartCol) * charWidth)
+                                                                });
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 return (
-                                                    <React.Fragment key={`mc${i}`}>
-                                                        {c.end > c.start && (
+                                                    <React.Fragment key={c.key}>
+                                                        {selRects.map((r, ri) => (
                                                             <div
+                                                                key={`sr${ri}`}
                                                                 aria-hidden="true"
                                                                 data-multicaret="selection"
+                                                                data-multicaret-native={c.key === "native" ? "true" : undefined}
                                                                 className="absolute rounded-[2px]"
                                                                 style={{
-                                                                    top: `${top}px`,
-                                                                    left: `${left}px`,
-                                                                    width: `${Math.max(2, (c.end - c.start) * charWidth)}px`,
+                                                                    top: `${r.top}px`,
+                                                                    left: `${r.left}px`,
+                                                                    width: `${r.width}px`,
                                                                     height: `${EDIT_LINE_HEIGHT}px`,
                                                                     background: isDark ? "rgba(97,175,239,0.30)" : "rgba(53,132,226,0.25)",
                                                                     zIndex: 4
                                                                 }}
                                                             />
-                                                        )}
+                                                        ))}
                                                         <div
                                                             aria-hidden="true"
                                                             data-multicaret="caret"
+                                                            data-multicaret-native={c.key === "native" ? "true" : undefined}
                                                             className="absolute"
                                                             style={{
                                                                 top: `${top}px`,
@@ -8982,13 +10919,90 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                 width: "2px",
                                                                 height: `${EDIT_LINE_HEIGHT}px`,
                                                                 background: isDark ? "#61afef" : "#3584e2",
-                                                                zIndex: 6
+                                                                zIndex: 6,
+                                                                // BLINK PARITY with the native caret: the browser's
+                                                                // own caret blinks; the overlay carets used to be
+                                                                // static — a visible parity gap right at the moment
+                                                                // the extras engage.
+                                                                animation: "praxam-caret-blink 1.06s steps(1) infinite"
                                                             }}
                                                         />
                                                     </React.Fragment>
                                                 );
-                                            });
+                                                });
+                                            })();
                                         })()}
+                                        {/* ─── multi-caret a11y + suppression cue ─────────
+                  An aria-live region announces the caret count (the
+                  overlay itself is aria-hidden), and a one-time chip
+                  explains WHY the AI completion popup stays closed
+                  while several carets are active. */}
+                                        <div aria-live="polite" className="sr-only">
+                                            {extraCarets.length > 0 ? `Multi-cursor active: ${extraCarets.length + 1} carets. AI completions are paused while multiple carets are active.` : ""}
+                                            {extraCarets.length > 0 ? ` ${mcCaretAnnounce}` : ""}
+                                        </div>
+                                        {mcCompletionCue && extraCarets.length > 0 && (
+                                            <div
+                                                data-multicaret="cue"
+                                                className="absolute z-30 pointer-events-none rounded-md border px-2 py-1 text-[10px] font-mono"
+                                                style={{
+                                                    top: "8px",
+                                                    right: "16px",
+                                                    background: isDark ? "rgba(40,44,52,0.95)" : "rgba(255,255,255,0.97)",
+                                                    borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.14)",
+                                                    color: isDark ? "#abb2bf" : "#383a42"
+                                                }}
+                                            >
+                                                {extraCarets.length + 1} carets — AI completions paused
+                                            </div>
+                                        )}
+                                        {/* ─── EXTERNAL-CHANGE CONFLICT BANNER ─────────
+                   The file changed on disk while the buffer is dirty:
+                   [Load disk version] discards the local edits, [Keep
+                   mine] dismisses (the next save still wins — but the
+                   user CHOSE it, no silent last-write-wins). */}
+                                        {externalConflict && editMode && (
+                                            <div
+                                                data-external-conflict="banner"
+                                                role="alert"
+                                                className="absolute z-40 left-4 right-4 top-8 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs shadow-lg"
+                                                style={{
+                                                    background: isDark ? "rgba(59,44,12,0.97)" : "rgba(255,251,235,0.98)",
+                                                    borderColor: isDark ? "rgba(234,179,8,0.45)" : "rgba(180,130,10,0.45)",
+                                                    color: isDark ? "#fbbf24" : "#92600a"
+                                                }}
+                                            >
+                                                <span className="font-medium">The file changed on disk while you were editing.</span>
+                                                <span className="text-muted-foreground">Your unsaved edits and the external version differ.</span>
+                                                <span className="flex-1" />
+                                                <button
+                                                    type="button"
+                                                    className="rounded border px-2 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                                                    onClick={() => {
+                                                        // Adopt the disk version — the local edits are discarded.
+                                                        const next = externalNewCodeRef.current;
+                                                        externalBaseCodeRef.current = next;
+                                                        setExternalConflict(false);
+                                                        setEditContent(next);
+                                                        clearUndoHistory();
+                                                    }}
+                                                >
+                                                    Load disk version
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="rounded border px-2 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                                                    onClick={() => {
+                                                        // Keep editing — acknowledge the new disk state as
+                                                        // the base so the banner does not re-fire.
+                                                        externalBaseCodeRef.current = externalNewCodeRef.current;
+                                                        setExternalConflict(false);
+                                                    }}
+                                                >
+                                                    Keep mine
+                                                </button>
+                                            </div>
+                                        )}
                                         {/* ─── the signature-help popup ────────────
 Sits above the caret's line (never covers what the user
 is typing into), left-aligned to the caret's column,
@@ -9374,6 +11388,7 @@ render sites after the theme-picker bar. */}
                     unfoldAllFn={unfoldAllFn}
                     uniqueLinesFn={uniqueLinesFn}
                     viewAutoIndentFn={viewAutoIndentFn}
+                    docOpBusy={docOpBusy}
                 />
             </ContextMenu>
 
@@ -9403,7 +11418,8 @@ render sites after the theme-picker bar. */}
                     anchor={peekRefs.anchor}
                     currentFile={{folderSlug, fileSlug}}
                     hitsOverride={peekRefs.hitsOverride}
-                    onClose={() => setPeekRefs((v) => ({...v, open: false, hitsOverride: undefined}))}
+                    titleOverride={peekRefs.mode === "definition" ? "Definition" : undefined}
+                    onClose={() => setPeekRefs((v) => ({...v, open: false, hitsOverride: undefined, mode: undefined}))}
                     onJump={jumpToPeekReference}
                 />
             )}

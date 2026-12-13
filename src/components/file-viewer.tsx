@@ -56,6 +56,7 @@ import {
     SpellCheck,
     SquarePlus,
     Table2,
+    TriangleAlert,
     TextSelect,
     Trash2,
     Type,
@@ -106,8 +107,18 @@ import {CodeViewSurface} from "@/components/CodeViewSurface";
 import {BuildSourceViewStyles} from "@/lib/SourceViewStyle";
 // the SHARED sequenced undo/redo engine ("multiple CTRL+Z
 // hallucinates" fix) — replaces the hand-rolled fmt-undo arrays.
-import {EditorUndoHistory, type EditorUndoSnapshot} from "@/lib/editor-undo";
-import {clampOffset, spliceAtOffset, viewSelectionOffset} from "@/lib/caret-insert";
+import {EditorUndoHistory, NotifyUndoEvicted, type EditorUndoSnapshot} from "@/lib/editor-undo";
+// the TOTAL (never-throws) IndexedDB key-value store — the session-undo
+// persistence below DUAL-WRITES its per-file timeline into it, because
+// sessionStorage is scoped to ONE tab and ~5 MB total: a restored session,
+// a reload in a new tab or a quota hit finds nothing there, while
+// IndexedDB survives all three with room to spare.
+import {IdbDelete, IdbGet, IdbSet} from "@/lib/idb-kv";
+// the EMMET ABBREVIATION EXPANDER — the html/css buffers open HERE
+// (page routes them to this viewer), so their Tab key expands
+// abbreviations through the same lib the Python editor uses.
+import {EmmetAppliesToKind, ExpandEmmetAtCaret, TryExpandEmmet} from "@/lib/emmet";
+import {clampOffset, lineStartOffset, spliceAtOffset, viewSelectionOffset} from "@/lib/caret-insert";
 import {RegisterUndoHistoryApi} from "@/lib/UndoHistoryRegistry";
 // The SHARED 24-theme registry + praxam.code-theme key — the same
 // list the Python editor's bar drives (lib/code-themes). The source
@@ -251,6 +262,21 @@ import {matchesShortcut} from "@/lib/shortcuts";
 // the language-kinds table — drives the viewer's own Run
 // affordance + the runtime status chip for runnable non-Python files.
 import {runLanguageForKind, RUNTIME_LABEL_BY_LANGUAGE} from "@/lib/run-languages";
+// PEEK REFERENCES (⇧F12, #86) — the same popup the Python editor
+// mounts, plus the generic-LSP client half (the /api/lsp/references
+// POST for go / typescript / rust) and the shared jump/event helpers
+// from lib/peek-references (ReferenceHit, hitIsCurrentFile,
+// dispatchOpenReference). The server-toggle helpers mirror the gate
+// use-pyright-lsp applies client-side (#31/#32).
+import {PeekReferencesPopup} from "@/components/peek-references-popup";
+import {fetchViewerReferences, lineColAtOffset} from "@/lib/file-viewer-peek";
+import {
+    dispatchOpenReference,
+    hitIsCurrentFile,
+    type ReferenceHit,
+} from "@/lib/peek-references";
+import {lspLanguageForFile} from "@/lib/lsp-server-registry";
+import {lspOffFromSettings, togglesFromLspOff} from "@/lib/pyright-client";
 // the Tools ▸ menu on media files lists the toolbox
 // registry without pulling the components (catalog only).
 import {toolboxToolsForCategory} from "@/components/dev-toolbox";
@@ -486,6 +512,14 @@ interface FileViewerProps {
      *  without re-fetching). Fires whenever the loaded content or file
      *  identity changes — not on every keystroke. */
     onContentKnown?: (info: { content: string; fileName: string }) => void;
+    /** EXTERNAL-CHANGE REVALIDATION COUNTER — the page bumps it on every
+     *  folders refresh (watcher events included); a bump with the same
+     *  open file triggers one silent background re-fetch of the disk copy
+     *  (clean buffer adopts, dirty buffer raises the conflict banner
+     *  instead of a silent last-write-wins). "Only the tree is watched:
+     *  external edits to an open file's content don't refresh the
+     *  buffer." */
+    contentVersion?: number;
     /** Run this file from the viewer header — wired for every
      *  runnable kind (java / r / .m / js / ts / ruby / php / go …), so
      *  the Run control lives WITH the file, not only in the top toolbar. */
@@ -1063,6 +1097,21 @@ function MediaStage({
                 </div>
             ) : (
                 <div
+                    // Pre-reveal, this wrapper used to be merely aria-hidden:
+                    // its dozens of toolbox buttons stayed TABBABLE while
+                    // invisible (the WCAG "aria-hidden-focus" violation — Tab
+                    // landed on unseen controls behind the skeleton). React 18
+                    // has no `inert` prop, so the DOM attribute is toggled
+                    // imperatively via a callback ref (re-applied on every
+                    // mount/re-render, including the error-card → retry
+                    // remount path): inert makes the whole pre-reveal subtree
+                    // non-focusable and non-interactive. The media itself keeps
+                    // loading — load / loadeddata / canplay events still fire on
+                    // inert subtrees (verified in Chromium) — so the reveal
+                    // still triggers normally.
+                    ref={(el) => {
+                        if (el) el.toggleAttribute("inert", !ready);
+                    }}
                     className={cn(
                         "flex flex-col flex-1 min-h-0 transition-opacity duration-300",
                         ready ? "opacity-100" : "opacity-0"
@@ -1300,6 +1349,7 @@ const FileViewerInner = ({
                              onOpenWorkbench,
                              onDirtyChange,
                              onContentKnown,
+                             contentVersion = 0,
                              onRun,
                              onRunSelection,
                              onAiPrompt,
@@ -1440,6 +1490,20 @@ const FileViewerInner = ({
         }
     }, [htmlWrap]);
     const [editContent, setEditContent] = React.useState("");
+    /* ── EXTERNAL-CHANGE CONFLICT STATE (the code-viewer's twin) ─────
+     * The disk copy of an open file changed while the buffer carries
+     * unsaved local edits — raised by the contentVersion revalidation
+     * pass in the content effect below; the banner offers [Load disk
+     * version] (discard local edits) or [Keep mine] (dismiss — the next
+     * save still wins, but the user CHOSE it; "no conflict detection
+     * when an external tool rewrites a file that has unsaved in-app
+     * edits" was the old silent last-write-wins). */
+    const [externalConflict, setExternalConflict] = React.useState(false);
+    const externalNewCodeRef = React.useRef<string | null>(null);
+    /* The (fileUrl, contentVersion) pair the content effect last ran for —
+     * distinguishes a FILE SWITCH (full load path) from a pure version
+     * bump on the SAME file (silent background revalidation). */
+    const lastFetchKeyRef = React.useRef<{url: string | null; version: number}>({url: null, version: 0});
 
     /* ── HTML preview documents ─────────────────────────────────────
      * The srcDoc iframes (read mode + edit-mode live preview) can't
@@ -2011,6 +2075,38 @@ const FileViewerInner = ({
             t.setSelectionRange(clamped, clamped);
         });
     }, []);
+    /** View-preserving whole-buffer rewrite — the file-viewer twin of the
+     *  Python editor's preserveViewAfterRewrite. handleEditChange seals the
+     *  textarea's DOM value directly (a programmatic value write parks the
+     *  caret at the END and scrolls it into view — the "auto indent/format
+     *  goes to the last line, why!" report), so after a format/indent we
+     *  re-pin the caret's LINE (recomputed in the NEW buffer, clamped) and
+     *  the textarea's own scrollTop. Stale-content guarded like every other
+     *  placement here. */
+    const preserveViewAfterEdit = React.useCallback((prevLine: number, prevScrollTop: number, forContent: string) => {
+        requestAnimationFrame(() => {
+            const t = editTextareaRef.current;
+            if (!t || editContentRef.current !== forContent) return;
+            const lineCount = forContent.split("\n").length;
+            const line = Math.max(1, Math.min(prevLine, lineCount));
+            // Re-locate the line's start offset in the NEW buffer.
+            let pos = 0;
+            let scanned = 1;
+            while (scanned < line && pos < forContent.length) {
+                const nl = forContent.indexOf("\n", pos);
+                if (nl < 0) {
+                    pos = forContent.length;
+                    break;
+                }
+                pos = nl + 1;
+                scanned++;
+            }
+            const clamped = Math.min(pos, t.value.length);
+            t.focus();
+            t.setSelectionRange(clamped, clamped);
+            t.scrollTop = prevScrollTop;
+        });
+    }, []);
     /** Same stale guard for a SELECTION range restore (auto-pair wrap,
      *  replace-next keep a range selected, not a bare caret). */
     const restoreEditSelection = React.useCallback((start: number, end: number, forContent: string) => {
@@ -2132,6 +2228,57 @@ const FileViewerInner = ({
             "powershell", "batch",
             "zig", "dart", "groovy", "scala", "elixir",
             "haskell", "erlang", "clojure", "ocaml", "fsharp", "graphql"];
+        // EXTERNAL-CHANGE REVALIDATION ("only the tree is watched: external
+        // edits to an open file's content don't refresh the buffer") — the
+        // page bumps contentVersion on every folders refresh (watcher
+        // events included). A bump with the SAME file means: no skeleton,
+        // no state reset — one silent background no-store re-fetch. A
+        // changed disk copy either adopts silently (clean buffer) or
+        // raises the conflict banner (dirty buffer — no silent
+        // last-write-wins). The captured content/editContent/editMode
+        // values are read at effect-run time (after the version-triggered
+        // render), so they are fresh WITHOUT being effect deps.
+        const sameFile = lastFetchKeyRef.current.url === fileUrl;
+        const versionOnly = sameFile && (contentVersion ?? 0) !== lastFetchKeyRef.current.version;
+        lastFetchKeyRef.current = {url: fileUrl, version: contentVersion ?? 0};
+        if (versionOnly) {
+            // Non-text kinds have no text buffer to revalidate here
+            // (their surfaces reload through their own paths).
+            if (!textKinds.includes(fileKind)) return;
+            let vCancelled = false;
+            (async () => {
+                try {
+                    const res = await fetch(fileUrl, {cache: "no-store"});
+                    if (!res.ok || vCancelled) return;
+                    const text = await res.text();
+                    if (vCancelled || text === content) return;
+                    const dirtyBuffer =
+                        editContent !== "" &&
+                        editContent !== content &&
+                        (editMode || (fileKind === "markdown" && mdStudio));
+                    if (dirtyBuffer) {
+                        // The disk moved under a DIRTY buffer — surface the
+                        // conflict instead of clobbering or ignoring it.
+                        externalNewCodeRef.current = text;
+                        setExternalConflict(true);
+                        return;
+                    }
+                    if (text.length > 1_000_000) {
+                        setContent(text.slice(0, 1_000_000) + "\n…(truncated)");
+                        setContentTruncated(true);
+                    } else {
+                        setContent(text);
+                        setContentTruncated(false);
+                    }
+                    contentForUrlRef.current = fileUrl;
+                } catch {
+                    /* offline / fetch failure — the current paint stands */
+                }
+            })();
+            return () => {
+                vCancelled = true;
+            };
+        }
         if (!textKinds.includes(fileKind)) {
             // Non-text kinds (images / audio / video / PDF / ARCHIVES /
             // sqlite / spreadsheets / binaries…) used to clear the skeleton
@@ -2237,8 +2384,8 @@ const FileViewerInner = ({
         return () => {
             cancelled = true;
         };
-    }, [fileUrl, fileKind, revealWhenReady, fileName]);
-
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- content/editContent/editMode/mdStudio are read at run time on purpose (see the versionOnly pass above); listing them would re-run the loader on every keystroke.
+    }, [fileUrl, fileKind, revealWhenReady, fileName, contentVersion]);
     // CACHE COHERENCE MIRROR — every settled `content` that belongs to
     // the CURRENT file (the fetch above, a save, the CSV grid editor,
     // the .http serializer…) refreshes the session cache entry for this
@@ -2288,6 +2435,11 @@ const FileViewerInner = ({
         setEditMode(false);
         editContentRef.current = "";
         setEditContent("");
+        // An external-change conflict belongs to the PREVIOUS file's disk
+        // copy — never leak the banner (or its pending disk text) across a
+        // file switch.
+        setExternalConflict(false);
+        externalNewCodeRef.current = null;
         // The undo/redo history belongs to the PREVIOUS file's buffer —
         // reset it with the rest of the edit state (the engine's history
         // never leaks across files).
@@ -2320,6 +2472,69 @@ const FileViewerInner = ({
         }
         setLocked(isFileLocked(folderSlug, fileSlug));
     }, [fileSlug, fileName, fileKind, folderSlug]);
+
+    // ── SESSION UNDO PERSISTENCE (the code-viewer's twin) ──────────────
+    // "Undo history is in-memory only — a reload loses every undo stack"
+    // held for the NON-Python editors too: the FileViewer's timeline is
+    // serialized to sessionStorage (debounced 900 ms) keyed per file,
+    // capped at 40 entries / 1.5 MB, and MIRRORED into IndexedDB
+    // (lib/idb-kv — same payload, same key, fire-and-forget) so the history
+    // survives beyond sessionStorage's per-tab ~5 MB scope; re-entering
+    // edit mode after a reload re-hydrates it while the disk copy still
+    // matches the stamp.
+    React.useEffect(() => {
+        if (!editMode) return;
+        const t = window.setTimeout(() => {
+            try {
+                const undoKey = `praxam.undo-file.${folderSlug}.${fileSlug}`;
+                const timeline = undoHistoryRef.current.serialize();
+                if (timeline.undo.length === 0 && timeline.redo.length === 0) return;
+                const bounded = {
+                    undo: timeline.undo.slice(-40),
+                    redo: timeline.redo.slice(-40),
+                };
+                // The mirror's 40-entry cap dropped the oldest entries
+                // (they remain in memory only) — notice it (#80).
+                if (timeline.undo.length > 40 || timeline.redo.length > 40) {
+                    NotifyUndoEvicted("persist-drop", 40);
+                }
+                // Stamp = the DISK copy (content) — a re-enter only restores
+                // when the disk still matches what the history was built on.
+                const payload = JSON.stringify({code: content, timeline: bounded});
+                if (payload.length > 1_500_000) {
+                    // Too big to be worth persisting — the whole payload
+                    // drops; notice it (#80) instead of silently returning.
+                    NotifyUndoEvicted("bytes", 1_500_000);
+                    return;
+                }
+                window.sessionStorage.setItem(undoKey, payload);
+                // DUAL-WRITE — the same payload mirrors into IndexedDB
+                // (fire-and-forget): the store is total, so a blocked or
+                // missing indexedDB is a silent no-op and the write above
+                // already carries the same-tab fast path.
+                void IdbSet(undoKey, payload).catch(() => {});
+            } catch {
+                /* quota exceeded — persistence is best-effort */
+            }
+        }, 900);
+        return () => window.clearTimeout(t);
+    }, [editMode, editContent, folderSlug, fileSlug, content]);
+    // Leaving the file drops the persisted timeline with the buffer
+    // (the history belongs to THIS file's buffer only) — from BOTH stores,
+    // so a stale IndexedDB copy never resurrects it after a switch.
+    React.useEffect(() => {
+        return () => {
+            const undoKey = `praxam.undo-file.${folderSlug}.${fileSlug}`;
+            try {
+                window.sessionStorage.removeItem(undoKey);
+            } catch {
+                /* nothing stored — fine */
+            }
+            // The IndexedDB mirror goes with it — a fire-and-forget no-op
+            // when nothing was ever stored.
+            void IdbDelete(undoKey).catch(() => {});
+        };
+    }, [folderSlug, fileSlug]);
 
     // seed the Markdown studio (edit-mode) buffer from disk
     // the first time the studio opens for this file — the studio textarea
@@ -2559,6 +2774,15 @@ const FileViewerInner = ({
                         // switch guard) prompted about changes that were
                         // already on disk.
                         setContent(toWrite);
+                        // Same mirror into the EDIT buffer: the format
+                        // pass may have changed the text, so the buffer
+                        // re-seeds with what's on disk (the user has been
+                        // idle for the autosave delay — no mid-typing
+                        // rewrite) and the dirty guard stays truthful.
+                        if (editContentRef.current !== toWrite) {
+                            editContentRef.current = toWrite;
+                            setEditContent(toWrite);
+                        }
                         setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 1500);
                     }).catch(() => setSaveStatus("idle")).finally(() => setSaving(false));
                 }
@@ -2586,6 +2810,64 @@ const FileViewerInner = ({
         window.addEventListener("praxam:clipboard-insert", onClipboardInsert);
         return () => window.removeEventListener("praxam:clipboard-insert", onClipboardInsert);
     }, [editMode, handleEditChange, restoreEditCaret]);
+
+    /* EMMET PALETTE EXPANSION — the command palette's "Emmet: Expand
+     * Abbreviation" dispatches praxam:emmet-expand; the html/css
+     * buffers (the ones routed HERE) run the same expansion path as
+     * the Tab branch above: a bare caret expands the word before it, a
+     * SELECTION that parses as an abbreviation is replaced by it. A
+     * no-op for other kinds and non-abbreviations. */
+    React.useEffect(() => {
+        const onEmmetExpand = () => {
+            if (!editMode) return;
+            if (fileKind !== "html" && fileKind !== "css") return;
+            if (!EmmetAppliesToKind(fileKind, fileName)) return;
+            const ta = editTextareaRef.current;
+            if (!ta) return;
+            const src = editContentRef.current;
+            const start = ta.selectionStart;
+            const end = ta.selectionEnd;
+            if (start !== end) {
+                // A selection: replace it when it parses as one.
+                const abbr = src.slice(start, end).trim();
+                const expanded = TryExpandEmmet(abbr, {kind: fileKind, fileName});
+                if (!expanded) return;
+                const next = src.slice(0, start) + expanded + src.slice(end);
+                handleEditChange(next);
+                restoreEditCaret(start + expanded.length, next);
+                return;
+            }
+            const expansion = ExpandEmmetAtCaret(src, start, {kind: fileKind, fileName});
+            if (!expansion) return;
+            const next = src.slice(0, expansion.start) + expansion.text + src.slice(expansion.end);
+            handleEditChange(next);
+            restoreEditCaret(expansion.start + expansion.text.length, next);
+        };
+        window.addEventListener("praxam:emmet-expand", onEmmetExpand);
+        return () => window.removeEventListener("praxam:emmet-expand", onEmmetExpand);
+    }, [editMode, fileKind, fileName, handleEditChange, restoreEditCaret]);
+
+    /* UNDO-EVICTION NOTICE (#80) — the shared engine + the persistence
+     * mirror above dispatch praxam:undo-evicted (throttled,
+     * detail.reason) when undo states fall off a cap; surface it ONCE
+     * per session per reason so the trim is never silent (the Undo
+     * History modal — this viewer registers its undo API too — shows
+     * what remains). */
+    const undoEvictShownRef = React.useRef<Set<string>>(new Set());
+    React.useEffect(() => {
+        const onUndoEvicted = (e: Event) => {
+            const detail = (e as CustomEvent<{reason?: string}>).detail;
+            const reason = typeof detail?.reason === "string" ? detail.reason : "unknown";
+            if (undoEvictShownRef.current.has(reason)) return;
+            undoEvictShownRef.current.add(reason);
+            toast({
+                title: "Undo history trimmed",
+                description: "Oldest undo states were evicted (history cap reached). Open Undo History to see what remains.",
+            });
+        };
+        window.addEventListener("praxam:undo-evicted", onUndoEvicted);
+        return () => window.removeEventListener("praxam:undo-evicted", onUndoEvicted);
+    }, [toast]);
 
     // ── the undo/redo POPS (declared after handleEditChange —
     //    they rewrite the buffer through it and restore the selection).
@@ -3215,12 +3497,20 @@ const FileViewerInner = ({
             // formatted text becomes both the disk file and the view.
             const toWrite = autoFormatForSave(editContent);
             await onSaveEdit(toWrite, {folderSlug, fileSlug});
-            setEditMode(false);
+            // SAVING STAYS IN EDIT MODE — "when it saves, why it goes to
+            // the view mode? i am in the edits mode; so it should be in
+            // the edit mode" (Save & Run and ⌘S both funnel here). Only an
+            // explicit mode change (View button / Cancel with its guard)
+            // leaves the editor; the buffer is re-seeded with the saved
+            // text so the dirty report flips clean without a mode flip.
+            setEditMode(true);
             // The save synced the buffer to disk — remote applies may
             // resume (the local buffer no longer diverges).
             localEditDirtyRef.current = false;
             setSaveStatus("saved");
             setContent(toWrite);
+            editContentRef.current = toWrite;
+            setEditContent(toWrite);
             // the write may have run the auto-format-on-save pass;
             // re-check the text that is now the view immediately. (Ref, not
             // the callback: handleSave is declared ABOVE the spell block.)
@@ -3787,6 +4077,158 @@ const FileViewerInner = ({
         return text ? text.split(/\s+/)[0] : "";
     }, [editMode, editContent]);
 
+    /* ── PEEK REFERENCES (⇧F12, #86) — the Go / TypeScript / Rust twin
+     * of the Python editor's popup. The Python ⇧F12 lives in
+     * code-viewer.tsx (pyright session); files opened HERE ask the
+     * generic sidecars through POST /api/lsp/references
+     * (lib/file-viewer-peek — the SAME route, the SAME ReferenceHit
+     * rows) and fall back to the popup's own full-text-search fetch
+     * when the sidecar is off / empty. The popup itself is the shared
+     * components/peek-references-popup.tsx (read-only; Esc /
+     * click-outside close). */
+    const [peekRefs, setPeekRefs] = React.useState<{
+        open: boolean;
+        symbol: string;
+        anchor: { top: number; left: number };
+        /** Semantic (LSP) hits — when set, the popup shows these
+         *  verbatim and skips its full-text-search fetch. */
+        hitsOverride?: ReferenceHit[];
+        /** "References (go)"-style header per the file's language. */
+        titleOverride?: string;
+    }>({open: false, symbol: "", anchor: {top: 0, left: 0}});
+
+    /** Jump the viewer to a 1-based line — the popup's same-file rows
+     *  (edit mode selects the line; view mode scrolls the rendered code
+     *  body to it). Cross-file rows go through praxam:open-reference
+     *  (the page's guarded file switch — see jumpPeekReference). */
+    const jumpViewerLine = React.useCallback((line: number) => {
+        const scrollEl = mdBodyScrollRef.current;
+        if (!scrollEl) return;
+        if (editMode) {
+            const ta = editTextareaRef.current;
+            if (!ta) return;
+            // Select the target line's text (lineStartOffset is the
+            // shared caret-insert helper) and scroll it into view —
+            // the find bar's gotoFindMatch edit-mode behavior.
+            const start = lineStartOffset(editContent, line);
+            const lineEnd = editContent.indexOf("\n", start);
+            ta.focus();
+            ta.setSelectionRange(start, lineEnd === -1 ? editContent.length : lineEnd);
+            ta.scrollTop = Math.max(0, (line - 1) * EDIT_LINE_H - 80);
+            return;
+        }
+        // View mode — scroll the rendered code body (its first <pre>)
+        // so the line lands a third of the pane from the top.
+        const pre = scrollEl.querySelector("pre");
+        if (!pre) return;
+        const preRect = pre.getBoundingClientRect();
+        const hostRect = scrollEl.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(pre).lineHeight) || 21;
+        const y = preRect.top - hostRect.top + scrollEl.scrollTop + (line - 1) * lh;
+        scrollEl.scrollTo({top: Math.max(0, y - scrollEl.clientHeight / 3), behavior: "smooth"});
+    }, [editMode, editContent]);
+
+    /** A popup row was clicked — same-file rows jump in place, others
+     *  hand off to the page via praxam:open-reference (the same event
+     *  the Python editor's popup dispatches). */
+    const jumpPeekReference = React.useCallback(
+        (hit: ReferenceHit) => {
+            if (hitIsCurrentFile(hit, {folderSlug, fileSlug})) {
+                jumpViewerLine(hit.line);
+            } else {
+                dispatchOpenReference(hit);
+            }
+        },
+        [folderSlug, fileSlug, jumpViewerLine]
+    );
+
+    /** The popup anchor for a caret position — the DOM selection's
+     *  rect in view mode, the completion popup's line/col geometry in
+     *  edit mode; both converted into the body wrapper's coordinate
+     *  space (the popup mounts absolutely inside it below). */
+    const peekAnchorForCaret = React.useCallback(
+        (position: { line: number; col: number } | null): { top: number; left: number } => {
+            const host = mdBodyScrollRef.current;
+            const hostRect = host?.getBoundingClientRect();
+            if (!host || !hostRect) return {top: 16, left: 16};
+            if (!editMode) {
+                // View mode — anchor just below the DOM selection.
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0) {
+                    const r = sel.getRangeAt(0).getBoundingClientRect();
+                    if (r.width > 0 || r.height > 0) {
+                        return {top: r.bottom - hostRect.top + 4, left: Math.max(8, r.left - hostRect.left)};
+                    }
+                }
+                return {top: 16, left: 16};
+            }
+            // Edit mode — the textarea caret's line/col math (16px
+            // padding + line boxes; the same geometry the completion
+            // popup anchors with, minus the textarea's own scroll).
+            const ta = editTextareaRef.current;
+            if (!ta || !position) return {top: 16, left: 16};
+            const taRect = ta.getBoundingClientRect();
+            const lineText = editContent.split("\n")[position.line - 1] ?? "";
+            let top = taRect.top - hostRect.top + 16 + position.line * EDIT_LINE_H + 4 - ta.scrollTop;
+            let left = Math.max(
+                8,
+                taRect.left - hostRect.left + 16 + pixelXOfColumn(lineText, position.col - 1, EDIT_TAB_SIZE, editCharWidth) - ta.scrollLeft
+            );
+            // Keep the popup inside the visible body area (the card clips).
+            const visibleH = host.clientHeight || 600;
+            top = Math.max(8, Math.min(top, Math.max(8, visibleH - 300)));
+            left = Math.min(left, 480);
+            return {top, left};
+        },
+        [editMode, editContent, editCharWidth]
+    );
+
+    /** Open the peek-references popup for the symbol at the caret /
+     *  selection, LSP-FIRST: the generic sidecar's semantic references
+     *  (gopls / tsserver / rust-analyzer via /api/lsp/references) fill
+     *  the popup directly (hitsOverride); the popup's own
+     *  full-text-search fetch remains the fallback. Silent no-op with
+     *  no symbol (⌥F7's guard). */
+    const openPeekReferences = React.useCallback(async () => {
+        const symbol = getSelectedSymbol();
+        if (!symbol) return;
+        // The buffer the LSP should analyze (the edit buffer while editing).
+        const buffer = editMode ? editContent : content;
+        // The caret / selection position in the 1-based wire form.
+        let position: { line: number; col: number } | null = null;
+        if (editMode) {
+            const ta = editTextareaRef.current;
+            if (ta) position = lineColAtOffset(editContent, ta.selectionStart);
+        } else {
+            const domOffset = viewSelectionOffset(content);
+            if (domOffset !== null) position = lineColAtOffset(content, domOffset);
+        }
+        // The popup anchor at the caret's DOM position.
+        const anchor = peekAnchorForCaret(position);
+        // The per-server toggles (#31/#32) gate the LSP ask client-side
+        // (the same gate use-pyright-lsp applies) and name the title.
+        const lspOff = lspOffFromSettings(loadSettings()).lspOff;
+        const language = lspLanguageForFile(fileName, togglesFromLspOff(lspOff));
+        // Semantic references when the sidecar answers; [] otherwise.
+        const hits = language && position
+            ? await fetchViewerReferences({
+                folder: folderSlug,
+                file: fileSlug,
+                content: buffer,
+                line: position.line,
+                col: position.col,
+                lspOff,
+            })
+            : [];
+        setPeekRefs({
+            open: true,
+            symbol,
+            anchor,
+            hitsOverride: hits.length > 0 ? hits : undefined,
+            titleOverride: language ? `References (${language})` : undefined,
+        });
+    }, [editMode, editContent, content, fileName, folderSlug, fileSlug, getSelectedSymbol, peekAnchorForCaret, setPeekRefs]);
+
     /* Markdown component overrides moved to MarkdownGithub
    *  (components/markdown-github.tsx) — GitHub-grade tables, inline
    *  code chips, alerts + the wavy spell marks are all rendered there
@@ -4104,6 +4546,51 @@ const FileViewerInner = ({
         editContentRef.current = content;
         setEditContent(content);
         setEditMode(true);
+        // SESSION UNDO RESTORE — a reload used to lose every undo stack
+        // ("undo history is in-memory only"); re-hydrate the persisted
+        // per-file timeline when the disk copy still matches its stamp.
+        // The sessionStorage copy is the fast path (same tab, read
+        // synchronously); when it is GONE (restored session, new tab,
+        // quota hit) the IndexedDB mirror hydrates instead — the guarded
+        // async fallback below.
+        try {
+            const undoKey = `praxam.undo-file.${folderSlug}.${fileSlug}`;
+            const storedRaw = window.sessionStorage.getItem(undoKey);
+            if (storedRaw) {
+                const stored = JSON.parse(storedRaw) as {code?: string; timeline?: {undo?: unknown; redo?: unknown}};
+                if (stored && typeof stored.code === "string" && stored.timeline) {
+                    undoHistoryRef.current.restore(stored.timeline, stored.code, content);
+                }
+            } else {
+                // INDEXEDDB FALLBACK — the tab-local copy is gone but the
+                // mirror survived; hydrate from it. The read is async, so
+                // the apply is GUARDED against the races a late payload
+                // could otherwise cause: only the SAME file, a buffer
+                // still pristine (nothing typed, edit mode not left) and
+                // a still-empty history (no edit landed meanwhile) accept
+                // the restore — anything else keeps the live state and
+                // drops the payload.
+                void IdbGet(undoKey)
+                    .then((idbRaw) => {
+                        if (!idbRaw) return;
+                        try {
+                            const stored = JSON.parse(idbRaw) as {code?: string; timeline?: {undo?: unknown; redo?: unknown}};
+                            if (!stored || typeof stored.code !== "string" || !stored.timeline) return;
+                            if (contentForUrlRef.current !== fileUrl) return;
+                            if (editContentRef.current !== content || editContentRef.current === "") return;
+                            if (undoHistoryRef.current.canUndo() || undoHistoryRef.current.canRedo()) return;
+                            undoHistoryRef.current.restore(stored.timeline, stored.code, content);
+                        } catch {
+                            /* parse errors — a fresh history is fine */
+                        }
+                    })
+                    .catch(() => {
+                        /* IndexedDB unavailable — a fresh history is fine */
+                    });
+            }
+        } catch {
+            /* quota / parse errors — a fresh history is fine */
+        }
     };
     const cancelEdit = () => {
         // remaining-issues round — the GUARD: leaving edit mode
@@ -4181,6 +4668,15 @@ const FileViewerInner = ({
                     toast({title: mode === "format" ? "Already formatted" : "Already indented", description: fileName});
                     return;
                 }
+                // Pre-rewrite view state — the caret's LINE and the
+                // textarea's own scrollTop are re-pinned after the write
+                // (the sealed value write parks the caret at the END and
+                // scrolls it into view — "it goes to the last line").
+                const ta = editTextareaRef.current;
+                const caretLineNow = ta
+                    ? editContent.slice(0, ta.selectionStart).split("\n").length
+                    : 1;
+                const scrollTopNow = ta ? ta.scrollTop : 0;
                 // A format is ALWAYS its own undo group — zero the
                 // coalescing window so handleEditChange snapshots the
                 // pre-format buffer even right after a typing burst
@@ -4189,6 +4685,7 @@ const FileViewerInner = ({
                 // format undo was dead).
                 undoHistoryRef.current.breakCoalescing();
                 handleEditChange(out);
+                preserveViewAfterEdit(caretLineNow, scrollTopNow, out);
                 // Plan 1d — the buffer changed shape in one shot; the wavy
                 // underlines re-check NOW, not after the debounce.
                 spellRecheckAfter(out);
@@ -4235,10 +4732,12 @@ const FileViewerInner = ({
                     pendingFormatTimer.current = setTimeout(() => {
                         pendingFormatTimer.current = null;
                         handleEditChange(out);
+                        preserveViewAfterEdit(1, 0, out);
                         spellRecheckAfter(out);
                     }, formatSwitchDelayMs);
                 } else {
                     handleEditChange(out);
+                    preserveViewAfterEdit(1, 0, out);
                     spellRecheckAfter(out);
                 }
                 toast({
@@ -4257,7 +4756,7 @@ const FileViewerInner = ({
                 variant: "destructive"
             });
         },
-        [locked, fileKind, editMode, editContent, content, fileName, onSaveEdit, handleEditChange, toast, formatSource, formatSwitchDelayMs, spellRecheckAfter]
+        [locked, fileKind, editMode, editContent, content, fileName, onSaveEdit, handleEditChange, toast, formatSource, formatSwitchDelayMs, spellRecheckAfter, preserveViewAfterEdit]
     );
 
     // Menubar Edit ▸ “Format document” / “Auto-indent file” routes here
@@ -5027,6 +5526,34 @@ alerts, task lists) with the live spell marks. */}
                                                 //     reach the IME (candidates navigation), never
                                                 //     indent the buffer under it.
                                                 if (e.nativeEvent.isComposing) return;
+                                                // ── EMMET ABBREVIATION EXPANSION ─────────────
+                                                //    The Python editor's Tab path, wired into the
+                                                //    buffers that actually need it (page routes
+                                                //    html/htm here as kind "html", css/scss/less
+                                                //    as kind "css"). A plain Tab with NO selection
+                                                //    whose word-before-caret parses as an
+                                                //    abbreviation expands it; everything else
+                                                //    (Shift+Tab, selections, multi-line blocks,
+                                                //    plain words) keeps the indent/dedent
+                                                //    semantics below untouched.
+                                                if (
+                                                    !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+                                                    (fileKind === "html" || fileKind === "css") &&
+                                                    EmmetAppliesToKind(fileKind, fileName)
+                                                ) {
+                                                    const ta = e.currentTarget;
+                                                    if (ta.selectionStart === ta.selectionEnd) {
+                                                        const expansion = ExpandEmmetAtCaret(ta.value, ta.selectionStart, {kind: fileKind, fileName});
+                                                        if (expansion) {
+                                                            e.preventDefault();
+                                                            const buf = ta.value;
+                                                            const next = buf.slice(0, expansion.start) + expansion.text + buf.slice(expansion.end);
+                                                            handleEditChange(next);
+                                                            restoreEditCaret(expansion.start + expansion.text.length, next);
+                                                            return;
+                                                        }
+                                                    }
+                                                }
                                                 e.preventDefault();
                                                 const ta = e.currentTarget;
                                                 const start = ta.selectionStart;
@@ -7315,6 +7842,21 @@ editing = discard edits → read-only view. */}
                         return;
                     }
                 }
+                // ─── ⇧F12 — PEEK REFERENCES (#86) ────────────────────
+                //     The Go / TypeScript / Rust twin of the Python
+                //     editor's binding: the popup at the caret, LSP-first
+                //     (the generic sidecars), the full-text-search fetch
+                //     as fallback. Handled at the card root so it fires
+                //     in BOTH modes; skipped for focused INPUT fields
+                //     (the find bar) so F12 keys keep their own meaning.
+                if (
+                    !(e.target instanceof HTMLInputElement) &&
+                    matchesShortcut(e.nativeEvent, "editor.findReferences")
+                ) {
+                    e.preventDefault();
+                    void openPeekReferences();
+                    return;
+                }
             }}
         >
             {renderHeader(editActions)}
@@ -7528,6 +8070,49 @@ studio, which owns its own scrolling — no rail there). */}
                     <ContextMenuTrigger asChild>
                         <div ref={mdBodyScrollRef} data-file-viewer-body
                              className="relative flex-1 min-h-0 overflow-auto">
+                            {/* EXTERNAL-CHANGE CONFLICT BANNER — the disk copy changed
+                    under a DIRTY buffer ("no conflict detection when an
+                    external tool rewrites a file that has unsaved in-app
+                    edits"): [Load disk version] discards the local edits,
+                    [Keep mine] dismisses (the next save still wins — but the
+                    user CHOSE it, no silent last-write-wins). The Python
+                    editor's twin lives in code-viewer.tsx. */}
+                            {externalConflict && (
+                                <div
+                                    data-external-conflict="banner"
+                                    role="alert"
+                                    className="sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                                >
+                                    <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true"/>
+                                    <span className="min-w-0 flex-1">The file changed on disk while you were editing.</span>
+                                    <button
+                                        type="button"
+                                        className="rounded-md border border-amber-400/50 px-2 py-1 text-[11px] font-medium hover:bg-amber-500/10"
+                                        onClick={() => {
+                                            const newText = externalNewCodeRef.current;
+                                            setExternalConflict(false);
+                                            if (!newText) return;
+                                            const capped = newText.length > 1_000_000;
+                                            const loaded = capped ? newText.slice(0, 1_000_000) : newText;
+                                            setContent(capped ? loaded + "\n…(truncated)" : loaded);
+                                            setContentTruncated(capped);
+                                            // The buffer takes the disk copy too — loading the
+                                            // disk version DISCARDS the local edits by definition.
+                                            setEditContent(loaded);
+                                            contentForUrlRef.current = fileUrl;
+                                        }}
+                                    >
+                                        Load disk version
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="rounded-md border border-amber-400/50 px-2 py-1 text-[11px] font-medium hover:bg-amber-500/10"
+                                        onClick={() => setExternalConflict(false)}
+                                    >
+                                        Keep mine
+                                    </button>
+                                </div>
+                            )}
                             {/* keyed remount per markdown mode — the classic
                 view and the studio never share a layout transition (the
                 source of the "initially overlapping in the middle area
@@ -7777,6 +8362,18 @@ actions + Insert block. */
                                                     <Regex className="size-3.5 text-amber-500 shrink-0"/>
                                                     <span className="flex-1">Find Usages…</span>
                                                     <span className="text-[10px] text-muted-foreground">⌥F7</span>
+                                                </ContextMenuItem>
+                                                {/* Peek References (#86) — the ⇧F12 popup at the caret:
+                                        language-server references first (gopls / tsserver / rust-analyzer),
+                                        the project text search as fallback. */}
+                                                <ContextMenuItem
+                                                    onClick={() => void openPeekReferences()}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Peek the references of the selected symbol in a popup at the caret — language-server results, project text search as fallback"
+                                                >
+                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <span className="flex-1">Peek References</span>
+                                                    <span className="text-[10px] text-muted-foreground">⇧F12</span>
                                                 </ContextMenuItem>
                                             </ContextMenuSubContent>
                                         </ContextMenuSub>
@@ -8328,6 +8925,18 @@ the top level), plus Reveal + Download. */
                                                     <span className="flex-1">Find Usages…</span>
                                                     <span className="text-[10px] text-muted-foreground">⌥F7</span>
                                                 </ContextMenuItem>
+                                                {/* Peek References (#86) — the ⇧F12 popup at the caret:
+                                        language-server references first (gopls / tsserver / rust-analyzer),
+                                        the project text search as fallback. */}
+                                                <ContextMenuItem
+                                                    onClick={() => void openPeekReferences()}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Peek the references of the selected symbol in a popup at the caret — language-server results, project text search as fallback"
+                                                >
+                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <span className="flex-1">Peek References</span>
+                                                    <span className="text-[10px] text-muted-foreground">⇧F12</span>
+                                                </ContextMenuItem>
                                             </ContextMenuSubContent>
                                         </ContextMenuSub>
                                     ) : null,
@@ -8567,7 +9176,27 @@ surface; MarkdownStudio owns its own scrolling. Renders
 nothing while the body's scroll container is not
 scrollable (the component itself decides + hides). */}
                 {editMode && fileKind !== "markdown" && (
-                    <MinimapColumn scrollRef={mdBodyScrollRef} text={editContent} dark={isDark}/>
+                    <MinimapColumn scrollRef={mdBodyScrollRef} text={editContent} dark={isDark} searchQuery={findQuery}/>
+                )}
+                {/* ─── PEEK REFERENCES (⇧F12, #86) — anchored at the caret ──
+            The shared popup (the Python editor's component), positioned
+            by the anchor computed at open time (peekAnchorForCaret —
+            coordinates in this body wrapper's space, hence the
+            absolutely-positioned wrapper). Same-file rows jump inside
+            the viewer; cross-file rows dispatch praxam:open-reference
+            (page.tsx's listener performs the guarded file switch). */}
+                {peekRefs.open && (
+                    <div className="absolute z-40" style={{top: peekRefs.anchor.top, left: peekRefs.anchor.left}}>
+                        <PeekReferencesPopup
+                            symbol={peekRefs.symbol}
+                            anchor={{top: 0, left: 0}}
+                            currentFile={{folderSlug, fileSlug}}
+                            hitsOverride={peekRefs.hitsOverride}
+                            titleOverride={peekRefs.titleOverride}
+                            onClose={() => setPeekRefs((v) => ({...v, open: false, hitsOverride: undefined, titleOverride: undefined}))}
+                            onJump={jumpPeekReference}
+                        />
+                    </div>
                 )}
             </div>
 

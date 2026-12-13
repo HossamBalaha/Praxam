@@ -53,6 +53,20 @@ function ReplaceOnceIcon({className}: { className?: string }) {
  * once per session. */
 const suggestionCache = new Map<string, string[]>();
 
+/** FIFO cap for the suggestion cache — a marathon editing session across
+ *  many documents would otherwise grow the map forever (one entry per
+ *  DISTINCT misspelled word ever hovered). */
+const SUGGESTION_CACHE_MAX = 200;
+
+/** Cache one word's suggestions under the FIFO cap (oldest evicted). */
+function cacheSuggestion(word: string, list: string[]): void {
+    if (suggestionCache.size >= SUGGESTION_CACHE_MAX) {
+        const oldest = suggestionCache.keys().next();
+        if (!oldest.done) suggestionCache.delete(oldest.value);
+    }
+    suggestionCache.set(word, list);
+}
+
 /** Escape a word for embedding in a RegExp source. */
 export function escapeRegExp(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -64,7 +78,10 @@ export function replaceWordEverywhere(src: string, word: string, suggestion: str
     const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "g");
     const cap = word[0] === word[0].toUpperCase() && word[0] !== word[0].toLowerCase();
     const replacement = cap && suggestion ? suggestion[0].toUpperCase() + suggestion.slice(1) : suggestion;
-    return src.replace(re, replacement);
+    // Function replacer — a suggestion containing $&/$`/$' (e.g. a shell
+    // snippet like "cost$5" or "$&amp;") would otherwise be interpreted as
+    // replacement-pattern syntax and corrupt the buffer.
+    return src.replace(re, () => replacement);
 }
 
 /** Open the project dictionary manager from anywhere (the popover's
@@ -143,6 +160,12 @@ export function SpellWordSpan({
 }) {
     const [open, setOpen] = React.useState(false);
     const [note, setNote] = React.useState<string | null>(null);
+    // Suggestion fetch staleness guard — a slow /api/spell answer for a
+    // previously opened word must never overwrite the CURRENT word's list.
+    const suggestSeqRef = React.useRef(0);
+    // The pending copy-note reset timer — a second rapid copy must cancel
+    // the FIRST timer so it cannot clear the newer note early.
+    const noteTimerRef = React.useRef<number | null>(null);
     // Fixing suggestions ("did you mean…") — fetched lazily when the
     // popover opens, honoring the spellSuggestions /
     // spellSuggestionCount settings. Null = not loaded yet; [] = none.
@@ -172,6 +195,8 @@ export function SpellWordSpan({
         setOpen(true);
         // Suggestions — lazy, cached, gated by the settings.
         setSuggestions(null);
+        // Claim the sequence so a late answer from an EARLIER open is dropped.
+        const seq = ++suggestSeqRef.current;
         try {
             const s = loadSettings();
             if (s.spellSuggestions) {
@@ -187,11 +212,15 @@ export function SpellWordSpan({
                     })
                         .then((r) => (r.ok ? r.json() : {suggestions: []}))
                         .then((data: { suggestions?: string[] }) => {
+                            if (seq !== suggestSeqRef.current) return;
                             const list = Array.isArray(data.suggestions) ? data.suggestions.slice(0, limit) : [];
-                            suggestionCache.set(word.toLowerCase(), list);
+                            cacheSuggestion(word.toLowerCase(), list);
                             setSuggestions(list);
                         })
-                        .catch(() => setSuggestions([]));
+                        .catch(() => {
+                            if (seq !== suggestSeqRef.current) return;
+                            setSuggestions([]);
+                        });
                 }
             } else {
                 setSuggestions([]);
@@ -273,7 +302,10 @@ export function SpellWordSpan({
     const copyText = (text: string, message: string) => {
         void navigator.clipboard?.writeText(text).then(() => {
             setNote(message);
-            window.setTimeout(() => setNote(null), 2200);
+            // Cancel the previous reset timer so a rapid double-copy's
+            // note is not cleared by the first copy's still-pending timer.
+            if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current);
+            noteTimerRef.current = window.setTimeout(() => setNote(null), 2200);
         });
     };
 

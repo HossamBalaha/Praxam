@@ -45,13 +45,26 @@ import {extractAll as extractAllJs, parseZipCentralDirectory} from "@/lib/unzip"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Spawn `unzip` and resolve with the exit code. */
+/** Spawn `unzip` and resolve with the exit code. KILLED at a hard
+ *  runtime cap — a wedged unzip (corrupt/locked archive) used to hang
+ *  the upload request indefinitely with no timeout of any kind. */
+const UNZIP_TIMEOUT_MS = 120_000;
 function runUnzip(zipPath: string, destDir: string): Promise<number> {
     return new Promise((resolve, reject) => {
         const child = spawn("unzip", ["-o", zipPath, "-d", destDir], {
             stdio: ["ignore", "pipe", "pipe"],
         });
         let stderr = "";
+        let settled = false;
+        const killTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+                child.kill("SIGKILL");
+            } catch { /* already gone */
+            }
+            reject(new Error(`unzip exceeded ${UNZIP_TIMEOUT_MS / 1000}s — the archive may be corrupt or locked.`));
+        }, UNZIP_TIMEOUT_MS);
         if (child.stderr) {
             child.stderr.on("data", (chunk) => {
                 stderr += chunk.toString();
@@ -62,6 +75,9 @@ function runUnzip(zipPath: string, destDir: string): Promise<number> {
             // back to the pure-JS extractor. Any other spawn error is a
             // real failure.
             const errAny = err as NodeJS.ErrnoException;
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
             if (errAny.code === "ENOENT") {
                 reject(new Error("__unzip_not_installed__"));
             } else {
@@ -73,6 +89,9 @@ function runUnzip(zipPath: string, destDir: string): Promise<number> {
             }
         });
         child.on("close", (code) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(killTimer);
             if (code === 0) resolve(0);
             else reject(new Error(`unzip exited with code ${code}. ${stderr}`));
         });
@@ -228,6 +247,9 @@ export async function POST(request: Request) {
             // Strategy 1: system unzip (overwrite semantics match a re-import).
             let usedFallback = false;
             let extractorNote: string | undefined;
+            // Per-entry extraction failures (builtin extractor path) —
+            // reported to the client instead of a generic error.
+            let entryErrors: Array<{name: string; reason: string; detail: string}> = [];
             try {
                 await runUnzipBuffer(buf, destDir);
             } catch (err) {
@@ -238,8 +260,9 @@ export async function POST(request: Request) {
                         ? "System `unzip` binary not found; used built-in extractor."
                         : `System unzip failed (${msg}); used built-in extractor.`;
                     try {
-                        const written = await extractAllJs(buf, destDir, fs, path);
-                        if (written === 0) parseZipCentralDirectory(buf); // throws if not a zip
+                        const extracted = await extractAllJs(buf, destDir, fs, path);
+                        if (extracted.written === 0) parseZipCentralDirectory(buf); // throws if not a zip
+                        entryErrors = extracted.errors;
                     } catch (extractErr) {
                         return NextResponse.json(
                             {
@@ -293,6 +316,9 @@ export async function POST(request: Request) {
                 importedFiles,
                 extractor: usedFallback ? "builtin" : "system",
                 extractorNote,
+                // PER-ENTRY FAILURES — skipped/oversized entries, listed
+                // ("zip import reports bad entries as a generic error").
+                entryErrors: entryErrors.slice(0, 20),
             });
         } catch (err) {
             return NextResponse.json({error: (err as Error).message}, {status: 500});
@@ -349,6 +375,11 @@ export async function POST(request: Request) {
         await fs.mkdir(destDir, {recursive: true});
 
         // Strategy 1: try the system `unzip` binary first.
+        // PER-ENTRY ERRORS from the built-in fallback ride the response —
+        // a few bad entries no longer hide behind a generic success
+        // ("zip import reports bad entries as a generic error — no
+        // per-entry list"); the client lists what was skipped.
+        let entryErrors: Array<{name: string; reason: string; detail: string}> = [];
         try {
             await runUnzip(tmpZip, destDir);
         } catch (err) {
@@ -362,8 +393,9 @@ export async function POST(request: Request) {
                     ? "System `unzip` binary not found; used built-in extractor."
                     : `System unzip failed (${msg}); used built-in extractor.`;
                 try {
-                    const written = await extractAllJs(buf, destDir, fs, path);
-                    if (written === 0) {
+                    const extracted = await extractAllJs(buf, destDir, fs, path);
+                    entryErrors = extracted.errors ?? [];
+                    if (extracted.written === 0) {
                         // Sanity check: did the buffer even parse as a ZIP?
                         parseZipCentralDirectory(buf); // throws if not
                     }
@@ -424,6 +456,9 @@ export async function POST(request: Request) {
             // the user wants to install `unzip` for richer format support.
             extractor: usedFallback ? "builtin" : "system",
             extractorNote: fallbackReason,
+            // Per-entry extraction failures (built-in fallback path) —
+            // capped like the folder-import path's list.
+            entryErrors: entryErrors.slice(0, 20),
         });
     } catch (err) {
         return NextResponse.json(

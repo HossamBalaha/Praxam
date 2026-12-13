@@ -35,7 +35,7 @@ test("dynamic folder Format menu", async ({page, request}) => {
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await page.getByText("No file open").waitFor({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) await tutorialSkip.click();
 
     const menu = page.getByRole("menu");
@@ -59,7 +59,11 @@ test("dynamic folder Format menu", async ({page, request}) => {
     });
     await page.reload();
     const testRow = page.locator("[data-vrow]").filter({hasText: "ZZFormatTest"}).first();
-    await testRow.waitFor({state: "visible", timeout: 15_000});
+    // Dev-mode timing: the freshly created folder can land a beat after the
+    // mount-time folder refresh — nudge the tree once, then give the row a
+    // generous window (15s was marginal on a cold dev compile).
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("praxam:refresh-folders")));
+    await testRow.waitFor({state: "visible", timeout: 30_000});
     // Let the mount-time folder refresh settle (a re-render mid-menu closes
     // the context menu by remounting the row).
     await page.waitForTimeout(4_000);
@@ -76,7 +80,17 @@ test("dynamic folder Format menu", async ({page, request}) => {
         await expect(trigger).toBeVisible({timeout: 5_000});
         // Radix opens the submenu on HOVER — hover the trigger (Playwright
         // hover waits for stability), pause, then click the floating item.
-        await trigger.hover({timeout: 5_000});
+        // The hover itself can time out while the folder row re-renders
+        // (the badge count lands mid-hover and re-creates the span) —
+        // that failure belongs to the RETRY LOOP, not the test: catch it
+        // and take the next attempt instead of aborting the spec.
+        try {
+            await trigger.hover({timeout: 5_000});
+        } catch {
+            await page.keyboard.press("Escape").catch(() => null);
+            await page.waitForTimeout(400);
+            continue;
+        }
         await page.waitForTimeout(800);
         const subItem = page.getByText("Auto-Format All (1)");
         if (await subItem.isVisible().catch(() => false)) {

@@ -339,7 +339,11 @@ const fetchTestSource = async (entry: WatchFolderFile): Promise<void> => {
             {cache: "no-store"}
         );
         if (!res.ok) return;
-        watchSources.set(entry.file, await res.text());
+        // Keyed by the same `${folder}/${fileSlug}` identity the mtime
+        // snapshot uses — the OLD bare-NAME key let the same test-file name
+        // in two folders (or across projects) overwrite the other's source
+        // with stale text.
+        watchSources.set(`${entry.folder}/${entry.fileSlug}`, await res.text());
     } catch {
         /* offline — the stale source keeps the analysis conservative */
     }
@@ -348,9 +352,13 @@ const fetchTestSource = async (entry: WatchFolderFile): Promise<void> => {
 /**
  * The import-analysis source map lives at module scope so the runner's
  * `affected` resolver (created inside an effect) always reads the LIVE
- * map without re-subscribing. Keyed by test-file NAME — the same keys
- * `affectedTestFiles` matches on. Only the (single) Tests panel writes
- * it, only while watch mode is armed.
+ * map without re-subscribing. Keyed by `${folder}/${fileSlug}` — the
+ * same identity the mtime snapshot uses; the old bare-NAME key let
+ * same-named files across folders/projects overwrite each other with
+ * stale sources, and entries never evicted. The map is CLEARED on
+ * `praxam:project-switched` (see the collect effect) so a project switch
+ * never carries the previous project's sources. Only the (single)
+ * Tests panel writes it, only while watch mode is armed.
  */
 const watchSources = new Map<string, string>();
 
@@ -545,7 +553,16 @@ export function TestsPanel({
      */
     React.useEffect(() => {
         const controller = runCollectPass();
-        const onProjectSwitched = () => runCollectPass();
+        const onProjectSwitched = () => {
+            // Evict the import-analysis sources of the PREVIOUS project:
+            // the module-scope map used to survive the switch un-evicted,
+            // so same-named test files across projects bled stale sources
+            // into the new project's watch analysis (and the map grew for
+            // the tab's lifetime). The watch bootstrap re-fetches whatever
+            // the new project actually needs.
+            watchSources.clear();
+            runCollectPass();
+        };
         window.addEventListener("praxam:project-switched", onProjectSwitched);
         return () => {
             window.removeEventListener("praxam:project-switched", onProjectSwitched);
@@ -764,7 +781,7 @@ export function TestsPanel({
                 const changedSet = new Set(changed);
                 await Promise.all(
                     testFilesRef.current
-                        .filter((p) => changedSet.has(p.file) || !watchSources.has(p.file))
+                        .filter((p) => changedSet.has(p.file) || !watchSources.has(`${p.folder}/${p.fileSlug}`))
                         .slice(0, MAX_WATCH_TEST_FILES)
                         .map(fetchTestSource)
                 );
@@ -835,7 +852,18 @@ export function TestsPanel({
                     return isTestFileName(changed) ? [changed] : [];
                 }
                 const names = testFiles.map((t) => t.file);
-                const affectedNames = affectedTestFiles(changed, names, watchSources);
+                // The live map is keyed by `${folder}/${fileSlug}` (see
+                // fetchTestSource); the resolver still matches by NAME, so
+                // hand it a name-keyed VIEW of the live entries (first entry
+                // wins for a name duplicated across folders — the same
+                // ambiguity the old bare-name key had, minus the
+                // cross-project overwrites).
+                const sourcesByName = new Map<string, string>();
+                for (const t of testFiles) {
+                    const content = watchSources.get(`${t.folder}/${t.fileSlug}`);
+                    if (content != null && !sourcesByName.has(t.file)) sourcesByName.set(t.file, content);
+                }
+                const affectedNames = affectedTestFiles(changed, names, sourcesByName);
                 const out: string[] = [];
                 const seen = new Set<string>();
                 for (const n of affectedNames) {

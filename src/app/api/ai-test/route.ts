@@ -40,6 +40,10 @@ export async function POST(request: Request) {
     );
 
     try {
+        // TIMEOUT TIMER CLEARED — the losing race timer used to keep
+        // ticking after the fetch won (a pending 15 s timer + closure
+        // per request, the exact leak ai-completion fixed earlier).
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
         const result = (await Promise.race([
             createChatCompletion(provider, {
                 messages: [
@@ -48,16 +52,17 @@ export async function POST(request: Request) {
                 ],
                 thinkingDisabled: true,
             }),
-            new Promise<never>((_, reject) =>
-                setTimeout(
+            new Promise<never>((_, reject) => {
+                timeoutHandle = setTimeout(
                     () => reject(new Error("AI test connection timed out")),
                     TIMEOUT_MS
-                )
-            ),
+                );
+            }),
         ])) as {
             model?: string;
             choices?: Array<{ model?: string }>;
         };
+        clearTimeout(timeoutHandle);
         const latencyMs = Date.now() - start;
         const model: string | undefined =
             // The SDK / endpoint surfaces the upstream model name on the

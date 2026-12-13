@@ -136,6 +136,10 @@ export function csvField(field: string, sep: string): string {
         field.includes(sep) ||
         field.includes('"') ||
         field.includes("\n") ||
+        // BARE CR — parseCsv treats a lone \r as a record terminator
+        // (CRLF is one), but csvField only ever quoted \n: a cell holding
+        // a bare CR round-tripped into SPLIT ROWS. Quote it too.
+        field.includes("\r") ||
         field !== field.trim();
     if (!needs) return field;
     return `"${field.replace(/"/g, '""')}"`;

@@ -109,7 +109,7 @@ import {configuredInterpreter, formatRequestSettings, loadSettings} from "@/lib/
 // post passes); markdown cells get the md formatter / re-indenter.
 import {getIndentSettings, reindentPython} from "@/lib/indent";
 import {formatMarkdown, reindentMarkdown} from "@/lib/md-format";
-import {applyFormatPostProcessors} from "@/lib/format-post";
+import {applyFormatPostProcessors, pyInlineCommentSpacing} from "@/lib/format-post";
 
 interface NotebookCell {
     cell_type: string;
@@ -259,9 +259,15 @@ function parseCells(content: string): NotebookCell[] {
 function formatCellSourceOffline(cellType: string, src: string, mode: "format" | "indent"): string {
     const s = loadSettings();
     if (cellType === "code") {
-        const out = reindentPython(src, getIndentSettings(s));
-        if (mode === "indent") return out.replace(/\n+$/, "").replace(/\s+$/, "");
-        return applyFormatPostProcessors(out.replace(/\n+$/, ""), s, "cell.py").replace(/\n+$/, "");
+        // reindentPython rewrites ONLY leading whitespace — the inline-
+        // comment spacing pass rides along in BOTH modes (the editor's
+        // Auto-Indent and the menubar path apply the same chain).
+        const reindented = pyInlineCommentSpacing(
+            reindentPython(src, getIndentSettings(s)),
+            s.formatCommentSpacing ?? 2
+        );
+        if (mode === "indent") return reindented.replace(/\n+$/, "").replace(/\s+$/, "");
+        return applyFormatPostProcessors(reindented.replace(/\n+$/, ""), s, "cell.py").replace(/\n+$/, "");
     }
     if (cellType === "markdown") {
         const opts = {
@@ -1007,8 +1013,11 @@ export function NotebookView({
         }
     };
 
-    const save = async () => {
-        if (!onSaveEdit) return;
+    // Returns TRUE on success so the external save bridge can decide
+    // whether to dispatch praxam:notebook-saved — a return value instead
+    // of a rejection keeps both callers rejection-free.
+    const save = async (): Promise<boolean> => {
+        if (!onSaveEdit) return false;
         setSaving(true);
         try {
             // SAVE COMMITS EVERY OPEN CELL DRAFT (the per-cell edit model:
@@ -1102,6 +1111,20 @@ export function NotebookView({
             setDirty(false);
             setSavedNote("saved");
             setTimeout(() => setSavedNote(null), 1800);
+            return true;
+        } catch (err) {
+            // A corrupt .ipynb (JSON.parse of `content` throws) or a failed
+            // write used to escape as an UNHANDLED rejection — no toast —
+            // and the save bridge still dispatched praxam:notebook-saved,
+            // letting the page proceed as if the notebook had been saved.
+            // The failure now surfaces as a destructive toast and reports
+            // success=false so the bridge skips the saved event.
+            toast({
+                title: "Notebook save failed",
+                description: (err as Error).message || "The .ipynb could not be written.",
+                variant: "destructive",
+            });
+            return false;
         } finally {
             setSaving(false);
         }
@@ -1115,13 +1138,16 @@ export function NotebookView({
         if (!onSaveEdit) return;
         const onSaveRequest = () => {
             void (async () => {
-                try {
-                    if (dirty) {
-                        await save();
-                    }
-                } finally {
-                    window.dispatchEvent(new Event("praxam:notebook-saved"));
+                if (dirty) {
+                    // Only dispatch praxam:notebook-saved when the cells
+                    // actually landed — the old try/finally dispatched on
+                    // the failure path too, so the page proceeded as if a
+                    // corrupt .ipynb had been saved (save() toasts + returns
+                    // false on failure now, never rejecting).
+                    const ok = await save();
+                    if (!ok) return;
                 }
+                window.dispatchEvent(new Event("praxam:notebook-saved"));
             })();
         };
         window.addEventListener("praxam:notebook-save", onSaveRequest);

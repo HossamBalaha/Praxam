@@ -11,6 +11,7 @@
  *   - launch resolution ladder + the unavailable fallback (no crash)
  *   - spawn → initialize handshake → ready, with serverVersion read
  *   - hover/definition/references/rename roundtrips after document sync
+ *   - documentSymbol / semanticTokens / codeAction roundtrips (#27/#28)
  *   - didChange COALESCING (a burst of syncs → ONE notification)
  *   - immediate sync before a request (ordering guarantee)
  *   - publishDiagnostics → the cached, versioned diagnostics
@@ -29,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {getPyrightLspManager, PyrightLspManager} from "@/lib/pyright-lsp";
+import {mapDocumentSymbols} from "@/lib/lsp-mapping";
 
 // The fixture, launched via process.execPath (a .mjs entry).
 const FIXTURE = fileURLToPath(new URL("./fixtures/mock-langserver.mjs", import.meta.url));
@@ -251,6 +253,40 @@ describe("PyrightLspManager — start / handshake / features", () => {
         // rename.
         const ren = (await manager.rename(doc, 2, 5, "new_name")) as { changes?: Record<string, unknown[]> } | null;
         expect(Object.keys(ren!.changes!)).toContain(DOC_URI);
+    });
+
+    it("answers documentSymbols, semanticTokens and codeActions (#27/#28)", async () => {
+        // The manager under test.
+        const manager = newManager();
+        // Register for teardown.
+        managers.push(manager);
+        // Ready.
+        await manager.ensure();
+        // The shared doc handle.
+        const doc = {uri: DOC_URI, text: SAMPLE_TEXT};
+        // documentSymbol — the RAW nested tree; mapDocumentSymbols (its
+        // own suite) flattens it, so prove the pair end-to-end here.
+        const symbolsRaw = await manager.documentSymbols(doc);
+        const symbols = mapDocumentSymbols(symbolsRaw);
+        expect(symbols.map((s) => s.name)).toEqual(["MockClass", "mock_method", "mock_symbol"]);
+        expect(symbols[0]!.kind).toBe(5);
+        // semanticTokens/full — the raw delta-encoded array.
+        const tokens = (await manager.semanticTokens(doc)) as { data: number[] } | null;
+        expect(tokens).not.toBeNull();
+        expect(tokens!.data.length).toBeGreaterThan(0);
+        // codeAction — one preferred quickfix keyed to the requesting doc.
+        const actions = (await manager.codeActions(doc, {
+            startLine: 1, startCol: 1, endLine: 1, endCol: 1,
+        })) as Array<{
+            title: string; kind: string; isPreferred: boolean;
+            edit: { changes: Record<string, unknown[]> }
+        }> | null;
+        expect(actions).not.toBeNull();
+        expect(actions).toHaveLength(1);
+        expect(actions![0]!.title).toContain("mock_symbol");
+        expect(actions![0]!.kind).toBe("quickfix");
+        expect(actions![0]!.isPreferred).toBe(true);
+        expect(Object.keys(actions![0]!.edit.changes)).toContain(DOC_URI);
     });
 });
 

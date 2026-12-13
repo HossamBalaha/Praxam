@@ -41,6 +41,11 @@ export async function GET(request: Request) {
         const content = await fs.readFile(filePath, "utf-8");
         return NextResponse.json({ok: true, content});
     } catch (err) {
+        // A missing snapshot is a client-visible 404 — the sibling file
+        // routes never answer 500 for an absent file.
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+            return NextResponse.json({ok: false, error: "Snapshot not found."}, {status: 404});
+        }
         return NextResponse.json(
             {ok: false, error: (err as Error).message},
             {status: 500}

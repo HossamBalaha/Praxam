@@ -862,6 +862,7 @@ function ConvertTool() {
                         setTo(from);
                     }}
                     title="Swap directions"
+                    aria-label="Swap directions"
                 >
                     ⇄
                 </Button>

@@ -27,7 +27,15 @@ export function rafThrottle<Args extends unknown[]>(fn: (...args: Args) => void)
     scheduled.cancel = () => {
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
-        lastArgs = null;
+        // FINAL-VALUE FLUSH — cancel() used to drop lastArgs entirely, so
+        // the pointerup of a resize drag settled one frame (~16ms of travel)
+        // behind the release position. Apply the pending value now; the
+        // drag handlers call cancel() exactly at pointerup.
+        if (lastArgs) {
+            const argsToUse = lastArgs;
+            lastArgs = null;
+            fn(...argsToUse);
+        }
     };
     return scheduled;
 }

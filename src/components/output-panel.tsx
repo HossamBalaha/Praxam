@@ -39,6 +39,8 @@ import {
     Terminal,
     TriangleAlert,
     WrapText,
+    ZoomIn,
+    ZoomOut,
     X,
 } from "lucide-react";
 import {
@@ -90,6 +92,10 @@ import {missingModuleFrom, PipInstallButton} from "@/components/pip-install-butt
 // Proactive run-output hints — missing data files the script itself
 // reported + `pip install …` suggestions it printed (Section 6).
 import {detectMissingDataFiles, suggestPipInstalls} from "@/lib/run-output-hints";
+// TRUE BRANCH COVERAGE — the coverage.json shapes normalize here and the
+// partial-branch lines (executed decisions that only ever took one side)
+// come from the run tracer's arc set.
+import {parseCoverageValue, partialBranchLines} from "@/lib/branch-coverage";
 import {Input} from "@/components/ui/input";
 import {useToast} from "@/hooks/use-toast";
 
@@ -149,8 +155,17 @@ export interface VariableEntry {
     repr: string;
 }
 
+export interface CoverageFileDetail {
+    /** Executed 1-based line numbers. */
+    lines?: number[];
+    /** TRUE BRANCH COVERAGE — the executed (from-line, to-line) arcs
+     * per file (the prelude's tracer records them); the panel + the
+     * editor gutter derive PARTIAL-BRANCH lines from the arc set. */
+    arcs?: Array<[number, number]>;
+}
+
 export interface CoverageMap {
-    [fileName: string]: number[];
+    [fileName: string]: number[] | CoverageFileDetail;
 }
 
 export interface RunResult {
@@ -273,6 +288,17 @@ interface OutputPanelProps {
      *  run-hints bar's "missing data files" notice offers the one-click
      *  path to preview / manage them. */
     onOpenDataFiles?: () => void;
+    /** Text zoom for the OUTPUT body (Ctrl+wheel over the bottom panel;
+     *  persisted at praxam.outputZoom by the page). 1 = native size.
+     *  Scales the run readback / console text like the editor's zoom
+     *  scales code. */
+    zoom?: number;
+    /** Zoom controls — "i can zoom in and out the output area but
+     *  +/-/100 buttons are missing like the code area". The page owns
+     *  the persisted level (adjustOutputZoom); −/+/reset call this. */
+    onZoomOut?: () => void;
+    onZoomIn?: () => void;
+    onZoomReset?: () => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -814,6 +840,10 @@ export const OutputPanel = React.memo(function OutputPanel({
                                                                onSendStdinEof,
                                                                onExplainTraceback,
                                                                onOpenDataFiles,
+                                                               zoom = 1,
+                                                               onZoomOut,
+                                                               onZoomIn,
+                                                               onZoomReset,
                                                            }: OutputPanelProps) {
     // Count THIS render into the Perf HUD's per-panel registry — the
     // memo boundary above only SKIPS renders; this line measures what
@@ -867,6 +897,10 @@ export const OutputPanel = React.memo(function OutputPanel({
     // the parent's runResult or the run history — it resets when a new
     // run starts, the run finishes, or the selected file changes.
     const [displayCleared, setDisplayCleared] = React.useState(false);
+    // SCREEN-READER ANNOUNCEMENT — the cleared state used to be purely
+    // visual ("displayCleared state changes are not announced to screen
+    // readers"); the polite live region below speaks it.
+    const [clearAnnouncement, setClearAnnouncement] = React.useState("");
     const [autoScroll, setAutoScroll] = React.useState(true);
 
     //  — interactive stdin: the draft line + the last
@@ -1010,7 +1044,7 @@ export const OutputPanel = React.memo(function OutputPanel({
     );
 
     // The byte-cap label for the truncation notice (1d): read from the
-    // SAME Settings → Advanced maxOutputBytes the run request forwards
+    // SAME Settings → Python maxOutputBytes the run request forwards
     // (page.tsx sends it as the run's maxOutputBytes body field). The
     // notice used to hard-code "2 MB" even when the user had raised or
     // lowered the cap. Falls back to the historical 2 MB default when
@@ -1054,21 +1088,41 @@ export const OutputPanel = React.memo(function OutputPanel({
      * tokenize megabytes per streaming chunk; the tail keeps the last
      * MAX_RENDER_CHARS and says so. */
     const MAX_RENDER_CHARS = 500_000;
+    // RENDER-LIMIT EXPANSION — "show more" state: the effective cap is
+    // the base × this scale. The truncated notice offers a Show-more
+    // button that triples it until the whole (already-in-memory) text
+    // fits — the client-side render limit only, never the server byte cap.
+    const [renderLimitScale, setRenderLimitScale] = React.useState(1);
     const applyRenderLimit = React.useCallback(
         (text: string): string => {
+            const charCap = MAX_RENDER_CHARS * renderLimitScale;
             if (outputBufferLimit > 0) {
+                const lineCap = Math.round(outputBufferLimit * renderLimitScale);
                 const lines = text.split("\n");
-                if (lines.length > outputBufferLimit) {
-                    const dropped = lines.length - outputBufferLimit;
-                    return `… ${dropped.toLocaleString()} earlier line${dropped === 1 ? "" : "s"} hidden (Settings → Editor → Output render limit) …\n` + lines.slice(-outputBufferLimit).join("\n");
+                if (lines.length > lineCap) {
+                    const dropped = lines.length - lineCap;
+                    return `… ${dropped.toLocaleString()} earlier line${dropped === 1 ? "" : "s"} hidden (Settings → Editor → Output render limit) …\n` + lines.slice(-lineCap).join("\n");
                 }
             }
-            if (text.length > MAX_RENDER_CHARS) {
-                return `… ${(text.length - MAX_RENDER_CHARS).toLocaleString()} earlier characters hidden (Settings → Editor → Output render limit) …\n` + text.slice(-MAX_RENDER_CHARS);
+            if (text.length > charCap) {
+                return `… ${(text.length - charCap).toLocaleString()} earlier characters hidden (Settings → Editor → Output render limit) …\n` + text.slice(-charCap);
             }
             return text;
         },
-        [outputBufferLimit]
+        [outputBufferLimit, renderLimitScale]
+    );
+    // True when the CURRENT render cap actually trimmed something —
+    // drives the "Show more" affordance (hidden once everything fits).
+    const renderLimitTrimmed = React.useMemo(
+        () => {
+            const charCap = MAX_RENDER_CHARS * renderLimitScale;
+            const out = result?.stdout ?? "";
+            const err = result?.stderr ?? "";
+            const lineCap = Math.round(outputBufferLimit * renderLimitScale);
+            if (outputBufferLimit > 0 && (out.split("\n").length > lineCap || err.split("\n").length > lineCap)) return true;
+            return out.length > charCap || err.length > charCap;
+        },
+        [result?.stdout, result?.stderr, outputBufferLimit, renderLimitScale]
     );
     const stdoutText = React.useMemo(
         () => applyRenderLimit(result?.stdout?.trimEnd() ?? ""),
@@ -1180,6 +1234,7 @@ export const OutputPanel = React.memo(function OutputPanel({
     // the real output (see the reset effects above).
     const handleClear = () => {
         setDisplayCleared(true);
+        setClearAnnouncement("Output display cleared — re-run the script to restore it.");
     };
 
     // ─── output context-menu state + actions ────────────
@@ -1531,6 +1586,47 @@ row into a vertical rail beside the body. */}
               auto-scroll live here instead of cascading inline. See the
               de-cascade comment above. */}
 
+                {/* ─── OUTPUT ZOOM — an EXACT MIRROR of the editor toolbar's
+            zoom group ("the +/- zooming in the output area is not
+            similar to the coding area; mirror it"): the same − / level
+            / + trio, the same ×1.15 step (page.tsx's adjustOutputZoom),
+            the same 60%–250% clamp, the same h-8 group / w-8 buttons /
+            w-10 mono level cell and the same tooltip phrasing. One
+            deliberate addition: clicking the level cell resets to 100%
+            (the editor group's visual twin, with the 100% affordance the
+            output area asked for). The level tracks the same
+            praxam.outputZoom the Ctrl+wheel path drives. */}
+                <div className="flex items-center rounded-md border overflow-hidden h-8 shrink-0" role="group"
+                     aria-label="Output zoom">
+                    <button
+                        type="button"
+                        onClick={() => onZoomOut?.()}
+                        className="flex items-center justify-center w-8 h-full text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+                        aria-label="Zoom output out"
+                        title="Zoom output out (min 60%) — the same ×1.15 step the editor toolbar uses; Ctrl+wheel over the panel does the same"
+                    >
+                        <ZoomOut className="size-3.5"/>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => onZoomReset?.()}
+                        className="flex items-center justify-center w-10 h-full text-[10px] font-mono text-center text-muted-foreground tabular-nums select-none hover:bg-accent hover:text-foreground transition-colors"
+                        aria-label="Reset output zoom to 100%"
+                        title="Output text zoom — click to reset to 100%. Persisted at praxam.outputZoom"
+                    >
+                        {Math.round(zoom * 100)}%
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => onZoomIn?.()}
+                        className="flex items-center justify-center w-8 h-full border-l text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+                        aria-label="Zoom output in"
+                        title="Zoom output in (max 250%) — the same ×1.15 step the editor toolbar uses; Ctrl+wheel over the panel does the same"
+                    >
+                        <ZoomIn className="size-3.5"/>
+                    </button>
+                </div>
+
                 {/* Copy button — icon-only ( de-cascade; tooltip +
               aria-label keep it accessible). */}
                 <Button
@@ -1774,7 +1870,14 @@ diff is actually visible. */}
                         setBodyHeight((h) => Math.max(150, h - 16));
                     }
                 }}
+                // DOUBLE-CLICK RESET — back to the default 400px body height
+                // ("the panel drag-resize handle has no double-click-to-reset").
+                onDoubleClick={() => setBodyHeight(400)}
+                title="Drag to resize — double-click to reset"
             />
+            {/* Screen-reader announcements for state changes that used to
+                be purely visual (the Clear button's displayCleared). */}
+            <div aria-live="polite" className="sr-only">{clearAnnouncement}</div>
 
             {/* ─── body row — [vertical tab rail | body] when
           tabsPosition is "left", else the plain body (the strip stays
@@ -1858,12 +1961,48 @@ diff is actually visible. */}
                             ref={outputScrollRef}
                             tabIndex={0}
                             onKeyDown={(e) => {
+                                /* Ctrl/Cmd+A — with the caret inside the OUTPUT body,
+                                select-all grabs THE OUTPUT, not the whole page ("when i
+                                press CTRL+A ... when the cursor is in the output it
+                                selects the output code"). The editor pane has its own
+                                twin so the two regions never race. When the panel is
+                                EMPTY there is nothing to grab — the selection would
+                                collapse onto the chrome ("and if there is no output
+                                don't do anything; maybe u can toast nothing to
+                                select") — so the empty panel toasts instead. */
+                                if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+                                    e.preventDefault();
+                                    if (!hasOutput || displayCleared) {
+                                        toast({
+                                            title: "Nothing to select",
+                                            description: "The output area is empty — run a script first.",
+                                        });
+                                        return;
+                                    }
+                                    const sel = window.getSelection?.();
+                                    if (sel) {
+                                        const range = document.createRange();
+                                        range.selectNodeContents(e.currentTarget);
+                                        sel.removeAllRanges();
+                                        sel.addRange(range);
+                                    }
+                                    return;
+                                }
                                 if ((e.ctrlKey || e.metaKey) && (e.key === "c" || e.key === "C")) {
                                     // With an active text selection inside the panel, let the
                                     // browser copy it natively.
                                     const sel = window.getSelection?.();
                                     if (sel && !sel.isCollapsed) return;
-                                    if (!hasOutput || displayCleared) return;
+                                    if (!hasOutput || displayCleared) {
+                                        // An EMPTY panel's Ctrl+C used to be a silent no-op (while
+                                        // Ctrl+A toasts) — say why instead.
+                                        e.preventDefault();
+                                        toast({
+                                            title: "Nothing to copy",
+                                            description: "The output area is empty — run a script first.",
+                                        });
+                                        return;
+                                    }
                                     e.preventDefault();
                                     void handleCopyAll();
                                 }
@@ -1882,6 +2021,13 @@ diff is actually visible. */}
                             )}
                             style={{maxHeight: tabsPosition === "left" ? undefined : `${bodyHeight}px`}}
                         >
+                            {/* FULL-BODY ZOOM — the inner wrapper scales EVERYTHING
+                  in the readback (text, figures, tables, inline action
+                  buttons — their hit targets included), not just the
+                  three <pre> elements the old per-pre fontSize path
+                  scaled. Landing on a wrapper (not the scroll container)
+                  keeps the panel's own box in its own coordinate space. */}
+                            <div style={{zoom: Math.max(0.6, Math.min(2.5, zoom))}}>
                             <AnimatePresence mode="wait">
                                 {/* ── body branch order (1c): the FIGURES/TABLES/VARS/… tab views
               come FIRST so they render EVEN WHILE the run streams — the
@@ -2008,8 +2154,10 @@ diff is actually visible. */}
 is true (user clicked Clear), hide the streaming text
 until the run finishes; a small notice is shown instead. */}
                                         {hasOutput && !displayCleared && (
-                                            <pre className={cn(
-                                                wrapOn ? "font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words" : "font-mono text-[0.8125rem] leading-relaxed whitespace-pre",
+                                            <pre
+                                                data-selectable-output="1"
+                                                className={cn(
+                                                wrapOn ? "font-mono leading-relaxed whitespace-pre-wrap break-words" : "font-mono leading-relaxed whitespace-pre",
                                                 activeTheme.stdoutClass
                                             )}>
                   {/* RENDER-LIMITED tail — the raw accumulated stdout
@@ -2096,6 +2244,11 @@ sky, and the TYPED text in cyan so the input
 reads visually distinct from the script's stdout. */}
                                         {onSendStdin && (
                                             <form
+                                                /* data-run-stdin — while the run LOOKS like it is
+                                                waiting for input(), the collaboration input engine
+                                                redirects guest typing HERE (the host's activeElement
+                                                may be anywhere). */
+                                                data-run-stdin={awaitingInputHint ? "1" : undefined}
                                                 className={cn(
                                                     "mt-3 pt-3 border-t border-sky-500/40 rounded-md flex items-center gap-2 px-2 py-1.5",
                                                     "bg-sky-500/10 dark:bg-sky-500/15 border-l-4 border-l-sky-500"
@@ -2227,8 +2380,9 @@ icon made the empty panel look centered. */
                                                 {(streamFilter === "all" || streamFilter === "stdout") &&
                                                     result.stdout.trim() && (
                                                         <pre
+                                                            data-selectable-output="1"
                                                             className={cn(
-                                                                wrapOn ? "font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words" : "font-mono text-[0.8125rem] leading-relaxed whitespace-pre",
+                                                                wrapOn ? "font-mono leading-relaxed whitespace-pre-wrap break-words" : "font-mono leading-relaxed whitespace-pre",
                                                                 stderrOnly
                                                                     ? activeTheme.stderrErrorClass
                                                                     : activeTheme.stdoutClass
@@ -2280,8 +2434,9 @@ icon made the empty panel look centered. */
                                                 {(streamFilter === "all" || streamFilter === "stderr") &&
                                                     result.stderr.trim() && (
                                                         <pre
+                                                            data-selectable-output="1"
                                                             className={cn(
-                                                                wrapOn ? "font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap break-words" : "font-mono text-[0.8125rem] leading-relaxed whitespace-pre",
+                                                                wrapOn ? "font-mono leading-relaxed whitespace-pre-wrap break-words" : "font-mono leading-relaxed whitespace-pre",
                                                                 result.ok
                                                                     ? activeTheme.stderrClass
                                                                     : activeTheme.stderrErrorClass,
@@ -2350,17 +2505,40 @@ icon made the empty panel look centered. */
                                                             "mt-2 flex items-center gap-2 text-xs",
                                                             activeTheme.stderrClass
                                                         )}
-                                                        title={`Output was capped at ${truncationCapLabel} per stream (Settings → Advanced → Max output bytes). The stderr stream shows the exact cut point.`}
+                                                        title={`Output was capped at ${truncationCapLabel} per stream (Settings → Python → Max output bytes). The stderr stream shows the exact cut point.`}
                                                     >
                                                         <TriangleAlert className="size-3.5"/>
                                                         {/* dynamic cap (1d): the number follows the
                           CONFIGURED maxOutputBytes setting (the same value
                           the run request forwards) instead of the old
-                          hard-coded "2 MB". Gutter-coverage mapping for the
-                          truncated region would need the editor gutter
-                          (code-viewer.tsx — owned by another agent), so the
-                          notice stays textual. */}
+                          hard-coded "2 MB". The SERVER byte cap cannot be
+                          re-raised for an already-finished run — the hint
+                          links straight to the setting. */}
                                                         Output truncated at {truncationCapLabel}.
+                                                        <button
+                                                            type="button"
+                                                            className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                                                            onClick={() => window.dispatchEvent(new Event("praxam:open-settings-advanced"))}
+                                                        >
+                                                            Raise the cap
+                                                        </button>
+                                                    </div>
+                                                )}
+                                                {/* SHOW MORE — the CLIENT-side render limit
+                            (rendered lines/chars) can be raised for the text
+                            already in memory: "truncation at the cap states
+                            the limit but offers no show-more expansion". */}
+                                                {renderLimitTrimmed && !result?.truncated && (
+                                                    <div className="mt-2 flex items-center gap-2 text-xs">
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-7 gap-1.5 text-xs"
+                                                            onClick={() => setRenderLimitScale((s) => s * 3)}
+                                                        >
+                                                            <ChevronDown className="size-3.5"/>
+                                                            Show more (currently showing the last {(MAX_RENDER_CHARS * renderLimitScale).toLocaleString()} characters)
+                                                        </Button>
                                                     </div>
                                                 )}
                                                 {hasFigures && (
@@ -2514,6 +2692,7 @@ gets a one-click install of exactly those packages. */}
                                     </motion.div>
                                 )}
                             </AnimatePresence>
+                            </div>
                         </div>
                     </ContextMenuTrigger>
 
@@ -3086,23 +3265,28 @@ function DataFrameView({
                     <table className="w-full text-xs font-mono border-collapse">
                         <thead className="sticky top-0 bg-neutral-100 text-neutral-700">
                         <tr>
-                            {grid.columns.map((c, i) => (
-                                <th
+                            {grid.columns.map((c, i) => {
+                                const toggleSort = () => {
+                                    if (sortCol === i) setSortAsc((v) => !v);
+                                    else { setSortCol(i); setSortAsc(true); }
+                                };
+                                return (<th
                                     key={`dfc-${i}`}
-                                    onClick={() => {
-                                        if (sortCol === i) setSortAsc((v) => !v);
-                                        else {
-                                            setSortCol(i);
-                                            setSortAsc(true);
-                                        }
+                                    onClick={toggleSort}
+                                    onKeyDown={(e) => {
+                                        if (e.key !== "Enter" && e.key !== " ") return;
+                                        e.preventDefault();
+                                        toggleSort();
                                     }}
-                                    className="cursor-pointer select-none whitespace-nowrap border-b border-neutral-300 px-2 py-1 text-left hover:bg-neutral-200"
+                                    tabIndex={0}
+                                    aria-sort={sortCol === i ? (sortAsc ? "ascending" : "descending") : undefined}
+                                    className="cursor-pointer select-none whitespace-nowrap border-b border-neutral-300 px-2 py-1 text-left hover:bg-neutral-200 focus-visible:bg-neutral-200"
                                     title={`Sort by ${c || "(index)"} — click again to reverse`}
                                 >
                                     {c || "(index)"}
                                     {sortCol === i && <span className="ml-1">{sortAsc ? "▲" : "▼"}</span>}
-                                </th>
-                            ))}
+                                </th>);
+                            })}
                         </tr>
                         </thead>
                         <tbody>
@@ -3214,8 +3398,10 @@ function CoverageView({
     /** Settings → Testing: also list unexecuted branch-decision lines. */
     branchCoverage?: boolean;
 }) {
-    const files = Object.entries(coverage);
-    const totalLines = files.reduce((n, [, lines]) => n + lines.length, 0);
+    const files = Object.entries(coverage).map(
+        ([name, raw]) => [name, parseCoverageValue(raw)] as const
+    );
+    const totalLines = files.reduce((n, [, parsed]) => n + parsed.lines.length, 0);
     const {toast} = useToast();
 
     /* ── Main-file statement % + uncovered jumps ── the trace records
@@ -3224,7 +3410,7 @@ function CoverageView({
    *  passes its source). Without the source (e.g. an imported module
    *  entry) the row keeps the plain executed-line count. */
     const mainFile = files.find(([name]) => sourceCode && (name === files[0]?.[0]));
-    const mainCovered = mainFile ? new Set(mainFile[1]) : null;
+    const mainCovered = mainFile ? new Set(mainFile[1].lines) : null;
     const sourceLines = React.useMemo(
         () => (typeof sourceCode === "string" ? sourceCode.split("\n") : []),
         [sourceCode]
@@ -3261,7 +3447,23 @@ function CoverageView({
             : [];
     const uncoveredBranches =
         mainCovered && branchCoverage
-            ? branchLines.filter((n) => !mainCovered.has(n))
+            ? // TRUE BRANCH COVERAGE (arcs present): the unexecuted decision
+              // headers UNION the PARTIAL branches — decisions that DID run
+              // but only ever took one side (an if whose else never fired, a
+              // loop that only exited through break). Falls back to the
+              // line-only heuristic when the run predates the arc data.
+              Array.from(
+                  new Set<number>([
+                      ...branchLines.filter((n) => !mainCovered.has(n)),
+                      ...(mainFile && mainFile[1].arcs.length > 0
+                          ? partialBranchLines(
+                              sourceCode ?? "",
+                              mainFile[1].lines,
+                              mainFile[1].arcs
+                          )
+                          : []),
+                  ])
+              ).sort((a, b) => a - b)
             : [];
 
     const jumpTo = (line: number) => {
@@ -3331,6 +3533,7 @@ function CoverageView({
                                 key={ln}
                                 type="button"
                                 onClick={() => jumpTo(ln)}
+                                data-coverage="miss"
                                 className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 transition-colors"
                                 title={`Jump to line ${ln} — this branch decision never executed`}
                             >
@@ -3346,28 +3549,33 @@ function CoverageView({
                 </div>
             )}
 
-            {files.map(([filename, lines]) => (
+            {files.map(([filename, parsed]) => (
                 <div key={filename} className="rounded-md border border-foreground/10 overflow-hidden">
                     <div className={cn(
                         "px-3 py-1.5 text-xs font-medium border-b border-foreground/10 bg-foreground/5",
                         theme.labelClass
                     )}>
-                        {filename} · {lines.length} lines covered
+                        {filename} · {parsed.lines.length} lines covered
                     </div>
                     <div
                         className={cn("p-3 font-mono text-[11px] grid grid-cols-8 sm:grid-cols-12 gap-0.5", theme.stdoutClass)}>
-                        {lines.slice(0, 600).map((ln, i) => (
+                        {parsed.lines.slice(0, 600).map((ln, i) => (
                             <span
                                 key={i}
+                                /* data-coverage="hit" — the striped PATTERN overlay in
+                                globals.css keeps the band readable WITHOUT color
+                                ("green/red bands only — no pattern for color-blind
+                                users"). */
+                                data-coverage="hit"
                                 className="inline-block px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300"
                                 title={`Line ${ln} executed`}
                             >
                 {ln}
               </span>
                         ))}
-                        {lines.length > 600 && (
+                        {parsed.lines.length > 600 && (
                             <span className={cn("col-span-full mt-1 text-[11px]", theme.subtitleClass)}>
-                + {lines.length - 600} more lines…
+                + {parsed.lines.length - 600} more lines…
               </span>
                         )}
                     </div>

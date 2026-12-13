@@ -43,7 +43,24 @@ export type ReplayEventKind =
     /* Voice transcripts — the opt-in LOCAL speech-to-text of the
      * voice channel (lib/voice-transcript): time-aligned utterances
      * so a replayed session can be READ, not just watched. */
-    | "transcript";
+    | "transcript"
+    /* MIRRORED HOST FRAMES — the remote display's own outgoing frames
+     * (the pre-seal wire payload, dispatched per ship by the host
+     * engine as praxam:collab-frame-sent). Sampled at ≥ the spacing
+     * below and capped, so a replay carries a WATCHABLE picture track
+     * ("WebRTC-style frame recording for Session Replay" — the DOM
+     * engine's vector frames, not a pixel-video stream). */
+    | "frame"
+    /* SCREEN-SHARE AUDIO — the recorder's Opus chunks (the pre-seal
+     * base64 payload, dispatched per ship as praxam:collab-audio-sent).
+     * Replays used to carry pictures only; the audio track replays the
+     * session's sound alongside the picture (sampled per chunk, capped
+     * by the same memory budget). */
+    | "audio"
+    /* The HOST's live pointer trail between frames (frame coordinates)
+     * — replayed sessions show the owner's cursor movement on the
+     * static frame stretches. */
+    | "pointer";
 
 /** One recorded collab moment. */
 export interface ReplayEvent {
@@ -56,6 +73,29 @@ export interface ReplayEvent {
     kind: ReplayEventKind;
     /** One human-readable line ("opened the Run menu"). */
     label: string;
+    /** kind === "frame" only — the frame's PRE-SEAL wire payload
+     * (already compressed when the wire used enc "z"); the studio's
+     * player decodes it with the same helpers the guest popups use. */
+    frame?: ReplayFramePayload;
+    /** kind === "audio" only — one MediaRecorder chunk's PRE-SEAL
+     * base64 body + its mimeType; the player feeds the chunks into a
+     * MediaSource in seq order for the replay's sound track. */
+    audio?: {mime: string; seq: number; data: string};
+    /** kind === "pointer" only — the host cursor's frame-space
+     * position (inside=false hides it); the player paints the owner's
+     * arrow between frames. */
+    pointer?: {x: number; y: number; inside: boolean};
+}
+
+/** The recorded frame payload (mirror of the relay's wire shape). */
+export interface ReplayFramePayload {
+    fmt: "svg" | "jpeg";
+    enc: "z" | "p";
+    w: number;
+    h: number;
+    data: string;
+    cssData?: string;
+    styleHash?: string;
 }
 
 /** A whole recorded session. */
@@ -84,6 +124,41 @@ export interface ReplayRecorder {
 /** The recording's hard event cap (memory guard for marathon
  *  sessions — the log is capped, the studio replays the tail). */
 export const MAX_REPLAY_EVENTS = 5_000;
+/** Frame-track sampling: at most one recorded frame per spacing window
+ *  (the recorded picture advances ~1.4 fps — enough to follow the story
+ *  without the frames crowding the event log or the sealed export). */
+export const REPLAY_FRAME_MIN_SPACING_MS = 700;
+/** The frame track's hard cap (a memory guard of its own). */
+export const MAX_REPLAY_FRAMES = 120;
+/** The audio track's chunk budget (the newest win — see the recorder). */
+export const MAX_REPLAY_AUDIO_CHUNKS = 1_200;
+/** The pointer track's sampling window (ms) — one recorded position per
+ *  window, the newest wins (a cursor trail, not a 60 Hz log). */
+export const REPLAY_POINTER_MIN_SPACING_MS = 120;
+
+/** Index of the LAST frame event in the log (−1 when none). Pure. */
+export function findLastFrameIndex(events: readonly ReplayEvent[]): number {
+    for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].kind === "frame") return i;
+    }
+    return -1;
+}
+
+/** Index of the FIRST frame event in the log (−1 when none). Pure. */
+export function findFirstFrameIndex(events: readonly ReplayEvent[]): number {
+    for (let i = 0; i < events.length; i++) {
+        if (events[i].kind === "frame") return i;
+    }
+    return -1;
+}
+
+/** How many frame events the log currently holds. Pure. */
+export function countFrames(events: readonly ReplayEvent[]): number {
+    let n = 0;
+    for (const e of events) if (e.kind === "frame") n += 1;
+    return n;
+}
+
 
 /** Start recording the window's collab events. The listeners detach
  *  on finish/cancel — a subscriber leak is impossible by design. */
@@ -149,6 +224,110 @@ export function subscribeRecording(room: string, localActor: string): ReplayReco
                         label: "left the session",
                     });
                 }
+            },
+        },
+        {
+            // THE FRAME TRACK — every frame the HOST engine ships rides a
+            // window event (collab-session's shipFrame dispatches it with
+            // the PRE-SEAL payload). The recorder SAMPLES: one frame per
+            // spacing window, always the newest (a skipped frame's state
+            // is superseded by the next recorded one), and the frame count
+            // is capped by dropping the OLDEST frame events — a long
+            // session keeps its tail (the recent minutes), the same
+            // policy the event cap applies to the whole log.
+            type: "praxam:collab-frame-sent",
+            fn: (e) => {
+                const d = (e as CustomEvent<Partial<ReplayFramePayload>>).detail ?? {};
+                if (typeof d.data !== "string" || d.data.length === 0) return;
+                if ((d.fmt !== "svg" && d.fmt !== "jpeg") || (d.enc !== "z" && d.enc !== "p")) return;
+                const at = performance.now() - start;
+                const frameEvent: ReplayEvent = {
+                    at,
+                    actor: localActor,
+                    kind: "frame",
+                    label: `frame ${d.w ?? 0}×${d.h ?? 0}`,
+                    frame: {
+                        fmt: d.fmt,
+                        enc: d.enc,
+                        w: typeof d.w === "number" ? d.w : 0,
+                        h: typeof d.h === "number" ? d.h : 0,
+                        data: d.data,
+                        ...(typeof d.cssData === "string" && d.cssData.length > 0 ? {cssData: d.cssData} : {}),
+                        ...(typeof d.styleHash === "string" && d.styleHash.length > 0 ? {styleHash: d.styleHash} : {}),
+                    },
+                };
+                // Sampling — replace a frame recorded inside the spacing
+                // window (the newest state wins), else append.
+                const lastFrameIdx = findLastFrameIndex(events);
+                if (lastFrameIdx >= 0 && at - events[lastFrameIdx].at < REPLAY_FRAME_MIN_SPACING_MS) {
+                    events[lastFrameIdx] = frameEvent;
+                    return;
+                }
+                events.push(frameEvent);
+                // Frame cap — drop the OLDEST frames when exceeded.
+                let frames = countFrames(events);
+                while (frames > MAX_REPLAY_FRAMES) {
+                    const firstFrame = findFirstFrameIndex(events);
+                    if (firstFrame < 0) break;
+                    events.splice(firstFrame, 1);
+                    frames -= 1;
+                }
+            },
+        },
+        {
+            // THE AUDIO TRACK (#14) — every screen-share chunk the host
+            // engine ships rides a window event with its pre-seal base64
+            // body. Capped: the newest MAX_REPLAY_AUDIO chunks are kept
+            // (a long session keeps its tail, matching the frame cap's
+            // policy).
+            type: "praxam:collab-audio-sent",
+            fn: (e) => {
+                const d = (e as CustomEvent<{mime?: string; seq?: number; data?: string}>).detail ?? {};
+                if (typeof d.data !== "string" || d.data.length === 0) return;
+                if (typeof d.mime !== "string" || typeof d.seq !== "number") return;
+                events.push({
+                    at: performance.now() - start,
+                    actor: localActor,
+                    kind: "audio",
+                    label: `audio chunk ${d.seq}`,
+                    audio: {mime: d.mime, seq: d.seq, data: d.data},
+                });
+                // Audio cap — keep the newest chunks only.
+                let audioCount = 0;
+                for (const ev of events) if (ev.kind === "audio") audioCount += 1;
+                while (audioCount > MAX_REPLAY_AUDIO_CHUNKS) {
+                    const idx = events.findIndex((ev) => ev.kind === "audio");
+                    if (idx < 0) break;
+                    events.splice(idx, 1);
+                    audioCount -= 1;
+                }
+            },
+        },
+        {
+            // THE POINTER TRACK (#14) — the host's live cursor between
+            // frames (sampled at the spacing below; the newest position
+            // inside a window replaces the previous one).
+            type: "praxam:collab-pointer-sent",
+            fn: (e) => {
+                const d = (e as CustomEvent<{x?: number; y?: number; inside?: boolean}>).detail ?? {};
+                if (typeof d.x !== "number" || typeof d.y !== "number") return;
+                const at = performance.now() - start;
+                const pointerEvent: ReplayEvent = {
+                    at,
+                    actor: localActor,
+                    kind: "pointer",
+                    label: d.inside === false ? "pointer left the region" : "pointer",
+                    pointer: {x: d.x, y: d.y, inside: d.inside !== false},
+                };
+                // Sampling — replace a pointer recorded inside the spacing
+                // window (the newest position wins), else append.
+                for (let i = events.length - 1; i >= 0; i--) {
+                    if (events[i].kind !== "pointer") continue;
+                    if (at - events[i].at < REPLAY_POINTER_MIN_SPACING_MS) events[i] = pointerEvent;
+                    else events.push(pointerEvent);
+                    return;
+                }
+                events.push(pointerEvent);
             },
         },
     ];

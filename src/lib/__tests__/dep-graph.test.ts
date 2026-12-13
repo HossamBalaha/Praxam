@@ -1,5 +1,5 @@
 /**
- * The v0.3.1 ecosystem-round unit tests: the DEPENDENCY GRAPH engine —
+ * The v0.4.0 ecosystem-round unit tests: the DEPENDENCY GRAPH engine —
  * the import extractors, the module resolution and the layered layout.
  */
 import {describe, expect, it} from "vitest";

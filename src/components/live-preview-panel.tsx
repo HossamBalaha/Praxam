@@ -18,6 +18,10 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/
 import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
+// #87-residual — token mode: EventSource cannot send the
+// Authorization header, so stream URLs are decorated with a
+// single-use ticket first (fail-soft: falls back to the plain URL).
+import {withStreamTicket} from "@/lib/api-auth";
 
 /**
  * live-preview-panel.tsx — the bottom-panel "Preview" tab body.
@@ -311,28 +315,37 @@ export function LivePreviewPanel({
             setWatchState("off");
             return;
         }
-        const source = new EventSource(
+        // #87-residual — token mode: EventSource cannot send the
+        // Authorization header, so a one-shot ticket is minted first
+        // (fail-soft: any failure falls back to today's plain URL).
+        let source: EventSource | null = null;
+        let cancelled = false;
+        void withStreamTicket(
             `/api/preview-stream?folder=${encodeURIComponent(folderSlug)}`
-        );
-        setWatchState("connecting");
-        source.onopen = () => setWatchState("watching");
-        source.onerror = () => setWatchState("error"); // EventSource retries
-        source.addEventListener("reload", () => {
-            setFlash(true);
-            if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-            flashTimerRef.current = setTimeout(() => setFlash(false), 1500);
-            // New .html files may have appeared — refresh the dropdown
-            // (debounced: editors save in bursts).
-            if (listRefreshTimerRef.current) {
-                clearTimeout(listRefreshTimerRef.current);
-            }
-            listRefreshTimerRef.current = setTimeout(() => {
-                listRefreshTimerRef.current = null;
-                void fetchList();
-            }, 500);
+        ).then((url) => {
+            if (cancelled) return;
+            source = new EventSource(url);
+            source.onopen = () => setWatchState("watching");
+            source.onerror = () => setWatchState("error"); // EventSource retries
+            source.addEventListener("reload", () => {
+                setFlash(true);
+                if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+                flashTimerRef.current = setTimeout(() => setFlash(false), 1500);
+                // New .html files may have appeared — refresh the dropdown
+                // (debounced: editors save in bursts).
+                if (listRefreshTimerRef.current) {
+                    clearTimeout(listRefreshTimerRef.current);
+                }
+                listRefreshTimerRef.current = setTimeout(() => {
+                    listRefreshTimerRef.current = null;
+                    void fetchList();
+                }, 500);
+            });
         });
+        setWatchState("connecting");
         return () => {
-            source.close();
+            cancelled = true;
+            source?.close();
             if (flashTimerRef.current) {
                 clearTimeout(flashTimerRef.current);
                 flashTimerRef.current = null;
@@ -389,7 +402,7 @@ export function LivePreviewPanel({
             {/* ── toolbar: entry select + device presets + zoom + actions ── */}
             <div className="flex flex-wrap items-center gap-2 border-b p-2">
                 {loading ? (
-                    <Skeleton className="h-8 w-[180px]" aria-label="Loading file list"/>
+                    <Skeleton className="h-8 w-[180px]" role="status" aria-label="Loading file list"/>
                 ) : htmlFiles.length > 0 ? (
                     <Select value={entry} onValueChange={handleEntrySelect}>
                         <SelectTrigger

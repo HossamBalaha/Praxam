@@ -17,7 +17,7 @@ import {SiteShell} from "@/components/site/site-shell";
 
 /**
  * The SECURITY statement page — the plain-language reading of the
- * repository's security policy (docs/SECURITY.md) against the code it
+ * repository's security policy (docs/security.md) against the code it
  * describes: the API guard in src/proxy.ts, the hardening headers in
  * next.config.ts, the collaboration room model in the collab relay
  * route, and the sandboxing boundaries of the architecture page. Six
@@ -253,7 +253,7 @@ reverse_proxy localhost:3333 {
                                 <ExternalLink className="size-3.5" aria-hidden="true"/>
                             </a>, and the full policy lives in the repository&apos;s{" "}
                             <a
-                                href="https://github.com/HossamBalaha/Praxam/blob/main/docs/SECURITY.md"
+                                href="https://github.com/HossamBalaha/Praxam/blob/main/docs/security.md"
                                 className="inline-flex items-center gap-1 font-medium text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
                             >
                                 SECURITY.md

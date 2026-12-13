@@ -1,5 +1,5 @@
 /**
- * The v0.3.1 ecosystem-round unit tests: the REGEX LAB engine —
+ * The v0.4.0 ecosystem-round unit tests: the REGEX LAB engine —
  * compilation, flags, match/group enumeration, highlight segments and
  * the Python re snippet generation.
  */

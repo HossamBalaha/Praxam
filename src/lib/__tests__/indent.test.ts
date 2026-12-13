@@ -294,4 +294,60 @@ describe("reindentPython (syntactic block-structure re-indent)", () => {
             'def f():\n  s = "not: a header"\n  # comment: with colon\n  pass'
         );
     });
+
+    it("lifts the impossible first body line into the block (header requires a body)", () => {
+        // `def f():` followed by a col-0 statement is a syntactically
+        // impossible Python file — the body is LIFTED one level deep
+        // instead of "closing" the block and keeping the mangle.
+        expect(reindentPython('def f():\nprint("a")', SPACES_2)).toBe('def f():\n  print("a")');
+        // The lift survives blank lines and comments between the
+        // header and its would-be body (neither can be a body).
+        expect(reindentPython("def f():\n\n# not a body\nprint('a')", SPACES_2)).toBe(
+            "def f():\n\n# not a body\n  print('a')"
+        );
+    });
+
+    it("lifts the body of a SPLIT header whose `):` closed the logical line", () => {
+        // The user's split-def pattern: the `):` line opens the block,
+        // so a col-0 first body line is the impossible position.
+        expect(
+            reindentPython(
+                "def Compute(\n  a,\n):\nreturn 1\n", SPACES_2)
+        ).toBe("def Compute(\n  a,\n):\n  return 1\n");
+    });
+
+    it("cascades: each mangled header repairs only its OWN first body line", () => {
+        // Two col-0 headers with col-0 bodies: each body is lifted by
+        // its own header; the second def is a LEGAL dedent from the
+        // first function's (repaired) body.
+        expect(reindentPython("def a():\nreturn 1\ndef b():\nreturn 2", SPACES_2)).toBe(
+            "def a():\n  return 1\ndef b():\n  return 2"
+        );
+    });
+
+    it("a legal dedent AFTER a completed body is never lifted", () => {
+        // `print("c")` follows a real body — a legal top-level dedent.
+        expect(
+            reindentPython('def f():\n    print("a")\nprint("c")', SPACES_2)
+        ).toBe('def f():\n  print("a")\nprint("c")');
+    });
+
+    it("multiline containers get the configured unit hanging indent", () => {
+        // The user's dict-literal case: contents one unit under the
+        // opener; the closer aligns back to the opener's column.
+        expect(
+            reindentPython(
+                'return {\n"A": 1,\n"B": 2,\n}',
+                SPACES_2
+            )
+        ).toBe('return {\n  "A": 1,\n  "B": 2,\n}');
+        // Aligned continuations (already ≥ one unit past the opener)
+        // keep their relative alignment verbatim.
+        expect(
+            reindentPython(
+                'return {\n        "A": 1,\n        "B": 2,\n}',
+                SPACES_2
+            )
+        ).toBe('return {\n        "A": 1,\n        "B": 2,\n}');
+    });
 });

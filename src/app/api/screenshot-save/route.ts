@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     if (
         ext === ".svg"
             ? !/^\s*(<\?xml|<svg)/i.test(svgText) ||
-            /<script[\s>]|javascript:|\son[a-z]+\s*=\s*["'`]/i.test(svgText)
+            /<script[\s>]|javascript:|\son[a-z]+\s*=\s*(["'`]|[^\s"'`>])/i.test(svgText)
             : bytes.length < 12 ||
             type.magic.some((m, i) => bytes[i] !== m) ||
             (ext === ".webp" &&

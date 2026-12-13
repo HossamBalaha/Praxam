@@ -18,6 +18,7 @@ import {SiteShell} from "@/components/site/site-shell";
 import {LandingDemo} from "@/components/site/landing-demo";
 import {PluginSpotlight} from "@/components/site/plugin-spotlight";
 import {IdeDeepLinkForwarder} from "@/components/site/ide-deep-link-forwarder";
+import {APP_VERSION} from "@/lib/config";
 
 /**
  * The PUBLIC LANDING PAGE — the marketing front page of Praxam. The
@@ -94,7 +95,7 @@ export default function LandingPage() {
                     <div className="flex max-w-2xl flex-col gap-5">
                         <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-400">
                             <Sparkles className="size-3.5" aria-hidden="true"/>
-                            v0.3.0 — the state-sync & documentation round
+                            v{APP_VERSION} — the top-tier IDE parity round
                         </span>
                         <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
                             The polyglot IDE that runs
@@ -301,7 +302,7 @@ export default function LandingPage() {
                         name: "Praxam",
                         applicationCategory: "DeveloperApplication",
                         operatingSystem: "Web, Windows, macOS, Linux",
-                        softwareVersion: "0.3.0",
+                        softwareVersion: APP_VERSION,
                         description:
                             "The browser & desktop polyglot IDE — Python first, plus 29+ languages. Local-first, offline-friendly, with live collaboration and an extension system.",
                         license: "https://creativecommons.org/licenses/by-nc/4.0/",

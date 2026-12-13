@@ -3,7 +3,9 @@ import path from "node:path";
 import {type ChildProcess, spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {realpathSync} from "node:fs";
-import {resolveScriptPath} from "@/lib/scripts";
+import {getScriptsRoot, resolveScriptPath} from "@/lib/scripts";
+import {workspaceTrustGate} from "@/lib/server-trust";
+import {type DebugBreakpointSpec, normalizeDebugBreakpointInput, parsePdbBreakpointError, pdbBreakpointCommand, parseLogTemplate, renderLogTemplate, logTemplateExpressions} from "@/lib/breakpoint-list";
 import {findInterpreter} from "@/lib/python-interpreter";
 
 /**
@@ -55,6 +57,7 @@ import {findInterpreter} from "@/lib/python-interpreter";
  *   data: {"type":"stdout","text":…}          — raw pdb/script output, live
  *   data: {"type":"stderr","text":…}
  *   data: {"type":"stopped","line":5,"frame":"<module>","file":"script.py","locals":"{'x': 1,…}",
+ *          "localsMap":[{"name":"x","value":"1"},…],
  *          "stack":[{"index":0,"function":"<module>","file":"script.py","line":12,"current":false},…],
  *          "currentFrame":2,"watches":[{"expression":"x+1","value":"2"}]}
  *     — stack/currentFrame/watches are OPTIONAL additions (older clients
@@ -63,10 +66,18 @@ import {findInterpreter} from "@/lib/python-interpreter";
  *       selected frame. `file` per frame is a basename (or a synthetic
  *       pdb name like "<string>") with the true on-disk casing — pdb
  *       lowercases paths on Windows, which canonifyPdbPath() undoes.
+ *       `localsMap` is the BOUNDED parse of the same `locals` dict — the
+ *       editor's inline-value layer paints those name = value chips at
+ *       the stopped line (see parsePdbLocalsMap for the bounds); it is
+ *       omitted when the capture failed.
  *   data: {"type":"frame", …same shape as stopped…}
  *     — emitted after a frame-selection POST; clients that don't know the
  *       event simply ignore it (backward compatible by design).
  *   data: {"type":"resumed","command":"next"} — a POST command was applied
+ *   data: {"type":"bp-error","file":"script.py","line":9,"message":"…"}
+ *     — a `b` command FAILED (bad line / invalid condition): pdb's own
+ *       error echo, attributed to the spec that produced it. New event
+ *       type — older clients simply ignore it (backward compatible).
  *   data: {"type":"timeout","message":…}
  *   data: {"type":"error","message":…}
  *   data: {"type":"end","exitCode":0,"killed":false}
@@ -308,6 +319,133 @@ export function sanitizeWatchExpressions(input: unknown): string[] {
     return out;
 }
 
+/* ── Bounded locals for the editor's inline-value layer ──────────── */
+
+/** One local variable of the stopped frame, as the stopped event's
+ *  bounded `localsMap` carries it (the editor renders `name = value`
+ *  chips beside the stopped line). */
+export interface PdbLocalValue {
+    name: string;
+    /** The variable's repr, exactly as pdb printed it (truncated to
+     *  LOCALS_MAP_MAX_VALUE_CHARS). */
+    value: string;
+}
+
+/** At most this many variables ride the stopped event. */
+const LOCALS_MAP_MAX_VARS = 40;
+/** Each value's repr is truncated to this many chars. */
+const LOCALS_MAP_MAX_VALUE_CHARS = 2_000;
+/** The whole map is bounded to roughly this many chars. */
+const LOCALS_MAP_MAX_TOTAL_CHARS = 16_000;
+
+/** True for frame-machinery names (`__name__`, `__builtins__`…) —
+ *  never a user variable, and at module scope they would eat a third
+ *  of the cap before anything useful made it onto the wire. */
+function isDunderName(name: string): boolean {
+    return name.length > 4 && name.startsWith("__") && name.endsWith("__");
+}
+
+/** Index of the first depth-0 (outside-string, outside-bracket) colon
+ *  of one dict entry — the key/value split. -1 when there is none. */
+function topLevelColon(entry: string): number {
+    let depth = 0;
+    let inString: "'" | '"' | null = null;
+    for (let i = 0; i < entry.length; i++) {
+        const ch = entry[i];
+        if (inString !== null) {
+            if (ch === "\\") i++;
+            else if (ch === inString) inString = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') inString = ch;
+        else if (ch === "[" || ch === "{" || ch === "(") depth++;
+        else if (ch === "]" || ch === "}" || ch === ")") depth = Math.max(0, depth - 1);
+        else if (ch === ":" && depth === 0) return i;
+    }
+    return -1;
+}
+
+/**
+ * Parse pdb's `p locals()` dict repr (the SAME text the stopped event
+ * carries as its raw `locals` string) into the bounded `localsMap`.
+ * A tiny state machine walks the repr — strings honor their escapes
+ * and commas/colons only split at bracket depth 0 — so values like
+ * `'a, b'`, `[1, 2]` or `{'k': 1}` survive as one repr. Keys must be
+ * plain identifier strings and dunder names are dropped. Bounds: at
+ * most 40 variables sorted by name, each repr truncated to 2,000
+ * chars, the whole map to ~16KB — a huge frame can never bloat the
+ * SSE event. Returns [] for anything that isn't a dict repr (a failed
+ * capture, an error echo) — the event then simply omits the map.
+ */
+export function parsePdbLocalsMap(text: string): PdbLocalValue[] {
+    const trimmed = text.trim();
+    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return [];
+    const inner = trimmed.slice(1, -1).trim();
+    if (!inner) return [];
+
+    // Split the dict body into top-level entries — a comma only splits
+    // outside strings and nested brackets.
+    const entries: string[] = [];
+    let depth = 0;
+    let inString: "'" | '"' | null = null;
+    let start = 0;
+    for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (inString !== null) {
+            if (ch === "\\") i++; // skip the escaped char
+            else if (ch === inString) inString = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') inString = ch;
+        else if (ch === "[" || ch === "{" || ch === "(") depth++;
+        else if (ch === "]" || ch === "}" || ch === ")") depth = Math.max(0, depth - 1);
+        else if (ch === "," && depth === 0) {
+            entries.push(inner.slice(start, i));
+            start = i + 1;
+        }
+    }
+    if (start < inner.length) entries.push(inner.slice(start));
+
+    const parsed: PdbLocalValue[] = [];
+    for (const entry of entries) {
+        const colon = topLevelColon(entry);
+        if (colon < 0) continue;
+        const keyText = entry.slice(0, colon).trim();
+        const valueText = entry.slice(colon + 1).trim();
+        // The key must be a quoted identifier string.
+        if (keyText.length < 3 || keyText[0] !== "'" || !keyText.endsWith("'")) continue;
+        const name = keyText.slice(1, -1);
+        if (!/^[A-Za-z_]\w*$/.test(name) || isDunderName(name)) continue;
+        parsed.push({
+            name,
+            value:
+                valueText.length > LOCALS_MAP_MAX_VALUE_CHARS
+                    ? valueText.slice(0, LOCALS_MAP_MAX_VALUE_CHARS - 1) + "…"
+                    : valueText,
+        });
+    }
+    parsed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+    // Apply the variable-count and total-size bounds (sorted order — a
+    // truncated tail means the alphanumerically-last names drop off). The
+    // entry's NAME rides the same budget as its repr, so the pair can
+    // never overshoot the cap by a long identifier.
+    const bounded: PdbLocalValue[] = [];
+    let budget = LOCALS_MAP_MAX_TOTAL_CHARS;
+    for (const item of parsed) {
+        if (bounded.length >= LOCALS_MAP_MAX_VARS || budget <= 0) break;
+        const available = budget - item.name.length;
+        if (available <= 0) break;
+        const value =
+            item.value.length > available
+                ? item.value.slice(0, available - 1) + "…"
+                : item.value;
+        bounded.push({name: item.name, value});
+        budget -= value.length + item.name.length;
+    }
+    return bounded;
+}
+
 /* ── The registry + the minimal session surface commands can touch ── */
 
 interface PdbSession {
@@ -352,10 +490,16 @@ interface PdbSession {
 const sessions = new Map<string, PdbSession>();
 
 export async function POST(request: NextRequest) {
+    // #90 — server-side workspace-trust gate (fail-open mirror): both
+    // POST shapes are gated — START spawns pdb and the advance/inspect
+    // commands can drive arbitrary Python through it; an explicitly
+    // declined workspace gets a 403.
+    const trustGate = workspaceTrustGate(getScriptsRoot());
+    if (trustGate) return trustGate;
     let body: {
         folder?: string;
         file?: string;
-        breakpoints?: number[];
+        breakpoints?: Array<number | {line: number; condition?: string; logMessage?: string}>;
         stdin?: string;
         interpreter?: string;
         sessionId?: string;
@@ -398,10 +542,14 @@ export async function POST(request: NextRequest) {
         );
     }
 
-    // Validate breakpoints (must be positive integers, ascending).
-    const bps = (breakpoints ?? [])
-        .filter((n) => Number.isInteger(n) && n > 0)
-        .sort((a, b) => a - b);
+    // Validate + enrich breakpoints (plain lines AND conditional/
+    // logpoint specs; ascending by line — normalizeDebugBreakpointInput
+    // accepts the legacy number form unchanged).
+    const bps = normalizeDebugBreakpointInput(breakpoints);
+    // Logpoint specs keyed by line — a stop at one of these lines is
+    // LOGGED and auto-continued, never surfaced as a stop.
+    const logSpecs = new Map<number, DebugBreakpointSpec>();
+    for (const spec of bps) if (spec.logMessage) logSpecs.set(spec.line, spec);
 
     const interpreter = await findInterpreter(body.interpreter);
     const encoder = new TextEncoder();
@@ -671,6 +819,9 @@ export async function POST(request: NextRequest) {
                     // Refresh the whole stop snapshot for the new frame.
                     const {stack, locals} = await captureFrameContext();
                     const watches = await evaluateWatches();
+                    // Same bounded map as `stopped` — the editor's chips
+                    // follow a frame switch too.
+                    const localsMap = parsePdbLocalsMap(locals);
 
                     let line: number | null = null;
                     let fn: string | null = null;
@@ -709,6 +860,7 @@ export async function POST(request: NextRequest) {
                         frame: fn,
                         file: file ?? resolved.fileName,
                         locals,
+                        ...(localsMap.length > 0 ? {localsMap} : {}),
                         ...(lastStack ? {stack: lastStack.frames, currentFrame: lastStack.current} : {}),
                         ...(watches.length > 0 ? {watches} : {}),
                     });
@@ -767,7 +919,10 @@ export async function POST(request: NextRequest) {
                 interpreter,
                 folder: resolved.folderName,
                 file: resolved.fileName,
-                breakpoints: bps,
+                // Plain line numbers on the wire — the enriched specs
+                // (conditions/logpoints) are a START-BODY input only;
+                // older clients read this field as numbers.
+                breakpoints: bps.map((s) => s.line),
             });
 
             try {
@@ -859,14 +1014,34 @@ export async function POST(request: NextRequest) {
                     // first line and a `(Pdb) ` prompt before running anything).
                     await waitForPrompt();
 
-                    // Set breakpoints via `b <absPath>:<line>`.
-                    for (const line of bps) {
+                    // Set breakpoints via `b <absPath>:<line>` — with a
+                    // condition, `b <absPath>:<line>, <cond>` (pdb evaluates
+                    // it at hit time and auto-continues on falsy). Each
+                    // command's response is CHECKED: pdb echoes failures
+                    // with a `***` line (bad line number, invalid
+                    // condition) — those surface as a structured
+                    // `bp-error` event so the client can attribute the
+                    // failure to the exact spec instead of leaving it
+                    // buried in the raw stdout stream (#13).
+                    for (const spec of bps) {
                         try {
-                            await sendCommand(`b ${resolved.absPath}:${line}`);
+                            const resp = await sendCommand(
+                                pdbBreakpointCommand(resolved.absPath, spec)
+                            );
+                            const bpError = parsePdbBreakpointError(resp);
+                            if (bpError) {
+                                send({
+                                    type: "bp-error",
+                                    sessionId,
+                                    file: resolved.fileName,
+                                    line: spec.line,
+                                    message: bpError,
+                                });
+                            }
                         } catch (err) {
                             send({
                                 type: "stderr",
-                                text: `[statcomp] failed to set breakpoint at line ${line}: ${(err as Error).message}\n`,
+                                text: `[praxam] failed to set breakpoint at line ${spec.line}: ${(err as Error).message}\n`,
                             });
                         }
                     }
@@ -913,6 +1088,39 @@ export async function POST(request: NextRequest) {
                             continue;
                         }
 
+                        // ── LOGPOINT hit: print the interpolated message
+                        // and auto-continue — the user never sees a stop.
+                        // (A conditional logpoint only reaches this line
+                        // when its condition already evaluated truthy —
+                        // pdb auto-continued the falsy hits.)
+                        const logSpec = logSpecs.get(hit.line);
+                        if (logSpec?.logMessage) {
+                            const segments = parseLogTemplate(logSpec.logMessage);
+                            const values = new Map<string, string>();
+                            for (const expr of logTemplateExpressions(segments)) {
+                                try {
+                                    const v = await sendCommand(`p (${expr})`);
+                                    values.set(expr, v.replace(/\n+$/, "").trim());
+                                } catch {
+                                    // leave unset — renderLogTemplate shows <expr failed>
+                                }
+                            }
+                            send({
+                                type: "logpoint",
+                                sessionId,
+                                line: hit.line,
+                                frame: hit.frame,
+                                file: resolved.fileName,
+                                text: renderLogTemplate(segments, values),
+                            });
+                            try {
+                                resp = await sendCommand("c");
+                            } catch {
+                                break;
+                            }
+                            continue;
+                        }
+
                         // Capture locals via pdb's `p` command.
                         let localsText = "";
                         try {
@@ -936,10 +1144,14 @@ export async function POST(request: NextRequest) {
                         // Evaluate every watch in the (fresh) selected frame.
                         const watchValues =
                             watchExprs.length > 0 ? await evaluateWatches() : [];
+                        // The bounded name→value parse of the captured text —
+                        // inert on a failed capture (the map is omitted).
+                        const localsMap = parsePdbLocalsMap(localsText);
 
                         // THE STOP: emit and wait for the user's next command.
-                        // `stack`/`currentFrame`/`watches` are OPTIONAL additions —
-                        // clients that predate them keep working unchanged.
+                        // `stack`/`currentFrame`/`watches`/`localsMap` are OPTIONAL
+                        // additions — clients that predate them keep working
+                        // unchanged.
                         send({
                             type: "stopped",
                             sessionId,
@@ -947,6 +1159,7 @@ export async function POST(request: NextRequest) {
                             frame: hit.frame,
                             file: resolved.fileName,
                             locals: localsText,
+                            ...(localsMap.length > 0 ? {localsMap} : {}),
                             ...(lastStack ? {stack: lastStack.frames, currentFrame: lastStack.current} : {}),
                             ...(watchValues.length > 0 ? {watches: watchValues} : {}),
                         });

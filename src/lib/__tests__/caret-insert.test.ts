@@ -13,6 +13,8 @@ import {
     clampOffset,
     lineStartOffset,
     offsetAtLineCol,
+    remapCaretOffset,
+    remapExtraCarets,
     spliceAtOffset,
     viewSelectionOffset,
 } from "@/lib/caret-insert";
@@ -88,5 +90,60 @@ describe("viewSelectionOffset", () => {
         // The node test environment has no window — the client-only
         // tier must opt itself out instead of guessing.
         expect(viewSelectionOffset("abc")).toBeNull();
+    });
+});
+
+/* ── caret remapping through buffer edits (find/replace across a live
+ * multi-caret set) ─────────────────────────────────────────────── */
+
+describe("remapCaretOffset / remapExtraCarets", () => {
+    it("an offset before the edit stays put", () => {
+        expect(remapCaretOffset(2, [{start: 5, oldLen: 3, newLen: 1}])).toBe(2);
+    });
+
+    it("an offset after the edit shifts by the length delta", () => {
+        expect(remapCaretOffset(10, [{start: 5, oldLen: 3, newLen: 1}])).toBe(8);
+        expect(remapCaretOffset(10, [{start: 5, oldLen: 1, newLen: 4}])).toBe(13);
+    });
+
+    it("an offset inside the replaced range lands after the replacement", () => {
+        expect(remapCaretOffset(6, [{start: 5, oldLen: 3, newLen: 2}])).toBe(7);
+    });
+
+    it("the boundary offsets: exactly at start stays, exactly at end shifts", () => {
+        expect(remapCaretOffset(5, [{start: 5, oldLen: 3, newLen: 1}])).toBe(5);
+        expect(remapCaretOffset(8, [{start: 5, oldLen: 3, newLen: 1}])).toBe(6);
+    });
+
+    it("multiple ascending edits apply cumulatively", () => {
+        const edits = [
+            {start: 2, oldLen: 2, newLen: 4}, // +2
+            {start: 10, oldLen: 1, newLen: 1}, // 0
+            {start: 20, oldLen: 5, newLen: 1}, // -4
+        ];
+        expect(remapCaretOffset(1, edits)).toBe(1);
+        expect(remapCaretOffset(5, edits)).toBe(7);
+        expect(remapCaretOffset(12, edits)).toBe(14);
+        expect(remapCaretOffset(30, edits)).toBe(28); // +2 − 4
+    });
+
+    it("an empty edit list is the identity", () => {
+        expect(remapCaretOffset(9, [])).toBe(9);
+    });
+
+    it("remapExtraCarets moves both bounds of every range", () => {
+        const out = remapExtraCarets(
+            [
+                {start: 0, end: 2},
+                {start: 6, end: 8},
+                {start: 12, end: 14},
+            ],
+            [{start: 5, oldLen: 2, newLen: 6}]
+        );
+        expect(out).toEqual([
+            {start: 0, end: 2}, // before the edit
+            {start: 11, end: 12}, // start inside → the replacement's end; end shifts +4
+            {start: 16, end: 18}, // after the edit: +4
+        ]);
     });
 });

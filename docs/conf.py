@@ -22,13 +22,13 @@ import json
 import pathlib
 
 try:
-    _package = json.loads(
-        (pathlib.Path(__file__).resolve().parent.parent / "package.json")
-        .read_text(encoding="utf-8")
-    )
-    _package_version = str(_package.get("version", "")).strip()
+  _package = json.loads(
+    (pathlib.Path(__file__).resolve().parent.parent / "package.json")
+    .read_text(encoding="utf-8")
+  )
+  _package_version = str(_package.get("version", "")).strip()
 except Exception:
-    _package_version = ""
+  _package_version = ""
 
 # The short X.Y version and the full version, including alpha/beta/rc tags.
 version = _package_version or "0.3.0"
@@ -37,7 +37,8 @@ release = _package_version or "0.3.0"
 # -- General configuration ---------------------------------------------------
 
 extensions = [
-    "myst_parser",
+  "myst_parser",
+  "sphinxcontrib.mermaid",
 ]
 
 # -- MyST (Markdown) options -------------------------------------------------
@@ -56,12 +57,24 @@ myst_heading_anchors = 3
 # page).
 myst_enable_extensions = ["substitution"]
 
+# Render ```mermaid fenced blocks as DIAGRAMS instead of static code.
+# MyST maps a fence whose info string names a directive to that
+# directive; sphinxcontrib-mermaid provides the {mermaid} directive (see
+# extensions above). Several pages already carry mermaid fences —
+# without this mapping they rendered as plain code blocks.
+myst_fence_as_directive = ["mermaid"]
+
+# Pin the mermaid.js version the rendered pages load (the extension's
+# default pulls the latest from the CDN at view time — pinning keeps
+# published diagrams stable and reproducible).
+mermaid_version = "11"
+
 # The version surfaced to every page as {{ praxamVersion }} (inline
 # text and, with the :substitutions: option, inside code blocks).
 # Single source of truth: package.json — the same file `release`
 # above reads.
 myst_substitutions = {
-    "praxamVersion": _package_version or "0.3.0",
+  "praxamVersion": _package_version or "0.3.0",
 }
 
 # -- Options for HTML output ---------------------------------------------------
@@ -84,8 +97,8 @@ html_css_files = ["extra.css"]
 
 # Furo's view/edit-on-GitHub buttons for every page.
 html_theme_options = {
-    "source_repository": "https://github.com/HossamBalaha/Praxam",
-    "source_branch": "main",
-    "source_directory": "docs/",
-    "top_of_page_buttons": ["view", "edit"],
+  "source_repository"  : "https://github.com/HossamBalaha/Praxam",
+  "source_branch"      : "main",
+  "source_directory"   : "docs/",
+  "top_of_page_buttons": ["view", "edit"],
 }

@@ -12,18 +12,27 @@
  * Plus the pure mergeLspDiagnostics squiggle contract: ruff rows
  * first, pyright type rows appended, duplicates collapsed by
  * (line, message).
+ *
+ * v0.4.0 additions: the per-server status rows (#24), the wire
+ * toggles (#31/#32), the diagnostics poll's generation (#30), the
+ * quick-fix fetch (#28) and the document-symbols fetch (#27).
  */
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
+    fetchLspCodeActions,
     fetchLspDefinition,
     fetchLspDiagnostics,
+    fetchLspDocumentSymbols,
     fetchLspHover,
     fetchLspRenameApply,
     fetchLspRenamePrepare,
+    fetchLspStatus,
+    lspOffFromSettings,
     type LspDiagnosticRow,
     mergeLspDiagnostics,
     postLspDocument,
+    togglesFromLspOff,
 } from "@/lib/pyright-client";
 
 /** The feature-args fixture every POST-based test shares. */
@@ -326,5 +335,188 @@ describe("fetchLspRenameApply (the F2 preview)", () => {
         stubFetchBody({available: false});
         // Null.
         expect(await fetchLspRenameApply(ARGS, "sum_all")).toBeNull();
+    });
+});
+
+// ── #24: the per-server status rows ──────────────────────────────────
+
+describe("fetchLspStatus (the per-server rows, #24)", () => {
+    it("parses and validates the servers array", async () => {
+        // One valid row per flavor, plus corrupt rows that must drop.
+        stubFetchBody({
+            state: "ready",
+            ready: true,
+            available: true,
+            generation: 3,
+            servers: [
+                {id: "pyright", state: "ready", reason: null, serverVersion: "1.1.403"},
+                {id: "gopls", state: "unavailable", reason: "gopls is not installed. Install it with: go install golang.org/x/tools/gopls@latest", serverVersion: null},
+                {id: "rust-analyzer", state: "off", reason: "Disabled in Settings", serverVersion: null},
+                {id: "", state: "running"}, // no id — dropped
+                {id: "bad-state", state: "exploded"}, // unknown state — dropped
+                "not-an-object", // dropped
+            ],
+        });
+        const info = await fetchLspStatus();
+        // The snapshot itself.
+        expect(info!.state).toBe("ready");
+        expect(info!.generation).toBe(3);
+        // Only the three valid rows survived.
+        expect(info!.servers).toHaveLength(3);
+        expect(info!.servers[0]).toEqual({id: "pyright", state: "ready", reason: null, serverVersion: "1.1.403"});
+        // The unavailable reason (the install hint) passes through.
+        expect(info!.servers[1]!.reason).toContain("go install golang.org/x/tools/gopls@latest");
+        // The disabled row reports off.
+        expect(info!.servers[2]).toMatchObject({id: "rust-analyzer", state: "off"});
+    });
+
+    it("defaults to an empty servers array and collapses failures to null", async () => {
+        // No servers field at all.
+        stubFetchBody({state: "stopped", ready: false, available: true, generation: 0});
+        const info = await fetchLspStatus();
+        expect(info!.servers).toEqual([]);
+        // A network failure → null (never a throw).
+        stubFetchFailure();
+        await expect(fetchLspStatus()).resolves.toBeNull();
+    });
+
+    it("forwards the disabled-server ids as the off= query (#32)", async () => {
+        // A URL-capturing fetch stub.
+        const calls: string[] = [];
+        stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+            calls.push(String(input));
+            return {ok: true, json: async () => ({state: "ready", servers: []})};
+        }));
+        await fetchLspStatus(undefined, {lspOff: ["python", "rust"]});
+        // The disabled ids ride along, comma-separated.
+        expect(calls[0]).toContain("/api/lsp/status?off=python%2Crust");
+        // No toggles → the plain URL.
+        await fetchLspStatus(undefined, {});
+        expect(calls[1]).toBe("/api/lsp/status");
+    });
+});
+
+// ── #31/#32: the wire toggles ────────────────────────────────────────
+
+describe("lspOffFromSettings / togglesFromLspOff (the #31/#32 wire form)", () => {
+    it("collects ONLY the disabled groups (absent when all on)", () => {
+        // All defaults — nothing travels.
+        expect(lspOffFromSettings({
+            lspPythonServerEnabled: true,
+            lspGoServerEnabled: true,
+            lspTypescriptServerEnabled: true,
+            lspRustServerEnabled: true,
+            lspJavascriptTypescriptServer: true,
+        })).toEqual({});
+        // A mix of disabled groups.
+        expect(lspOffFromSettings({
+            lspPythonServerEnabled: false,
+            lspGoServerEnabled: true,
+            lspTypescriptServerEnabled: false,
+            lspRustServerEnabled: false,
+            lspJavascriptTypescriptServer: false,
+        })).toEqual({lspOff: ["python", "typescript", "rust", "javascriptTypescript"]});
+        // Absent keys (older persisted settings) read as ON.
+        expect(lspOffFromSettings({})).toEqual({});
+    });
+
+    it("round-trips the ids back into toggles", () => {
+        // Every id lands as its toggle; unknown ids are ignored.
+        const toggles = togglesFromLspOff(["go", "bogus"]);
+        expect(toggles).toEqual({go: false});
+        // Empty / absent → the all-on default.
+        expect(togglesFromLspOff(undefined)).toEqual({});
+        expect(togglesFromLspOff([])).toEqual({});
+    });
+});
+
+// ── #30: the diagnostics poll's generation ───────────────────────────
+
+describe("fetchLspDiagnostics (generation + toggles, #30/#31)", () => {
+    it("returns the generation alongside the rows", async () => {
+        stubFetchBody({diagnostics: [], version: 4, generation: 2});
+        const r = await fetchLspDiagnostics("proj", "app.py");
+        expect(r!.version).toBe(4);
+        expect(r!.generation).toBe(2);
+    });
+
+    it("forwards the disabled-server ids as the lspOff query param", async () => {
+        // A URL-capturing fetch stub.
+        const calls: string[] = [];
+        stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+            calls.push(String(input));
+            return {ok: true, json: async () => ({diagnostics: [], version: 0, generation: 0})};
+        }));
+        await fetchLspDiagnostics("proj", "app.py", undefined, ["typescript"]);
+        expect(calls[0]).toContain("lspOff=typescript");
+        // No toggles → the plain URL.
+        await fetchLspDiagnostics("proj", "app.py");
+        expect(calls[1]).not.toContain("lspOff");
+    });
+});
+
+// ── #28: the quick-fix fetch ─────────────────────────────────────────
+
+describe("fetchLspCodeActions (#28)", () => {
+    const ARGS = {folder: "proj", file: "app.py", content: "x = 1\n", line: 1, col: 1};
+
+    it("maps validated actions and drops corrupt edits", async () => {
+        stubFetchBody({
+            available: true,
+            actions: [
+                {
+                    title: "Import os",
+                    kind: "quickfix",
+                    isPreferred: true,
+                    edit: [{startLine: 1, startCharacter: 1, endLine: 1, endCharacter: 1, newText: "import os\n"}],
+                },
+                {
+                    title: "Bad end line",
+                    edit: [{startLine: 3, startCharacter: 1, endLine: 1, endCharacter: 1, newText: "x"}], // endLine < startLine — dropped
+                },
+                {title: "No edits", edit: []}, // dropped (nothing to apply)
+                "not-an-object", // dropped
+            ],
+        });
+        const rows = await fetchLspCodeActions(ARGS);
+        // Only the one valid action survived.
+        expect(rows).toHaveLength(1);
+        expect(rows![0]!.title).toBe("Import os");
+        expect(rows![0]!.kind).toBe("quickfix");
+        expect(rows![0]!.isPreferred).toBe(true);
+        expect(rows![0]!.edit).toEqual([{startLine: 1, startCharacter: 1, endLine: 1, endCharacter: 1, newText: "import os\n"}]);
+    });
+
+    it("collapses unavailable answers and network failures to null (never throws)", async () => {
+        // The disabled / not-installed server.
+        stubFetchBody({available: false, actions: []});
+        await expect(fetchLspCodeActions(ARGS)).resolves.toBeNull();
+        // A dead network.
+        stubFetchFailure();
+        await expect(fetchLspCodeActions(ARGS)).resolves.toBeNull();
+    });
+});
+
+// ── #27: the symbols fetch ───────────────────────────────────────────
+
+describe("fetchLspDocumentSymbols (#27)", () => {
+    it("maps validated rows and defaults the selection position to the extent", async () => {
+        stubFetchBody({
+            available: true,
+            symbols: [
+                {name: "Widget", kind: 5, line: 1, character: 1, selectionLine: 1, selectionCharacter: 7, detail: "a class"},
+                {name: "no-position", kind: 12}, // no line — dropped
+                {name: "count", kind: 13, line: 4, character: 1}, // selection falls back to the extent
+            ],
+        });
+        const rows = await fetchLspDocumentSymbols({folder: "proj", file: "app.py"});
+        expect(rows).toHaveLength(2);
+        expect(rows![0]).toMatchObject({name: "Widget", kind: 5, line: 1, character: 1, selectionLine: 1, selectionCharacter: 7, detail: "a class"});
+        expect(rows![1]).toMatchObject({name: "count", selectionLine: 4, selectionCharacter: 1});
+    });
+
+    it("collapses unavailable answers to null", async () => {
+        stubFetchBody({available: false, symbols: []});
+        await expect(fetchLspDocumentSymbols({folder: "proj", file: "app.py"})).resolves.toBeNull();
     });
 });

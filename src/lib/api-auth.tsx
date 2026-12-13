@@ -38,6 +38,42 @@ export function setApiToken(token: string): void {
 /** Event fired when the API answers 401 tokenRequired. */
 export const API_TOKEN_REQUIRED_EVENT = "praxam:api-token-required";
 
+/**
+ * Decorate one SSE stream URL with a single-use ticket under token
+ * mode (#87 residual). EventSource cannot send the Authorization
+ * header, so the terminal / preview streams 401 when a token is set;
+ * this mints a one-shot ticket from POST /api/stream-ticket (a normal
+ * fetch that CAN carry the header) and appends `?ticket=…`.
+ *
+ * Fail-soft by contract: no stored token (localhost default), a failed
+ * mint or a malformed response all return the URL UNCHANGED — today's
+ * behavior. SSR-safe (no window → plain URL).
+ */
+export async function withStreamTicket(url: string): Promise<string> {
+    let token = "";
+    try {
+        if (typeof window === "undefined") return url;
+        token = getApiToken();
+    } catch {
+        return url;
+    }
+    if (!token) return url; // not in token mode — nothing to mint
+    try {
+        const res = await fetch("/api/stream-ticket", {
+            method: "POST",
+            // Attached explicitly: the fetch patch may not be installed
+            // yet when a panel attaches its stream.
+            headers: {Authorization: `Bearer ${token}`},
+        });
+        if (!res.ok) return url;
+        const data = (await res.json()) as {ticket?: unknown};
+        if (typeof data.ticket !== "string" || !data.ticket) return url;
+        return `${url}${url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(data.ticket)}`;
+    } catch {
+        return url; // offline / 401 / aborted — the plain URL is today's behavior
+    }
+}
+
 let installed = false;
 
 /** Patch window.fetch once (idempotent). Import-side-effect free —

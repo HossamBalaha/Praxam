@@ -83,6 +83,18 @@ export function JoinClient() {
     });
     const [frame, setFrame] = React.useState<RemoteFrameView | null>(null);
     const [fps, setFps] = React.useState(0);
+    /* LIVE LINK TELEMETRY — the popup's stats row shows rtt + jitter
+     * next to fps ("slow" becomes diagnosable in-app: a high rtt with
+     * healthy fps is the relay; low rtt with low fps is the capture). */
+    const [telemetry, setTelemetry] = React.useState<{rtt: number; jitter: number} | null>(null);
+    /* The room's CURRENT door password — rotations reach the guest now
+     * too, so any share surface the guest renders stays fresh. */
+    const [, setDoorNow] = React.useState("");
+    /* The host's LIVE cursor position — the tiny {kind:"pointer"} presence
+     * ops the owner's page streams between frames (DOM frames only ship on
+     * visual change, so the frame-carried cx/cy goes stale on a quiet
+     * screen). The popup paints the owner's arrow from it between frames. */
+    const [hostPointer, setHostPointer] = React.useState<{ x: number; y: number; inside: boolean; at: number } | null>(null);
     const [remoteViewport, setRemoteViewport] = React.useState<{ scale: number; fit: boolean } | null>(null);
     const [diagnostics, setDiagnostics] = React.useState<DoorDiagnostics>(EMPTY_DIAGNOSTICS);
     const [hostFeed, setHostFeed] = React.useState<Array<{ name: string; color: string; label: string; at: number }>>([]);
@@ -130,6 +142,11 @@ export function JoinClient() {
                 onHostAction: (user, label) => {
                     setHostFeed((prev) => [{name: user.name, color: user.color, label, at: Date.now()}, ...prev].slice(0, 12));
                 },
+                onHostPointer: (x, y, inside) => {
+                    setHostPointer({x, y, inside, at: Date.now()});
+                },
+                onLinkTelemetry: (rtt, jitter) => setTelemetry({rtt, jitter}),
+                onPasswordRotated: (password) => setDoorNow(password),
             },
         });
         clientRef.current = client;
@@ -139,6 +156,18 @@ export function JoinClient() {
         setFrame(null);
         setPeers([]);
         setHostFeed([]);
+        setTelemetry(null);
+        // STALE-STATE RESET — the old client never cleared these on a
+        // (re)connect: after Leave → Rejoin, the STALE host identity made
+        // showPopup true during "joining", so the frozen OLD popup (stale
+        // mode/viewport/telemetry) rendered ON TOP of the door card — two
+        // overlapping live surfaces until the new session actually opened.
+        setHostUser(null);
+        setHostPointer(null);
+        setRemoteViewport(null);
+        setMode("mirror");
+        setFps(0);
+        setDoorNow(door);
         setPhase("joining");
         client.start();
     }, [mergePeerEvent]);
@@ -181,6 +210,18 @@ export function JoinClient() {
     React.useEffect(() => {
         if (phase === "joining" && frame) setPhase("live");
     }, [frame, phase]);
+
+    // HOST-ENDED / TERMINAL-OFFLINE — the transport's retry ladder gave
+    // up (or the host ended the session and the stream died): the guest
+    // used to stay in phase "live" forever with a frozen popup because
+    // only leave() ever set "ended" (the file's own doc comment promises
+    // the summary card for "the host ended" too). Landing here shows the
+    // ended card; the Rejoin button re-enters in this tab.
+    React.useEffect(() => {
+        if (status === "offline" && phase === "live") {
+            setPhase("ended");
+        }
+    }, [status, phase]);
 
     const leave = React.useCallback(() => {
         if (room) forgetLiveSession(room);
@@ -246,7 +287,9 @@ export function JoinClient() {
                         guestPermission={policy.permission}
                         frame={frame}
                         fps={fps}
+                        telemetry={telemetry}
                         remoteViewport={remoteViewport}
+                        hostPointer={hostPointer}
                         onSendInput={sendInput}
                         onSendViewport={sendViewport}
                         onSendQuality={sendQuality}
@@ -408,9 +451,9 @@ export function JoinClient() {
                             <Monitor className="mx-auto size-6 text-muted-foreground" aria-hidden="true"/>
                             <h1 className="mt-2 text-lg font-semibold">You left the session</h1>
                             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                The popup is closed and the transport is down. Refresh this page to rejoin the same
-                                room — the door password stays remembered for this tab (an immediate refresh
-                                re-enters through it; revisiting later asks again with it prefilled).
+                                The popup is closed and the transport is down. The Rejoin button re-enters this room in
+                                this tab; a fresh page load asks for the door password again (leaving clears the
+                                remembered door — it is never silently reused).
                             </p>
                             {room && (
                                 <Button variant="outline" size="sm" className="mt-3 gap-1.5"

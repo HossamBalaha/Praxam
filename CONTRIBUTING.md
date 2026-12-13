@@ -16,6 +16,26 @@ gates, the tests, and the review process actually enforce.
 - [Reporting bugs](#reporting-bugs)
 - [License](#license)
 
+## The flow at a glance
+
+```mermaid
+flowchart LR
+    A[Fork & clone] --> B[bun install]
+    B --> C[bun run dev\nlocalhost:3333]
+    C --> D[Make the change]
+    D --> E{bun run check\nlint + typecheck + tests}
+    E -- fails --> D
+    E -- passes --> F[Commit\nconventional message]
+    F --> G[Push to your fork]
+    G --> H[Open a Pull Request]
+    H --> I[CI green?\nverify + build jobs]
+    I -- no --> D
+    I -- yes --> J[Review & merge]
+```
+
+The same loop the CI badge runs: `bun run check` locally is exactly the
+`verify` job — a green local run is a green PR.
+
 ## Quick start
 
 ```bash
@@ -47,7 +67,7 @@ The one-line version:
 | Path                   | Rule                                                                                                                                     |
 |------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
 | `src/app/ide/page.tsx` | The IDE page; the only place allowed to wire top-level components together (the marketing site's pages live beside it under `src/app/`). |
-| `src/app/api/**`       | 133 routes; the only layer allowed to touch `fs`, `child_process`, or the network. No React.                                             |
+| `src/app/api/**`       | 150 routes; the only layer allowed to touch `fs`, `child_process`, or the network. No React.                                             |
 | `src/components/**`    | Browser-only. May call `/api/*`, never `fs`.                                                                                             |
 | `src/lib/**`           | Pure logic imported by both routes and components; must not import React components back.                                                |
 | `src/layout/**`        | The two pure geometry engines, unit-tested.                                                                                              |
@@ -178,10 +198,10 @@ best-effort guard, and the figures poller only emits artifacts whose size is sta
 ## Running the tests
 
 ```bash
-# The unit suite (Vitest, node environment, 137 files / 2,284 tests).
+# The unit suite (Vitest, node environment, 185 files / 3,039 tests).
 bun run test:unit
 
-# The SAME suite under Bun's own runner — the files are runner-agnostic
+# The same files under Bun's own runner — vitest is the canonical gate
 # (src/lib/__tests__/helpers/runner-compat.ts shims the vitest-only
 # primitives; bunfig.toml keeps `bun test` off the Playwright specs).
 bun test
@@ -202,7 +222,8 @@ bun run check
 The e2e suite boots `bun run dev` locally or `bun run start` when `PRAXAM_E2E_SERVER=prod`. Flakiness is fixed, not
 retried — the config has zero retries by design.
 
-Writing tests? Keep them runner-agnostic so `bun run test:unit` (vitest) and `bun test` stay interchangeable: use
+Writing tests? Keep them runner-compatible so `bun run test:unit` (vitest, the canonical gate) and `bun test` stay
+interchangeable wherever possible: use
 `vi.fn` / `vi.spyOn` / fake timers freely (both runners implement them), but stub globals through
 `src/lib/__tests__/helpers/runner-compat.ts` (`stubGlobal` / `unstubAllGlobals` / `advanceTimersByTimeAsync`) instead of
 the vitest-only `vi.*` variants, and if a suite pins `process.env.*` to a temp root, save the previous value and restore
@@ -212,8 +233,8 @@ it in `afterAll` — `bun test` runs every file in one shared process, so a leak
 ## Submitting a pull request
 
 1. One concern per PR; describe the user-visible change first.
-2. `bun run check` green (lint budget not raised, typecheck clean, unit tests pass) — and `bun test` green too; the
-   suite is runner-agnostic by contract.
+2. `bun run check` green (lint budget not raised, typecheck clean, unit tests pass) — vitest is the canonical
+   unit gate.
 3. New logic in a pure lib module → ship its test file in the same PR.
 4. User-visible feature → update the matching reference; route change →
    update [API-CONTRACTS.md](docs/reference/api-contracts.md) (and the group file it links to); setting change → update

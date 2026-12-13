@@ -9,10 +9,16 @@ import {spawn} from "node:child_process";
 // %%time / %%timeit / %%capture contract is pinned end to end.
 import {
     appendConsoleHistory,
+    CELL_MAGIC_ALIASES,
     CONSOLE_HISTORY_CAP,
     CONSOLE_MAGIC_HELP,
+    consoleMagicToken,
+    filterConsoleMagicSuggestions,
+    MAGIC_ALIASES,
     parseConsoleMagic,
     parseDataFrameRepr,
+    selectionLeadsWithConsoleMagic,
+    selectionStartLine,
     unknownMagicHint,
 } from "@/lib/console-magics";
 import {CONSOLE_KERNEL_PY} from "@/lib/console-kernel";
@@ -95,6 +101,128 @@ describe("CONSOLE_MAGIC_HELP", () => {
         expect(CONSOLE_MAGIC_HELP).toContain("%%time");
         expect(CONSOLE_MAGIC_HELP).toContain("%%timeit");
         expect(CONSOLE_MAGIC_HELP).toContain("%%capture");
+    });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Magic autocomplete (5) — consoleMagicToken + filtering              */
+/* ------------------------------------------------------------------ */
+
+describe("consoleMagicToken", () => {
+    it("extracts the leading %/%% token (lowercased)", () => {
+        expect(consoleMagicToken("%time 1+1")).toBe("%time");
+        expect(consoleMagicToken("  %%TIME\nx = 1")).toBe("%%time");
+        expect(consoleMagicToken("%")).toBe("%");
+        expect(consoleMagicToken("%%")).toBe("%%");
+    });
+
+    it("is empty for non-magic inputs (the popup never triggers)", () => {
+        expect(consoleMagicToken("x = 1")).toBe("");
+        expect(consoleMagicToken('print("%time")')).toBe("");
+        expect(consoleMagicToken("")).toBe("");
+        expect(consoleMagicToken("2 % 3")).toBe("");
+    });
+});
+
+describe("filterConsoleMagicSuggestions", () => {
+    it("returns null for non-magic input (no popup at all)", () => {
+        expect(filterConsoleMagicSuggestions("x = 1")).toBeNull();
+        expect(filterConsoleMagicSuggestions('print("%time")')).toBeNull();
+        expect(filterConsoleMagicSuggestions("")).toBeNull();
+    });
+
+    it("lists every line magic for a bare % — and only cell magics for %%", () => {
+        const line = filterConsoleMagicSuggestions("%");
+        expect(line).not.toBeNull();
+        expect(line!.map((s) => s.name)).toEqual([
+            "%time", "%timeit", "%timeit-lite", "%who", "%whos", "%tasks",
+            "%reset", "%history", "%help", "%magic",
+        ]);
+        const cell = filterConsoleMagicSuggestions("%%");
+        expect(cell!.map((s) => s.name)).toEqual(["%%time", "%%timeit", "%%capture"]);
+    });
+
+    it("filters aliases by prefix, case-insensitively", () => {
+        expect(filterConsoleMagicSuggestions("%ti")!.map((s) => s.name))
+            .toEqual(["%time", "%timeit", "%timeit-lite"]);
+        expect(filterConsoleMagicSuggestions("  %%CAP")!.map((s) => s.name))
+            .toEqual(["%%capture"]);
+        expect(filterConsoleMagicSuggestions("%timeit-lite")!.map((s) => s.name))
+            .toEqual(["%timeit-lite"]);
+    });
+
+    it("keeps filtering while arguments are typed after the token", () => {
+        // first token is %time — the rest does not matter for filtering
+        expect(filterConsoleMagicSuggestions("%time 1+1")!.map((s) => s.name))
+            .toEqual(["%time", "%timeit", "%timeit-lite"]);
+    });
+
+    it("yields an empty list for an unknown % prefix (popup hides)", () => {
+        expect(filterConsoleMagicSuggestions("%zzz")).toEqual([]);
+        expect(filterConsoleMagicSuggestions("%%nope")).toEqual([]);
+    });
+
+    it("covers EVERY alias with a non-empty description (no drift)", () => {
+        const line = filterConsoleMagicSuggestions("%")!;
+        const cell = filterConsoleMagicSuggestions("%%")!;
+        // every alias table entry appears exactly once
+        const expectedLine = MAGIC_ALIASES.flatMap((m) => m.names);
+        const expectedCell = CELL_MAGIC_ALIASES.flatMap((m) => m.names);
+        expect(line.map((s) => s.name)).toEqual(expectedLine);
+        expect(cell.map((s) => s.name)).toEqual(expectedCell);
+        for (const s of [...line, ...cell]) {
+            expect(s.description.trim().length).toBeGreaterThan(3);
+        }
+    });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Run-selection helpers (9 + 12)                                      */
+/* ------------------------------------------------------------------ */
+
+describe("selectionLeadsWithConsoleMagic", () => {
+    it("flags a leading line or cell magic", () => {
+        expect(selectionLeadsWithConsoleMagic("%time 1+1")).toBe(true);
+        expect(selectionLeadsWithConsoleMagic("%%time\nx = 1")).toBe(true);
+        expect(selectionLeadsWithConsoleMagic("%%capture\nprint('hi')")).toBe(true);
+    });
+
+    it("skips leading blank lines (the first NON-EMPTY line decides)", () => {
+        expect(selectionLeadsWithConsoleMagic("\n\n   \n%whos\n")).toBe(true);
+    });
+
+    it("flags an unknown % token too — it will not run as typed anyway", () => {
+        expect(selectionLeadsWithConsoleMagic("%foo 1")).toBe(true);
+    });
+
+    it("leaves plain code and mid-selection magics alone", () => {
+        expect(selectionLeadsWithConsoleMagic("x = 1\ny = 2")).toBe(false);
+        // a % that is not the FIRST token is ordinary code, not a magic
+        expect(selectionLeadsWithConsoleMagic("x = 1\n%time 2")).toBe(false);
+        expect(selectionLeadsWithConsoleMagic('print("%time")')).toBe(false);
+        expect(selectionLeadsWithConsoleMagic("2 % 3")).toBe(false);
+        expect(selectionLeadsWithConsoleMagic("")).toBe(false);
+        expect(selectionLeadsWithConsoleMagic("\n \n")).toBe(false);
+    });
+});
+
+describe("selectionStartLine", () => {
+    const SRC = ["import os", "", "def f():", "    return 42", "x = f()"].join("\n");
+
+    it("resolves the 1-based line of the trimmed selection's first occurrence", () => {
+        expect(selectionStartLine(SRC, "import os")).toBe(1);
+        expect(selectionStartLine(SRC, "def f():\n    return 42")).toBe(3);
+        expect(selectionStartLine(SRC, "x = f()")).toBe(5);
+    });
+
+    it("tolerates surrounding whitespace in the selection (Run Selection trims)", () => {
+        expect(selectionStartLine(SRC, "  x = f()  ")).toBe(5);
+    });
+
+    it("defaults to 1 when the selection is absent or not in the buffer", () => {
+        expect(selectionStartLine(SRC, "")).toBe(1);
+        expect(selectionStartLine(SRC, "not in the buffer")).toBe(1);
+        expect(selectionStartLine("", "x = 1")).toBe(1);
     });
 });
 
@@ -232,7 +360,7 @@ async function startKernel() {
         stderrText += d;
     });
     let seq = 0;
-    const submit = (code: string, mode = "eval") =>
+    const submit = (code: string, mode = "eval", meta?: {filename?: string; startLine?: number}) =>
         new Promise<KernelResult>((resolve, reject) => {
             seq += 1;
             const id = seq;
@@ -267,7 +395,7 @@ async function startKernel() {
                     resolve({stdout, stderr, end});
                 }
             }, 20);
-            child.stdin.write(JSON.stringify({id, code, mode}) + "\n");
+            child.stdin.write(JSON.stringify({id, code, mode, meta}) + "\n");
         });
     return {
         submit,
@@ -367,6 +495,78 @@ describe.skipIf(!hasPython)("console kernel cell magics (real python process)", 
                 expect(r.stdout).toContain("%%capture");
                 // the client-side help mentions them too
                 expect(CONSOLE_MAGIC_HELP).toContain("%%capture");
+            } finally {
+                k.kill();
+            }
+        },
+        40_000
+    );
+});
+
+describe.skipIf(!hasPython)("console kernel exec meta — traceback line mapping (12)", () => {
+    it(
+        "without meta the traceback still points at <console> with 1-based lines (back-compat)",
+        async () => {
+            const k = await startKernel();
+            try {
+                const r = await k.submit("x = 1\nraise RuntimeError('boom')\n", "exec");
+                expect(r.end.ok).toBe(false);
+                expect(r.stderr).toContain("RuntimeError: boom");
+                expect(r.stderr).toMatch(/File "<console>", line 2/);
+            } finally {
+                k.kill();
+            }
+        },
+        40_000
+    );
+
+    it(
+        "meta {filename, startLine} maps the traceback onto the editor's lines",
+        async () => {
+            const k = await startKernel();
+            try {
+                const r = await k.submit("x = 1\nraise RuntimeError('boom')\n", "exec", {
+                    filename: "script.py",
+                    startLine: 10,
+                });
+                expect(r.end.ok).toBe(false);
+                expect(r.stderr).toContain("RuntimeError: boom");
+                expect(r.stderr).toMatch(/File "script\.py", line 11/);
+                expect(r.stderr).not.toContain("<console>");
+            } finally {
+                k.kill();
+            }
+        },
+        40_000
+    );
+
+    it(
+        "a cell-magic body maps one line below the %%token's own line",
+        async () => {
+            const k = await startKernel();
+            try {
+                const r = await k.submit("%%time\nq = 1/0\n", "eval", {
+                    filename: "cell.py",
+                    startLine: 5,
+                });
+                expect(r.end.ok).toBe(false);
+                expect(r.stderr).toMatch(/File "cell\.py", line 6/);
+            } finally {
+                k.kill();
+            }
+        },
+        40_000
+    );
+
+    it(
+        "garbage meta is ignored (the exact pre-meta behavior)",
+        async () => {
+            const k = await startKernel();
+            try {
+                const r = await k.submit("z = 2\n", "exec", "garbage" as unknown as {filename?: string});
+                expect(r.end.ok).toBe(true);
+                const read = await k.submit("z");
+                expect(read.stdout).toContain("2");
             } finally {
                 k.kill();
             }

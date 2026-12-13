@@ -17,7 +17,7 @@
  *     real filesystem.
  */
 import {describe, expect, it} from "vitest";
-import {canonifyPdbPath, parsePdbWhere, sanitizeWatchExpressions,} from "@/app/api/debug/route";
+import {canonifyPdbPath, parsePdbLocalsMap, parsePdbWhere, sanitizeWatchExpressions,} from "@/app/api/debug/route";
 
 /** A literal capture of `w` at a stop inside inner() (bdb + <string>
  *  frames included) — the exact bytes pdb 3.12 prints. */
@@ -195,5 +195,83 @@ describe("canonifyPdbPath", () => {
         );
         expect(out).toBe(raw);
         expect(seen).toEqual([]);
+    });
+});
+
+describe("parsePdbLocalsMap (the stopped event's bounded localsMap)", () => {
+    it("parses a real `p locals()` dict repr into sorted name→value pairs", () => {
+        // Shape captured from Python 3.12 pdb: a dict repr, single line,
+        // dunders first, then the user variables in insertion order.
+        const text =
+            "{'__name__': '__main__', 'a': 1, 'data': [1, 2], 'label': 'x, y'}";
+        expect(parsePdbLocalsMap(text)).toEqual([
+            {name: "a", value: "1"},
+            {name: "data", value: "[1, 2]"},
+            {name: "label", value: "'x, y'"},
+        ]);
+    });
+
+    it("keeps commas and colons inside strings and nested brackets intact", () => {
+        const text =
+            "{'quote': \"it's a 'test', ok?\", 'nested': {'k': {'deep': 1}}}";
+        const out = parsePdbLocalsMap(text);
+        expect(out).toHaveLength(2);
+        expect(out.find((v) => v.name === "quote")?.value).toBe(
+            "\"it's a 'test', ok?\""
+        );
+        expect(out.find((v) => v.name === "nested")?.value).toBe(
+            "{'k': {'deep': 1}}"
+        );
+    });
+
+    it("drops dunder names — frame machinery never reaches the editor layer", () => {
+        expect(
+            parsePdbLocalsMap(
+                "{'__name__': '__main__', '__builtins__': {8}, 'keep': 'me'}"
+            )
+        ).toEqual([{name: "keep", value: "'me'"}]);
+    });
+
+    it("returns [] for non-dict text (error echoes, capture failures, garbage)", () => {
+        expect(parsePdbLocalsMap("")).toEqual([]);
+        expect(parsePdbLocalsMap("*** NameError: name 'a' is not defined")).toEqual([]);
+        expect(parsePdbLocalsMap("<error capturing locals: pdb process exited>")).toEqual([]);
+        expect(parsePdbLocalsMap("{}")).toEqual([]);
+        expect(parsePdbLocalsMap("{'a' 1}")).toEqual([]); // no top-level colon
+    });
+
+    it("caps the map at 40 variables, sorted by name", () => {
+        const names = Array.from({length: 50}, (_, i) => `v${String(i).padStart(2, "0")}`);
+        const text = `{${names.map((n) => `'${n}': 1`).join(", ")}}`;
+        const out = parsePdbLocalsMap(text);
+        expect(out).toHaveLength(40);
+        // Sorted by name — the first 40 of the sorted set survive.
+        expect(out[0].name).toBe("v00");
+        expect(out[39].name).toBe("v39");
+        expect(out.map((v) => v.name)).toEqual([...out.map((v) => v.name)].sort());
+    });
+
+    it("truncates each repr to 2,000 chars", () => {
+        const text = `{'big': '${"x".repeat(3000)}'}`;
+        const out = parsePdbLocalsMap(text);
+        expect(out).toHaveLength(1);
+        expect(out[0].value.length).toBe(2000);
+        expect(out[0].value.endsWith("…")).toBe(true);
+    });
+
+    it("bounds the whole payload to ~16KB, truncating the last entry", () => {
+        // Nine ~2KB reprs bust the 16KB budget mid-way through the ninth.
+        const text =
+            `{${Array.from({length: 9}, (_, i) => `'v${i}': '${"x".repeat(3000)}'`).join(", ")}}`;
+        const out = parsePdbLocalsMap(text);
+        expect(out.length).toBeLessThanOrEqual(9);
+        expect(out.length).toBeGreaterThanOrEqual(2);
+        const total = out.reduce((n, v) => n + v.name.length + v.value.length, 0);
+        expect(total).toBeLessThanOrEqual(16000);
+        // The LAST entry is the one cut short (the earlier ones fit whole).
+        expect(out[out.length - 1].value.endsWith("…")).toBe(true);
+        for (const v of out.slice(0, -1)) {
+            expect(v.value.length).toBe(2000);
+        }
     });
 });

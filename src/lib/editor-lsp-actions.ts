@@ -76,6 +76,36 @@ export async function gotoDefinitionViaLsp(
 }
 
 /**
+ * Alt+F12 PEEK DEFINITION (#45), LSP-first. Returns the definition
+ * targets as ReferenceHit-shaped rows (the SAME popup renders them;
+ * the title says "definition" instead of "references"), or null when
+ * the caller should fall back to the references/occurrences popup.
+ */
+export async function peekDefinitionViaLsp(
+    session: LspActionSession | null,
+    position: { line: number; col: number } | null
+): Promise<ReferenceHit[] | null> {
+    // No session - the fallback owns this.
+    if (!session) return null;
+    // No position - the fallback owns this.
+    if (!position || position.line < 1 || position.col < 1) return null;
+    // Ask the sidecar (immediate - the user pressed a key).
+    const result = await session.definitionAt(position.line, position.col);
+    // No answer - the fallback owns this.
+    if (!result || !result.available) return null;
+    // Map every in-project target into the popup's row shape.
+    const hits: ReferenceHit[] = result.targets.map((t) => ({
+        folder: t.folderName,
+        folderSlug: t.folderSlug,
+        file: t.fileName,
+        fileSlug: t.fileSlug,
+        line: t.line,
+        snippet: "",
+    }));
+    return hits.length > 0 ? hits : null;
+}
+
+/**
  * ⇧F12 peek references, LSP-first. Returns the hits when the sidecar
  * answered with at least one (the popup shows them verbatim — the SAME
  * ReferenceHit shape the text search produces), or null when the caller

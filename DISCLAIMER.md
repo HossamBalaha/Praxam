@@ -33,7 +33,7 @@ saving, and work on copies of irreplaceable databases.
 - **Update checks** contact the public GitHub Releases API through the app's local server proxy when enabled (default:
   on startup; configurable or disable entirely in Settings → Advanced). Only the repository name is sent; no usage data.
 - If you expose the app beyond localhost (LAN/Docker), you are responsible for access control —
-  see [SECURITY.md](docs/SECURITY.md) for the token and header-hardening options.
+  see [security.md](docs/security.md) for the token and header-hardening options.
 
 ## 5. AI-generated code and content
 

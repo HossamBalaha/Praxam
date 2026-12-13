@@ -45,6 +45,14 @@ export async function POST(request: Request) {
     if (folderName.includes("/") || folderName.includes("\\") || folderName.includes("..")) {
         return NextResponse.json({error: "Invalid folder name."}, {status: 400});
     }
+    // HIDDEN TOP-LEVEL GUARD — the containment check below accepts
+    // `.git`/`.praxam` (rel does not start with ".."), so a crafted
+    // slug could `fs.rm(recursive)` the project's entire VCS history
+    // and settings. Hidden dot-folders are never a legitimate delete
+    // target through this route.
+    if (folderName.startsWith(".")) {
+        return NextResponse.json({error: "Hidden folders cannot be deleted through this route."}, {status: 400});
+    }
     // optional nested folder path inside the folder.
     const cleanSub = (sub ?? "").trim();
     if (cleanSub && (

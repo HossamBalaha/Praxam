@@ -79,9 +79,22 @@ function readAll(): CacheMap {
             return memoryMap;
         }
         memoryMap = JSON.parse(raw) as CacheMap;
+        // A corrupted-but-valid-JSON value (a bare number/string/array)
+        // would make later map[key] writes throw on the primitive — park
+        // the empty map instead so cacheRun never crashes after a run.
+        if (!memoryMap || typeof memoryMap !== "object" || Array.isArray(memoryMap)) {
+            memoryMap = {};
+        }
         return memoryMap;
     } catch {
-        return {};
+        // MEMOIZE THE CORRUPT STATE — the old catch returned a fresh {}
+        // WITHOUT caching it, so every subsequent read re-parsed the
+        // same corrupt multi-MB localStorage blob on the main thread
+        // (once per click). Parking the empty result in memoryMap makes
+        // the failure sticky and cheap; the next successful write
+        // replaces the map wholesale.
+        memoryMap = {};
+        return memoryMap;
     }
 }
 

@@ -1,6 +1,7 @@
 # Language Lab
 
-The polyglot corner — every file here RUNS through the language runtime registry ("the main is python and others can run also"):
+The polyglot corner — every file here RUNS through the language runtime registry ("the main is python and others can run
+also"):
 
 | File           | Runtime                              | Notes                                         |
 |----------------|--------------------------------------|-----------------------------------------------|
@@ -15,4 +16,6 @@ The polyglot corner — every file here RUNS through the language runtime regist
 | `Series.scala` | `scala`                              | case class + pattern matching (compile first) |
 | `Pipeline.exs` | `elixir`                             | pipe chain + do…end block                     |
 
-A missing runtime never breaks the Run button — it answers with the exact install hint (see Settings → Python → Other language runtimes for the live detection table). Every file is also formattable: right-click ▸ Auto-format / Auto-indent (Java, C, C++, R, shell, Zig, Dart, Groovy, Scala, Elixir).
+A missing runtime never breaks the Run button — it answers with the exact install hint (see Settings → Python → Other
+language runtimes for the live detection table). Every file is also formattable: right-click ▸ Auto-format / Auto-indent
+(Java, C, C++, R, shell, Zig, Dart, Groovy, Scala, Elixir).

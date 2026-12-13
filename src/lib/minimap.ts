@@ -47,6 +47,21 @@ export function indentBucketOf(line: string, tabWidth = 4): 0 | 1 | 2 {
     return 2;
 }
 
+/** SEARCH-HIT HIGHLIGHTS (#44) - the 0-based indices of lines matching
+ *  a (non-empty) query, capped at 2,000 rows so a pathological
+ *  single-char query on a huge file stays cheap. Case-insensitive by
+ *  default. Pure + unit-tested. */
+export function minimapMatchRows(lines: readonly string[], query: string, caseSensitive = false): number[] {
+    const q = caseSensitive ? query : query.toLowerCase();
+    if (q.length === 0) return [];
+    const rows: number[] = [];
+    for (let i = 0; i < lines.length && rows.length < 2_000; i++) {
+        const hay = caseSensitive ? lines[i] : lines[i].toLowerCase();
+        if (hay.includes(q)) rows.push(i);
+    }
+    return rows;
+}
+
 /**
  * The canvas pixel row for buffer line `lineIndex` (0-based) in a rail
  * `height` px tall. Exact 1px-per-line while the line count fits the

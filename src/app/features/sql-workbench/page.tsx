@@ -13,6 +13,7 @@ import {
     Terminal,
 } from "lucide-react";
 import {SiteShell} from "@/components/site/site-shell";
+import {APP_VERSION} from "@/lib/config";
 
 /**
  * The "SQL workbench" feature page — the SEO page for SQLite and
@@ -291,7 +292,7 @@ CREATE TABLE books (id INTEGER PRIMARY KEY, title VARCHAR(200) NOT NULL,
                         name: "Praxam",
                         applicationCategory: "DeveloperApplication",
                         operatingSystem: "Web, Windows, macOS, Linux",
-                        softwareVersion: "0.3.0",
+                        softwareVersion: APP_VERSION,
                         description:
                             "A local-first browser and desktop IDE with SQLite and DuckDB workbenches — schema diagrams, ORM model generation, a visual schema editor and GUI data CRUD over local database files.",
                         author: {

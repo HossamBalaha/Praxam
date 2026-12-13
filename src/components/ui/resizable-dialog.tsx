@@ -425,7 +425,7 @@ export function ResizableDialogContent({
                         ? "Ratio resizing is ON — drags grow width AND height together. Click for Free (independent edges). Also in Settings → Editor → Modal resizing."
                         : "Free resizing is ON — edges move independently. Click for Ratio (proportional growth). Also in Settings → Editor → Modal resizing."
                 }
-                className="absolute bottom-1.5 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+                className="absolute bottom-3 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
             >
                 {ratioMode ? "1:1 ratio" : "free"}
             </button>

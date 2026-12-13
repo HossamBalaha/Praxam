@@ -485,7 +485,10 @@ export function FloatingDialogContent({
                 </svg>
             </div>
             {/* Free ⇄ Ratio quick toggle — same app-wide modal resize mode
-          the resizable dialogs share. */}
+          the resizable dialogs share. Sits a touch ABOVE the bottom edge
+          (bottom-2, was bottom-0.5) so the chip never touches the rounded
+          dialog corner / the grip above it ("the free word at the bottom
+          right is touching the oval above it; add margin top"). */}
             <button
                 type="button"
                 onClick={toggleResizeMode}
@@ -495,7 +498,7 @@ export function FloatingDialogContent({
                         ? "Ratio resizing is ON — drags grow width AND height together. Click for Free (independent edges). Also in Settings → Editor → Modal resizing."
                         : "Free resizing is ON — edges move independently. Click for Ratio (proportional growth). Also in Settings → Editor → Modal resizing."
                 }
-                className="absolute bottom-0.5 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+                className="absolute bottom-2 right-5 z-[62] rounded border border-border/70 bg-muted/60 px-1 py-px text-[9px] font-semibold leading-tight text-muted-foreground opacity-80 transition-opacity hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
             >
                 {ratioMode ? "1:1 ratio" : "free"}
             </button>

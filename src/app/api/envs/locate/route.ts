@@ -20,8 +20,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+    // Malformed JSON is a client error — answer 400 like the sibling routes.
+    let body: { path?: string };
     try {
-        const body = (await request.json()) as { path?: string };
+        body = (await request.json()) as { path?: string };
+    } catch {
+        return NextResponse.json({error: "Invalid JSON body."}, {status: 400});
+    }
+    try {
         const candidatePath = (body.path ?? "").trim();
         if (!candidatePath) {
             return NextResponse.json(

@@ -15,8 +15,12 @@ import {
     appendConsoleHistory,
     CONSOLE_HISTORY_CAP,
     CONSOLE_MAGIC_HELP,
+    consoleMagicToken,
+    filterConsoleMagicSuggestions,
     parseConsoleMagic,
     parseDataFrameRepr,
+    type ConsoleMagicSuggestion,
+    type ConsoleSubmitMeta,
     unknownMagicHint,
 } from "@/lib/console-magics";
 import {STORAGE_PREFIX} from "@/lib/config";
@@ -33,7 +37,12 @@ import {
 // real numbers instead of a permanent zero, and count every render of
 // the console panel into the per-panel registry.
 import {noteSseBytes, reportPanelRender} from "@/lib/perf-metrics";
-import {loadWorkspaceSession, saveWorkspaceSession} from "@/lib/workspace-session";
+import {
+    initTabConsoleSession,
+    loadWorkspaceSession,
+    saveTabConsoleSession,
+    saveWorkspaceSession,
+} from "@/lib/workspace-session";
 import {acknowledgePendingConsoleRun, takePendingConsoleRun,} from "@/lib/pending-console-run";
 // "open in grid" — fetches a namespace object's data from the live
 // kernel through /api/console/variable (console-variable-grid) and the
@@ -106,6 +115,9 @@ interface ConsolePanelProps {
     /** Only the ACTIVE tab should focus/scroll — but the panel stays
      *  mounted (forceMount) so the session + scrollback survive. */
     active: boolean;
+    /** Text zoom for the console readback (0.6–2.5) — the per-tab twin
+     *  of the Output panel's zoom (praxam.outputZoomTabs.console). */
+    zoom?: number;
     /** The live source of the current file (edit buffer when editing,
      *  the on-disk content otherwise) — "Run file" sends THIS. */
     getActiveSource?: () => string | null;
@@ -197,6 +209,14 @@ function saveConsoleHistory(h: string[]): void {
  *  up unbounded work. */
 const QUEUE_CAP = 8;
 
+/** One pending queue item: the code plus its editor provenance (the
+ *  traceback-mapping meta — kept through the queue so a busy kernel
+ *  never loses the line mapping). */
+interface ConsoleQueueItem {
+    code: string;
+    meta?: ConsoleSubmitMeta;
+}
+
 /** Chip label for one queued line — its first line (files/`Run file`
  *  submissions can be long), with an ellipsis marker when there is
  *  more below. */
@@ -238,6 +258,7 @@ function queueChipLabel(line: string): string {
  */
 export function ConsolePanel({
                                  active,
+                                 zoom = 1,
                                  getActiveSource,
                                  fileName,
                                  interpreter,
@@ -248,10 +269,20 @@ export function ConsolePanel({
     reportPanelRender("Console");
     const {toast} = useToast();
     const [sessionId, setSessionId] = React.useState<string | null>(null);
-    // ── SESSION RESTORE: the server's console kernel SURVIVES a page
-    //    reload (module-level sessions); the client used to forget the
-    //    id and start a fresh kernel on every F5. Validate the stored
-    //    id with a "status" ping and adopt it when still alive.
+    // ── SESSION RESTORE (now PER TAB): the server's console kernel
+    //    SURVIVES a page reload (module-level sessions); the client
+    //    used to forget the id and start a fresh kernel on every F5.
+    //    Validate the tab's stored id with a "status" ping and adopt it
+    //    when still alive.
+    //    The identity itself lives in sessionStorage
+    //    ("praxam.console.tabSessionId", resolved once on mount by
+    //    initTabConsoleSession) — the shared localStorage id used to
+    //    make EVERY tab adopt the SAME kernel, so two tabs interleaved
+    //    submissions into one queue (409s, stolen output). Now each
+    //    tab owns its own kernel; sessionStorage still survives a
+    //    reload in the same tab, so the session-persistence UX is
+    //    intact. Existing users' live kernels survive the upgrade via
+    //    the ONE-TIME adoption of the old shared id (first tab only).
     //    The in-flight ping is ALSO stashed in sessionCheckRef — the
     //    first submission awaits it (bounded) before deciding to spawn
     //    a NEW kernel, so a restored session is adopted instead of
@@ -259,7 +290,8 @@ export function ConsolePanel({
     //    overwrites the session id mid-run" hole).
     const sessionCheckRef = React.useRef<Promise<void> | null>(null);
     // True once the mount-time status ping has SETTLED (adopted, dead or
-    // failed) — or immediately when no stored session id exists. The
+    // failed) — or immediately when the tab's session id was freshly
+    // generated (no kernel can know it yet, no ping happens). The
     // debounced scrollback SAVE stays gated on it: before the ping settles,
     // sessionIdRef is still null and a save would clobber the persisted doc
     // with {sessionId: null, execCount: 0} — on a slow cold compile (~10 s)
@@ -267,13 +299,15 @@ export function ConsolePanel({
     // destroyed, `saved?.sessionId === stored` then failed and the In[N]
     // numbering restarted at 1 despite the surviving kernel (a corruption
     // that also survived every LATER reload).
-    const sessionAdoptionSettledRef = React.useRef(
-        typeof window === "undefined" ? true : !loadWorkspaceSession()?.consoleSessionId
-    );
+    const sessionAdoptionSettledRef = React.useRef(false);
     React.useEffect(() => {
-        const stored = loadWorkspaceSession()?.consoleSessionId;
-        if (!stored) {
-            // Nothing to adopt — nothing to wait for.
+        // Resolve THIS tab's console identity (existing / adopted /
+        // freshly generated + persisted to sessionStorage).
+        const tab = initTabConsoleSession();
+        if (!tab || !tab.ping) {
+            // No storage (private mode) or a brand-new id — nothing to
+            // adopt, nothing to wait for; the first submission mints
+            // this tab's own kernel.
             sessionAdoptionSettledRef.current = true;
             return;
         }
@@ -283,20 +317,20 @@ export function ConsolePanel({
                 const res = await fetch("/api/console", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({action: "status", id: stored}),
+                    body: JSON.stringify({action: "status", id: tab.id}),
                 });
                 const data = (await res.json()) as { ok?: boolean; alive?: boolean };
                 // Adopt only when nothing else owns a session by now — a
                 // submission that already started (or restarted) a kernel
                 // must not be overwritten by the stale stored id.
                 if (!cancelled && data.ok && data.alive && !sessionIdRef.current) {
-                    setSessionId(stored);
-                    sessionIdRef.current = stored;
+                    setSessionId(tab.id);
+                    sessionIdRef.current = tab.id;
                     // The restored scrollback belonged to THIS kernel → its
                     // mirrored In[N] counter is still the kernel's own seq
                     // (a reload then CONTINUES the numbering at N+1).
                     const saved = readConsoleScrollback();
-                    if (saved?.sessionId === stored) {
+                    if (saved?.sessionId === tab.id) {
                         execCountRef.current = saved.execCount;
                     }
                 }
@@ -329,8 +363,10 @@ export function ConsolePanel({
     const [draft, setDraft] = React.useState("");
     // (1) lines submitted while the kernel was busy — they run when the
     // kernel goes idle (see submit's finally block). Mirrored in a ref
-    // so the drain + the cap logic never read a stale closure.
-    const [queue, setQueue] = React.useState<string[]>([]);
+    // so the drain + the cap logic never read a stale closure. Each
+    // item keeps its editor-provenance meta so the traceback mapping
+    // survives the wait (12).
+    const [queue, setQueue] = React.useState<ConsoleQueueItem[]>([]);
 
     // ── "Open in grid" state: the payload currently shown in the
     //    built-in grid dialog (the fallback viewer — the host may take
@@ -349,7 +385,7 @@ export function ConsolePanel({
     // rapid Enter presses can't race past a not-yet-committed setBusy
     // (two submissions would 409 or leak a second session).
     const busyRef = React.useRef(false);
-    const queueRef = React.useRef<string[]>([]);
+    const queueRef = React.useRef<ConsoleQueueItem[]>([]);
     // (2) history mirror — append/persist reads this, never a stale
     // closure (the same pattern the terminal panel uses).
     const historyRef = React.useRef<string[]>([]);
@@ -378,6 +414,12 @@ export function ConsolePanel({
     React.useEffect(() => {
         sessionIdRef.current = sessionId;
         if (!sessionId) return;
+        // (6) keep the TAB-LOCAL identity in sync: a reload of THIS tab
+        // reconnects to the kernel this panel just adopted/started.
+        saveTabConsoleSession(sessionId);
+        // The shared doc keeps carrying the id too (downgrade safety +
+        // the one-time upgrade adoption reads it) — but it is no longer
+        // the per-tab source of truth.
         const snap = loadWorkspaceSession();
         saveWorkspaceSession({
             ...(snap ?? {
@@ -595,15 +637,17 @@ export function ConsolePanel({
     }, [pushEntries]);
 
     /** (1) append one line to the pending queue — the OLDEST is dropped
-     *  (with a toast) beyond QUEUE_CAP. */
-    const enqueue = React.useCallback((code: string) => {
-        let next = [...queueRef.current, code];
+     *  (with a toast) beyond QUEUE_CAP. The item keeps its editor
+     *  provenance (12) so a queued run-selection still maps its
+     *  tracebacks to the editor. */
+    const enqueue = React.useCallback((code: string, meta?: ConsoleSubmitMeta) => {
+        let next = [...queueRef.current, {code, meta}];
         if (next.length > QUEUE_CAP) {
             const dropped = next[0];
             next = next.slice(next.length - QUEUE_CAP);
             toast({
                 title: "Console queue is full",
-                description: `Oldest queued line dropped: ${queueChipLabel(dropped)}`,
+                description: `Oldest queued line dropped: ${queueChipLabel(dropped.code)}`,
                 variant: "destructive",
             });
         }
@@ -615,9 +659,12 @@ export function ConsolePanel({
      *  the kernel is already busy the line is QUEUED (1) — it runs
      *  automatically as soon as the kernel goes idle — instead of being
      *  silently dropped. Unknown magics never reach the kernel: they get
-     *  the client-side hint (3). */
+     *  the client-side hint (3). `meta` (editor provenance: filename +
+     *  1-based startLine, 12) rides the exec request so kernel
+     *  tracebacks point at the EDITOR's lines; typed lines carry none
+     *  and keep the classic "<console>" frames. */
     const submit = React.useCallback(
-        async (code: string) => {
+        async (code: string, meta?: ConsoleSubmitMeta) => {
             if (!code.trim()) return;
             // (3) friendly hint for unknown % / %% commands — cheaper and
             // kinder than shipping them to Python for a SyntaxError, and it
@@ -629,7 +676,7 @@ export function ConsolePanel({
                 return;
             }
             if (busyRef.current) {
-                enqueue(code);
+                enqueue(code, meta);
                 return;
             }
             // busyRef goes up SYNCHRONOUSLY — before any await — so a second
@@ -682,12 +729,15 @@ export function ConsolePanel({
                     const res = await fetch("/api/console", {
                         method: "POST",
                         headers: {"Content-Type": "application/json"},
+                        // meta (12): only included when present — plain
+                        // typed lines keep the exact old request shape.
                         body: JSON.stringify({
                             action: "exec",
                             id: sid,
                             code,
                             mode: "eval",
                             timeoutSeconds,
+                            ...(meta ? {meta} : {}),
                         }),
                     });
                     if (!res.ok || !res.body) {
@@ -792,7 +842,7 @@ export function ConsolePanel({
                     const head = q[0];
                     queueRef.current = q.slice(1);
                     setQueue(queueRef.current);
-                    void submitRef.current(head);
+                    void submitRef.current(head.code, head.meta);
                 }
             }
         },
@@ -839,7 +889,9 @@ export function ConsolePanel({
     // submit/pushEntries definitions (its dep array reads them directly).
     React.useEffect(() => {
         const onConsoleRun = (e: Event) => {
-            const d = (e as CustomEvent).detail as { code?: string; fileName?: string } | undefined;
+            const d = (e as CustomEvent).detail as
+                | { code?: string; fileName?: string; meta?: ConsoleSubmitMeta }
+                | undefined;
             const code = typeof d?.code === "string" ? d.code : "";
             if (!code.trim()) return;
             // Claim (peek) the durable payload; the ACK below retires it
@@ -852,7 +904,7 @@ export function ConsolePanel({
                     text: `— running ${d?.fileName ?? "the current file"} in the console${busyRef.current ? " (queued)" : ""} —`
                 },
             ]);
-            void submit(code);
+            void submit(code, d?.meta);
             acknowledgePendingConsoleRun();
         };
         window.addEventListener("praxam:console-run", onConsoleRun);
@@ -877,7 +929,7 @@ export function ConsolePanel({
                 text: `— running ${pending.fileName ?? "the current file"} in the console${busyRef.current ? " (queued)" : ""} —`
             },
         ]);
-        void submit(pending.code);
+        void submit(pending.code, pending.meta);
         acknowledgePendingConsoleRun();
         // Drain once on mount — the event listener above covers
         // everything that happens while mounted.
@@ -893,18 +945,74 @@ export function ConsolePanel({
                 text: `— running ${fileName ?? "the current file"} in the console${busyRef.current ? " (queued)" : ""} —`
             },
         ]);
-        void submit(src);
+        // (12) whole-file runs carry the file name (no line offset —
+        // the file's own line 1 IS the editor's line 1) so tracebacks
+        // name the file instead of "<console>".
+        void submit(src, fileName ? {filename: fileName} : undefined);
     }, [getActiveSource, fileName, pushEntries, submit]);
 
     const restart = React.useCallback(async () => {
-        if (busy) return;
+        // BUSYREF GATE — the state read raced the not-yet-committed setBusy
+        // (the file's own warning); the ref is synchronous.
+        if (busyRef.current) return;
         // Queued lines were meant for the namespace being wiped — drop
         // them (a fresh kernel restarts at In[1]).
         clearQueue();
         await ensureSession(true);
         setVariables(null);
         pushEntries([{kind: "sys", text: "— session restarted (namespace cleared) —"}]);
-    }, [busy, ensureSession, pushEntries, clearQueue]);
+    }, [ensureSession, pushEntries, clearQueue]);
+
+    // ── IDLE-TTL RECYCLE WATCH (7): the server prunes idle sessions
+    //    SILENTLY after 20 minutes (console-sessions IDLE_TTL_MS) — the
+    //    status dot used to keep claiming "alive" until the next
+    //    submission. This poll re-checks the session every 45 s (skipped
+    //    while the tab is HIDDEN and while a submission runs — its own
+    //    stream reports death) and, when a previously-alive session is
+    //    gone, marks it dead with a divider entry in the scrollback.
+    //    The next submission then takes the existing restart path
+    //    ("— session restarted (previous state was lost) —").
+    React.useEffect(() => {
+        const timer = window.setInterval(() => {
+            if (document.hidden) return; // no point polling a hidden tab
+            const sid = sessionIdRef.current;
+            if (!sid || busyRef.current || dead) return;
+            void (async () => {
+                try {
+                    const res = await fetch("/api/console", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({action: "status", id: sid}),
+                    });
+                    const data = (await res.json()) as { ok?: boolean; alive?: boolean };
+                    if (data.ok && !data.alive) {
+                        // Found gone — same state flip as a died:true end
+                        // event, plus the visible divider.
+                        setSessionId(null);
+                        sessionIdRef.current = null;
+                        setDead(true);
+                        setVariables(null);
+                        const dropped = queueRef.current.length;
+                        if (dropped > 0) {
+                            clearQueue(
+                                `— ${dropped} queued line(s) dropped (the session was recycled) —`
+                            );
+                        }
+                        pushEntries([
+                            {
+                                kind: "sys",
+                                text: "— session recycled after idle — previous variables were cleared —",
+                            },
+                        ]);
+                    }
+                } catch {
+                    /* server unreachable — keep the current state; the
+                       next submission reports whatever is real then */
+                }
+            })();
+        }, 45_000);
+        return () => window.clearInterval(timer);
+    }, [dead, pushEntries, clearQueue]);
 
     /* ── "Open in grid" (the console → grid viewer bridge). Fetches the
      *  LIVE object behind a guarded namespace expression through
@@ -960,7 +1068,85 @@ export function ConsolePanel({
         [dead, gridFetching, onOpenVariableGrid, toast]
     );
 
+    /* ── MAGIC AUTOCOMPLETE (5): while the input's FIRST token starts
+     *    with % (line magics) or %% (cell magics), a suggestion popup
+     *    lists the matching aliases ("name — description" rows, the
+     *    same list %help prints). ArrowUp/ArrowDown move, Tab or Enter
+     *    accept (Tab ONLY while the popup is open — otherwise the
+     *    browser's focus move is untouched), Esc dismisses, a click
+     *    accepts. Accepting REPLACES the first token, keeping any
+     *    already-typed arguments. */
+    const magicSuggestions = React.useMemo(
+        () => filterConsoleMagicSuggestions(input),
+        [input]
+    );
+    const [magicIdx, setMagicIdx] = React.useState(0);
+    const [magicDismissed, setMagicDismissed] = React.useState(false);
+    // The token a dismissal applies to — a NEW token (continued typing)
+    // re-arms the popup.
+    const magicTokenRef = React.useRef("");
+    const magicToken = consoleMagicToken(input);
+    React.useEffect(() => {
+        if (magicTokenRef.current !== magicToken) {
+            magicTokenRef.current = magicToken;
+            setMagicDismissed(false);
+            setMagicIdx(0);
+        }
+    }, [magicToken]);
+    const magicList = magicSuggestions ?? [];
+    const magicOpen = !magicDismissed && magicList.length > 0;
+    const magicActive = Math.min(magicIdx, Math.max(0, magicList.length - 1));
+
+    /** Replace the input's first token with the accepted alias, keeping
+     *  everything after it (arguments, cell body) intact. */
+    const acceptMagicSuggestion = React.useCallback((s: ConsoleMagicSuggestion) => {
+        setInput((prev) => {
+            const lead = prev.length - prev.trimStart().length;
+            const token = prev.trimStart().split(/\s+/, 1)[0];
+            return s.name + prev.slice(lead + token.length);
+        });
+        // Accepting closes the popup for the RESULTING token too —
+        // pre-arm the token ref so the token-change effect below does
+        // not immediately re-open it (the completion is done; the next
+        // Enter should submit, not re-accept).
+        magicTokenRef.current = s.name.toLowerCase();
+        setMagicDismissed(true);
+        inputRef.current?.focus();
+    }, []);
+
     const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        // (5) the magic popup owns the arrow keys, Tab and Enter while it
+        // is open — the history walk / submit handlers below only run
+        // when it is closed (or dismissed for this token).
+        if (magicOpen) {
+            if (e.key === "ArrowDown" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                setMagicIdx((magicActive + 1) % magicList.length);
+                return;
+            }
+            if (e.key === "ArrowUp" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                setMagicIdx((magicActive - 1 + magicList.length) % magicList.length);
+                return;
+            }
+            if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                // ONLY while the popup is open — a plain Tab keeps its
+                // browser default (focus move).
+                e.preventDefault();
+                acceptMagicSuggestion(magicList[magicActive]);
+                return;
+            }
+            if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                acceptMagicSuggestion(magicList[magicActive]);
+                return;
+            }
+            if (e.key === "Escape") {
+                e.preventDefault();
+                setMagicDismissed(true);
+                return;
+            }
+        }
         if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             submitInput();
@@ -1105,10 +1291,19 @@ export function ConsolePanel({
                 </Button>
             </div>
 
-            {/* ── Scrollback ──────────────────────────────────────────── */}
+            {/* ── Scrollback ────────────────────────────────────────────
+                ZOOM: the whole readback body scales via CSS zoom (the
+                per-tab console level, praxam.outputZoomTabs.console) —
+                text, hit targets and all — so the console zooms like
+                the Output panel and the editor. */}
             <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 font-mono text-[11px] leading-relaxed"
                  ref={scrollRef} onScroll={onScroll}
+                 data-selectable-output="1"
 >
+                {/* ZOOM (inner wrapper — the flex-1 scroll container's own
+                    box stays in the panel's coordinate space): the whole
+                    readback scales via CSS zoom, text AND hit targets. */}
+                <div style={{zoom: Math.max(0.6, Math.min(2.5, zoom))}}>
                 {entries.length === 0 ? (
                     // left-aligned like the Output panel's empty
                     // state — bottom-panel content sits
@@ -1311,6 +1506,7 @@ export function ConsolePanel({
                         )}
                     </div>
                 )}
+                </div>
             </div>
 
             {/* ── (1) Pending queue chips — lines queued while the kernel was
@@ -1322,13 +1518,13 @@ export function ConsolePanel({
                 title="Lines waiting for the kernel to go idle — they run in order">
             queued · runs when idle
           </span>
-                    {queue.map((line, i) => {
-                        const label = queueChipLabel(line);
+                    {queue.map((item, i) => {
+                        const label = queueChipLabel(item.code);
                         return (
                             <span
                                 key={`${i}-${label}`}
                                 className="inline-flex items-center gap-1 max-w-64 rounded border bg-muted/40 pl-1.5 pr-0.5 py-0.5 font-mono text-[10px] text-foreground/80"
-                                title={line}
+                                title={item.code}
                             >
                 <span className="truncate">{label}</span>
                 <button
@@ -1355,6 +1551,13 @@ export function ConsolePanel({
         <span className="font-mono text-[11px] text-emerald-500 select-none pt-0.5" aria-hidden>
           &gt;&gt;&gt;
         </span>
+                {/* (5) relative anchor for the magic-suggestion popup —
+                the panel is docked to the window BOTTOM, so the
+                absolutely-positioned list opens UPWARD from the
+                textarea (bottom-full) to stay visible; it is still the
+                dropdown attached to the input, keyboard-driven like a
+                combobox. */}
+                <div className="relative flex-1">
                 <textarea
                     ref={inputRef}
                     value={input}
@@ -1366,12 +1569,50 @@ export function ConsolePanel({
                             ? "running… — Enter queues the line; it runs when the kernel is idle"
                             : "Python code — Enter runs, ⇧Enter adds a line, ↑/↓ history"
                     }
-                    className="flex-1 resize-none bg-transparent font-mono text-[11px] outline-none placeholder:text-muted-foreground/50 max-h-24"
+                    className="w-full resize-none bg-transparent font-mono text-[11px] outline-none placeholder:text-muted-foreground/50 max-h-24"
                     aria-label="Console input"
+                    role="combobox"
+                    aria-expanded={magicOpen}
+                    aria-controls="console-magic-suggestions"
+                    aria-autocomplete="list"
+                    aria-activedescendant={
+                        magicOpen ? `console-magic-suggestion-${magicActive}` : undefined
+                    }
                     spellCheck={false}
                     autoCapitalize="off"
                     autoCorrect="off"
                 />
+                    {magicOpen && (
+                        <ul
+                            id="console-magic-suggestions"
+                            role="listbox"
+                            aria-label="Console magic suggestions"
+                            className="absolute left-0 right-0 bottom-full mb-1 z-20 max-h-48 overflow-y-auto rounded border bg-popover text-popover-foreground shadow-md"
+                        >
+                            {magicList.map((s, i) => (
+                                <li
+                                    key={s.name}
+                                    id={`console-magic-suggestion-${i}`}
+                                    role="option"
+                                    aria-selected={i === magicActive}
+                                    className={
+                                        "flex items-baseline gap-2 px-2 py-1 cursor-pointer font-mono text-[10px] " +
+                                        (i === magicActive ? "bg-accent text-accent-foreground" : "")
+                                    }
+                                    // mousedown (not click) + preventDefault so the
+                                    // textarea NEVER loses focus on the accept.
+                                    onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        acceptMagicSuggestion(s);
+                                    }}
+                                >
+                                    <span className="shrink-0 text-sky-600 dark:text-sky-400">{s.name}</span>
+                                    <span className="truncate text-muted-foreground">— {s.description}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
                 <Button
                     variant="ghost"
                     size="sm"

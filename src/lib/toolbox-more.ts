@@ -46,8 +46,11 @@ export async function jwtSignHs256(
     secret: string,
     expiresInSeconds?: number
 ): Promise<string> {
+    // UTF-8-safe base64 — plain btoa throws InvalidCharacterError on any
+    // claim value outside Latin-1 (e.g. {"sub":"José"}), so encode the
+    // JSON as UTF-8 bytes first, exactly like the JWT spec's claims set.
     const b64url = (obj: unknown) =>
-        btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const now = Math.floor(Date.now() / 1000);
     const finalPayload: Record<string, unknown> = {...payload, iat: now};
     if (typeof expiresInSeconds === "number" && expiresInSeconds > 0) {
@@ -821,7 +824,9 @@ export function jsonToTypes(value: unknown, name = "Root"): string {
             seen.set(v, n);
             const lines: string[] = [];
             for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
-                const childName = `${n}${k[0].toUpperCase()}${k.slice(1)}`.replace(/[^A-Za-z0-9_]/g, "");
+                // k[0] can be undefined for a legal JSON {"": …} key —
+                // guard the toUpperCase or the whole conversion throws.
+                const childName = `${n}${(k[0] ?? "").toUpperCase()}${k.slice(1)}`.replace(/[^A-Za-z0-9_]/g, "");
                 const t = emit(child, childName);
                 const opt = child === undefined ? "?" : "";
                 lines.push(`  ${keyOf(k)}${opt}: ${t};`);

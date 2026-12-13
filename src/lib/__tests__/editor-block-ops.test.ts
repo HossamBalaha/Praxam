@@ -6,11 +6,13 @@
  */
 import {describe, expect, it} from "vitest";
 import {
+    blankLineInheritedIndent,
     centeredTextareaScrollTop,
     commentContinuationPrefix,
     convertIdentifierCase,
     deleteLinesBlock,
     duplicateLinesBlock,
+    enterScopeAdjustment,
     escapeRegExpLiteral,
     expandRangeToWord,
     joinLinesBlock,
@@ -409,6 +411,160 @@ describe("lineTextAt / runSelectionText", () => {
         expect(runSelectionText(SRC, start, start + 6)).toBe("return");
         expect(runSelectionText(SRC, start, start)).toBe("return x + 1");
         expect(runSelectionText(SRC, offsetOfLine(2), offsetOfLine(2))).toBe("");
+    });
+});
+
+describe("blankLineInheritedIndent", () => {
+    // The USER'S exact regression: statements typed after a blank line
+    // inside OneSampleTTest used to land at column 0.
+    const TTEST = [
+        "# Define the function to perform a one-sample t-test.",
+        "def OneSampleTTest(observations, mu0, alternative=\"greater\"):",
+        "  # Compute the sample size.",
+        "  n = len(observations)",
+        "  # Compute the degrees of freedom.",
+        "  degreesOfFreedom = n - 1",
+        "",
+        "",
+    ].join("\n");
+    const blankLineStart = TTEST.lastIndexOf("\n") + 1;
+
+    it("inherits the enclosing function's level on a blank line (2-space unit)", () => {
+        expect(blankLineInheritedIndent(TTEST, blankLineStart, "  ")).toBe(1);
+    });
+
+    it("returns null on a non-blank line (caller keeps its own math)", () => {
+        const defLineStart = TTEST.indexOf("def OneSampleTTest");
+        expect(blankLineInheritedIndent(TTEST, defLineStart, "  ")).toBeNull();
+    });
+
+    it("one unit deeper directly under a colon-terminated header", () => {
+        const src = "def f():\n\n";
+        expect(blankLineInheritedIndent(src, 9, "  ")).toBe(1);
+        // A 4-space-indented body under a 2-space editor unit quantizes
+        // to 2 units — the SAME floor(run/unit) math the existing
+        // current-line Enter path applies (4 spaces → 2 × "  ").
+        const src4 = "def f():\n    x = 1\n\n";
+        expect(blankLineInheritedIndent(src4, 19, "  ")).toBe(2);
+    });
+
+    it("deeper nesting accumulates (class → method → body)", () => {
+        const src = "class A:\n  def m(self):\n    x = 1\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(2);
+    });
+
+    it("walks up over a MULTI-line blank run, ignoring blank/whitespace-only lines", () => {
+        const src = "def f():\n  x = 1\n\n\n   \n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(1);
+    });
+
+    it("comments above the blank line supply their own block level, no colon bonus", () => {
+        // A comment ending in ':' must NOT be read as a block opener.
+        const src = "def f():\n  x = 1\n  # Evaluate the condition:\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(1);
+    });
+
+    it("top-of-file blank lines inherit level 0", () => {
+        expect(blankLineInheritedIndent("\n\nx", 0, "  ")).toBe(0);
+        const firstLine = "\n";
+        expect(blankLineInheritedIndent(firstLine, 0, "  ")).toBe(0);
+    });
+
+    it("4-space units quantize the same structure", () => {
+        const src = "def f():\n    x = 1\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "    ")).toBe(1);
+        const src2 = "def f():\n  x = 1\n\n";
+        expect(blankLineInheritedIndent(src2, src2.length, "    ")).toBe(0);
+    });
+
+    it("tab-indented sources count each tab as one unit", () => {
+        const src = "def f():\n\tx = 1\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(1);
+    });
+
+    it("split-header closer `):` opens the body one unit deep", () => {
+        const src = "def Compute(\n  a,\n):\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(1);
+    });
+
+    it("a blank line after a block-EXITING statement inherits the PARENT level", () => {
+        // Enter after `return` — the next statement belongs outside the
+        // body ("detect if this new line should be indented or not …
+        // after return").
+        const src = "def f():\n  return 1\n\n";
+        expect(blankLineInheritedIndent(src, src.length, "  ")).toBe(0);
+        const src2 = "class A:\n  def m(self):\n    pass\n\n";
+        expect(blankLineInheritedIndent(src2, src2.length, "  ")).toBe(1);
+    });
+});
+
+describe("enterScopeAdjustment (scope-aware Enter)", () => {
+    // ── block openers keep the +1 the legacy colon rule gave ──
+    it("a colon-terminated line opens a block (+1)", () => {
+        expect(enterScopeAdjustment("def f():")).toBe(1);
+        expect(enterScopeAdjustment("  if x > 1:")).toBe(1);
+        expect(enterScopeAdjustment("for i in range(10):")).toBe(1);
+        expect(enterScopeAdjustment("):")).toBe(1); // split-header closer
+    });
+
+    // ── the trailing-comment trap ──
+    it("a trailing comment ending in `:` does NOT open a block", () => {
+        expect(enterScopeAdjustment("x = 1  # note:")).toBe(0);
+        expect(enterScopeAdjustment("n = len(items)  # keep one:")).toBe(0);
+    });
+
+    // ── string-safety ──
+    it("a colon inside a string literal is not a block opener", () => {
+        expect(enterScopeAdjustment('x = "abc:"')).toBe(0);
+        expect(enterScopeAdjustment("s = f'{a}: label'")).toBe(0);
+        // A hash inside a string is not a comment either.
+        expect(enterScopeAdjustment('x = "a#b"  # real comment:')).toBe(0);
+    });
+
+    // ── block-exit dedent (the user's missing scenario) ──
+    it("Enter after return/pass/break/continue/raise dedents one level (-1)", () => {
+        expect(enterScopeAdjustment("  return")).toBe(-1);
+        expect(enterScopeAdjustment("  return x + 1")).toBe(-1);
+        expect(enterScopeAdjustment("    return compute(a, b)")).toBe(-1);
+        expect(enterScopeAdjustment("  pass")).toBe(-1);
+        expect(enterScopeAdjustment("      break")).toBe(-1);
+        expect(enterScopeAdjustment("  continue")).toBe(-1);
+        expect(enterScopeAdjustment("  raise ValueError")).toBe(-1);
+        expect(enterScopeAdjustment("  raise")).toBe(-1);
+        // …including a trailing comment on the statement.
+        expect(enterScopeAdjustment("  return  # early exit")).toBe(-1);
+        expect(enterScopeAdjustment("  return compute(a, b)  # keep the exit")).toBe(-1);
+    });
+
+    it("return/raise with an OPEN bracket keeps the continuation indent (+1)", () => {
+        expect(enterScopeAdjustment("  return compute(")).toBe(1);
+        expect(enterScopeAdjustment("  raise makeError(")).toBe(1);
+    });
+
+    it("a closing continuation line (no trailing colon) dedents (-1)", () => {
+        expect(enterScopeAdjustment("  )")).toBe(-1);
+        expect(enterScopeAdjustment("  ]")).toBe(-1);
+    });
+
+    it("an open bracket continuation nests the next line (+1)", () => {
+        expect(enterScopeAdjustment("x = foo(")).toBe(1);
+        expect(enterScopeAdjustment("  return {")).toBe(1);
+        expect(enterScopeAdjustment("values = [1,")).toBe(1);
+    });
+
+    it("plain statements keep the level (0)", () => {
+        expect(enterScopeAdjustment("x = 1")).toBe(0);
+        expect(enterScopeAdjustment("  doFluffyToTextileWork(0.33)")).toBe(0);
+        expect(enterScopeAdjustment("")).toBe(0);
+        expect(enterScopeAdjustment("   ")).toBe(0);
+        expect(enterScopeAdjustment("  # comment only")).toBe(0);
+    });
+
+    it("words merely CONTAINING the keywords do not trip the dedent", () => {
+        expect(enterScopeAdjustment("returning = True")).toBe(0);
+        expect(enterScopeAdjustment("passed = [1]")).toBe(0);
+        expect(enterScopeAdjustment("breaker_x = 1")).toBe(0);
+        expect(enterScopeAdjustment("raised_error = 1")).toBe(0);
     });
 });
 

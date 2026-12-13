@@ -437,8 +437,9 @@ export async function POST(request: Request) {
                     const depsBody = lines.map((l) => `  ${JSON.stringify(l)}`).join(",\n");
                     const depsBlock = `dependencies = [\n${depsBody},\n]`;
                     let content: string;
-                    if (current && /dependencies\s*=\s*\[[\s\S]*?\]/.test(current)) {
-                        content = current.replace(/dependencies\s*=\s*\[[\s\S]*?\]/, depsBlock);
+                    if (current && // BALANCED-BRACKET: the lazy [\s\S]*?] stopped at the first ] inside a dependency string (requests[security]) and corrupted pyproject.toml.
+                        /dependencies\s*=\s*\[(?:[^\][]|\[(?:[^\][]|\[[^\][]*\])*\])*\]/.test(current)) {
+                        content = current.replace(/dependencies\s*=\s*\[(?:[^\][]|\[(?:[^\][]|\[[^\][]*\])*\])*\]/, depsBlock);
                     } else if (current && /\[project\]/.test(current)) {
                         content = current.replace(/\[project\]/, `[project]\n${depsBlock}`);
                     } else {

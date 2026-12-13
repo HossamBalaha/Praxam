@@ -635,14 +635,16 @@ export function SchemaDiagram({
           legend rode the very top edge). */}
             <div className="flex flex-wrap items-center gap-1.5 border-b bg-muted/20 px-2.5 py-2 shrink-0">
                 <Button variant="outline" size="sm" className="h-7 gap-1 text-xs"
-                        onClick={() => setZoom((z) => Math.max(0.3, Math.round((z - 0.1) * 10) / 10))} title="Zoom out">
+                        onClick={() => setZoom((z) => Math.max(0.3, Math.round((z - 0.1) * 10) / 10))} title="Zoom out"
+                        aria-label="Zoom out">
                     <ZoomOut className="size-3"/>
                 </Button>
                 <span className="text-[11px] tabular-nums text-muted-foreground w-12 text-center">
           {Math.round(zoom * 100)}%
         </span>
                 <Button variant="outline" size="sm" className="h-7 gap-1 text-xs"
-                        onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))} title="Zoom in">
+                        onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))} title="Zoom in"
+                        aria-label="Zoom in">
                     <ZoomIn className="size-3"/>
                 </Button>
                 <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={fit}

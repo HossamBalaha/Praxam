@@ -2854,15 +2854,22 @@ function publish(): void {
 
 function armGestureResume(): void {
     const resume = () => {
-        if (state.on && !engine.running) {
-            if (engine.start(masterCurve(state.master))) {
-                for (const [id, v] of Object.entries(state.vols)) {
-                    if (v > 0) engine.ensureTrack(id, trackCurve(v));
-                }
-                publish();
+        // A start attempt only makes sense while ambient is on and the
+        // engine idle; remembering whether one was ATTEMPTED lets a
+        // FAILED start disarm the listener too (see below).
+        const attempted = state.on && !engine.running;
+        if (attempted && engine.start(masterCurve(state.master))) {
+            for (const [id, v] of Object.entries(state.vols)) {
+                if (v > 0) engine.ensureTrack(id, trackCurve(v));
             }
+            publish();
         }
-        if (engine.running || !state.on) {
+        // LISTENER LIFETIME — the old guard removed the listeners only
+        // once the engine WAS running or ambient went off, so an
+        // environment where engine.start() keeps failing left them
+        // attached for the page's life, re-attempting the doomed start
+        // on every user gesture. A failed attempt now disarms as well.
+        if (engine.running || !state.on || attempted) {
             window.removeEventListener("pointerdown", resume);
             window.removeEventListener("keydown", resume);
         }

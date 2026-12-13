@@ -41,6 +41,8 @@
     "skills",
     "python_scripts",
     "Backup*/**",
-    "backup*/**"
+    "backup*/**",
+    "dist",
+    "dist-desktop"
   ]
 }

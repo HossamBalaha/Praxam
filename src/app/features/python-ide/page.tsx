@@ -15,6 +15,7 @@ import {
     Variable,
 } from "lucide-react";
 import {SiteShell} from "@/components/site/site-shell";
+import {APP_VERSION} from "@/lib/config";
 
 /**
  * The "Online Python IDE" feature page — the SEO page for the search
@@ -24,7 +25,7 @@ import {SiteShell} from "@/components/site/site-shell";
  * server-side notebooks). The facts come from the docs — the run
  * pipeline (docs/guide/running.md), the Python environment guide
  * (docs/guide/python-environments.md) and the feature inventory
- * (docs/features.md).
+ * (docs/features-overview.md).
  *
  * Server component throughout — the FAQ accordions are native
  * <details>/<summary>, so this page ships no client JavaScript.
@@ -322,7 +323,7 @@ plt.bar(df["chapter"], df["runs"])`}</pre>
                         name: "Praxam",
                         applicationCategory: "DeveloperApplication",
                         operatingSystem: "Web, Windows, macOS, Linux",
-                        softwareVersion: "0.3.0",
+                        softwareVersion: APP_VERSION,
                         description:
                             "A local-first browser and desktop IDE with a deep Python pipeline — captured matplotlib figures, DataFrame tables, a variable explorer, coverage, a step-through tutor and live input().",
                         author: {

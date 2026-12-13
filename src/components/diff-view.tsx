@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {ArrowLeftRight, Check, Columns2, FileCode2, Loader2, Pencil, Save, TriangleAlert, X,} from "lucide-react";
+import {Accessibility, ArrowLeftRight, Check, Columns2, FileCode2, Loader2, Pencil, Save, TriangleAlert, X,} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {Button} from "@/components/ui/button";
 import {Switch} from "@/components/ui/switch";
@@ -10,6 +10,8 @@ import {type DiffOp, lineDiff, wordDiffSegments, type WordSegment} from "@/lib/w
 // /api/file-write with the route's CORRECT field names ({folder,
 // fileName, content}); see the lib for why the previous attempt 400'd.
 import {saveDiffFileWrite} from "@/lib/diff-file-save";
+// The screen-reader announcement surface (announcement mode for hunks).
+import {buildDiffHunkAnnouncements, diffAnnouncementSummary, hunkAnnouncementText,} from "@/lib/diff-announcements";
 
 /**
  * DiffView (item F22 — "diff as an editor tab").
@@ -388,6 +390,13 @@ export function DiffView({
     /* View-level state */
     const [swapped, setSwapped] = React.useState(false);
     const [ignoreWs, setIgnoreWs] = React.useState(false);
+    // ANNOUNCEMENT MODE — the screen-reader surface: a toggle that
+    // renders the plain-language hunk list + the aria-live summary
+    // (see lib/diff-announcements.ts). Off by default so the visual
+    // surface stays exactly as before.
+    const [announce, setAnnounce] = React.useState(false);
+    // The live region's node — the hunk buttons re-speak through it.
+    const liveRegionRef = React.useRef<HTMLDivElement | null>(null);
 
     /* Per-side edit state — keyed by ORIGINAL side so Swap never
      * detaches a draft from its side. */
@@ -491,6 +500,16 @@ export function DiffView({
         [ops]
     );
     const identical = addedCount === 0 && removedCount === 0;
+
+    /* ── Announcement mode data (screen-reader surface) ── */
+    const hunks = React.useMemo(
+        () => buildDiffHunkAnnouncements(ops, leftLines, rightLines),
+        [ops, leftLines, rightLines]
+    );
+    const announcementSummary = React.useMemo(
+        () => diffAnnouncementSummary(hunks, addedCount, removedCount),
+        [hunks, addedCount, removedCount]
+    );
 
     /* ── Edit / save actions ── */
 
@@ -724,6 +743,21 @@ export function DiffView({
                     <Switch checked={ignoreWs} onCheckedChange={setIgnoreWs} className="scale-90"/>
                     Ignore whitespace
                 </label>
+                {/* ANNOUNCEMENT MODE — the screen-reader surface: the
+                        plain-language hunk list + the live summary (see
+                        lib/diff-announcements.ts). aria-pressed carries the
+                        toggle state to assistive tech. */}
+                <Button
+                    variant={announce ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 shrink-0 gap-1.5 text-xs"
+                    onClick={() => setAnnounce((v) => !v)}
+                    aria-pressed={announce}
+                    title="Announcement mode — a plain-language hunk list for screen readers (location, sizes, removed and added lines)"
+                >
+                    <Accessibility className="size-3.5"/>
+                    Announce
+                </Button>
                 <Button
                     variant="ghost"
                     size="sm"
@@ -736,6 +770,50 @@ export function DiffView({
                     Swap
                 </Button>
             </div>
+
+            {/* ANNOUNCEMENT MODE — the accessible alternative reading
+                        order: one speakable row per hunk (focusable, so both
+                        screen readers AND sighted keyboard users can step
+                        through), plus the live region that announces the
+                        summary whenever the diff re-computes. */}
+            {announce && (
+                <div
+                    role="region"
+                    aria-label="Diff announcements"
+                    className="max-h-48 shrink-0 overflow-y-auto border-b bg-muted/40 px-3 py-2"
+                >
+                    <div ref={liveRegionRef} aria-live="polite" role="status" className="sr-only">
+                        {announcementSummary}
+                    </div>
+                    {hunks.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">{announcementSummary}</p>
+                    ) : (
+                        <ol className="space-y-1">
+                            {hunks.map((h) => (
+                                <li key={h.hunk}>
+                                    <button
+                                        type="button"
+                                        className="w-full rounded px-1.5 py-1 text-left text-xs hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                                        onClick={() => {
+                                            // Announce on demand — the click (and the
+                                            // focus traversal) re-speaks the hunk.
+                                            const live = liveRegionRef.current;
+                                            if (live) live.textContent = "";
+                                            window.setTimeout(() => {
+                                                if (liveRegionRef.current) {
+                                                    liveRegionRef.current.textContent = hunkAnnouncementText(h);
+                                                }
+                                            }, 50);
+                                        }}
+                                    >
+                                        {hunkAnnouncementText(h)}
+                                    </button>
+                                </li>
+                            ))}
+                        </ol>
+                    )}
+                </div>
+            )}
 
             {/* Inline save error */}
             {saveError && (

@@ -1,5 +1,5 @@
 /**
- * The v0.3.1 ecosystem-round unit tests: the workspace SESSIONS store
+ * The v0.4.0 ecosystem-round unit tests: the workspace SESSIONS store
  * (named presets — distinct from lib/workspace-session's F5 snapshot),
  * the runtime-provision planner and the API
  * mock generator.

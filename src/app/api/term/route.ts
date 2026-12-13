@@ -1,5 +1,7 @@
 import {NextResponse} from "next/server";
 import {spawn} from "node:child_process";
+import {getScriptsRoot} from "@/lib/scripts";
+import {workspaceTrustGate} from "@/lib/server-trust";
 import {
     clearTermHistory,
     EXEC_TIMEOUT_MS,
@@ -37,6 +39,12 @@ import {
  * client renders its own prompt line — which keeps the feature
  * dependency-free and working under both the Node and Bun standalone
  * servers. Localhost IDE: same local trust level as /api/run.
+ * Workspace trust (#69): the client gates its Terminal surfaces on
+ * useWorkspaceTrust; since #90 the server ALSO enforces an explicit
+ * "Keep restricted" decision on the spawn-capable actions below
+ * (start / exec / write / signal) via the fail-open trust mirror in
+ * lib/server-trust.ts — list, clear, kill and the SSE stream GET
+ * stay open so the panel keeps working in restricted mode.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,6 +63,29 @@ export async function POST(request: Request) {
         body = await request.json();
     } catch {
         return NextResponse.json({error: "Invalid JSON body."}, {status: 400});
+    }
+
+    // ─── Action whitelist ───────────────────────────────────────────
+    // An unrecognized action used to fall through to "start a new
+    // session" — a client typo spawned an unrequested persistent shell.
+    const KNOWN_TERM_ACTIONS = ["start", "exec", "write", "signal", "list", "kill", "clear"];
+    if (typeof body.action !== "string" || !KNOWN_TERM_ACTIONS.includes(body.action)) {
+        return NextResponse.json({error: "Unknown action."}, {status: 400});
+    }
+
+    // ── #90 — server-side workspace-trust gate (fail-open mirror) ─
+    // The spawn-capable actions only: start/exec spawn children,
+    // write/signal drive an existing one. list/clear/kill (and the
+    // stream GET, a separate route) stay open so the panel keeps
+    // working in restricted mode.
+    if (
+        body.action === "start" ||
+        body.action === "exec" ||
+        body.action === "write" ||
+        body.action === "signal"
+    ) {
+        const trustGate = workspaceTrustGate(getScriptsRoot());
+        if (trustGate) return trustGate;
     }
 
     // ─── List live sessions ────────────────────────────────────────
@@ -102,7 +133,7 @@ export async function POST(request: Request) {
         const timeout = setTimeout(() => {
             killChildGroup(child);
         }, EXEC_TIMEOUT_MS);
-        return sseResponse((send, done) => {
+        return sseResponse((send, done, comment) => {
             const onData = (c: Buffer) => send(JSON.stringify({out: c.toString("utf-8")}));
             child.stdout?.on("data", onData);
             child.stderr?.on("data", onData);
@@ -114,7 +145,12 @@ export async function POST(request: Request) {
                 send(JSON.stringify({exit: code, durationMs: Date.now() - started}));
                 done();
             });
+            // Keep-alive COMMENT so proxies don't idle the one-shot exec
+            // stream (the comment channel writes `: ping`, never a data
+            // event). Cleared with the rest of the teardown.
+            const keepAlive = setInterval(() => comment("ping"), 20_000);
             return () => {
+                clearInterval(keepAlive);
                 clearTimeout(timeout);
                 killChildGroup(child);
             };
@@ -135,6 +171,9 @@ export async function POST(request: Request) {
             return NextResponse.json({error: "Empty input."}, {status: 400});
         }
         try {
+            // ACTIVITY — a stdin write refreshes the session's TTL clock
+            // (see TermSession.lastUsedAt).
+            session.lastUsedAt = Date.now();
             session.child.stdin?.write(input);
         } catch {
             return NextResponse.json({error: "Write failed."}, {status: 500});

@@ -32,7 +32,7 @@ import {test, expect, type Page} from "@playwright/test";
 /** Dismiss the first-launch tutorial overlay if it appears. */
 async function skipTutorial(page: Page): Promise<void> {
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(400);
@@ -249,6 +249,18 @@ test("Open Project lists DELIBERATE opens only — never API-adopted projects", 
     await page.reload();
     await page.waitForSelector("[data-vrow], [data-testid='no-project-state']", {timeout: 60_000}).catch(() => null);
     await page.waitForTimeout(1_500);
+
+    // The decoy switch changed the workspace ROOT, so the workspace-trust
+    // dialog auto-opens for the new (undecided) root — by design, every
+    // project starts restricted until decided. This spec only inspects
+    // menus (nothing executes), so decline: "Keep restricted" keeps the
+    // menus fully usable. (The dialog itself is covered by
+    // trust-gating.spec.ts.)
+    const trustDialog = page.getByRole("alertdialog", {name: "Do you trust the files in this workspace?"});
+    if (await trustDialog.isVisible().catch(() => false)) {
+        await trustDialog.getByRole("button", {name: "Keep restricted"}).click();
+        await page.waitForTimeout(600);
+    }
 
     // The decoy must NOT appear in File ▸ Open Project.
     await page.getByRole("menuitem", {name: "File", exact: true}).first().click();

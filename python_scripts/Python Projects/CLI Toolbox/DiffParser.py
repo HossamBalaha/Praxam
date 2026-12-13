@@ -13,54 +13,56 @@ from pathlib import Path
 
 
 def ParseDiff(text):
-    """Parse one unified diff into per-file hunk records."""
-    # The per-file records: {path, oldPath, hunks, added, removed}.
-    records = []
-    # The current file record being accumulated.
-    current = None
-    # Walk the diff line by line.
-    for line in text.splitlines():
-        if (line.startswith("diff --git ")):
-            # A new file section starts.
-            current = {"path": line.split(" b/", 1)[1], "oldPath": line.split(" b/", 1)[0].replace("diff --git a/", ""), "hunks": [], "added": 0, "removed": 0}
-            records.append(current)
-        elif (line.startswith("@@")):
-            # A hunk header lands on the current file.
-            if (current is not None):
-                current["hunks"].append(line.strip())
-        elif (line.startswith("+") and not (line.startswith("+++"))):
-            # An added line.
-            if (current is not None):
-                current["added"] += 1
-        elif (line.startswith("-") and not (line.startswith("---"))):
-            # A removed line.
-            if (current is not None):
-                current["removed"] += 1
-    # Return every file record.
-    return records
+  """Parse one unified diff into per-file hunk records."""
+  # The per-file records: {path, oldPath, hunks, added, removed}.
+  records = []
+  # The current file record being accumulated.
+  current = None
+  # Walk the diff line by line.
+  for line in text.splitlines():
+    if (line.startswith("diff --git ")):
+      # A new file section starts.
+      current = {"path" : line.split(" b/", 1)[1], "oldPath": line.split(" b/", 1)[0].replace("diff --git a/", ""),
+                 "hunks": [], "added": 0, "removed": 0}
+      records.append(current)
+    elif (line.startswith("@@")):
+      # A hunk header lands on the current file.
+      if (current is not None):
+        current["hunks"].append(line.strip())
+    elif (line.startswith("+") and not (line.startswith("+++"))):
+      # An added line.
+      if (current is not None):
+        current["added"] += 1
+    elif (line.startswith("-") and not (line.startswith("---"))):
+      # A removed line.
+      if (current is not None):
+        current["removed"] += 1
+  # Return every file record.
+  return records
 
 
 def Main():
-    """Read the diff path (or the default) and print the summary."""
-    # Resolve the argument or the shipped default.
-    diffPath = Path(sys.argv[1]) if (len(sys.argv) > 1) else Path(__file__).resolve().parents[2] / "Languages" / "Language Lab" / "PatchDemo.diff"
-    # Guard a missing file cleanly.
-    if (not diffPath.exists()):
-        print(f"File not found: {diffPath}")
-        return 1
-    # Parse and summarize.
-    records = ParseDiff(diffPath.read_text(encoding="utf-8"))
-    totalAdded = sum(r["added"] for r in records)
-    totalRemoved = sum(r["removed"] for r in records)
-    print(f"{diffPath.name}: {len(records)} file(s) changed, +{totalAdded} / -{totalRemoved}")
-    for record in records:
-        print(f"\n  {record['path']}")
-        print(f"    +{record['added']} -{record['removed']} in {len(record['hunks'])} hunk(s)")
-        for hunk in record["hunks"][:4]:
-            print(f"      {hunk}")
-    # Success.
-    return 0
+  """Read the diff path (or the default) and print the summary."""
+  # Resolve the argument or the shipped default.
+  diffPath = Path(sys.argv[1]) if (len(sys.argv) > 1) else Path(__file__).resolve().parents[
+                                                             2] / "Languages" / "Language Lab" / "PatchDemo.diff"
+  # Guard a missing file cleanly.
+  if (not diffPath.exists()):
+    print(f"File not found: {diffPath}")
+    return 1
+  # Parse and summarize.
+  records = ParseDiff(diffPath.read_text(encoding="utf-8"))
+  totalAdded = sum(r["added"] for r in records)
+  totalRemoved = sum(r["removed"] for r in records)
+  print(f"{diffPath.name}: {len(records)} file(s) changed, +{totalAdded} / -{totalRemoved}")
+  for record in records:
+    print(f"\n  {record['path']}")
+    print(f"    +{record['added']} -{record['removed']} in {len(record['hunks'])} hunk(s)")
+    for hunk in record["hunks"][:4]:
+      print(f"      {hunk}")
+  # Success.
+  return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(Main())
+  raise SystemExit(Main())

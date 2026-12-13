@@ -4,7 +4,7 @@ import {readFile, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {fileKindFromExt, resolveScriptPath} from "@/lib/scripts";
 import {findInterpreter} from "@/lib/python-interpreter";
-import {applyFormatPostProcessors, builtinFormat, type FormatPostSettings} from "@/lib/format-post";
+import {applyFormatPostProcessors, builtinFormat, convertIndentLevels, type FormatPostSettings} from "@/lib/format-post";
 import {getIndentSettings} from "@/lib/indent";
 import {DEFAULT_SETTINGS, type Settings} from "@/lib/settings";
 import {formattableKindFor} from "@/lib/formattable-kinds";
@@ -127,6 +127,19 @@ export async function POST(request: Request) {
     const organize = mode === "organize" || body.organizeImports === true;
     // the caller's Formatting options (fused with defaults).
     const fmtSettings = resolveFormatSettings(rawSettings);
+    // black / ruff ALWAYS emit 4-space indent levels no matter what the
+    // user configured (Settings → Formatting → Indent width) — every
+    // external-formatter output is normalized onto the configured grid
+    // before the post-processors run. No-op at width 4. ("when i click
+    // format document, it should respect the indentation rule defined
+    // in the configs/settings; as currently adds 4 spaces and i defined
+    // 2 spaces".)
+    const externalIndentWidth = Math.max(
+        1,
+        Math.min(8, Math.round(fmtSettings.formatIndentWidth ?? DEFAULT_SETTINGS.formatIndentWidth ?? 2))
+    );
+    const externalFix = (src: string) =>
+        externalIndentWidth === 4 ? src : convertIndentLevels(src, 4, externalIndentWidth);
     const post = (src: string, fileName?: string, kind?: string) =>
         applyFormatPostProcessors(src, fmtSettings, fileName, kind);
 
@@ -160,7 +173,7 @@ export async function POST(request: Request) {
         // ruff missing/failed → the black path below, unchanged.
         const ruffOut = await tryRuffFormatStdin(py, content);
         if (ruffOut != null) {
-            const formatted = post(ruffOut, "cell.py");
+            const formatted = post(externalFix(ruffOut), "cell.py");
             return NextResponse.json({
                 ok: true,
                 formatted,
@@ -186,7 +199,7 @@ export async function POST(request: Request) {
         }
         // black's output still passes through the POST passes
         // (quotes / hygiene / line endings — the config).
-        const formatted = post(result.stdout, "cell.py");
+        const formatted = post(externalFix(result.stdout), "cell.py");
         return NextResponse.json({
             ok: true,
             formatted,
@@ -253,7 +266,7 @@ export async function POST(request: Request) {
             // ruff's output still passes through the POST passes
             // (quotes / hygiene / line endings — the config), the same
             // deal black's output gets.
-            const formatted = post(ruffOut, resolved.fileName);
+            const formatted = post(externalFix(ruffOut), resolved.fileName);
             return NextResponse.json({
                 ok: true,
                 formatted,
@@ -290,7 +303,7 @@ export async function POST(request: Request) {
         // black STDIN mode prints the formatted source to stdout.
         // the Formatting options (quotes, blank lines, endings…)
         // run on black's output too.
-        const formatted = post(result.stdout, resolved.fileName);
+        const formatted = post(externalFix(result.stdout), resolved.fileName);
         return NextResponse.json({
             ok: true,
             formatted,
@@ -310,7 +323,7 @@ export async function POST(request: Request) {
         const ruffReadBack = await readFile(resolved.absPath, "utf-8");
         // the Formatting options run on ruff's read-back too, and are
         // written back when they changed something (black's deal).
-        const ruffFormatted = post(ruffReadBack, resolved.fileName);
+        const ruffFormatted = post(externalFix(ruffReadBack), resolved.fileName);
         if (ruffFormatted !== ruffReadBack) {
             await writeFile(resolved.absPath, ruffFormatted, "utf-8");
         }
@@ -355,7 +368,7 @@ export async function POST(request: Request) {
     // back when they changed something), so the file on disk and the
     // returned source both carry the configured quote style / hygiene /
     // line endings.
-    const formatted = post(readBack, resolved.fileName);
+    const formatted = post(externalFix(readBack), resolved.fileName);
     if (formatted !== readBack) {
         await writeFile(resolved.absPath, formatted, "utf-8");
     }

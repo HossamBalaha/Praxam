@@ -1,6 +1,8 @@
 import {NextResponse} from "next/server";
+import {createReadStream} from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {Readable} from "node:stream";
 import {deslugify, getScriptsRoot, isKnownExtensionlessTextName, pseudoExtForFileName} from "@/lib/scripts";
 
 /**
@@ -163,6 +165,9 @@ export async function GET(request: Request) {
         );
     }
 
+    // The stat stays in scope for the streaming response below (its
+    // size is the exact Content-Length), so it is hoisted here.
+    let fileSize = 0;
     try {
         const stat = await fs.stat(abs);
         if (!stat.isFile()) {
@@ -171,6 +176,7 @@ export async function GET(request: Request) {
                 {status: 400}
             );
         }
+        fileSize = stat.size;
     } catch {
         return NextResponse.json(
             {error: "File not found."},
@@ -190,12 +196,18 @@ export async function GET(request: Request) {
             ? "text/plain; charset=utf-8"
             : MIME_TYPES[pseudoExtForFileName(fileName)] ?? "application/octet-stream");
 
-    const data = await fs.readFile(abs);
-    return new NextResponse(data, {
+    // Stream the body from disk instead of buffering it: fs.readFile
+    // materialized the WHOLE file in RSS before the first byte left —
+    // a 1 GB log spiked memory by its full size. The stat above
+    // already validated the file, so its size is the exact
+    // Content-Length and the bytes flow straight through the stream
+    // (a client abort destroys the underlying handle — no leaks).
+    const body = Readable.toWeb(createReadStream(abs)) as unknown as ReadableStream<Uint8Array>;
+    return new NextResponse(body, {
         status: 200,
         headers: {
             "Content-Type": contentType,
-            "Content-Length": String(data.length),
+            "Content-Length": String(fileSize),
             "Content-Disposition": `inline; filename="${encodeURIComponent(fileName)}"`,
             // MEDIA (images / video / audio / pdf) benefits from the
             // browser HTTP cache — the bytes rarely change and re-downloads

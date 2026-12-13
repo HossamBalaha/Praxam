@@ -22,7 +22,7 @@ import {SiteShell} from "@/components/site/site-shell";
  * The ARCHITECTURE & SAFETY statement page — the public, plain-language
  * answer to "how can a browser tab run 30 languages without giving the
  * page the keys?". Every claim is drawn from the repository's own
- * contract (docs/developer/architecture.md, docs/SECURITY.md, the
+ * contract (docs/developer/architecture.md, docs/security.md, the
  * plugin guide): the execution ladder, the
  * worker sandbox, sanitized output, the permission model — and the
  * honest section about what is deliberately NOT sandboxed.

@@ -188,7 +188,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-    let body: { settings?: unknown };
+    let body: { settings?: unknown; merge?: boolean };
     try {
         body = await request.json();
     } catch {
@@ -217,6 +217,35 @@ export async function POST(request: Request) {
         resetInterpreterCache();
     }
     const file = settingsFilePath();
+    /* MERGE mode — body `{ settings: {...}, merge: true }` SHALLOW-merges
+     * the payload over the file's existing JSON instead of replacing it
+     * (only the payload's top-level keys change). Used by the per-project
+     * interpreter memory: "i made it current working env; so in this
+     * project, it should memorize it in the project configs" — writing
+     * just the pythonInterpreter key must not clobber the project's other
+     * overrides. A missing/unparseable file falls back to the payload
+     * itself (same semantics as a plain POST). */
+    if (body.merge === true) {
+        let existing: Record<string, unknown> = {};
+        try {
+            const text = await fs.readFile(file, "utf-8");
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                existing = parsed as Record<string, unknown>;
+            }
+        } catch {
+            /* no readable file — the payload becomes the whole file */
+        }
+        const merged = {...existing, ...(body.settings as Record<string, unknown>)};
+        const wrote = await writeSettingsFile(file, merged);
+        if (wrote) {
+            return NextResponse.json({ok: true, praxamDir: path.dirname(file), settings: merged});
+        }
+        return NextResponse.json(
+            {error: `Failed to write project settings: the .praxam folder is not writable (read-only project? AV lock?) — retry or check the folder permissions.`},
+            {status: 500}
+        );
+    }
     // →46: atomic write with a DIRECT-write fallback (see
     // writeSettingsFile) — "by all means", a settings.json lands in the
     // project dir instead of an empty .praxam/ folder.

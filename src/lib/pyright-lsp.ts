@@ -490,6 +490,42 @@ export class PyrightLspManager {
         });
     }
 
+    /** textDocument/documentSymbol → DocumentSymbol[] |
+     *  SymbolInformation[] (raw — lsp-mapping flattens either shape). */
+    public async documentSymbols(doc: { uri: string; text: string }): Promise<unknown | null> {
+        // Delegate to the shared prologue.
+        return this.withCurrentDocument(doc, "textDocument/documentSymbol", {
+            textDocument: {uri: doc.uri},
+        });
+    }
+
+    /** textDocument/semanticTokens/full → {data: number[]} | null (raw). */
+    public async semanticTokens(doc: { uri: string; text: string }): Promise<unknown | null> {
+        // Delegate to the shared prologue.
+        return this.withCurrentDocument(doc, "textDocument/semanticTokens/full", {
+            textDocument: {uri: doc.uri},
+        });
+    }
+
+    /** textDocument/codeAction at a 1-based range (the context
+     *  diagnostics are optional — servers return more precise fixes
+     *  when the client forwards the diagnostics it already rendered). */
+    public async codeActions(
+        doc: { uri: string; text: string },
+        range: { startLine: number; startCol: number; endLine: number; endCol: number },
+        contextDiagnostics?: unknown[]
+    ): Promise<unknown | null> {
+        // Delegate to the shared prologue.
+        return this.withCurrentDocument(doc, "textDocument/codeAction", {
+            textDocument: {uri: doc.uri},
+            range: {
+                start: {line: Math.max(0, range.startLine - 1), character: Math.max(0, range.startCol - 1)},
+                end: {line: Math.max(0, range.endLine - 1), character: Math.max(0, range.endCol - 1)},
+            },
+            context: {diagnostics: contextDiagnostics ?? []},
+        });
+    }
+
     /** The cached diagnostics for a uri (null when none arrived yet). */
     public getDiagnostics(uri: string): RawLspDiagnostics | null {
         // Straight map read.

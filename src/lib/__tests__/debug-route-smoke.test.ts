@@ -220,6 +220,22 @@ describe("/api/debug call-stack + watches (live pdb session)", () => {
             expect(byExpr.get("a")?.value).toBe("1");
             expect(byExpr.get("a * 100")?.value).toBe("100");
             expect(byExpr.get("nope_x")?.error).toContain("NameError");
+            // The stop also carries the BOUNDED locals map (the editor's
+            // inline-value layer): every entry {name, value}, dunder-free,
+            // sorted — `a` is the only user local in outer() at this stop.
+            const stoppedLocals = (
+                stopped as unknown as {
+                    localsMap?: Array<{name: string; value: string}>;
+                }
+            ).localsMap;
+            expect(Array.isArray(stoppedLocals)).toBe(true);
+            expect(stoppedLocals!.every((v) => typeof v.name === "string" && typeof v.value === "string")).toBe(true);
+            expect(stoppedLocals!.find((v) => v.name === "a")?.value).toBe("1");
+            // Frame machinery never rides the map.
+            expect(stoppedLocals!.every((v) => !v.name.startsWith("__"))).toBe(true);
+            expect(stoppedLocals!.map((v) => v.name)).toEqual(
+                [...stoppedLocals!].map((v) => v.name).sort()
+            );
 
             // ── Set watches MID-PAUSE — the POST response carries values
             //    evaluated immediately (bridge protocol shape 2c). ─────────
@@ -274,9 +290,13 @@ describe("/api/debug call-stack + watches (live pdb session)", () => {
                     e.type === "frame" &&
                     (e as { currentFrame?: number }).currentFrame ===
                     stopped.stack.length - 1
-            )) as unknown as { frame: string; watches: Array<{ expression: string; value?: string }> };
+            )) as unknown as { frame: string; watches: Array<{ expression: string; value?: string }>; localsMap?: Array<{name: string; value: string}> };
             expect(backEvent.frame).toBe("outer");
             expect(backEvent.watches.find((w) => w.expression === "a")?.value).toBe("1");
+            // The `frame` event carries the SAME bounded locals map (the
+            // editor's chips follow a frame switch, not just steps).
+            expect(backEvent.localsMap?.find((v) => v.name === "a")?.value).toBe("1");
+            expect(backEvent.localsMap?.every((v) => !v.name.startsWith("__"))).toBe(true);
 
             // ── Step commands still work after the frame dance, and a
             //    command while the session is gone answers 404. ────────────

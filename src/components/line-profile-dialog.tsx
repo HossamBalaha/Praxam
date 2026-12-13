@@ -184,10 +184,17 @@ export function LineProfileDialog({
                                                     return (
                                                         <tr key={`${row.line}-${i}`}
                                                             className={cn(
-                                                                "cursor-pointer hover:bg-accent/50 transition-colors",
+                                                                "cursor-pointer hover:bg-accent/50 focus-visible:bg-accent/50 transition-colors",
                                                                 i % 2 === 1 && "bg-muted/30"
                                                             )}
+                                                            tabIndex={0}
                                                             onClick={() => onGoToLine?.(row.line)}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === "Enter" || e.key === " ") {
+                                                                    e.preventDefault();
+                                                                    onGoToLine?.(row.line);
+                                                                }
+                                                            }}
                                                             title={`Jump to line ${row.line} in the editor`}
                                                         >
                                                             <td className="px-2 py-1 border-b border-border/40 font-mono tabular-nums">

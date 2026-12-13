@@ -587,7 +587,7 @@ the rest of this open session only (nothing persists). */}
                                     )}
                                     <Button size="sm" variant="ghost" className="h-7 ml-auto px-1.5"
                                             onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))}
-                                            title="Remove step">
+                                            title="Remove step" aria-label="Remove this step">
                                         <Trash2 className="size-3"/>
                                     </Button>
                                 </div>

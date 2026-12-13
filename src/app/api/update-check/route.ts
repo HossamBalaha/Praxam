@@ -25,6 +25,16 @@ interface GithubRelease {
     html_url?: string;
     published_at?: string;
     body?: string;
+    assets?: Array<{
+        name?: string;
+        browser_download_url?: string;
+        /** GitHub's sha256 asset digest ("sha256:…") — the CHECKSUM PIN the
+         *  update feed now surfaces so the client can verify a download
+         *  before running it ("the update feed has no checksum/signature
+         *  pinning"). */
+        digest?: string;
+        size?: number;
+    }>;
 }
 
 export async function GET(request: Request) {
@@ -111,6 +121,13 @@ export async function GET(request: Request) {
             .split("\n")
             .map((l) => l.trim())
             .filter(Boolean);
+        // ASSET DIGEST PINNING — every asset's sha256 digest rides the
+        // verdict (the desktop updater + the manual download can both
+        // verify what they fetch against these pins).
+        const assets = (release.assets ?? [])
+            .filter((a) => typeof a.browser_download_url === "string" && (a.digest ?? "").startsWith("sha256:"))
+            .slice(0, 12)
+            .map((a) => ({name: a.name ?? "", url: a.browser_download_url as string, digest: a.digest as string, size: a.size ?? 0}));
         return NextResponse.json({
             ok: true,
             currentVersion: pkg.version,
@@ -120,6 +137,7 @@ export async function GET(request: Request) {
             releaseName: release.name ?? null,
             publishedAt: release.published_at ?? null,
             releaseNotes: notes.length > 0 ? notes.slice(0, 6).join("\n") : null,
+            assets,
             error: null,
         });
     } catch (err) {

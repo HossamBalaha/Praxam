@@ -3,6 +3,11 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {SCRIPTS_DIR_NAME} from "@/lib/config";
+// the shared image extension list — the drop preview in page.tsx reads
+// the SAME constant (single source; ".avif" had drifted between the
+// two lists). file-capabilities only type-imports this module, so this
+// value import cannot cycle at runtime.
+import {IMAGE_FILE_EXTS} from "@/lib/file-capabilities";
 
 /**
  * Active project root (multi-project support). When null, the app
@@ -856,7 +861,9 @@ export function fileKindFromExt(ext: string): FileKind {
     // (schema + ER diagram + read-only queries) instead of the
     // "Unsupported file type" card.
     if (e === ".db" || e === ".sqlite" || e === ".sqlite3" || e === ".db3") return "sqlite";
-    if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"].includes(e)) return "image";
+    // the image kind reads the SHARED extension list (file-capabilities)
+    // — the editor's drop preview builds from the same source.
+    if (IMAGE_FILE_EXTS.includes(e)) return "image";
     if ([".mp4", ".webm", ".mov", ".ogv", ".mkv"].includes(e)) return "video";
     if ([".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a"].includes(e)) return "audio";
     if (e === ".pdf") return "pdf";
@@ -964,6 +971,22 @@ export async function listFolders(includeHidden = false): Promise<FolderInfo[]> 
     ) {
         return foldersCache.value;
     }
+    // SINGLE-SLOT CACHE POISONING — the write at the end used to be
+    // unconditional, so a ?hidden=1 request (the show-hidden toggle)
+    // stored the hidden-inclusive tree and every default-mode consumer
+    // (search, run-all, ai context) received .git/.praxam entries for
+    // the next 5 s. Hidden-inclusive listings are never cached.
+    if (!includeHidden) {
+        const listed = await listFoldersUncached(includeHidden);
+        foldersCache = {at: Date.now(), value: listed};
+        return listed;
+    }
+    return listFoldersUncached(includeHidden);
+}
+
+/** The real directory walk behind listFolders — split out so the
+ *  cache layer above can refuse to persist hidden-inclusive results. */
+async function listFoldersUncached(includeHidden = false): Promise<FolderInfo[]> {
     const scriptsRoot = getScriptsRoot();
     let entries: import("node:fs").Dirent[];
     try {
@@ -1066,7 +1089,9 @@ export async function listFolders(includeHidden = false): Promise<FolderInfo[]> 
     };
     folderResults.unshift(rootEntry);
 
-    foldersCache = {at: Date.now(), value: folderResults};
+    // Hidden-inclusive listings are never cached (see listFolders) —
+    // the unconditional write here used to poison the single slot.
+    if (!includeHidden) foldersCache = {at: Date.now(), value: folderResults};
     return folderResults;
 }
 

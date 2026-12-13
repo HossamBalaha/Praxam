@@ -199,7 +199,11 @@ function newId(): string {
  *  whole conversation). Oldest messages drop off, mirroring what the
  *  persistence layer already does. */
 function capHistory(next: ChatMessage[]): ChatMessage[] {
-    return next.length > MAX_HISTORY ? next.slice(-MAX_HISTORY) : next;
+    // HONOR THE SETTING — the hard 50 cap silently disabled every
+    // "AI Chat max messages" value above 50; the cap is now the
+    // user's setting (default 50) so the slider actually works.
+    const cap = Math.max(1, Math.min(400, Number(loadSettings().aiChatMaxMessages) || 50));
+    return next.length > cap ? next.slice(-cap) : next;
 }
 
 /** Count newlines in a string for the "N lines" context chip. */

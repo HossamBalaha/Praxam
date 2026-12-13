@@ -2,7 +2,7 @@
  * Keyboard shortcuts configuration — single source of truth shared by:
  * - The Settings dialog's "Shortcuts" tab (re-binding UI)
  * - The Help → Keyboard shortcuts dialog (display)
- * - use-keyboard-shortcuts.ts / code-viewer.tsx (TODO: read custom bindings)
+ * - use-keyboard-shortcuts.ts / code-viewer.tsx (the live handlers)
  *
  * Each shortcut has a stable `id` used as the localStorage key for
  * custom bindings. The `keys` field is the default binding in display
@@ -50,6 +50,16 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
             {id: "edit.cut", keys: "⌘X", action: "Cut"},
             {id: "edit.copy", keys: "⌘C", action: "Copy"},
             {id: "edit.paste", keys: "⌘V", action: "Paste"},
+            // The clipboard-ring chord (the live handler lives in
+            // use-keyboard-shortcuts.ts: Ctrl/Cmd+Shift+V arms it, the
+            // next digit 0-9 pastes that ring slot — a fixed chord, not
+            // rebindable). The slot numbers are shown as badges in the
+            // Clipboard History dialog.
+            {
+                id: "edit.pasteRingSlot",
+                keys: "⌘⇧V 0…9",
+                action: "Paste from clipboard ring — Ctrl/Cmd+Shift+V then 0-9 pastes ring slot N (slot numbers are shown in the Clipboard History dialog)"
+            },
             {id: "edit.find", keys: "⌘F", action: "Find in current file"},
             {id: "edit.replace", keys: "⌘⌥F", action: "Replace in current file"},
             {id: "edit.format", keys: "⌘⇧F", action: "Format document (black/ruff)"},
@@ -103,6 +113,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
                 keys: "⇧F12",
                 action: "Find references — opens the peek references popup at the caret (same data as ⌥F7)"
             },
+            {
+                id: "editor.overtype",
+                keys: "Insert",
+                action: "Toggle overtype mode — typed characters replace the next character instead of inserting (editor, edit mode)"
+            },
+            {id: "editor.peekDefinition", keys: "⌥F12", action: "Peek definition — the compact definition popup at the caret (Alt+F12, VS Code parity; falls back to the references popup when language tooling is off)"},
             {id: "editor.findUsages", keys: "⌥F7", action: "Find usages (every occurrence across the project)"},
             {id: "editor.rename", keys: "⇧F6", action: "Rename refactor (word-boundary replace across files)"},
             {id: "editor.quickFix", keys: "⌥↵", action: "Quick fixes / intention actions"},

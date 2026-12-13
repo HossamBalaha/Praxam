@@ -31,7 +31,14 @@ interface TutorialStep {
     placement: "below" | "above" | "right" | "center";
 }
 
-const STEPS: TutorialStep[] = [
+/** The grace window the tutorial waits before its FIRST auto-show, so a
+ *  workspace-trust prompt that is still resolving (the /api/workspace-info
+ *  fetch + the auto-open decision) lands FIRST. Within this window the
+ *  tutorial holds its overlay even when `blocked` has not flipped yet —
+ *  without it the tutorial painted for a moment and the trust dialog then
+ *  opened ON TOP of it ("Do you trust the files in this workspace?" and
+ *  "Tutorial · Step 1 of 5" messy together on a first launch). */
+const FIRST_SHOW_GRACE_MS = 1200;const STEPS: TutorialStep[] = [
     {
         selector: '[data-tutorial="sidebar"]',
         title: "Welcome to Praxam!",
@@ -143,11 +150,30 @@ function markTutorialDone() {
     }
 }
 
-export function Tutorial() {
+export function Tutorial({blocked = false}: {blocked?: boolean}) {
     // mounted guard so SSR doesn't try to touch localStorage / DOM.
     const [mounted, setMounted] = React.useState(false);
     const [done, setDone] = React.useState(true);
     const [step, setStep] = React.useState(0);
+    // GATE SEQUENCING, RESOLVED (the "Do you trust the files in this
+    // workspace?" + "Tutorial · Step 1 of 5 are messy together" report).
+    // The user's verdict: the TOUR renders ABOVE the workspace trust
+    // modal — the walkthrough owns the first-launch screen, and the
+    // trust prompt auto-opens only AFTER the tour finishes or is
+    // skipped (the page passes `blocked` back down; useWorkspaceTrust
+    // defers its auto-open while it is true — see its effect).
+    //
+    // The OLD design held the tour DOWN while the trust dialog was open
+    // — but its 6 s offline fallback un-held the gate with the dialog
+    // STILL OPEN (a slow /api/workspace-info fetch), painting the
+    // z-[200] tour over the z-50 dialog mid-question: the two prompts
+    // read as stacked on top of each other. One ordering now: tour
+    // first, trust second. `blocked` therefore no longer suppresses
+    // this overlay; it only tells the page which surface is on top.
+    const [gateOpen, setGateOpen] = React.useState(false);
+    React.useEffect(() => {
+        setGateOpen(blocked === true);
+    }, [blocked]);
 
     React.useEffect(() => {
         setMounted(true);
@@ -165,18 +191,38 @@ export function Tutorial() {
     // menu (and any other trigger) can re-show the tutorial without a
     // full page reload. The event clears the "done" flag and resets the
     // step counter so the walkthrough starts from the beginning.
+    const [manualShowAt, setManualShowAt] = React.useState(0);
     React.useEffect(() => {
         const showTutorial = () => {
             setStep(0);
             setDone(false);
+            setManualShowAt(Date.now());
         };
         window.addEventListener("praxam:show-tutorial", showTutorial);
         return () => window.removeEventListener("praxam:show-tutorial", showTutorial);
     }, []);
 
+    // FIRST-SHOW GRACE — the initial auto-show waits out the trust
+    // prompt's resolution window (see FIRST_SHOW_GRACE_MS), so the
+    // first paint never races the workspace boot splash. A manual
+    // Help-menu request bypasses the grace entirely.
+    const [graceOver, setGraceOver] = React.useState(false);
+    React.useEffect(() => {
+        if (graceOver) return;
+        const t = window.setTimeout(() => setGraceOver(true), FIRST_SHOW_GRACE_MS);
+        return () => window.clearTimeout(t);
+    }, [graceOver]);
+
     // Don't render anything until we've mounted and confirmed the user
-    // hasn't dismissed the tutorial before.
+    // hasn't dismissed the tutorial before. gateOpen never suppresses
+    // the tour anymore (see the GATE SEQUENCING note above) — it is the
+    // page's signal for "the trust dialog wants the screen", which the
+    // trust hook now defers behind the tour.
     if (!mounted || done) return null;
+    if (gateOpen) return null;
+    // The grace window holds only the FIRST auto-show — a manual
+    // re-show (Help menu) never waits.
+    if (!graceOver && manualShowAt === 0) return null;
 
     return <TutorialOverlay
         step={step}
@@ -185,6 +231,19 @@ export function Tutorial() {
             markTutorialDone();
             setDone(true);
         }}
+        onActiveChange={(active) => {
+            // TOUR-FIRST SEQUENCING — announce liveness to the page so
+            // the trust dialog's auto-open can defer behind the tour
+            // (the tour renders above the trust modal by design). Fired
+            // from the overlay's lifecycle (never from a state-updater
+            // function) — StrictMode-safe; a detached window is ignored
+            // (the trust hook falls back to its own default).
+            try {
+                window.dispatchEvent(new CustomEvent("praxam:tutorial-active", {detail: {active}}));
+            } catch {
+                /* detached — nothing to announce */
+            }
+        }}
     />;
 }
 
@@ -192,14 +251,24 @@ function TutorialOverlay({
                              step,
                              onStep,
                              onClose,
+                             onActiveChange,
                          }: {
     step: number;
     onStep: (n: number) => void;
     onClose: () => void;
+    /** Fires once with true when the overlay mounts and once with false
+     *  when it unmounts — the page listens (tour-first sequencing). */
+    onActiveChange?: (active: boolean) => void;
 }) {
     const current = STEPS[step] ?? STEPS[STEPS.length - 1];
     const rect = useTargetRect(current.selector);
     const isLast = step === STEPS.length - 1;
+    const activeRef = React.useRef(onActiveChange);
+    activeRef.current = onActiveChange;
+    React.useEffect(() => {
+        activeRef.current?.(true);
+        return () => activeRef.current?.(false);
+    }, []);
 
     const handleNext = () => {
         if (isLast) {

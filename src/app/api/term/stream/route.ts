@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     if (!session) {
         return NextResponse.json({error: "Unknown session id."}, {status: 404});
     }
-    return sseResponse((send, done) => {
+    return sseResponse((send, done, comment) => {
         // Backlog first — a re-attaching reader catches up here.
         for (const chunk of session.history) {
             send(JSON.stringify({out: chunk}));
@@ -33,13 +33,14 @@ export async function GET(request: Request) {
         }
         const listener = (payload: string) => send(payload);
         session.listeners.add(listener);
-        // Keep-alive comment every 20 s so proxies don't idle the stream.
+        // ACTIVITY — a reader attaching refreshes the session's TTL clock
+        // (see TermSession.lastUsedAt): a terminal someone is WATCHING
+        // never expires out from under them.
+        session.lastUsedAt = Date.now();
+        // Keep-alive COMMENT every 20 s so proxies don't idle the stream —
+        // the comment channel writes `: ping` (never a data event).
         const keepAlive = setInterval(() => {
-            try {
-                send("");
-            } catch {
-                /* ignore */
-            }
+            comment("ping");
         }, 20_000);
         return () => {
             clearInterval(keepAlive);

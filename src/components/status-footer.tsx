@@ -97,15 +97,32 @@ function ServerPortChip() {
     React.useEffect(() => {
         setPort(window.location.port);
     }, []);
+    const [copied, setCopied] = React.useState(false);
     if (!port) return null;
+    // CLICK-TO-COPY (#58) — the chip copies the full serving URL (host +
+    // port + /ide) so sharing the local instance is one click instead of
+    // reconstructing the address by hand.
+    const copyUrl = async () => {
+        const url = `${window.location.protocol}//${window.location.hostname}:${port}/ide`;
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+        } catch {
+            /* clipboard unavailable — the chip stays informational */
+        }
+    };
     return (
-        <span
-            className="hidden sm:inline-flex items-center gap-1 shrink-0 tabular-nums"
-            title={`This IDE is being served on port ${port} — the default is 3333; busy ports auto-increment by 1. Collaboration invite links and the external-host picker build on this port.`}
+        <button
+            type="button"
+            onClick={() => void copyUrl()}
+            className="hidden sm:inline-flex items-center gap-1 shrink-0 tabular-nums rounded px-0.5 transition-colors hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            title={`This IDE is being served on port ${port} — click to copy ${`${window.location.protocol}//${window.location.hostname}:${port}/ide`} (the default is 3333; busy ports auto-increment by 1).`}
+            aria-label={`Serving on port ${port} — click to copy the full URL`}
         >
             <Wifi className="size-3 shrink-0" aria-hidden="true"/>
-            <code className="font-mono text-[9px] text-foreground/80">:{port}</code>
-        </span>
+            <code className="font-mono text-[9px] text-foreground/80">{copied ? "copied!" : `:${port}`}</code>
+        </button>
     );
 }
 
@@ -193,13 +210,26 @@ function FooterCountsChip({show}: { show: boolean }) {
         footerStore.getCounts
     );
     if (!show || !counts) return null;
+    // The same counts in two densities: the full "N words · M chars"
+    // form on wide bars, and a compact "Nw · Mc" chip below the lg
+    // breakpoint — the word/char counts never vanish on narrow panes,
+    // they just condense (the full detail stays one hover away).
+    const countsTitle = `${counts.words.toLocaleString()} words · ${counts.chars.toLocaleString()} characters · ~${counts.readingMinutes} min read`;
     return (
-        <span
-            className="hidden lg:inline font-mono tabular-nums shrink-0"
-            title={`${counts.words.toLocaleString()} words · ${counts.chars.toLocaleString()} characters · ~${counts.readingMinutes} min read`}
-        >
-      {counts.words.toLocaleString()} words · {counts.chars.toLocaleString()} chars
-    </span>
+        <>
+            <span
+                className="hidden lg:inline font-mono tabular-nums shrink-0"
+                title={countsTitle}
+            >
+                {counts.words.toLocaleString()} words · {counts.chars.toLocaleString()} chars
+            </span>
+            <span
+                className="lg:hidden font-mono tabular-nums shrink-0"
+                title={countsTitle}
+            >
+                {counts.words.toLocaleString()}w · {counts.chars.toLocaleString()}c
+            </span>
+        </>
     );
 }
 

@@ -61,6 +61,12 @@ export interface FormatPostSettings {
     /** Hygiene passes skip frozen regions — Markdown fenced code blocks
      *  and HTML script/pre/style/textarea bodies (default on). */
     formatHygieneSkipFences?: boolean;
+    /** Python — exact number of spaces between a statement and its
+     *  trailing inline `#` comment (`x = 1  # note.`). Default 2. */
+    formatCommentSpacing?: number;
+    /** Python — exact number of blank lines between the last top-level
+     *  import and the following code. Default 2. */
+    formatBlankLinesAfterImports?: number;
 }
 
 /**
@@ -745,6 +751,103 @@ export function trimLeadingBlankLines(src: string): string {
     return src.replace(/^[ \t]*\n+/, "");
 }
 
+/** Normalize the gap between a Python statement and its trailing
+ *  inline comment to EXACTLY `spaces` blanks:
+ *
+ *      df = len(observed) - 1# DOF.   →   df = len(observed) - 1  # DOF.
+ *
+ *  String-aware — a `#` inside a literal is not a comment and is
+ *  untouched; the shebang (`#!/usr/bin/env python3`) and full-line
+ *  comments keep their column-0 position (there is no statement
+ *  before them to space). Idempotent by construction. */
+export function pyInlineCommentSpacing(src: string, spaces: number): string {
+    const want = Math.max(1, Math.min(4, Math.round(spaces) || 2));
+    return src
+        .split("\n")
+        .map((line) => {
+            // Find the first `#` that is OUTSIDE every string literal.
+            let quote: string | null = null;
+            let hashAt = -1;
+            for (let i = 0; i < line.length; i++) {
+                const c = line[i];
+                if (quote) {
+                    if (c === "\\") { i++; continue; }
+                    if (c === quote) quote = null;
+                    continue;
+                }
+                if (c === '"' || c === "'") { quote = c; continue; }
+                if (c === "#") { hashAt = i; break; }
+            }
+            if (hashAt <= 0) return line;
+            // Full-line comment (only whitespace before it) — keep as-is.
+            if (/^\s*$/.test(line.slice(0, hashAt))) return line;
+            const before = line.slice(0, hashAt).replace(/[ \t]+$/, "");
+            return `${before}${" ".repeat(want)}${line.slice(hashAt)}`;
+        })
+        .join("\n");
+}
+
+/** Ensure exactly `blanks` blank lines separate the last top-level
+ *  import of the leading import block from the code that follows it
+ *  (PEP 8 asks for two). The block may be interleaved with blanks and
+ *  comments; the pass stops at the first real statement. Idempotent;
+ *  a no-op when the file has no leading import block or nothing
+ *  follows it. */
+export function pyBlankLinesAfterImports(src: string, blanks: number): string {
+    const want = Math.max(0, Math.min(4, Math.round(blanks)));
+    const lines = src.split("\n");
+    const importRe = /^(?:import[ \t]+\S+|from[ \t]+\S+[ \t]+import[ \t])/;
+    // Scan the leading run: imports + the blanks/comments between them.
+    let lastImportIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (importRe.test(lines[i])) { lastImportIdx = i; continue; }
+        if (t === "" || t.startsWith("#")) continue;
+        break; // first real statement ends the leading import block
+    }
+    if (lastImportIdx < 0) return src;
+    // Find the next non-blank line after the last import.
+    let next = lastImportIdx + 1;
+    while (next < lines.length && lines[next].trim() === "") next++;
+    if (next >= lines.length) return src; // nothing after the imports
+    if (next === lastImportIdx + 1 && want === 0) return src;
+    const head = lines.slice(0, lastImportIdx + 1);
+    const tail = lines.slice(next);
+    return [...head, ...Array.from({length: want}, () => ""), ...tail].join("\n");
+}
+
+/** Convert LEADING-whitespace indentation expressed in a source unit of
+ *  `fromWidth` columns into the target unit of `toWidth` columns — the
+ *  black/ruff output normalizer (both tools emit 4-space levels; the
+ *  configured width can be 2). Alignment remainder columns (leading
+ *  spaces beyond whole units — aligned continuations) are preserved
+ *  verbatim, so only the BLOCK GRID is converted. */
+export function convertIndentLevels(src: string, fromWidth: number, toWidth: number): string {
+    const from = Math.max(1, Math.min(8, Math.round(fromWidth) || 4));
+    const to = Math.max(1, Math.min(8, Math.round(toWidth) || 2));
+    if (from === to) return src;
+    return src
+        .split("\n")
+        .map((line) => {
+            const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
+            if (!lead) return line;
+            // Tabs count as one full source unit each (black emits spaces,
+            // but a stray tab is still treated as a level).
+            let cols = 0;
+            let units = 0;
+            for (const ch of lead) {
+                if (ch === "\t") { units++; cols = units * from; }
+                else { cols++; }
+            }
+            const leadUnits = Math.floor(cols / from);
+            const rem = cols % from;
+            const newCols = leadUnits * to + rem;
+            if (newCols === lead.length) return line;
+            return " ".repeat(newCols) + line.slice(lead.length);
+        })
+        .join("\n");
+}
+
 /** Apply every ENABLED post-processor to the formatter output.
  * the if/elif parentheses processor is PYTHON-ONLY —
  * it used to run on markdown / JSON / text buffers too, where a
@@ -787,6 +890,12 @@ export function applyFormatPostProcessors(
         settings?.formatHygieneSkipFences === false
             ? undefined
             : hygieneFrozenRanges(out, kind ?? (/\.(md|markdown)$/i.test(fileName ?? "") ? "markdown" : undefined));
+    if (isPython && Number.isFinite(settings?.formatCommentSpacing)) {
+        out = pyInlineCommentSpacing(out, settings?.formatCommentSpacing ?? 2);
+    } else if (isPython) {
+        // Default: exactly two spaces before a trailing comment.
+        out = pyInlineCommentSpacing(out, 2);
+    }
     if (settings?.formatTrimTrailingWs !== false) {
         out = trimTrailingWhitespace(out, frozen);
     }
@@ -798,12 +907,21 @@ export function applyFormatPostProcessors(
     if (settings?.formatTrimLeadingBlankLines !== false) {
         out = trimLeadingBlankLines(out);
     }
+    if (isPython) {
+        // Blank-line separation after the leading import block — PEP 8's
+        // two blank lines, configurable (default 2).
+        out = pyBlankLinesAfterImports(out, settings?.formatBlankLinesAfterImports ?? 2);
+    }
     // Indent style conversion — leading whitespace only, after every
-    // engine has placed its indentation.
+    // engine has placed its indentation. The width used: the configured
+    // INDENT width for "spaces" (the user's rule), the TAB width for
+    // "tabs" (a tab represents formatTabWidth spaces when collapsing).
     out = convertIndentStyle(
         out,
         settings?.formatIndentStyle,
-        settings?.formatTabWidth ?? settings?.formatIndentWidth ?? 4
+        settings?.formatIndentStyle === "tabs"
+            ? (settings?.formatTabWidth ?? settings?.formatIndentWidth ?? 4)
+            : (settings?.formatIndentWidth ?? settings?.formatTabWidth ?? 2)
     );
     if (settings?.formatPostFinalNewline !== false) {
         out = ensureFinalNewline(out);

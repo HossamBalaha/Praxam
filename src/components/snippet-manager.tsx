@@ -87,10 +87,13 @@ export function SnippetManager({open, onOpenChange}: SnippetManagerProps) {
 
     const save = async (snippet: Snippet, originalName?: string) => {
         try {
-            // Renames are a create-under-new-name + delete-of-old pair.
-            if (originalName && originalName !== snippet.name) {
-                await fetch(`/api/snippets?name=${encodeURIComponent(originalName)}`, {method: "DELETE"});
-            }
+            // Renames are a create-under-new-name + delete-of-old pair —
+            // in THIS order. The old delete-first flow destroyed the
+            // original BEFORE the create ran, so a failed create
+            // (validation / conflict / network) was pure data loss — the
+            // snippet was gone with only a "Save failed" toast. Creating
+            // first keeps the original alive on every failure path; the
+            // old name is deleted only once the new one is safely stored.
             const res = await fetch("/api/snippets", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
@@ -98,6 +101,18 @@ export function SnippetManager({open, onOpenChange}: SnippetManagerProps) {
             });
             const json = await res.json();
             if (!res.ok || !json.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+            if (originalName && originalName !== snippet.name) {
+                const del = await fetch(`/api/snippets?name=${encodeURIComponent(originalName)}`, {method: "DELETE"});
+                if (!del.ok) {
+                    // New name stored, old name could NOT be removed — say so
+                    // instead of silently keeping both copies in the library.
+                    toast({
+                        title: `Saved "${snippet.name}", but "${originalName}" stayed`,
+                        description: `Deleting the old name failed (HTTP ${del.status}) — it may still be in the library.`,
+                        variant: "destructive",
+                    });
+                }
+            }
             toast({title: `Saved "${snippet.name}"`, variant: "success"});
             setEditing(null);
             await reload();
@@ -136,16 +151,33 @@ export function SnippetManager({open, onOpenChange}: SnippetManagerProps) {
             const incoming = Array.isArray(json) ? json : (json.praxamSnippetPack ?? []);
             if (!Array.isArray(incoming)) throw new Error("Not a snippet pack.");
             let imported = 0;
+            let failed = 0;
             for (const s of incoming) {
                 if (!s?.name || typeof s.content !== "string") continue;
-                await fetch("/api/snippets", {
+                const res = await fetch("/api/snippets", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({name: s.name, content: s.content, tags: s.tags ?? []}),
                 });
+                // The route answers {ok: boolean} (see save()) — the old
+                // loop incremented on EVERY fetch without looking, so failed
+                // POSTs were still reported as "Imported N snippet(s)".
+                const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
+                if (!res.ok || !body.ok) {
+                    failed++;
+                    continue;
+                }
                 imported++;
             }
-            toast({title: `Imported ${imported} snippet(s)`, variant: "success"});
+            if (failed > 0) {
+                toast({
+                    title: `Imported ${imported} snippet(s), ${failed} failed`,
+                    description: "Some snippets could not be saved (conflict, validation or network error) — they were skipped.",
+                    variant: "destructive",
+                });
+            } else {
+                toast({title: `Imported ${imported} snippet(s)`, variant: "success"});
+            }
             await reload();
         } catch (err) {
             toast({title: "Import failed", description: (err as Error).message, variant: "destructive"});
@@ -492,11 +524,13 @@ export function SnippetManager({open, onOpenChange}: SnippetManagerProps) {
                                                 <Puzzle className="size-3.5"/>
                                             </Button>
                                             <Button size="sm" variant="ghost" className="h-7 px-1.5" title="Edit"
+                                                    aria-label={`Edit the snippet ${s.name}`}
                                                     onClick={() => setEditing({snippet: {...s}, originalName: s.name})}>
                                                 <Pencil className="size-3.5"/>
                                             </Button>
                                             <Button size="sm" variant="ghost"
                                                     className="h-7 px-1.5 text-red-600 dark:text-red-400" title="Delete"
+                                                    aria-label={`Delete the snippet ${s.name}`}
                                                     onClick={() => void remove(s.name)}>
                                                 <Trash2 className="size-3.5"/>
                                             </Button>

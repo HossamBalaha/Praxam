@@ -22,8 +22,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+    // Malformed JSON is a client error — answer 400 like the sibling routes.
+    let body: {name?: unknown; payload?: unknown};
     try {
-        const body = (await request.json()) as {name?: unknown; payload?: unknown};
+        body = (await request.json()) as {name?: unknown; payload?: unknown};
+    } catch {
+        return NextResponse.json({ok: false, error: "Invalid JSON body."}, {status: 400});
+    }
+    try {
         if (typeof body.payload !== "string" || body.payload.length === 0) {
             return NextResponse.json(
                 {ok: false, error: "The snapshot payload is missing."},

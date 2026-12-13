@@ -2,6 +2,10 @@
  * Durable delivery for "Run In Console" / "Debug with Pdb" — fixes the
  * first-run-empty bugs.
  *
+ * Console payloads may carry ConsoleSubmitMeta (the editor provenance
+ * of the code — filename + startLine) which the panel forwards to the
+ * kernel so tracebacks map to the editor's lines.
+ *
  * The payloads used to travel as one-shot `praxam:console-run` /
  * `praxam:debug-run` window events whose only consumers are panel
  * listeners — registered when the panel MOUNTS. On the first
@@ -37,9 +41,15 @@
  * hard TTL so nothing re-runs minutes later.
  */
 
+import type {ConsoleSubmitMeta} from "@/lib/console-magics";
+
 export interface PendingConsoleRun {
     code: string;
     fileName?: string;
+    /** Editor provenance for the submission (traceback mapping): the
+     *  file the code came from + the 1-based line it starts at.
+     *  Absent for plain typed console lines. */
+    meta?: ConsoleSubmitMeta;
     queuedAt: number;
 }
 
@@ -56,14 +66,20 @@ let pendingClaimedAt = 0;
 
 /** Queue a run-in-console payload and notify any mounted panel.
  *  The mounted panel consumes the EVENT; a not-yet-mounted panel will
- *  drain `takePendingConsoleRun()` in its mount effect. */
-export function queueConsoleRun(code: string, fileName?: string): void {
-    pending = {code, fileName, queuedAt: Date.now()};
+ *  drain `takePendingConsoleRun()` in its mount effect. `meta` carries
+ *  the editor provenance (filename + 1-based startLine) so kernel
+ *  tracebacks point at the editor's lines. */
+export function queueConsoleRun(
+    code: string,
+    fileName?: string,
+    meta?: ConsoleSubmitMeta
+): void {
+    pending = {code, fileName, meta, queuedAt: Date.now()};
     pendingClaimedAt = 0;
     try {
         window.dispatchEvent(
             new CustomEvent("praxam:console-run", {
-                detail: {code, fileName},
+                detail: {code, fileName, meta},
             })
         );
     } catch {

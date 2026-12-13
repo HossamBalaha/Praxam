@@ -20,9 +20,15 @@
  *   `${STORAGE_PREFIX}.extensions.enabled` — the EnabledMap
  *   `${STORAGE_PREFIX}.extensions.installed` — installed plugin manifests
  *   `${STORAGE_PREFIX}.ext.<id>`            — per-extension JSON bag (64 KB cap)
+ *
+ * The receipt HISTORY doc (`${STORAGE_PREFIX}.extension-receipt-log`)
+ * lives in ./extension-receipt-log.ts — install/uninstall write to it
+ * from here (#55).
  */
 
 import {STORAGE_PREFIX} from "./config";
+import {withInstallReceipt} from "@/lib/extension-integrity";
+import {appendReceiptEntry, lastReceiptDigest} from "@/lib/extension-receipt-log";
 import {
     buildWorkerSource,
     type HostInvokeMessage,
@@ -63,6 +69,10 @@ export interface ExtensionManifest {
     /** Worker-side JS source (plain script, no imports — the host wraps
      * it in the RPC runtime IIFE; see ./extensions-worker.ts). */
     code: string;
+    /** The install-time integrity receipt (SHA-256 over the canonical
+     * record — see lib/extension-integrity.ts). Optional: manifests
+     * installed before v0.4.0 carry none (the panel shows "unsigned"). */
+    integrity?: string;
 }
 
 export interface EnabledMap {
@@ -269,6 +279,10 @@ export function validatePluginManifest(candidate: unknown): PluginValidation {
             ...(Array.isArray(c.snippets) ? {snippets: c.snippets} : {}),
         },
         code: m.code,
+        // Carry a stored install-time receipt through re-validation
+        // (loadInstalledPlugins re-validates on every load — dropping
+        // it here would flag every persisted plugin as "unsigned").
+        ...(typeof m.integrity === "string" && m.integrity.length === 64 ? {integrity: m.integrity} : {}),
     };
     return {ok: true, manifest};
 }
@@ -364,19 +378,31 @@ export async function installPlugin(candidate: unknown): Promise<PluginInstallRe
     if (!verdict.ok) {
         return {ok: false, error: verdict.error};
     }
-    const manifest = verdict.manifest;
+    // Attach the integrity receipt BEFORE persisting (async digest —
+    // installPlugin is already async): the panel compares the stored
+    // receipt against a LIVE recompute, flagging any later drift.
+    const manifest = await withInstallReceipt(verdict.manifest);
     // Re-install = replace: stop any previous worker with this id first.
     if (running.has(manifest.id)) {
         stopExtension(manifest.id);
     }
+    const current = loadInstalledPlugins();
     const next = [
-        ...loadInstalledPlugins().filter((p) => p.id !== manifest.id),
+        ...current.filter((p) => p.id !== manifest.id),
         manifest,
     ];
     const saved = saveInstalledPlugins(next);
     if (!saved.ok) {
         return {ok: false, error: saved.error};
     }
+    // Receipt history (#55): every install is recorded — a reinstall
+    // that silently replaces the previous receipt stays visible here.
+    appendReceiptEntry({
+        id: manifest.id,
+        digest: manifest.integrity,
+        verdict: "install",
+        ...(current.some((p) => p.id === manifest.id) ? {note: "Replaced a previous install"} : {}),
+    });
     // Enabled by default: enabled map + immediate sandboxed start.
     saveEnabled({...loadEnabled(), [manifest.id]: true});
     try {
@@ -400,7 +426,18 @@ export function uninstallPlugin(id: string): void {
     if (running.has(id)) {
         stopExtension(id);
     }
-    const remaining = loadInstalledPlugins().filter((p) => p.id !== id);
+    const current = loadInstalledPlugins();
+    const known = current.find((p) => p.id === id);
+    const remaining = current.filter((p) => p.id !== id);
+    // Receipt history (#55): the uninstall is recorded with the
+    // last-known digest (the stored receipt, else the last logged one).
+    if (known) {
+        appendReceiptEntry({
+            id,
+            digest: known.integrity ?? lastReceiptDigest(id),
+            verdict: "uninstall",
+        });
+    }
     // Best-effort persist: on quota the list stays as-is (the plugin is
     // already stopped and purged from the enabled map below).
     saveInstalledPlugins(remaining);

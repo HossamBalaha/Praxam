@@ -1,0 +1,35 @@
+# SECURITY-INSIGHTS.yml — the repository's security posture summary
+# (https://github.com/ossf/security-insights-spec).
+header:
+  schema-url: https://raw.githubusercontent.com/ossf/security-insights-spec/main/spec.yaml
+  schema-version: 1.0.0
+  expiration-date: "2027-06-30T00:00:00Z"
+project:
+  name: Praxam
+  homepage: https://hossambalaha.github.io/Praxam/
+  admin-repo: HossamBalaha/Praxam
+  description: The browser & desktop polyglot IDE — Python first, plus 29+ languages.
+  maintainers:
+    - name: Hossam Magdy Balaha
+      email: h3ossam@gmail.com
+repositories:
+  - repo-url: https://github.com/HossamBalaha/Praxam
+    security:
+      security-policy: SECURITY.md
+      vulnerability-reporting:
+        accepts: true
+        email: h3ossam@gmail.com
+      dependency-manifests:
+        - package.json
+        - bun.lock
+        - requirements.txt
+    security-features:
+      - The /api/collab relay authenticates every GET/POST against a per-room sha256 door-password verifier, with per-IP brute-force limits.
+      - Collaboration payloads are AES-GCM sealed with a per-room session secret (content is opaque to the relay).
+      - API routes sit behind an optional bearer-token wall (PRAXAM_ACCESS_TOKEN) plus a CSRF guard.
+      - Run executions honor an optional bubblewrap sandbox profile (read-only system mounts, no network).
+    issue-tracker:
+      url: https://github.com/HossamBalaha/Praxam/issues
+      accepts: true
+    vulnerability-alerts:
+      dependency-review: dependabot

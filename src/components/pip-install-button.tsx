@@ -1,5 +1,7 @@
 "use client";
 
+import {useWorkspaceTrust} from "@/components/workspace-trust-dialog";
+
 import * as React from "react";
 import {CircleCheck, Loader2, PackagePlus} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -45,9 +47,16 @@ export function PipInstallButton({
                                  }: PipInstallButtonProps) {
     const {toast} = useToast();
     const [state, setState] = React.useState<"idle" | "installing" | "done" | "failed">("idle");
+    /* Workspace trust: pip install is EXECUTION — a restricted
+     * workspace opens the trust dialog instead of installing. */
+    const trust = useWorkspaceTrust();
 
     const install = React.useCallback(async () => {
         if (state === "installing") return;
+        if (!trust.allowExecution()) {
+            trust.open();
+            return;
+        }
         setState("installing");
         try {
             const res = await fetch("/api/pip-install", {
@@ -86,7 +95,7 @@ export function PipInstallButton({
                 variant: "destructive",
             });
         }
-    }, [module, onInstalled, state, toast]);
+    }, [module, onInstalled, state, toast, trust]);
 
     return (
         <Button

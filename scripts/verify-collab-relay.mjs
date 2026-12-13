@@ -1,6 +1,13 @@
 /**
  * Live probe for the collab relay's surfaces — run against a Praxam
- * server instance (PORT=3999 bun .next/standalone/server.js):
+ * server instance (PORT=3999 bun scripts/start.mjs, or point it at any
+ * other instance with the shared base-URL override):
+ *
+ *   PROBE_BASE=http://localhost:3333 bun scripts/verify-collab-relay.mjs
+ *
+ * (both verify scripts honor PROBE_BASE — the CI "verify-live" job
+ * runs them against one production server; see .github/workflows/ci.yml
+ * and `bun run verify:live`).
  *
  *   1. The uiaction presence kind round-trips: a guest's POSTed action
  *      label reaches the host's SSE stream, validated and stamped.
@@ -22,6 +29,20 @@
  */
 const BASE = process.env.PROBE_BASE ?? "http://localhost:3999";
 
+/**
+ * #73 — parse a JSON body defensively: an error page or an empty body
+ * must not crash the verifier. The parsed marker makes the caller's
+ * checks FAIL on the missing fields — the correct verdict for an
+ * endpoint that did not answer with JSON.
+ */
+async function readJson(res) {
+    try {
+        return await res.json();
+    } catch {
+        return {parseError: true};
+    }
+}
+
 async function sseReader(res, onFrame, deadlineMs) {
     // Sequential reads only — a raced read would drop the chunk the
     // abandoned promise resolved with. The deadline aborts the whole
@@ -39,7 +60,17 @@ async function sseReader(res, onFrame, deadlineMs) {
                         const frame = buf.slice(0, idx);
                         buf = buf.slice(idx + 2);
                         const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
-                        if (dataLine) onFrame(JSON.parse(dataLine.slice(5)));
+                        // #73 — a keepalive/comment frame or a non-JSON
+                        // payload must not kill the whole verifier: skip
+                        // the frame and keep reading (throwing here would
+                        // abort the rest of the pipeTo loop).
+                        if (dataLine) {
+                            try {
+                                onFrame(JSON.parse(dataLine.slice(5)));
+                            } catch {
+                                console.warn(`[verify] skipping a non-JSON SSE frame: ${dataLine.slice(0, 80)}`);
+                            }
+                        }
                     }
                 },
             }),
@@ -100,11 +131,11 @@ check("uiaction frame reached the host", seen.uiaction.length === 1 && seen.uiac
 check("hostile labels were never relayed", seen.uiaction.length === 1, `relayed: ${seen.uiaction.length}`);
 
 // 3. The reachability probe.
-const reachLocal = await (await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent(BASE)}`)).json();
+const reachLocal = await readJson(await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent(BASE)}`));
 check("reachability: local server reachable", reachLocal.ok === true && reachLocal.reachable === true, JSON.stringify(reachLocal));
-const reachDead = await (await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent("http://127.0.0.1:59999")}`)).json();
+const reachDead = await readJson(await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent("http://127.0.0.1:59999")}`));
 check("reachability: dead port explains the cause", reachDead.ok === true && reachDead.reachable === false && typeof reachDead.error === "string" && reachDead.error.includes("firewall"), (reachDead.error ?? "").slice(0, 60));
-const reachBad = await (await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent("ftp://example.com")}`)).json();
+const reachBad = await readJson(await fetch(`${BASE}/api/collab/reachability?base=${encodeURIComponent("ftp://example.com")}`));
 check("reachability: non-http scheme rejected", reachBad.ok === false, JSON.stringify(reachBad));
 
 /* ── 4. The remote-display routing (frames in, input back) ──────
@@ -343,7 +374,7 @@ check("read-only room: the guest still RECEIVES the host's frames (watch-only)",
 const ghostRoom = `ghost-${Math.random().toString(36).slice(2, 10)}`;
 const ghostGuestRes = await fetch(`${BASE}/api/collab?room=${ghostRoom}&uid=gg-1&name=Guest&color=%232563eb&pw=${encodeURIComponent(ghostRoom)}&guest=1`);
 check("a guest GET on a nonexistent room is refused (404 not-open)", ghostGuestRes.status === 404, String(ghostGuestRes.status));
-const ghostProbe = await (await fetch(`${BASE}/api/collab?room=${ghostRoom}&probe=1&pw=${encodeURIComponent(ghostRoom)}`)).json();
+const ghostProbe = await readJson(await fetch(`${BASE}/api/collab?room=${ghostRoom}&probe=1&pw=${encodeURIComponent(ghostRoom)}`));
 check("the knock left the room nonexistent (no hostship stolen)", ghostProbe.exists === false, JSON.stringify(ghostProbe));
 
 const failed = results.filter((r) => !r.ok);

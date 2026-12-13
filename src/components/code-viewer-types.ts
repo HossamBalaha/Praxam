@@ -156,6 +156,11 @@ export interface CodeViewerProps {
     /** UNCOVERED lines from the last coverage run (the twin of
      *  coverageLines) — dim red gutter marks. */
     coverageUncovered?: readonly number[];
+    /** TRUE BRANCH COVERAGE — PARTIAL-BRANCH lines (decisions that
+     *  executed but only ever took ONE side, from the run tracer's arc
+     *  set): amber dash-pattern gutter marks, distinct from the emerald
+     *  hits and the red misses. */
+    coveragePartialLines?: readonly number[];
     /** Show whitespace characters (Settings → Advanced). */
     showWhitespace?: boolean;
     /** Max line length before a soft warning vertical-line marker appears
@@ -215,6 +220,15 @@ export interface CodeViewerProps {
      *  variables). Assignment lines whose name matches show a runtime
      *  inlay hint (`: type = repr`). Null/empty hides the overlay. */
     runtimeVariables?: Array<{ name: string; type: string; repr: string }> | null;
+    /** Run-value inlay hints master switch (Settings → Editor). False
+     *  hides the runtime `: type = value` ghosts even when a run
+     *  captured variables — the mypy type inlays have their own gate
+     *  (typeCheckEnabled). */
+    runtimeInlayHints?: boolean;
+    /** Mouse modifier that adds extra carets in the editor ("alt" —
+     *  the classic gesture — or "ctrl"; Settings → Editor). The
+     *  opposite combo stays reserved for go-to-definition clicks. */
+    multiCursorModifier?: "alt" | "ctrl";
 }
 
 export interface CodeViewerHandle {
@@ -233,6 +247,15 @@ export interface CodeViewerHandle {
      *  uses. Python only; ruff required (no fallback) — failures toast
      *  the route's error text. */
     organizeImports: () => Promise<void>;
+    /** Offline re-indent of the current file (reindentPython + the
+     *  inline-comment spacing pass). View-preserving in both modes —
+     *  the caret line + container scrollTop are re-pinned after the
+     *  rewrite. Routed from the menubar's Auto-Indent File for Python
+     *  (the page-level handler used to dispatch a FileViewer-only
+     *  event the Python editor never received). ASYNC: resolves after
+     *  the re-indent finished — the busy window (spinner + disabled
+     *  menu items) lasts exactly this long. */
+    autoIndent: () => Promise<void>;
     /** Trigger the textarea's native undo (no-op if not in edit mode). */
     undo: () => void;
     /** Trigger the textarea's native redo (no-op if not in edit mode). */

@@ -1755,14 +1755,14 @@ export function DataFileBrowser({
                                                     </div>
                                                     <Button variant="ghost" size="sm" className="h-6 px-1.5"
                                                             onClick={() => setImgZoom((z) => Math.max(0.25, z / 1.25))}
-                                                            title="Zoom out">
+                                                            title="Zoom out" aria-label="Zoom out">
                                                         <ZoomOut className="size-3"/>
                                                     </Button>
                                                     <span
                                                         className="text-[10px] font-mono w-10 text-center">{Math.round(imgZoom * 100)}%</span>
                                                     <Button variant="ghost" size="sm" className="h-6 px-1.5"
                                                             onClick={() => setImgZoom((z) => Math.min(8, z * 1.25))}
-                                                            title="Zoom in">
+                                                            title="Zoom in" aria-label="Zoom in">
                                                         <ZoomIn className="size-3"/>
                                                     </Button>
                                                     <Button variant="ghost" size="sm" className="h-6 px-1.5"
@@ -1770,7 +1770,7 @@ export function DataFileBrowser({
                                                             title="Reset zoom to 100%">100%</Button>
                                                     <Button variant="ghost" size="sm" className="h-6 px-1.5"
                                                             onClick={() => setImgRotation((r) => (r + 90) % 360)}
-                                                            title="Rotate 90°">
+                                                            title="Rotate 90°" aria-label="Rotate 90 degrees">
                                                         <RotateCw className="size-3"/>
                                                     </Button>
                                                     <span className="flex-1"/>
@@ -1781,6 +1781,7 @@ export function DataFileBrowser({
                                                         disabled={gIdx <= 0}
                                                         onClick={goPrev}
                                                         title="Previous image in the gallery"
+                                                        aria-label="Previous image in the gallery"
                                                     >
                                                         <ChevronLeft className="size-3"/>
                                                     </Button>
@@ -1794,6 +1795,7 @@ export function DataFileBrowser({
                                                         disabled={gIdx >= galleryImages.length - 1}
                                                         onClick={goNext}
                                                         title="Next image in the gallery"
+                                                        aria-label="Next image in the gallery"
                                                     >
                                                         <ChevronRight className="size-3"/>
                                                     </Button>

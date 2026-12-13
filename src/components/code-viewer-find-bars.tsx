@@ -133,7 +133,7 @@ export function CodeViewerFindBars(props: CodeViewerFindBarsProps) {
                             }}
                             placeholder={useRegex ? "Find (regex)" : "Find"}
                             aria-label="Find in file"
-                            className="h-6 w-40 bg-transparent text-xs outline-none px-1 font-mono"
+                            className="h-6 w-40 rounded-sm bg-transparent text-xs outline-none px-1 font-mono focus-visible:ring-1 focus-visible:ring-ring"
                             spellCheck={false}
                         />
                         {/* Regex toggle button. */}
@@ -153,15 +153,18 @@ export function CodeViewerFindBars(props: CodeViewerFindBarsProps) {
              {totalMatches > 0 ? `${Math.min(currentMatch + 1, totalMatches)}/${totalMatches}` : "0/0"}
            </span>
                         <Button variant="ghost" size="icon" onClick={handleFindPrev} disabled={totalMatches === 0}
-                                className="size-6" title="Previous match (↑ / Shift+Enter)"><ChevronUp
+                                className="size-6" title="Previous match (↑ / Shift+Enter)"
+                                aria-label="Previous match"><ChevronUp
                             className="size-3.5"/></Button>
                         <Button variant="ghost" size="icon" onClick={handleFindNext} disabled={totalMatches === 0}
-                                className="size-6" title="Next match (↓ / Enter)"><ChevronDown
+                                className="size-6" title="Next match (↓ / Enter)"
+                                aria-label="Next match"><ChevronDown
                             className="size-3.5"/></Button>
                         <Button variant="ghost" size="icon" onClick={() => {
                             setShowFind(false);
                             setShowReplace(false);
-                        }} className="size-6" title="Close (Escape)"><X className="size-3.5"/></Button>
+                        }} className="size-6" title="Close (Escape)" aria-label="Close find bar"><X
+                            className="size-3.5"/></Button>
                     </div>
                     {showReplace && (
                         <div className="flex items-center gap-1 border-t pt-1">
@@ -183,7 +186,7 @@ export function CodeViewerFindBars(props: CodeViewerFindBarsProps) {
                                 }}
                                 placeholder="Replace"
                                 aria-label="Replace with"
-                                className="h-6 w-40 bg-transparent text-xs outline-none px-1 font-mono"
+                                className="h-6 w-40 rounded-sm bg-transparent text-xs outline-none px-1 font-mono focus-visible:ring-1 focus-visible:ring-ring"
                                 spellCheck={false}
                             />
                             <Button

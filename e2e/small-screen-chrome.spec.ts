@@ -21,8 +21,13 @@ import {test, expect, type Page} from "@playwright/test";
 
 /** Dismiss the first-launch tutorial overlay if it appears. */
 async function skipTutorial(page: Page): Promise<void> {
+    // The tutorial overlay only mounts on the FIRST load of a context
+    // (praxam.tutorial-done persists) — and it appears within a couple
+    // of seconds of the app shell, so a short window is enough. The old
+    // 30 s wait burned the whole test budget across this spec's FOUR
+    // navigations (only the first can ever show it).
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 5_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(400);
@@ -90,12 +95,27 @@ test("Every menubar menu stays reachable on narrow screens (the scrollable menu 
 
 test("The editor chrome has no overlapping controls at narrow widths (view + edit, py + txt)", async ({page}) => {
     test.setTimeout(240_000);
+    // Boot the app ONCE first: the fixture page starts on about:blank,
+    // where a relative-URL fetch has no origin — the probe creation
+    // below must run on the app's origin.
+    await page.goto("/ide/?project=default", {timeout: 60_000});
+    await page.getByRole("menuitem", {name: "File"}).waitFor({state: "visible", timeout: 60_000});
     const gettingStarted = await slugOf(page, "Getting Started");
     const helloPraxam = await slugOf(page, "HelloPraxam.py");
-    const documents = await slugOf(page, "Documents");
-    const notesTxt = await slugOf(page, "Notes.txt");
+    // The old txt target (Documents/Notes.txt) was consolidated into the
+    // NESTED "Data & Docs/Documents" folder, and the deep-link boot only
+    // resolves TOP-LEVEL folder slugs — so the spec carries its own txt
+    // probe in "Getting Started" (created idempotently below).
+    const notesTxt = await slugOf(page, "NarrowChromeProbe.txt");
     const py = `/ide/?project=default&folder=${gettingStarted}&file=${helloPraxam}`;
-    const txt = `/ide/?project=default&folder=${documents}&file=${notesTxt}`;
+    const txt = `/ide/?project=default&folder=${gettingStarted}&file=${notesTxt}`;
+    await page.evaluate(async ({folder, name}) => {
+        await fetch("/api/file-create", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({folder, fileName: name, content: "Narrow-width chrome probe.\n"}),
+        }).catch(() => null);
+    }, {folder: gettingStarted, name: "NarrowChromeProbe.txt"});
     for (const width of [900, 740]) {
         await page.setViewportSize({width, height: 640});
         for (const [label, url] of [["python", py], ["txt", txt]] as const) {

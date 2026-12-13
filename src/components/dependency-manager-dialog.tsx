@@ -704,8 +704,17 @@ export function DependencyManagerDialog({
                     )}
                 </div>
 
+                {/* Sync view scroll area — pb-6 keeps the LAST card (the
+            Actions row with its rounded Freeze/Sync buttons — the "oval"
+            the user saw) out from under the floating free/1:1-ratio chip
+            pinned at the dialog's bottom-right ("the free word at the
+            bottom right is touching the oval above it") — the chip
+            overlays the scroll content otherwise. The Packages scroll
+            area below carries the same pb-6 reservation for the same
+            chip (the manifest ovals / package rows otherwise scroll
+            under it). */}
                 {view === "sync" ? (
-                    <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div className="flex-1 min-h-0 overflow-y-auto pb-6">
                         {folderSlug ? (
                             <EnvSyncTab folderSlug={folderSlug} folderName={folderSlug} interpreter={effectiveInterpreter}/>
                         ) : (
@@ -716,7 +725,7 @@ export function DependencyManagerDialog({
                         )}
                     </div>
                 ) : (
-                    <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pt-2.5 pr-0.5">
+                    <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pt-2.5 pr-0.5 pb-6">
 
                         {/* Toolbar: search + outdated check + pin */}
                         <div className="flex flex-wrap items-center gap-2 shrink-0">

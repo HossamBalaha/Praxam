@@ -62,6 +62,14 @@ export function useLiveLintDiagnostics(options: UseLiveLintDiagnosticsOptions): 
         if (!editMode || diagnostics === undefined || !folderSlug || !fileSlug) {
             // Reset to "no live result".
             setLiveDiagnostics(null);
+            // STALE-PUBLISH GUARD (#95): this branch must also claim the
+            // sequence number. Without it, an in-flight lint (claimed by
+            // the previous run, still inside its 700 ms window + network
+            // latency) resolved AFTER the mode/file turned off — its seq
+            // still matched — and published rows that REPLACED the disk
+            // fallback diagnostics for a buffer no longer being edited.
+            // Bumping the seq makes every in-flight answer stale.
+            liveLintSeqRef.current++;
             return;
         }
         // Cancel any pending re-lint (a newer edit supersedes it).

@@ -104,7 +104,7 @@ export async function POST(request: Request) {
                     truncated = true;
                     send({
                         type: "stderr",
-                        text: "\n[statcomp] install output truncated at 2 MB.\n",
+                        text: "\n[praxam] install output truncated at 2 MB.\n",
                     });
                     return;
                 }

@@ -1,6 +1,8 @@
 import {NextResponse} from "next/server";
+import {createReadStream} from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {Readable} from "node:stream";
 import {resolveScriptPath} from "@/lib/scripts";
 
 /**
@@ -98,7 +100,19 @@ export async function GET(request: Request) {
     }
 
     try {
-        const data = await fs.readFile(resolved.absPath);
+        // Stream the attachment from disk instead of buffering it:
+        // fs.readFile materialized the whole file in RSS before the
+        // first byte left — a 1 GB log spiked memory by its full size.
+        // The stat's size doubles as the exact Content-Length so the
+        // browser can paint a real download progress bar.
+        const info = await fs.stat(resolved.absPath);
+        if (!info.isFile()) {
+            return NextResponse.json(
+                {error: "Not a file."},
+                {status: 400}
+            );
+        }
+        const body = Readable.toWeb(createReadStream(resolved.absPath)) as unknown as ReadableStream<Uint8Array>;
         // Content-Disposition, done correctly: the quoted filename=
         // parameter carries a plain ASCII-folded name (double-encoding it
         // made browsers save "Notes%20With%20Spaces.md"), while the
@@ -108,9 +122,10 @@ export async function GET(request: Request) {
         const encoded = encodeURIComponent(resolved.fileName);
         const asciiFold = resolved.fileName.replace(/[\r\n"]/g, "_").replace(/[^\x20-\x7E]/g, "_") || "download";
         const ext = path.extname(resolved.fileName).toLowerCase();
-        return new Response(new Uint8Array(data), {
+        return new Response(body, {
             headers: {
                 "Content-Type": DOWNLOAD_MIME[ext] ?? "application/octet-stream",
+                "Content-Length": String(info.size),
                 "Content-Disposition": `attachment; filename="${asciiFold}"; filename*=UTF-8''${encoded}`,
                 "Cache-Control": "no-store",
             },

@@ -21,8 +21,30 @@ export function PWARegister() {
             return;
         }
         if (process.env.NODE_ENV === "production") {
-            navigator.serviceWorker.register("/sw.js").catch(() => {
-            });
+            // REGISTRATION-URL VERSIONING — the SW file's own URL is
+            // stamped with the build id (public/build-id.json, written by
+            // the build script). A changed URL forces the browser to
+            // byte-check sw.js IMMEDIATELY (the same-URL check is throttled
+            // to 24 h by spec), and the fresh worker's activate pass purges
+            // every older cache — "no cache versioning for the highlight
+            // worker" class of staleness closed at the registration layer.
+            (async () => {
+                try {
+                    let version = "";
+                    try {
+                        const idRes = await fetch("/build-id.json", {cache: "no-store"});
+                        if (idRes.ok) {
+                            const idData = (await idRes.json()) as {id?: string};
+                            if (idData && typeof idData.id === "string") version = idData.id;
+                        }
+                    } catch {
+                        /* offline first run — register unversioned */
+                    }
+                    await navigator.serviceWorker.register(version ? `/sw.js?v=${encodeURIComponent(version)}` : "/sw.js");
+                } catch {
+                    /* registration is best-effort */
+                }
+            })();
             return;
         }
         // Development — remove any leftover worker + its caches.

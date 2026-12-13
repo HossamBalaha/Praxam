@@ -39,6 +39,7 @@ import {
     GripHorizontal,
     Search,
     Settings2,
+    ShieldAlert,
     Trash2,
     X,
 } from "lucide-react";
@@ -46,6 +47,7 @@ import {cn} from "@/lib/utils";
 import {loadSettings} from "@/lib/settings";
 import {
     ClearClipboardHistory,
+    ClipboardRingSlots,
     GetClipboardHistory,
     RemoveClipboardHistoryItem,
     SubscribeClipboardHistory,
@@ -248,6 +250,21 @@ export function ClipboardHistoryDialog({
         return items.filter((entry) => entry.text.toLowerCase().includes(needle));
     }, [items, query]);
 
+    // The RING-SLOT lookup for the row badges: ClipboardRingSlots maps
+    // the newest-first store order onto slots 9…0 (the newest copy is
+    // slot 9, the 10th-newest is slot 0), so a badge shows exactly
+    // which Ctrl/Cmd+Shift+V <digit> chord pastes that row. Entries
+    // beyond the 10-slot ring carry no badge. Recomputed with the rows
+    // so a new copy shifts every slot live.
+    const ringSlotById = React.useMemo(() => {
+        const slots = ClipboardRingSlots(items);
+        const byId = new Map<string, number>();
+        slots.forEach((entry, slot) => {
+            if (entry) byId.set(entry.id, slot);
+        });
+        return byId;
+    }, [items]);
+
     // Paste an entry into the active editor at the caret + re-copy it so
     // a paste elsewhere also works.
     const pasteEntry = React.useCallback((entry: ClipboardHistoryItem) => {
@@ -257,6 +274,20 @@ export function ClipboardHistoryDialog({
         // Then insert straight into the active editor's caret.
         window.dispatchEvent(new CustomEvent("praxam:clipboard-insert", {detail: {text: entry.text}}));
     }, []);
+
+    // SENSITIVE-ENTRY REVEAL — secret-shaped entries render MASKED until
+    // the user explicitly reveals them for this dialog session (the paste
+    // path still works; only the PREVIEW is hidden).
+    const [revealedIds, setRevealedIds] = React.useState<Set<string>>(new Set());
+    const toggleRevealed = React.useCallback((id: string) => {
+        setRevealedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }, []);
+    const isRevealed = React.useCallback((id: string) => revealedIds.has(id), [revealedIds]);
 
     // Copy an entry back to the system clipboard (no editor insert).
     const copyEntry = React.useCallback((entry: ClipboardHistoryItem) => {
@@ -271,6 +302,11 @@ export function ClipboardHistoryDialog({
         if (!open) {
             setActiveIndex(0);
             setQuery("");
+            // Reset the reveal set too: it used to survive close/reopen
+            // (this panel never unmounts within its 30-min TTL), so an
+            // unmasked secret stayed unmasked the next time the dialog
+            // reopened — the reveal is documented as per-dialog-session.
+            setRevealedIds(new Set());
         }
     }, [open]);
     React.useEffect(() => {
@@ -337,7 +373,7 @@ export function ClipboardHistoryDialog({
                     {items.length} entr{items.length === 1 ? "y" : "ies"}
                 </Badge>
                 <span className="text-[10px] font-normal text-muted-foreground truncate hidden sm:inline">
-          Ctrl+Shift+V toggles · Esc closes
+          Ctrl+Shift+V toggles · then 0-9 pastes ring slot N · Esc closes
         </span>
                 <Button
                     variant="ghost"
@@ -416,10 +452,49 @@ export function ClipboardHistoryDialog({
                             >
                                 {entry.source}
                             </Badge>
-                            {/* The single-line preview (length configurable). */}
-                            <span className="min-w-0 flex-1 truncate font-mono" title={entry.text}>
-                                {previewOf(entry.text, previewChars)}
-                            </span>
+                            {/* The ring-slot badge — which Ctrl/Cmd+Shift+V
+                                <digit> chord pastes this row (9 = newest
+                                copy … 0 = the ring's tail). Only the ten
+                                most-recent entries are on the ring. */}
+                            {ringSlotById.has(entry.id) && (
+                                <Badge
+                                    variant="outline"
+                                    aria-label={`Ring slot ${ringSlotById.get(entry.id)}`}
+                                    title={`Clipboard ring slot ${ringSlotById.get(entry.id)} — Ctrl+Shift+V then ${ringSlotById.get(entry.id)} pastes it`}
+                                    className="h-4 shrink-0 px-1 text-[8px] font-normal font-mono"
+                                >
+                                    <span aria-hidden="true">ring {ringSlotById.get(entry.id)}</span>
+                                </Badge>
+                            )}
+                            {/* The single-line preview (length configurable).
+                                SENSITIVE entries render masked until revealed. */}
+                            {entry.sensitive === true && !isRevealed(entry.id) ? (
+                                <span
+                                    className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-muted-foreground"
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleRevealed(entry.id);
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            toggleRevealed(entry.id);
+                                        }
+                                    }}
+                                    title="This looks like a secret — it is masked. Click to reveal (it expires from the history in 30 minutes)."
+                                >
+                                    <ShieldAlert className="size-3 shrink-0 text-amber-500"/>
+                                    <span className="truncate">{"•".repeat(Math.min(24, entry.text.length))}</span>
+                                    <span className="shrink-0 text-[9px] underline decoration-dotted underline-offset-2">reveal</span>
+                                </span>
+                            ) : (
+                                <span className="min-w-0 flex-1 truncate font-mono" title={entry.text}>
+                                    {previewOf(entry.text, previewChars)}
+                                </span>
+                            )}
                             {/* The size chip. */}
                             <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[9px] font-normal">
                                 {entry.text.length.toLocaleString()} ch
@@ -434,6 +509,7 @@ export function ClipboardHistoryDialog({
                                     copyEntry(entry);
                                 }}
                                 title="Copy this entry back to the clipboard"
+                                aria-label="Copy this entry to the clipboard"
                             >
                                 <Copy className="size-3"/>
                             </Button>
@@ -446,6 +522,7 @@ export function ClipboardHistoryDialog({
                                     RemoveClipboardHistoryItem(entry.id);
                                 }}
                                 title="Remove this entry"
+                                aria-label="Remove this entry"
                             >
                                 <Trash2 className="size-3"/>
                             </Button>

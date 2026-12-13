@@ -26,6 +26,12 @@
  *     occurrence rows (exact, line/col-scoped — no word matching)
  *   - applyExactRenames: the dialog's APPLY side — splice exact edits
  *     into a buffer, right-to-left, with overlap rejection
+ *   - mapDocumentSymbols (#27): DocumentSymbol[] (nested) or the flat
+ *     SymbolInformation[] → ONE flat 1-based outline list
+ *   - mapSemanticTokens (#27): semanticTokens/full → the raw {data}
+ *     array + the client legend constant
+ *   - mapCodeActions (#28): CodeAction[] → quick-fix rows with exact
+ *     edits for the CURRENT document; applyRangeEdits splices them in
  */
 
 import path from "node:path";
@@ -457,6 +463,250 @@ export function mapDiagnostics(
     }
     // Done.
     return out;
+}
+
+// ── Document symbols (#27) ────────────────────────────────────────
+
+/** One FLAT outline row (the route's wire shape): a symbol with its
+ *  name position (selection*) and full extent (line/character), all
+ *  1-based. `kind` is the raw LSP SymbolKind number (5=Class,
+ *  12=Function, 13=Variable, …) — consumers label it themselves. */
+export interface MappedDocumentSymbol {
+    name: string;
+    kind: number;
+    /** 1-based start of the symbol's FULL range. */
+    line: number;
+    character: number;
+    /** 1-based start of the symbol's NAME (the jump target). */
+    selectionLine: number;
+    selectionCharacter: number;
+    detail?: string;
+}
+
+/** The minimal raw shapes servers answer documentSymbol with. */
+interface RawDocumentSymbol {
+    name?: unknown;
+    kind?: unknown;
+    detail?: unknown;
+    range?: RawLocation["range"];
+    selectionRange?: RawLocation["range"];
+    children?: unknown;
+    // SymbolInformation flavor:
+    location?: RawLocation;
+    containerName?: unknown;
+}
+
+/** Map a documentSymbol result (DocumentSymbol[] with nested children
+ *  OR the legacy flat SymbolInformation[]) to ONE flat 1-based list,
+ *  depth-first, document order. Corrupt rows are dropped. */
+export function mapDocumentSymbols(raw: unknown): MappedDocumentSymbol[] {
+    // Not an array — nothing to map (null is a legal "no symbols").
+    if (!Array.isArray(raw)) return [];
+    // The flat output.
+    const out: MappedDocumentSymbol[] = [];
+    // Recursive walker (depth-first, document order).
+    const walk = (symbols: unknown[]): void => {
+        for (const s of symbols) {
+            // Row validation.
+            if (!s || typeof s !== "object") continue;
+            const sym = s as RawDocumentSymbol;
+            // A name is the one non-negotiable field.
+            if (typeof sym.name !== "string" || !sym.name.trim()) continue;
+            // The kind must be a number when present (0 = unknown).
+            const kind = typeof sym.kind === "number" ? sym.kind : 0;
+            // DocumentSymbol: range + selectionRange on the symbol.
+            if (sym.range || sym.selectionRange) {
+                out.push({
+                    name: sym.name,
+                    kind,
+                    line: toOneBasedLine(sym.range?.start?.line ?? sym.selectionRange?.start?.line ?? 0),
+                    character: toOneBasedCol(sym.range?.start?.character ?? sym.selectionRange?.start?.character ?? 0),
+                    selectionLine: toOneBasedLine(sym.selectionRange?.start?.line ?? sym.range?.start?.line ?? 0),
+                    selectionCharacter: toOneBasedCol(sym.selectionRange?.start?.character ?? sym.range?.start?.character ?? 0),
+                    ...(typeof sym.detail === "string" && sym.detail.trim() ? {detail: sym.detail} : {}),
+                });
+                // Nested children come after the parent (document order).
+                if (Array.isArray(sym.children)) walk(sym.children);
+                continue;
+            }
+            // SymbolInformation: the position lives in `location`.
+            if (sym.location?.range) {
+                out.push({
+                    name: sym.name,
+                    kind,
+                    line: toOneBasedLine(sym.location.range.start?.line ?? 0),
+                    character: toOneBasedCol(sym.location.range.start?.character ?? 0),
+                    selectionLine: toOneBasedLine(sym.location.range.start?.line ?? 0),
+                    selectionCharacter: toOneBasedCol(sym.location.range.start?.character ?? 0),
+                    ...(typeof sym.containerName === "string" && sym.containerName.trim() ? {detail: sym.containerName} : {}),
+                });
+            }
+        }
+    };
+    walk(raw as unknown[]);
+    return out;
+}
+
+// ── Semantic tokens (#27) ──────────────────────────────────
+
+/** The legend this client pairs with every textDocument/semanticTokens
+ *  result. The server is free to emit FEWER types; the indices in the
+ *  `data` array always refer to THIS list because we never negotiate
+ *  per-server legends (documented extension point — wiring editor
+ *  highlighting is out of scope for the route). */
+export const SEMANTIC_TOKENS_LEGEND: readonly string[] = Object.freeze([
+    "namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
+    "parameter", "variable", "property", "enumMember", "event", "function",
+    "method", "macro", "keyword", "modifier", "comment", "string", "number",
+    "regexp", "operator",
+]);
+
+/** Map a semanticTokens/full result to the wire payload — the raw data
+ *  array passes through untouched (five ints per token, server-encoded
+ *  against the legend above); anything not shaped {data: number[]} is
+ *  a null answer. */
+export function mapSemanticTokens(raw: unknown): { data: number[] } | null {
+    // Narrow.
+    const result = raw as { data?: unknown } | null;
+    // Only a numeric array is usable.
+    if (!result || !Array.isArray(result.data)) return null;
+    // Keep only finite numbers (a corrupt row must not poison the UI).
+    const data = result.data.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+    return {data};
+}
+
+// ── Code actions (#28) ──────────────────────────────────
+
+/** One exact edit of a quick fix (1-based range, end exclusive by the
+ *  app's line/col convention). */
+export interface MappedCodeActionEdit {
+    startLine: number;
+    startCharacter: number;
+    endLine: number;
+    endCharacter: number;
+    newText: string;
+}
+
+/** One quick fix, ready for the context menu's "Quick fixes" group. */
+export interface MappedCodeAction {
+    title: string;
+    /** The LSP CodeActionKind ("quickfix", "refactor", …) when known. */
+    kind: string | undefined;
+    edit: MappedCodeActionEdit[];
+    isPreferred: boolean | undefined;
+}
+
+/** Map a codeAction result to quick-fix rows, keeping only edits that
+ *  target `uri` (the CURRENT document — a fix whose edits live in
+ *  other files cannot be spliced into this buffer; those actions are
+ *  dropped rather than half-applied). */
+export function mapCodeActions(raw: unknown, uri: string): MappedCodeAction[] {
+    // Not an array — nothing (a null result is a legal empty answer).
+    if (!Array.isArray(raw)) return [];
+    // The mapped rows.
+    const out: MappedCodeAction[] = [];
+    for (const entry of raw) {
+        // Row validation.
+        if (!entry || typeof entry !== "object") continue;
+        const action = entry as {
+            title?: unknown;
+            kind?: unknown;
+            isPreferred?: unknown;
+            edit?: { changes?: Record<string, unknown> } | null;
+        };
+        // A title is required (it IS the menu item).
+        if (typeof action.title !== "string" || !action.title.trim()) continue;
+        // The edits for THIS document (pyright uses `changes`; the
+        // documentChanges/TextEdit[] flavors are not mapped — no
+        // versioned doc handling client-side).
+        const changes = action.edit?.changes;
+        const editsRaw = changes ? changes[uri] : undefined;
+        if (!Array.isArray(editsRaw) || editsRaw.length === 0) continue;
+        // The exact edits (1-based).
+        const edit: MappedCodeActionEdit[] = [];
+        for (const e of editsRaw) {
+            if (!e || typeof e !== "object") continue;
+            const t = e as RawTextEdit;
+            if (typeof t.newText !== "string") continue;
+            const startLine = t.range?.start?.line;
+            const startChar = t.range?.start?.character;
+            const endLine = t.range?.end?.line;
+            const endChar = t.range?.end?.character;
+            if (typeof startLine !== "number" || typeof startChar !== "number") continue;
+            edit.push({
+                startLine: toOneBasedLine(startLine),
+                startCharacter: toOneBasedCol(startChar),
+                endLine: toOneBasedLine(typeof endLine === "number" ? endLine : startLine),
+                endCharacter: toOneBasedCol(typeof endChar === "number" ? endChar : startChar),
+                newText: t.newText,
+            });
+        }
+        // No usable edits in this document — skip the action.
+        if (edit.length === 0) continue;
+        out.push({
+            title: action.title,
+            kind: typeof action.kind === "string" ? action.kind : undefined,
+            edit,
+            isPreferred: action.isPreferred === true ? true : undefined,
+        });
+    }
+    return out;
+}
+
+/** Splice 1-based (line, character) range edits into a buffer — the
+ *  APPLY side of the quick-fix path (the multi-line twin of
+ *  applyExactRenames). Edits apply bottom-up so earlier offsets stay
+ *  valid; out-of-range or overlapping edits reject the WHOLE apply
+ *  (a half-applied fix is worse than none). Returns the new content,
+ *  or null when rejected. */
+export function applyRangeEdits(content: string, edits: MappedCodeActionEdit[]): string | null {
+    // Nothing to do — the identity.
+    if (edits.length === 0) return content;
+    // Split into lines ONCE and compute each line's flat start offset
+    // (the +1 accounts for the newline split removed).
+    const lines = content.split("\n");
+    const lineStarts: number[] = [];
+    let total = 0;
+    for (const line of lines) {
+        lineStarts.push(total);
+        total += line.length + 1;
+    }
+    // Convert a 1-based (line, character) to a flat offset. The
+    // one-past-the-end column (length + 1) is legal for BOTH ends —
+    // that is exactly how servers encode insertions at a line's end.
+    const offsetOf = (line: number, character: number): number | null => {
+        // Bounds: the line must exist.
+        if (line < 1 || line > lines.length) return null;
+        // The line's text.
+        const lineText = lines[line - 1]!;
+        // The column bound (1-based).
+        if (character < 1 || character > lineText.length + 1) return null;
+        return lineStarts[line - 1]! + (character - 1);
+    };
+    // Resolve every edit to (start, end) offsets; a single
+    // out-of-range edit rejects the whole apply.
+    const resolved: Array<{start: number; end: number; newText: string}> = [];
+    for (const e of edits) {
+        const start = offsetOf(e.startLine, e.startCharacter);
+        const end = offsetOf(e.endLine, e.endCharacter);
+        if (start === null || end === null || end < start) return null;
+        resolved.push({start, end, newText: e.newText});
+    }
+    // Sort DESCENDING by start (splice bottom-up so earlier offsets
+    // stay valid).
+    resolved.sort((a, b) => b.start - a.start || b.end - a.end);
+    // Apply each edit, rejecting overlaps.
+    let buffer = content;
+    let prevStart: number | null = null;
+    for (const e of resolved) {
+        // Overlap: this edit extends into the previously applied
+        // (earlier-in-buffer) one.
+        if (prevStart !== null && e.end > prevStart) return null;
+        buffer = buffer.slice(0, e.start) + e.newText + buffer.slice(e.end);
+        // The applied edit now occupies [start, start + newText.length).
+        prevStart = e.start;
+    }
+    return buffer;
 }
 
 // ── Rename ──────────────────────────────────────────────────────────

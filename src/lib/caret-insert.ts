@@ -113,3 +113,48 @@ export function viewSelectionOffset(buffer: string): number | null {
         return null;
     }
 }
+
+/* ── Caret remapping through buffer edits ───────────────────────── */
+
+/** One buffer edit, in ORIGINAL-buffer coordinates: the range
+ * [start, start + oldLen) became newLen characters. */
+export interface CaretEdit {
+    start: number;
+    oldLen: number;
+    newLen: number;
+}
+
+/** Remap ONE offset through a set of edits (ascending, non-overlapping —
+ * find/replace matches are exactly that). An offset before an edit
+ * stays; one after the edit shifts by the length delta; one INSIDE a
+ * replaced range lands just after the replacement (the caret moves out
+ * of text that no longer exists). Pure. */
+export function remapCaretOffset(offset: number, edits: readonly CaretEdit[]): number {
+    let out = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
+    for (const e of edits) {
+        if (out <= e.start) break; // ascending edits — nothing later can touch it
+        const editEnd = e.start + e.oldLen;
+        if (out >= editEnd) {
+            out += e.newLen - e.oldLen;
+            continue;
+        }
+        // Inside the replaced range — collapse to the replacement's end.
+        return e.start + e.newLen;
+    }
+    return out;
+}
+
+/** Remap a whole extra-caret set through the same edits — both the
+ * start and the end of every range travel independently (a caret set
+ * SURVIVES find/replace instead of being collapsed: each caret rides
+ * the buffer shift, so the next keystroke still lands where the user
+ * put it — "find/replace across a live multi-caret set"). */
+export function remapExtraCarets(
+    extras: ReadonlyArray<{ start: number; end: number }>,
+    edits: readonly CaretEdit[]
+): Array<{ start: number; end: number }> {
+    return extras.map((c) => ({
+        start: remapCaretOffset(c.start, edits),
+        end: remapCaretOffset(c.end, edits),
+    }));
+}

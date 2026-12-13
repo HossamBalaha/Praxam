@@ -52,7 +52,7 @@ test("session auto-restores on reload by default; Ask mode keeps the launch clea
     await page.waitForSelector("[data-vrow]", {timeout: 60_000});
     // Dismiss the first-launch tutorial overlay (its backdrop intercepts clicks).
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);
@@ -118,7 +118,7 @@ test("Run All confirmation is the app-styled dialog, not window.confirm", async 
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);
@@ -156,7 +156,7 @@ test("Discard & switch truly discards — the next switch does not prompt", asyn
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(600);
@@ -230,7 +230,7 @@ test("Dependency Manager shows the environment switcher row and proper spacing",
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     // Dismiss the first-launch tutorial overlay if it appears.
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(500);
@@ -264,7 +264,7 @@ test("DuckDB Workbench without a data file opens the picker card, never the raw 
     test.setTimeout(120_000);
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(500);
@@ -292,7 +292,7 @@ test("Snippet Manager shows the seeded starter pack (never empty)", async ({page
     test.setTimeout(120_000);
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(500);
@@ -344,7 +344,7 @@ test("footer extension status chips hold a stable order (no flicker)", async ({p
 /** Dismiss the first-launch tutorial overlay if it appears. */
 async function skipTutorial(page: Page): Promise<void> {
     const tutorialSkip = page.getByRole("button", {name: "Skip tutorial"}).first();
-    await tutorialSkip.waitFor({state: "visible", timeout: 8_000}).catch(() => null);
+    await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
         await page.waitForTimeout(500);

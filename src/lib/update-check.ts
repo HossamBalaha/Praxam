@@ -29,6 +29,17 @@ export interface UpdateCheckState {
     skippedVersion: string | null;
 }
 
+/** One release asset with its pinned sha256 digest — the update feed
+ *  carries these so a client can VERIFY a downloaded artifact against
+ *  the release before trusting it ("the update feed has no checksum or
+ *  signature pinning"). The /download page renders the same digests. */
+export interface UpdateCheckAsset {
+    name: string;
+    url: string;
+    digest: string;
+    size: number;
+}
+
 /** The result of one update check. */
 export interface UpdateCheckResult {
     /** True when the check succeeded. */
@@ -45,6 +56,10 @@ export interface UpdateCheckResult {
     releaseName: string | null;
     /** First paragraph of the release notes (already trimmed). */
     releaseNotes: string | null;
+    /** The release's assets with pinned sha256 digests — the client-side
+     *  half of digest verification (the feed always carried them; they
+     *  used to be dropped on the floor here, so no client could check). */
+    assets: UpdateCheckAsset[];
     /** Failure description when ok is false. */
     error: string | null;
 }
@@ -153,6 +168,7 @@ export async function checkForUpdate(
             publishedAt: null,
             releaseName: null,
             releaseNotes: null,
+            assets: [],
             error: `Invalid repository "${repo}" — expected owner/name.`,
         };
     }
@@ -160,7 +176,18 @@ export async function checkForUpdate(
         const res = await fetch(`/api/update-check?repo=${encodeURIComponent(ownerSlashRepo)}`, {
             cache: "no-store",
         });
-        const json = (await res.json()) as UpdateCheckResult & {currentVersion?: string};
+        const json = (await res.json()) as UpdateCheckResult & {currentVersion?: string; assets?: Array<{name?: unknown; url?: unknown; digest?: unknown; size?: unknown}>};
+        // The ASSET DIGESTS ride through to the client — the feed pins
+        // every artifact's sha256; callers (the reminder toast, the
+        // /download page) surface them so a user can VERIFY a download
+        // instead of trusting the transport.
+        const assets: UpdateCheckAsset[] = (json.assets ?? []).filter(
+            (a): a is {name: string; url: string; digest: string; size: number} =>
+                typeof a.name === "string" &&
+                typeof a.url === "string" &&
+                typeof a.digest === "string" &&
+                a.digest.startsWith("sha256:")
+        ).map((a) => ({name: a.name, url: a.url, digest: a.digest, size: typeof a.size === "number" ? a.size : 0}));
         return {
             ok: !!json.ok,
             updateAvailable: !!json.updateAvailable,
@@ -169,6 +196,7 @@ export async function checkForUpdate(
             publishedAt: json.publishedAt ?? null,
             releaseName: json.releaseName ?? null,
             releaseNotes: json.releaseNotes ?? null,
+            assets,
             error: json.error ?? null,
         };
     } catch (err) {
@@ -180,6 +208,7 @@ export async function checkForUpdate(
             publishedAt: null,
             releaseName: null,
             releaseNotes: null,
+            assets: [],
             error: (err as Error).message,
         };
     }

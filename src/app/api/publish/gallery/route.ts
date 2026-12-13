@@ -23,11 +23,16 @@ import {buildGalleryHtml, type GalleryFigure, type GalleryFile} from "@/lib/gall
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** The extensions that join the gallery as text (code + docs). */
+/** The extensions that join the gallery as text (code + docs).
+ *  NOTE: no ".svg" here — it used to sit in BOTH this set and
+ *  IMAGE_EXTS, and the walk's `if TEXT … else if IMAGE` order let the
+ *  text branch win, so SVG figures rendered as raw XML text instead of
+ *  embedded images; ".svg" lives ONLY in IMAGE_EXTS so the figure
+ *  branch wins. */
 const TEXT_EXTS: ReadonlySet<string> = new Set([
     ".py", ".pyw", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".sql", ".sh", ".bash",
     ".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".toml", ".yml", ".yaml", ".ini",
-    ".html", ".css", ".scss", ".xml", ".svg",
+    ".html", ".css", ".scss", ".xml",
 ]);
 
 /** The extensions that join the gallery as embedded figures. */
@@ -53,8 +58,14 @@ function mimeOf(ext: string): string {
 }
 
 export async function POST(request: Request) {
+    // Malformed JSON is a client error — answer 400 like the sibling routes.
+    let body: {folder?: unknown; files?: unknown};
     try {
-        const body = (await request.json()) as {folder?: unknown; files?: unknown};
+        body = (await request.json()) as {folder?: unknown; files?: unknown};
+    } catch {
+        return NextResponse.json({ok: false, error: "Invalid JSON body."}, {status: 400});
+    }
+    try {
         if (typeof body.folder !== "string" || body.folder.length === 0) {
             return NextResponse.json({ok: false, error: "Missing folder."}, {status: 400});
         }

@@ -560,6 +560,7 @@ export function SchedulerDialog({
                                             className="h-7 gap-1 text-xs shrink-0"
                                             onClick={() => onRunNow(s)}
                                             title="Run this script now (counts as its scheduled run)"
+                                            aria-label="Run this script now"
                                         >
                                             <Play className="size-3"/>
                                         </Button>
@@ -647,6 +648,7 @@ export function SchedulerDialog({
                                             className="h-7 text-xs shrink-0 text-muted-foreground hover:text-red-400"
                                             onClick={() => onChange(schedules.filter((x) => x.id !== s.id))}
                                             title="Delete this schedule"
+                                            aria-label="Delete this schedule"
                                         >
                                             <Trash2 className="size-3"/>
                                         </Button>

@@ -24,6 +24,8 @@
 const TODO_WORDS: readonly string[] = ["TODO", "FIXME", "XXX", "HACK"];
 
 /** One file's scan input. */
+import {parseCoverageValue} from "@/lib/branch-coverage";
+
 export interface HealthFileText {
     path: string;
     text: string;
@@ -128,12 +130,14 @@ export function scoreTests(stats: TestStats): number {
  *  total lines (executable-line truth needs the tracer's own
  *  denominator, which is not retained). */
 export function projectLineCoverage(
-    coverage: Record<string, number[]>,
+    // The run's CoverageMap (output-panel's shape) — legacy line arrays
+    // and {lines, arcs} entries both normalize through lib/branch-coverage.
+    coverage: Record<string, unknown>,
     texts: HealthFileText[]
 ): number | null {
     const covered = new Map<string, number>();
-    for (const [path, lines] of Object.entries(coverage)) {
-        covered.set(path, lines.length);
+    for (const [path, raw] of Object.entries(coverage)) {
+        covered.set(path, parseCoverageValue(raw).lines.length);
     }
     let coveredLines = 0;
     let totalLines = 0;

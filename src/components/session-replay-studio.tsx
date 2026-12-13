@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {Captions, Circle, Download, History, KeyRound, Pause, Play, Radio, Upload} from "lucide-react";
+import {Captions, Circle, Download, History, KeyRound, Pause, Play, Radio, Upload, Video} from "lucide-react";
 import {
     Dialog,
     DialogContent,
@@ -20,8 +20,11 @@ import {
     subscribeRecording,
     tracksOf,
     type EncryptedRecordingFile,
+    type ReplayFramePayload,
     type ReplayRecording,
 } from "@/lib/session-replay";
+import {decompressFrameText, stitchFrameCss} from "@/lib/remote-display";
+import {exportReplayWebm} from "@/lib/replay-webm";
 
 /**
  * SessionReplayStudio — record any collaboration session as an
@@ -84,6 +87,9 @@ export function SessionReplayStudio({
     // swallowed these silently, which read as "the studio does not
     // work"; the message says exactly what went wrong and why.
     const [notice, setNotice] = React.useState<"" | "import" | "export">("");
+    // The WebM export's live progress + its plain-language error.
+    const [webmProgress, setWebmProgress] = React.useState(0);
+    const [webmError, setWebmError] = React.useState<string | null>(null);
     const importRef = React.useRef<HTMLInputElement | null>(null);
 
     // Closing the dialog PAUSES the playback but NEVER cancels a live
@@ -197,6 +203,31 @@ export function SessionReplayStudio({
         }
     };
 
+    // Export the picture track as a plain WebM video (plays anywhere —
+    // no Praxam, no passphrase). Renders in REAL TIME; the button says
+    // so while it runs and the progress rides the busy notice.
+    const exportWebm = async () => {
+        if (!recording) return;
+        setBusy(true);
+        setNotice("");
+        try {
+            const blob = await exportReplayWebm(recording, {
+                onProgress: (fraction) => setWebmProgress(Math.round(fraction * 100)),
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `praxam-session-replay-${recording.room || "session"}.webm`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            setWebmError(err instanceof Error ? err.message : "The WebM export failed.");
+        } finally {
+            setBusy(false);
+            setWebmProgress(0);
+        }
+    };
+
     // Import a sealed recording file.
     const importRecording = async (file: File) => {
         setBusy(true);
@@ -217,15 +248,83 @@ export function SessionReplayStudio({
         }
     };
 
-    const tracks = recording ? tracksOf(recording) : [];
-    const atTime = recording ? eventsAt(recording, time) : [];
-    const latest = recording ? latestPerActor(recording, time) : [];
+    // Narrative events — everything EXCEPT the frame track (frames are
+    // the watched picture below, never log/tracks noise).
+    const narrativeEvents = React.useMemo(
+        () => (recording ? recording.events.filter((e) => e.kind !== "frame") : []),
+        [recording]
+    );
+    const tracks = recording ? tracksOf({...recording, events: narrativeEvents}) : [];
+    const atTime = recording ? eventsAt({...recording, events: narrativeEvents}, time) : [];
+    const latest = recording ? latestPerActor({...recording, events: narrativeEvents}, time) : [];
     // The recorded voice-transcript lines (the opt-in local STT of the
     // voice channel), in spoken order.
     const transcriptEvents = React.useMemo(
         () => (recording ? recording.events.filter((e) => e.kind === "transcript") : []),
         [recording]
     );
+    // ── The FRAME TRACK (the recorded picture). ────────────────────
+    // Frame events render as the WATCHED picture: the newest frame
+    // at/below the scrub point, decoded exactly the way a guest popup
+    // decodes a live one (inflate → CSS-channel cache → stitch →
+    // blob/data URL).
+    const frameEvents = React.useMemo(
+        () => (recording ? recording.events.filter((e) => e.kind === "frame" && e.frame) : []),
+        [recording]
+    );
+    const frameAtTime = React.useMemo(() => {
+        let best: (typeof frameEvents)[number] | null = null;
+        for (const e of frameEvents) {
+            if (e.at <= time) best = e;
+        }
+        return best;
+    }, [frameEvents, time]);
+    const cssByHashRef = React.useRef(new Map<string, string>());
+    const [frameUrl, setFrameUrl] = React.useState<string | null>(null);
+    React.useEffect(() => {
+        let cancelled = false;
+        const payload = frameAtTime?.frame as ReplayFramePayload | undefined;
+        if (!payload) {
+            setFrameUrl(null);
+            return;
+        }
+        void (async () => {
+            try {
+                let text = payload.enc === "z" ? (await decompressFrameText(payload.data)) ?? payload.data : payload.data;
+                if (payload.styleHash) {
+                    if (payload.cssData) {
+                        const css = payload.enc === "z" ? await decompressFrameText(payload.cssData) : payload.cssData;
+                        if (css) cssByHashRef.current.set(payload.styleHash, css);
+                    }
+                    const css = cssByHashRef.current.get(payload.styleHash);
+                    if (css) text = stitchFrameCss(text, css);
+                }
+                if (payload.fmt === "jpeg") {
+                    const url = text.startsWith("data:") ? text : `data:image/jpeg;base64,${text}`;
+                    if (!cancelled) setFrameUrl(url);
+                } else {
+                    const url = URL.createObjectURL(new Blob([text], {type: "image/svg+xml;charset=utf-8"}));
+                    if (!cancelled) setFrameUrl(url);
+                    else URL.revokeObjectURL(url);
+                }
+            } catch {
+                if (!cancelled) setFrameUrl(null);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [frameAtTime]);
+    // Revoke the previous blob URL when a NEW one lands (the frame on
+    // screen is always the one being displayed — never yanked early).
+    const prevFrameUrlRef = React.useRef<string | null>(null);
+    React.useEffect(() => {
+        const prev = prevFrameUrlRef.current;
+        if (prev && prev !== frameUrl && prev.startsWith("blob:")) {
+            URL.revokeObjectURL(prev);
+        }
+        prevFrameUrlRef.current = frameUrl;
+    }, [frameUrl]);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -333,6 +432,29 @@ export function SessionReplayStudio({
                                             {s}x
                                         </button>
                                     ))}
+                                </div>
+                            </div>
+
+                            {/* ── The recorded picture — the frame track. ──
+                                The newest frame at/below the playhead, decoded
+                                like a guest popup decodes a live one; the
+                                scrubber scrubs the PICTURE with the story. */}
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                    The picture at {formatTimecode(time)} — {frameEvents.length > 0 ? `${frameEvents.length} recorded frames` : "no frame track in this recording"}
+                                </span>
+                                <div className="relative overflow-hidden rounded-xl border border-border/60 bg-muted/10">
+                                    {frameUrl ? (
+                                        <img
+                                            src={frameUrl}
+                                            alt="The mirrored host frame at the replay playhead"
+                                            className="block max-h-72 w-full bg-white object-contain object-top"
+                                        />
+                                    ) : (
+                                        <div className="flex h-32 items-center justify-center text-[12px] text-muted-foreground">
+                                            {frameEvents.length > 0 ? "Scrub forward past the first recorded frame." : "The recording carries the event log only — enable the remote display while recording to capture frames."}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
 
@@ -478,10 +600,27 @@ export function SessionReplayStudio({
                                     <Download className="size-3"/>
                                     Export encrypted
                                 </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 gap-1.5 text-xs"
+                                    disabled={busy}
+                                    title="Render the recorded picture track as a plain .webm video — plays in any video player, no passphrase, no Praxam. Renders in real time (a 4-minute session takes about 4 minutes)."
+                                    onClick={() => void exportWebm()}
+                                >
+                                    <Video className="size-3"/>
+                                    {webmProgress > 0 ? `Rendering WebM… ${webmProgress}%` : "Export WebM"}
+                                </Button>
                                 <span className="text-[10.5px] text-muted-foreground">
                                     {recording.events.length} events · room {recording.room || "session"} · AES-GCM sealed
                                 </span>
                             </div>
+                            {webmError && (
+                                <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-red-600 dark:text-red-400" role="alert">
+                                    {webmError}
+                                </p>
+                            )}
                             {notice === "export" && (
                                 <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-red-600 dark:text-red-400" role="alert">
                                     Could not seal the export — this browser context has no WebCrypto (an insecure

@@ -330,6 +330,12 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
     React.useEffect(() => {
         if (!open || !hasTarget) return;
         let cancelled = false;
+        // Retire any in-flight query from the PREVIOUS target: bumping the
+        // generation makes its late response drop itself (see runQuery), and
+        // clearing busy hands the panel back to the user — the run belonged
+        // to a file that is no longer open.
+        runQueryGeneration.current++;
+        setBusy(false);
         setSchema(null);
         setSchemaError(null);
         setSchemaMissing(false);
@@ -379,9 +385,18 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         setSchemaNonce((n) => n + 1);
     }, []);
 
+    const runQueryGeneration = React.useRef(0);
     const runQuery = async (text?: string) => {
         const statement = (text ?? sql).trim();
         if (!statement || busy || !hasTarget) return;
+        // GENERATION GUARD — a stale response from the previous target file
+        // used to land after a switch and render under the new title. Each
+        // query mints a generation (only AFTER the early-returns above, so a
+        // rejected Run never invalidates an in-flight query), and every state
+        // write below is gated on still being the current generation: the
+        // schema-inference effect bumps the same counter on a target switch,
+        // which retires whatever the old fetch brings back.
+        const myGen = ++runQueryGeneration.current;
         setBusy(true);
         setFailure(null);
         setResult(null);
@@ -397,6 +412,10 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 }),
             });
             const json = await res.json();
+            // Stale response — a newer query or a target switch retired this
+            // generation; landing its state would paint the previous file's
+            // answer under the new target's title, so drop it wholesale.
+            if (myGen !== runQueryGeneration.current) return;
             if (!res.ok || json.ok !== true) {
                 setFailure({
                     error: json.error ?? json.hint ?? `HTTP ${res.status}`,
@@ -416,9 +435,17 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                 saveHistory(next);
             }
         } catch (err) {
-            setFailure({error: (err as Error).message});
+            if (myGen === runQueryGeneration.current) {
+                setFailure({error: (err as Error).message});
+            }
         } finally {
-            setBusy(false);
+            // Only the current generation may clear the shared busy flag — a
+            // retired run clearing it would re-enable Run mid-query for the
+            // newer one. A retired generation with no successor is cleared by
+            // the reset effect that bumped the counter.
+            if (myGen === runQueryGeneration.current) {
+                setBusy(false);
+            }
         }
     };
 

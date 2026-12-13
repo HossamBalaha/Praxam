@@ -352,9 +352,17 @@ test.describe.serial("Regression verification", () => {
     // bridged into the styled tooltip and never reaches the DOM.)
     const toolsTrigger = page.getByRole("menuitem", { name: /^Tools$/ }).first();
     const apiItem = page.getByRole("menuitem", { name: /API Client \(\.http\)/ });
+    // The API Client item lives inside Tools ▸ Workbenches (a Radix
+    // SUBMENU — the Tools menu grew sections when the workbench family
+    // expanded), so opening Tools alone is not enough: the Workbenches
+    // trigger needs a hover to unfold its submenu before the item is
+    // visible.
+    const workbenchesTrigger = page.getByRole("menuitem", { name: "Workbenches" }).first();
     for (let attempt = 0; attempt < 3; attempt++) {
       await toolsTrigger.hover();
       await toolsTrigger.click();
+      await workbenchesTrigger.hover().catch(() => null);
+      await page.waitForTimeout(400);
       if (await apiItem.isVisible().catch(() => false)) {
         break;
       }

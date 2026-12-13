@@ -771,7 +771,8 @@ class Stage12:
 def run_pipeline(seed: float, stages: int = 12) -> list[Reading]:
   """Drive every stage over one seed reading."""
   r = Reading(station=1, value=seed)
-  stageClasses = [Stage01, Stage02, Stage03, Stage04, Stage05, Stage06, Stage07, Stage08, Stage09, Stage10, Stage11, Stage12]
+  stageClasses = [Stage01, Stage02, Stage03, Stage04, Stage05, Stage06, Stage07, Stage08, Stage09, Stage10, Stage11,
+                  Stage12]
   chain = [stageClasses[i - 1](1.0 + i / 50.0) for i in range(1, stages + 1)]
   for stage in chain:
     r = stage.apply(r)

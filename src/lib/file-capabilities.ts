@@ -12,6 +12,40 @@
  */
 import type {FileKind} from "@/lib/scripts";
 
+/** Image extensions the file classifier maps to kind "image"
+ *  (scripts.ts fileKindFromExt) — THE single source shared with the
+ *  editor's text-only drop preview (page.tsx), so the two lists can
+ *  never drift apart again (".avif" had drifted out of the preview
+ *  while the classifier carried it). */
+export const IMAGE_FILE_EXTS: readonly string[] = [
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif",
+];
+
+/** Extra (non-image) binary extensions the drop preview blocks —
+ *  audio, video, documents, archives, office suites, binary data
+ *  formats and databases, plus the TIFF images the classifier leaves
+ *  as "other". Kept as a separate array so the preview's union with
+ *  IMAGE_FILE_EXTS still matches its historical set. */
+export const BINARY_PREVIEW_OTHER_EXTS: readonly string[] = [
+    ".tif", ".tiff",
+    ".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a",
+    ".mp4", ".avi", ".mov", ".mkv", ".webm",
+    ".pdf",
+    ".zip", ".gz", ".bz2", ".7z", ".rar",
+    ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt",
+    ".pkl", ".npy", ".npz", ".parquet", ".feather", ".h5", ".hdf5",
+    ".db", ".sqlite", ".sqlite3",
+];
+
+/** The editor drop preview's binary set — the classifier's image
+ *  extensions MINUS ".svg" (it is textual XML, so it opens as a text
+ *  draft even though the classifier previews it as a graphic) plus the
+ *  extra binary list above. */
+export const BINARY_PREVIEW_EXTS: ReadonlySet<string> = new Set<string>([
+    ...IMAGE_FILE_EXTS.filter((e) => e !== ".svg"),
+    ...BINARY_PREVIEW_OTHER_EXTS,
+]);
+
 export interface FileCapabilities {
     /** Run / Run all / Run with coverage / Debug — .py only. */
     canRun: boolean;

@@ -4,11 +4,13 @@ title: "Long Sensor Report" author: "Praxam Example Suite" date: "2026-01-01" ou
 
 # Long Sensor Report
 
-A deliberately long markdown document: many sections, tables, code fences and lists, so the classic view, the Studio mode, the outline rail and the autoformat-table command all have real material to work with.
+A deliberately long markdown document: many sections, tables, code fences and lists, so the classic view, the Studio
+mode, the outline rail and the autoformat-table command all have real material to work with.
 
 ## Section 01 — measurements
 
-Narrative paragraph for section 01. The telemetry fleet gathered 137 samples across 3 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 01. The telemetry fleet gathered 137 samples across 3 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -26,11 +28,13 @@ def summarize_01(samples):
     return sum(samples) / max(1, len(samples)) * 1
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 02 — measurements
 
-Narrative paragraph for section 02. The telemetry fleet gathered 274 samples across 4 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 02. The telemetry fleet gathered 274 samples across 4 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -48,11 +52,13 @@ def summarize_02(samples):
     return sum(samples) / max(1, len(samples)) * 2
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 03 — measurements
 
-Narrative paragraph for section 03. The telemetry fleet gathered 411 samples across 5 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 03. The telemetry fleet gathered 411 samples across 5 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -70,11 +76,13 @@ def summarize_03(samples):
     return sum(samples) / max(1, len(samples)) * 3
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 04 — measurements
 
-Narrative paragraph for section 04. The telemetry fleet gathered 548 samples across 6 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 04. The telemetry fleet gathered 548 samples across 6 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -92,11 +100,13 @@ def summarize_04(samples):
     return sum(samples) / max(1, len(samples)) * 4
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 05 — measurements
 
-Narrative paragraph for section 05. The telemetry fleet gathered 685 samples across 7 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 05. The telemetry fleet gathered 685 samples across 7 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -114,11 +124,13 @@ def summarize_05(samples):
     return sum(samples) / max(1, len(samples)) * 5
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 06 — measurements
 
-Narrative paragraph for section 06. The telemetry fleet gathered 822 samples across 8 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 06. The telemetry fleet gathered 822 samples across 8 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -136,11 +148,13 @@ def summarize_06(samples):
     return sum(samples) / max(1, len(samples)) * 6
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 07 — measurements
 
-Narrative paragraph for section 07. The telemetry fleet gathered 959 samples across 2 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 07. The telemetry fleet gathered 959 samples across 2 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -158,11 +172,13 @@ def summarize_07(samples):
     return sum(samples) / max(1, len(samples)) * 7
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 08 — measurements
 
-Narrative paragraph for section 08. The telemetry fleet gathered 1096 samples across 3 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 08. The telemetry fleet gathered 1096 samples across 3 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -180,11 +196,13 @@ def summarize_08(samples):
     return sum(samples) / max(1, len(samples)) * 8
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 09 — measurements
 
-Narrative paragraph for section 09. The telemetry fleet gathered 1233 samples across 4 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 09. The telemetry fleet gathered 1233 samples across 4 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -202,11 +220,13 @@ def summarize_09(samples):
     return sum(samples) / max(1, len(samples)) * 9
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 10 — measurements
 
-Narrative paragraph for section 10. The telemetry fleet gathered 1370 samples across 5 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 10. The telemetry fleet gathered 1370 samples across 5 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -224,11 +244,13 @@ def summarize_10(samples):
     return sum(samples) / max(1, len(samples)) * 10
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 11 — measurements
 
-Narrative paragraph for section 11. The telemetry fleet gathered 1507 samples across 6 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 11. The telemetry fleet gathered 1507 samples across 6 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -246,11 +268,13 @@ def summarize_11(samples):
     return sum(samples) / max(1, len(samples)) * 11
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 12 — measurements
 
-Narrative paragraph for section 12. The telemetry fleet gathered 1644 samples across 7 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 12. The telemetry fleet gathered 1644 samples across 7 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -268,11 +292,13 @@ def summarize_12(samples):
     return sum(samples) / max(1, len(samples)) * 12
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 13 — measurements
 
-Narrative paragraph for section 13. The telemetry fleet gathered 1781 samples across 8 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 13. The telemetry fleet gathered 1781 samples across 8 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -290,11 +316,13 @@ def summarize_13(samples):
     return sum(samples) / max(1, len(samples)) * 13
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 14 — measurements
 
-Narrative paragraph for section 14. The telemetry fleet gathered 1918 samples across 2 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 14. The telemetry fleet gathered 1918 samples across 2 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -312,11 +340,13 @@ def summarize_14(samples):
     return sum(samples) / max(1, len(samples)) * 14
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 15 — measurements
 
-Narrative paragraph for section 15. The telemetry fleet gathered 2055 samples across 3 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 15. The telemetry fleet gathered 2055 samples across 3 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -334,11 +364,13 @@ def summarize_15(samples):
     return sum(samples) / max(1, len(samples)) * 15
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 16 — measurements
 
-Narrative paragraph for section 16. The telemetry fleet gathered 2192 samples across 4 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 16. The telemetry fleet gathered 2192 samples across 4 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -356,11 +388,13 @@ def summarize_16(samples):
     return sum(samples) / max(1, len(samples)) * 16
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 17 — measurements
 
-Narrative paragraph for section 17. The telemetry fleet gathered 2329 samples across 5 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 17. The telemetry fleet gathered 2329 samples across 5 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -378,11 +412,13 @@ def summarize_17(samples):
     return sum(samples) / max(1, len(samples)) * 17
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 18 — measurements
 
-Narrative paragraph for section 18. The telemetry fleet gathered 2466 samples across 6 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 18. The telemetry fleet gathered 2466 samples across 6 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -400,11 +436,13 @@ def summarize_18(samples):
     return sum(samples) / max(1, len(samples)) * 18
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 19 — measurements
 
-Narrative paragraph for section 19. The telemetry fleet gathered 2603 samples across 7 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 19. The telemetry fleet gathered 2603 samples across 7 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -422,11 +460,13 @@ def summarize_19(samples):
     return sum(samples) / max(1, len(samples)) * 19
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 20 — measurements
 
-Narrative paragraph for section 20. The telemetry fleet gathered 2740 samples across 8 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 20. The telemetry fleet gathered 2740 samples across 8 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -444,11 +484,13 @@ def summarize_20(samples):
     return sum(samples) / max(1, len(samples)) * 20
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 21 — measurements
 
-Narrative paragraph for section 21. The telemetry fleet gathered 2877 samples across 2 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 21. The telemetry fleet gathered 2877 samples across 2 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -466,11 +508,13 @@ def summarize_21(samples):
     return sum(samples) / max(1, len(samples)) * 21
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 22 — measurements
 
-Narrative paragraph for section 22. The telemetry fleet gathered 3014 samples across 3 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 22. The telemetry fleet gathered 3014 samples across 3 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -488,11 +532,13 @@ def summarize_22(samples):
     return sum(samples) / max(1, len(samples)) * 22
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 23 — measurements
 
-Narrative paragraph for section 23. The telemetry fleet gathered 3151 samples across 4 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 23. The telemetry fleet gathered 3151 samples across 4 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -510,11 +556,13 @@ def summarize_23(samples):
     return sum(samples) / max(1, len(samples)) * 23
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 24 — measurements
 
-Narrative paragraph for section 24. The telemetry fleet gathered 3288 samples across 5 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 24. The telemetry fleet gathered 3288 samples across 5 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -532,11 +580,13 @@ def summarize_24(samples):
     return sum(samples) / max(1, len(samples)) * 24
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 25 — measurements
 
-Narrative paragraph for section 25. The telemetry fleet gathered 3425 samples across 6 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 25. The telemetry fleet gathered 3425 samples across 6 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -554,11 +604,13 @@ def summarize_25(samples):
     return sum(samples) / max(1, len(samples)) * 25
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 26 — measurements
 
-Narrative paragraph for section 26. The telemetry fleet gathered 3562 samples across 7 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 26. The telemetry fleet gathered 3562 samples across 7 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -576,11 +628,13 @@ def summarize_26(samples):
     return sum(samples) / max(1, len(samples)) * 26
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 27 — measurements
 
-Narrative paragraph for section 27. The telemetry fleet gathered 3699 samples across 8 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 27. The telemetry fleet gathered 3699 samples across 8 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -598,11 +652,13 @@ def summarize_27(samples):
     return sum(samples) / max(1, len(samples)) * 27
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Section 28 — measurements
 
-Narrative paragraph for section 28. The telemetry fleet gathered 3836 samples across 2 stations; the derived indices are summarised below and revisited in the appendix.
+Narrative paragraph for section 28. The telemetry fleet gathered 3836 samples across 2 stations; the derived indices are
+summarised below and revisited in the appendix.
 
 ### Station summary
 
@@ -620,7 +676,8 @@ def summarize_28(samples):
     return sum(samples) / max(1, len(samples)) * 28
 ```
 
-> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has something meaningful to fix.
+> Note: the tables above are intentionally unaligned so the right-click **Auto-format Markdown** (table alignment) has
+> something meaningful to fix.
 
 ## Appendix
 

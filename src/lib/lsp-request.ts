@@ -15,6 +15,7 @@
  */
 
 import fs from "node:fs/promises";
+import {lspLanguageForFile} from "@/lib/lsp-server-registry";
 import path from "node:path";
 import {pathToFileURL} from "node:url";
 import {getScriptsRoot, resolveScriptPath, slugify} from "@/lib/scripts";
@@ -42,6 +43,13 @@ export interface LspRequestBody {
     mode?: unknown;
     interpreter?: unknown;
     close?: unknown;
+    /** #28: the code-action range end (1-based; defaults to line/col). */
+    endLine?: unknown;
+    endCol?: unknown;
+    /** #31/#32: the disabled server-group ids (string[] or CSV). */
+    lspOff?: unknown;
+    /** #28: the context diagnostics (already-rendered rows). */
+    diagnostics?: unknown;
 }
 
 /** A missing file's absPath for the snippet reader (cache-free). */
@@ -67,10 +75,14 @@ export async function resolveLspDocument(body: unknown): Promise<{ error: string
     if (typeof b.file !== "string" || !b.file) {
         return {error: "Body must include a 'file' slug."};
     }
-    // Resolve through the shared, traversal-guarded resolver (Python
-    // files only — the sidecar is a Python language server).
-    const resolved = await resolveScriptPath(b.folder, b.file);
-    // Unknown / non-Python / escaping paths all land here.
+    // Resolve through the shared, traversal-guarded resolver. Python
+    // keeps its strict .py guard; the generic sidecar languages
+    // (go/typescript/rust) resolve anyKind and are gated by the
+    // language test below (unknown kinds still land in the error).
+    const fileName = typeof b.file === "string" ? b.file : "";
+    const isGeneric = lspLanguageForFile(deslugifyish(fileName)) !== null && !/\.pyw?$/i.test(fileName);
+    const resolved = await resolveScriptPath(b.folder, b.file, isGeneric ? {anyKind: true} : undefined);
+    // Unknown / unsupported-language / escaping paths all land here.
     if (!resolved) {
         return {error: "File not found inside python_scripts/."};
     }
@@ -115,3 +127,9 @@ export function joinScriptPath(folderName: string, fileName: string): string {
 
 /** Re-export so the routes can build response slugs without extra imports. */
 export {slugify};
+
+/** deslugify without importing the whole scripts module into this
+ *  shared helper (a tiny local mirror of the same function). */
+function deslugifyish(slug: string): string {
+    return slug.replace(/-+/g, " ").trim();
+}

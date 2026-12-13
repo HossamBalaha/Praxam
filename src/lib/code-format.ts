@@ -377,7 +377,11 @@ export function reindentCurly(
         }
 
         const original = lines[ln - 1] ?? "";
-        const stripped = original.replace(/^[       ]+/, "");
+        // TAB-STRIP PARITY — every other reindenter in this file strips
+        // /^[ \t]+/, but this one matched SPACES ONLY: a tab-indented
+        // curly-family file kept its tabs, then had space indent
+        // PREPENDED on top — corrupted mixed indentation on output.
+        const stripped = original.replace(/^[ \t]+/, "");
         out.push(" ".repeat(Math.max(0, level) * width) + stripped);
     }
 

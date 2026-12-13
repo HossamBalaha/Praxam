@@ -23,12 +23,15 @@
  */
 
 import * as React from "react";
+import {INTEGRITY_BADGE_EXPLANATION, INTEGRITY_BADGE_GLYPH, verificationReceiptOutcome, verifyExtensionIntegrity} from "@/lib/extension-integrity";
+import {type ExtensionReceiptEntry, formatReceiptTimestamp, groupReceiptsById, recordVerificationOutcome} from "@/lib/extension-receipt-log";
 import {
     Activity,
     Bell,
     Check,
     ChevronLeft,
     ChevronRight,
+    Copy,
     FileUp,
     FlaskConical,
     GraduationCap,
@@ -100,6 +103,11 @@ export interface ExtensionsPanelProps {
  */
 const SCOPED_PERMISSIONS = new Set<string>(["clipboard", "editor.insertText", "storage"]);
 
+/** #58 — the command that regenerates the shipped integrity table. */
+const REGEN_INTEGRITY_COMMAND = "node scripts/gen-extension-integrity.mjs";
+/** #58 — why that command cannot run from inside the installed app. */
+const REGEN_INTEGRITY_NOTE = "The integrity table ships inside the app bundle, so it can only be regenerated at build time from the source checkout.";
+
 /** A minimal, WORKING plugin manifest used to prefill the paste box —
  *  installs as-is (a status-bar clock command) and demonstrates every
  *  manifest field in one place. */
@@ -161,6 +169,34 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
     const [installed, setInstalled] = React.useState<ExtensionManifest[]>(() => loadInstalledPlugins());
     // The full catalog the command/status-bar merge walks.
     const catalog = React.useMemo(() => [...builtins, ...installed], [builtins, installed]);
+    /* ── SIGNED METADATA (registry integrity): one SHA-256 verdict per
+     * extension, recomputed whenever the catalog changes. Builtins are
+     * pinned against the shipped table; user plugins against their
+     * install-time receipt. See lib/extension-integrity.ts. */
+    const [integrityMap, setIntegrityMap] = React.useState<Record<string, "signed" | "modified" | "receipt" | "unsigned">>({});
+    /* ── RECEIPT HISTORY (#55): the per-plugin log of install /
+     * uninstall / verification outcomes, grouped per id for the cards. */
+    const [receiptsByExt, setReceiptsByExt] = React.useState<Map<string, ExtensionReceiptEntry[]>>(() => groupReceiptsById());
+    React.useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            const out: Record<string, "signed" | "modified" | "receipt" | "unsigned"> = {};
+            for (const ext of catalog) {
+                const isBuiltin = builtins.some((b) => b.id === ext.id);
+                const v = await verifyExtensionIntegrity(ext, isBuiltin);
+                out[ext.id] = v.kind === "receipt" && v.digest !== ext.integrity ? "modified" : v.kind;
+                // #55 — record the outcome in the receipt history (consecutive identical outcomes are deduped inside).
+                recordVerificationOutcome(ext.id, verificationReceiptOutcome(v, ext.integrity));
+            }
+            if (!cancelled) {
+                setIntegrityMap(out);
+                setReceiptsByExt(groupReceiptsById());
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [catalog, builtins]);
     // Install state: file picker + paste box + busy/error feedback.
     const [installBusy, setInstallBusy] = React.useState(false);
     const [installError, setInstallError] = React.useState<string | null>(null);
@@ -257,6 +293,7 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
                 return;
             }
             setInstalled(loadInstalledPlugins());
+            setReceiptsByExt(groupReceiptsById());
             const map = {...loadEnabled()};
             setEnabled(map);
             setPasteText("");
@@ -292,13 +329,15 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
     const handleUninstall = (id: string, name: string) => {
         uninstallPlugin(id);
         setInstalled(loadInstalledPlugins());
+        setReceiptsByExt(groupReceiptsById());
         setEnabled({...loadEnabled()});
         setInstallNote(`Uninstalled ${name} — its worker stopped and its storage purged.`);
     };
     // An example landed (or replaced a previous version) — refresh the
-    // Manage tab's installed list + enabled map.
+    // Manage tab's installed list + enabled map + receipt history.
     const handleExampleInstalled = (): void => {
         setInstalled(loadInstalledPlugins());
+        setReceiptsByExt(groupReceiptsById());
         setEnabled({...loadEnabled()});
     };
     // The Tutor's step-6 shortcut — open Verify prefilled with the template.
@@ -466,6 +505,9 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
                                             commands={commandsByExt.get(ext.id) ?? []}
                                             statusBarItems={statusBarByExt.get(ext.id) ?? []}
                                             logs={state.logs[ext.id] ?? []}
+                                            integrity={integrityMap[ext.id]}
+                                            isBuiltin
+                                            receipts={receiptsByExt.get(ext.id) ?? []}
                                             onToggle={handleToggle}
                                             onRun={runCommand}
                                         />
@@ -597,6 +639,7 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
                                             commands={commandsByExt.get(ext.id) ?? []}
                                             statusBarItems={statusBarByExt.get(ext.id) ?? []}
                                             logs={state.logs[ext.id] ?? []}
+                                            receipts={receiptsByExt.get(ext.id) ?? []}
                                             onToggle={handleToggle}
                                             onRun={runCommand}
                                             onUninstall={() => handleUninstall(ext.id, ext.name)}
@@ -1676,6 +1719,12 @@ function TestTab({catalog, runningIds}: TestTabProps) {
 /* ------------------------------------------------------------------ */
 
 interface ExtensionCardProps {
+    /** Registry-integrity verdict for this card (signed metadata). */
+    integrity?: "signed" | "modified" | "receipt" | "unsigned";
+    /** #58 — builtins only: a "modified" verdict also shows the regen hint. */
+    isBuiltin?: boolean;
+    /** #55 — this extension's receipt-history entries (oldest → newest). */
+    receipts?: ExtensionReceiptEntry[];
     ext: ExtensionManifest;
     enabled: boolean;
     /** Start/stop in flight for this extension (switch disabled). */
@@ -1700,10 +1749,14 @@ function ExtensionCard({
                            commands,
                            statusBarItems,
                            logs,
+                           integrity,
+                           isBuiltin = false,
+                           receipts = [],
                            onToggle,
                            onRun,
                            onUninstall,
                        }: ExtensionCardProps) {
+    const {toast} = useToast();
     return (
         <section
             aria-label={`${ext.name} extension`}
@@ -1723,6 +1776,23 @@ function ExtensionCard({
                 <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-sm font-medium">{ext.name}</span>
+                        {integrity && (
+                            <span
+                                className={cn(
+                                    "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-medium",
+                                    integrity === "signed" && "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+                                    integrity === "modified" && "border-rose-500/40 text-rose-600 dark:text-rose-400",
+                                    integrity === "receipt" && "border-sky-500/40 text-sky-600 dark:text-sky-400",
+                                    integrity === "unsigned" && "border-zinc-500/30 text-zinc-500"
+                                )}
+                                title={INTEGRITY_BADGE_EXPLANATION[integrity]}
+                                aria-label={INTEGRITY_BADGE_EXPLANATION[integrity]}
+                            >
+                                {/* #56 — the glyph is decorative; the explanation is the accessible name. */}
+                                <span aria-hidden="true">{INTEGRITY_BADGE_GLYPH[integrity]}</span>{" "}
+                                {integrity}
+                            </span>
+                        )}
                         <span className="font-mono text-[10px] text-muted-foreground">{ext.id}</span>
                         {ext.author ? (
                             <span className="text-[10px] text-muted-foreground">by {ext.author}</span>
@@ -1742,6 +1812,31 @@ function ExtensionCard({
                     aria-label={`Enable ${ext.name} extension`}
                 />
             </div>
+
+            {/* #58 — a modified BUILTIN points at the regen command (the
+                table ships in the bundle — only a dev checkout can rebuild it). */}
+            {isBuiltin && integrity === "modified" ? (
+                <div
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-rose-500/30 bg-rose-500/5 px-2.5 py-1.5"
+                    title={REGEN_INTEGRITY_NOTE}
+                >
+                    <span className="text-[11px] text-muted-foreground">Builtin edited — regenerate the integrity table from a dev checkout:</span>
+                    <code className="rounded border bg-background px-1.5 py-0.5 font-mono text-[10px]">{REGEN_INTEGRITY_COMMAND}</code>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 gap-1 px-2 text-[10px]"
+                        aria-label="Copy the integrity-table regeneration command"
+                        title={REGEN_INTEGRITY_NOTE}
+                        onClick={() => {
+                            void navigator.clipboard?.writeText(REGEN_INTEGRITY_COMMAND).then(() => toast({title: "Copied"}));
+                        }}
+                    >
+                        <Copy className="size-3" aria-hidden="true"/>
+                        Copy
+                    </Button>
+                </div>
+            ) : null}
 
             {/* Permission chips — scoped capabilities carry a lock. */}
             <div className="flex flex-wrap items-center gap-1.5" aria-label={`${ext.name} permissions`}>
@@ -1840,6 +1935,30 @@ function ExtensionCard({
                     ))}
                 </div>
             ) : null}
+
+            {/* #55 — receipt history: this extension's recorded receipts, newest last. */}
+            <Collapsible className="border-t pt-2.5">
+                <CollapsibleTrigger
+                    className="flex cursor-pointer items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground"
+                    title="The recorded integrity receipts of this extension (installs, uninstalls and verification outcomes)"
+                >
+                    Receipt history{receipts.length > 0 ? ` (${receipts.length})` : ""}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                    {receipts.length === 0 ? (
+                        <p className="mt-1.5 text-[11px] text-muted-foreground">No recorded receipts yet</p>
+                    ) : (
+                        <ul className="mt-1.5 space-y-1 font-mono text-[10px] text-muted-foreground">
+                            {receipts.slice(-5).map((entry, index) => (
+                                <li key={`${entry.at}-${index}`} className="rounded border bg-muted/40 px-2 py-1" title={entry.digest ? `digest ${entry.digest}` : undefined}>
+                                    {formatReceiptTimestamp(entry.at)} — {entry.verdict}
+                                    {entry.note ? ` (${entry.note})` : ""}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </CollapsibleContent>
+            </Collapsible>
 
             {/* Recent host-side log lines — a light last-3 preview. */}
             {logs.length > 0 ? (

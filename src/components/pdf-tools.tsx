@@ -124,6 +124,7 @@ export function PdfTools({src, fileName, folderSlug, fileSlug, onLoaded}: PdfToo
                     className="h-7 px-2 text-xs"
                     onClick={() => setRotation((r) => (r + 90) % 360)}
                     title="Rotate the view 90° (display-only)"
+                    aria-label="Rotate the view 90 degrees"
                 >
                     <RotateCw className="size-3.5"/>
                 </Button>

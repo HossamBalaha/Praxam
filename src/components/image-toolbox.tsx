@@ -650,14 +650,14 @@ the single toolbox entry point. */}
             <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b bg-muted/20">
                 <Button variant="ghost" size="sm" className="h-7 px-2 text-xs"
                         onClick={() => zoomAtCenter((z) => Math.max(0.1, z / 1.25))}
-                        title="Zoom out (anchored on the middle of the image)">
+                        title="Zoom out (anchored on the middle of the image)" aria-label="Zoom out">
                     <Minus className="size-3.5"/>
                 </Button>
                 <span className="text-[10px] font-mono w-12 text-center"
                       title="Current zoom — double-click the image to reset to 100%">{Math.round(zoom * 100)}%</span>
                 <Button variant="ghost" size="sm" className="h-7 px-2 text-xs"
                         onClick={() => zoomAtCenter((z) => Math.min(8, z * 1.25))}
-                        title="Zoom in (anchored on the middle of the image)">
+                        title="Zoom in (anchored on the middle of the image)" aria-label="Zoom in">
                     <Plus className="size-3.5"/>
                 </Button>
                 <Button variant="ghost" size="sm" className="h-7 px-2 text-[10px]" onClick={() => zoomAtCenter(1)}
@@ -1118,6 +1118,7 @@ the empty option to hide the second image. */}
                         onClick={() => setGalleryIdx((i) => Math.max(0, (i ?? 0) - 1))}
                         disabled={viewIdx === 0}
                         title="Previous image in this folder"
+                        aria-label="Previous image in this folder"
                     >
                         <ChevronLeft className="size-3.5"/>
                     </Button>
@@ -1151,6 +1152,7 @@ the empty option to hide the second image. */}
                         onClick={() => setGalleryIdx((i) => Math.min(gallery.length - 1, (i ?? 0) + 1))}
                         disabled={viewIdx === gallery.length - 1}
                         title="Next image in this folder"
+                        aria-label="Next image in this folder"
                     >
                         <ChevronRight className="size-3.5"/>
                     </Button>

@@ -58,8 +58,9 @@ const LATEST_RELEASE_API = "https://api.github.com/repos/HossamBalaha/Praxam/rel
  *  fallback when GitHub cannot be reached (never a stale guess). */
 const BUNDLED_VERSION: string = packageJson.version;
 
-/** The resolved release this page serves: version, tag, and where it
- *  came from (so the hero can be honest about the source). */
+/** The resolved release this page serves: version, tag, where it
+ *  came from (so the hero can be honest about the source) and the
+ *  LIVE sha256 digests of its assets. */
 interface ResolvedRelease {
     /** Plain version number ("0.3.2") — builds every artifact name. */
     version: string;
@@ -71,6 +72,11 @@ interface ResolvedRelease {
     /** When the resolved release was published (ISO string, or null
      *  for the bundled fallback). */
     publishedAt: string | null;
+    /** Live sha256 digests per artifact NAME (GitHub's own asset.digest
+     *  values) — the checksum table pins the actual verification values
+     *  instead of pointing at prose ("no checksum/signature pinning —
+     *  surfaced, never verified"). Empty for the bundled fallback. */
+    digests: Record<string, string>;
 }
 
 /** A loose semver-ish shape: 1..4 dot-separated numeric groups. */
@@ -88,7 +94,7 @@ async function fetchLatestRelease(): Promise<ResolvedRelease | null> {
             signal: AbortSignal.timeout(8_000),
         });
         if (!res.ok) return null;
-        const data = (await res.json()) as {tag_name?: unknown; published_at?: unknown};
+        const data = (await res.json()) as {tag_name?: unknown; published_at?: unknown; assets?: unknown};
         const tag = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
         if (!tag) return null;
         const version = tag.startsWith("v") ? tag.slice(1) : tag;
@@ -97,7 +103,19 @@ async function fetchLatestRelease(): Promise<ResolvedRelease | null> {
             typeof data.published_at === "string" && data.published_at.length > 0
                 ? data.published_at
                 : null;
-        return {version, tag: `v${version}`, fromGitHub: true, publishedAt};
+        // The assets' OWN sha256 digests (GitHub computes and serves them
+        // per asset) — rendered directly in the checksum table below so
+        // the page pins the verification values a user should compare a
+        // download against.
+        const digests: Record<string, string> = {};
+        if (Array.isArray(data.assets)) {
+            for (const asset of data.assets as Array<{name?: unknown; digest?: unknown}>) {
+                const name = typeof asset.name === "string" ? asset.name : "";
+                const digest = typeof asset.digest === "string" ? asset.digest : "";
+                if (name && digest.startsWith("sha256:")) digests[name] = digest.slice("sha256:".length);
+            }
+        }
+        return {version, tag: `v${version}`, fromGitHub: true, publishedAt, digests};
     } catch {
         return null; // offline / timeout / DNS — the bundled fallback below
     }
@@ -113,6 +131,7 @@ async function resolveRelease(): Promise<ResolvedRelease> {
         tag: `v${BUNDLED_VERSION}`,
         fromGitHub: false,
         publishedAt: null,
+        digests: {},
     };
 }
 
@@ -274,6 +293,100 @@ function buildVerifyCommands(version: string) {
         },
     ];
 }
+
+/** In-browser digest verification (issue #98) — the page is a SERVER
+ *  component, so the Verify buttons ride this tiny vanilla script
+ *  instead of a client component: one delegated click listener wires
+ *  every row (the window flag keeps it single-install under React
+ *  re-mounts). Clicking streams the artifact with fetch + body
+ *  getReader(), shows live progress (bytes vs Content-Length when the
+ *  server sends one), hashes the accumulated bytes with
+ *  crypto.subtle.digest("SHA-256", …), and compares the lowercase hex
+ *  against the published digest (a leading "sha256:" is stripped).
+ *  Results render inline next to the button: "Verified ✓" (green) /
+ *  "Digest mismatch ✗" (red, computed hash on hover) / "Verification
+ *  failed (network)" for fetch errors — the table itself never
+ *  breaks. */
+const VERIFY_WIRING_SNIPPET = `
+(function () {
+    if (window.__praxamVerifyWired) return;
+    window.__praxamVerifyWired = true;
+
+    function bytesLabel(n) {
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+        if (n >= 1024) return Math.round(n / 1024) + " KB";
+        return n + " B";
+    }
+
+    function paint(slot, text, classes, title) {
+        slot.textContent = text;
+        slot.className = classes;
+        if (title) slot.setAttribute("title", title);
+        else slot.removeAttribute("title");
+    }
+
+    async function verifyArtifact(button) {
+        var slot = document.getElementById(button.getAttribute("data-verify-out") || "");
+        if (!slot) return;
+        var expected = (button.getAttribute("data-verify-digest") || "").replace(/^sha256:/, "").toLowerCase();
+        if (!expected) return;
+        button.disabled = true;
+        var idle = "font-mono text-[11px] text-muted-foreground";
+        var good = "font-mono text-[11px] text-emerald-600 dark:text-emerald-400";
+        var bad = "font-mono text-[11px] text-red-600 dark:text-red-400";
+        paint(slot, "Verifying…", idle);
+        try {
+            var response = await fetch(button.getAttribute("data-verify-url") || "");
+            if (!response.ok || !response.body) throw new Error("HTTP " + response.status);
+            var total = parseInt(response.headers.get("Content-Length") || "0", 10) || 0;
+            var reader = response.body.getReader();
+            var chunks = [];
+            var received = 0;
+            for (;;) {
+                var step = await reader.read();
+                if (step.done) break;
+                chunks.push(step.value);
+                received += step.value.byteLength;
+                paint(
+                    slot,
+                    total > 0
+                        ? "Verifying… " + Math.min(99, Math.round((received * 100) / total)) + "%"
+                        : "Verifying… " + bytesLabel(received),
+                    idle
+                );
+            }
+            var bytes = new Uint8Array(received);
+            var offset = 0;
+            for (var i = 0; i < chunks.length; i++) {
+                bytes.set(chunks[i], offset);
+                offset += chunks[i].byteLength;
+            }
+            var digest = await crypto.subtle.digest("SHA-256", bytes);
+            var hex = Array.prototype.map.call(
+                new Uint8Array(digest),
+                function (byte) { return byte.toString(16).padStart(2, "0"); }
+            ).join("");
+            if (hex === expected) {
+                paint(slot, "Verified ✓", good, "Computed SHA-256: " + hex);
+            } else {
+                paint(slot, "Digest mismatch ✗", bad, "Computed SHA-256: " + hex + " — published: " + expected);
+            }
+        } catch (error) {
+            paint(slot, "Verification failed (network)", bad, String((error && error.message) || error));
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    document.addEventListener("click", function (event) {
+        var target = event.target;
+        var button = target && target.closest ? target.closest("[data-verify-url]") : null;
+        if (!button) return;
+        event.preventDefault();
+        verifyArtifact(button);
+    });
+})();
+`;
 
 /** The FAQ — rendered as native details/summary items AND as FAQPage JSON-LD below. */
 const FAQ_ITEMS = [
@@ -517,18 +630,62 @@ export default async function DownloadHubPage() {
                                     <th scope="col" className="px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
                                         SHA-256
                                     </th>
+                                    <th scope="col" className="px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                        Verify
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {checksumArtifacts.map((artifact) => (
-                                    <tr key={artifact} className="border-b border-border/40 last:border-b-0">
-                                        <td className="break-all px-4 py-2 font-mono text-[12px]">{artifact}</td>
-                                        <td className="px-4 py-2 text-[12px] text-muted-foreground">published with each release</td>
-                                    </tr>
-                                ))}
+                                {checksumArtifacts.map((artifact, index) => {
+                                    // The published digest for this artifact — empty for the
+                                    // bundled fallback (no digests at all) or an asset GitHub
+                                    // has not stamped yet.
+                                    const digest = release.digests[artifact] ?? "";
+                                    return (
+                                        <tr key={artifact} className="border-b border-border/40 last:border-b-0">
+                                            <td className="break-all px-4 py-2 font-mono text-[12px]">{artifact}</td>
+                                            <td className="break-all px-4 py-2 font-mono text-[12px] text-muted-foreground">
+                                                {digest || "published with each release"}
+                                            </td>
+                                            <td className="whitespace-nowrap px-4 py-2">
+                                                {/* In-browser digest check (issue #98) — the button is
+                                                    plain HTML; the wiring script below the table owns the
+                                                    click. No digest → disabled with the explanatory title. */}
+                                                <span className="inline-flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        data-verify-url={releaseAssetUrl(release.tag, artifact)}
+                                                        data-verify-digest={digest}
+                                                        data-verify-out={`verify-result-${index}`}
+                                                        disabled={!digest}
+                                                        title={digest ? "Stream this artifact and compare its SHA-256 against the published digest, right here in the browser" : "No digest published for this asset"}
+                                                        className="rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted/80 disabled:cursor-not-allowed disabled:opacity-50"
+                                                    >
+                                                        Verify
+                                                    </button>
+                                                    {/* The inline result slot the wiring script fills in
+                                                        (Verified ✓ / Digest mismatch ✗ / live progress). */}
+                                                    <span
+                                                        id={`verify-result-${index}`}
+                                                        aria-live="polite"
+                                                        className="font-mono text-[11px] text-muted-foreground"
+                                                    />
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
+                    {/* The verification wiring (issue #98) — a plain script element so
+                        the page stays a server component; see VERIFY_WIRING_SNIPPET above
+                        for what it does. */}
+                    <script
+                        dangerouslySetInnerHTML={{
+                            __html: VERIFY_WIRING_SNIPPET,
+                        }}
+                    />
                     {/* The verification command per platform. */}
                     <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {verifyCommands.map((item) => (

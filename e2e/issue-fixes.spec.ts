@@ -82,9 +82,14 @@ test("Save As offers a Locate… browser with a new-folder option", async ({page
     await page.waitForSelector("[data-vrow]", {timeout: 60_000});
     await skipTutorial(page);
 
-    // Open the API client draft (Tools ▸ API Client) — a deterministic
-    // untitled draft tab whose ⌘S / Save As… opens the picker.
+    // Open the API client draft (Tools ▸ Workbenches ▸ API Client) — a
+    // deterministic untitled draft tab whose ⌘S / Save As… opens the picker.
+    // The Tools menu reorganized into labeled submenus (Workbenches /
+    // Environment / …): the item is no longer top-level, so hover the
+    // submenu trigger before clicking it.
     await page.getByRole("menuitem", {name: "Tools", exact: true}).click();
+    await page.getByRole("menuitem", {name: "Workbenches"}).first().hover();
+    await page.waitForTimeout(600);
     await page.getByRole("menuitem", {name: /API Client/}).first().click();
     await page.waitForTimeout(1_200);
 

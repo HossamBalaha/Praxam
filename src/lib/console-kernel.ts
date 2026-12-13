@@ -5,7 +5,8 @@
  * process running this script. It speaks a JSON-lines protocol over
  * stdin/stdout:
  *
- * stdin (one JSON object per line): {"id": N, "code": "...", "mode": "exec" | "eval"}
+ * stdin (one JSON object per line): {"id": N, "code": "...", "mode": "exec" | "eval",
+ *                                   "meta"?: {"filename": "...", "startLine": N}}
  * stdout (one JSON object per line): {"id": N, "event": "stdout"|"stderr", "text": "..."}
  * {"id": N, "event": "figure", "name": "figure_001.png"}
  * {"id": N, "event": "end", "ok": bool, "error": str|null,
@@ -82,6 +83,13 @@ import contextlib
 # Every submission is appended here so %history can list the session.
 _HISTORY = []
 _HISTORY_CAP = 200
+# The kernel's OWN code-submission counter, incremented exactly where
+# _HISTORY is appended (every exec/eval submission, magics included).
+# The wire "id" (_rid) is the route's REQUEST sequence, which also
+# counts inspect/tasks/griddata polls, so stamping Out[N] with _rid
+# made the numbering jump erratically and disagree with the client's
+# per-submission In[N] labels (issue #93).
+_SUBMISSIONS = 0
 
 _MAGIC_TOKENS = {
     "%time": "time",
@@ -431,12 +439,46 @@ def _inspect_children(value, limit=20):
                 if a.startswith("_"):
                     continue
                 try:
-                    out.append(_inspect_var(a, getattr(value, a)))
+                    # _safe_getattr skips descriptor-backed names: a
+                    # @property on a plain object must never execute
+                    # from a panel drill-down (issue #61).
+                    out.append(_inspect_var(a, _safe_getattr(value, a)))
                 except Exception:
                     pass
     except Exception:
         pass
     return out
+
+def _safe_getattr(obj, name):
+    """getattr() that cannot EXECUTE code (audit issue #61).
+
+    A plain getattr() on a descriptor-backed name — a @property, a
+    method, even a C-level getset — RUNS code during inspection, and a
+    user @property can do arbitrary work (side effects, exceptions,
+    hangs) from a mere Variables-panel drill-down. Instance attributes
+    are read straight out of vars(); class-side names are looked up
+    through the MRO __dict__s and only returned when they are plain
+    non-descriptor data. Descriptors are refused, never invoked."""
+    try:
+        _inst = vars(obj)
+    except Exception:
+        _inst = None
+    if _inst is not None and name in _inst:
+        return _inst[name]
+    _cls = obj if isinstance(obj, type) else type(obj)
+    for _k in getattr(_cls, "__mro__", ()):
+        _kd = getattr(_k, "__dict__", None)
+        if _kd is None or name not in _kd:
+            continue
+        _attr = _kd[name]
+        if hasattr(_attr, "__get__"):
+            # A descriptor: invoking it would run code — refuse.
+            raise ValueError(
+                "attribute '%s' of %s is a property/descriptor — "
+                "not evaluated for safety" % (name, _type_str(obj)))
+        return _attr
+    raise ValueError("attribute '%s' of %s is not defined"
+                     % (name, _type_str(obj)))
 
 # ── guarded expression resolution ("a.b[0]" style paths) ───────────
 # Allow exactly: names from the namespace, attribute access, subscripts
@@ -451,7 +493,9 @@ def _safe_node(node, ns):
             return ns[node.id]
         raise ValueError("name '%s' is not defined in the console" % node.id)
     if isinstance(node, ast.Attribute):
-        return getattr(_safe_node(node.value, ns), node.attr)
+        # Never a plain getattr: a @property behind the name would RUN
+        # during inspection (issue #61) — see _safe_getattr.
+        return _safe_getattr(_safe_node(node.value, ns), node.attr)
     if isinstance(node, ast.Subscript):
         base = _safe_node(node.value, ns)
         sl = node.slice
@@ -793,6 +837,15 @@ def _grid_payload(value, row_cap, col_cap):
 # process. A SIGINT that arrives while user code is executing raises
 # KeyboardInterrupt INSIDE the exec() try-block, which the kernel
 # reports as a normal error result — the session survives either way.
+
+def _compile_meta(code, filename, offset):
+    """compile() with an editor filename + a blank-line prefix — the
+    (startLine-1) offset makes traceback line numbers land on the
+    EDITOR's lines instead of "<console>" line 1 (submissions sent
+    from the editor carry meta {filename, startLine}). offset 0 and
+    filename "<console>" reproduce the exact pre-meta behavior."""
+    return compile("\\n" * offset + code, filename, "exec")
+
 while True:
     try:
         _raw = sys.stdin.readline()
@@ -813,6 +866,21 @@ while True:
     _rid = _req.get("id", 0)
     _code = _req.get("code", "")
     _mode = _req.get("mode", "eval")
+    # ── Traceback mapping: editor-sourced submissions may carry
+    # meta {filename, startLine} — compiled with the editor's file
+    # name and a (startLine-1) blank-line prefix so tracebacks point
+    # at the EDITOR's lines, not "<console>" line 1. Absent/garbage
+    # meta keeps the exact pre-meta behavior.
+    _meta = _req.get("meta")
+    _src_filename = "<console>"
+    _src_offset = 0
+    if isinstance(_meta, dict):
+        _mf = _meta.get("filename")
+        if isinstance(_mf, str) and _mf:
+            _src_filename = _mf
+        _ml = _meta.get("startLine")
+        if isinstance(_ml, int) and not isinstance(_ml, bool) and _ml > 1:
+            _src_offset = _ml - 1
 
     # ── inspect / tasks: NON-code modes. They carry no code field,
     # so they must be dispatched BEFORE the empty-code early-return
@@ -893,6 +961,9 @@ while True:
     _HISTORY.append(_code)
     if len(_HISTORY) > _HISTORY_CAP:
         del _HISTORY[:-_HISTORY_CAP]
+    # One code submission = one In[N]/Out[N] slot, the same trigger the
+    # client's In[N] numbering counts (issue #93).
+    _SUBMISSIONS += 1
 
     # Magic dispatch: %time / %timeit-lite wrap the code with
     # perf_counter timing; %who / %whos list the namespace; %reset
@@ -910,6 +981,10 @@ while True:
     # ones — the cell must NOT execute.
     _cell_magic = None
     _cell_body = ""
+    # The cell body's traceback offset: when the body follows the
+    # magic token on a LATER line, its first line sits one editor line
+    # below the %%token's own line.
+    _cell_offset = _src_offset
     _stripped_cell = _code.lstrip()
     if _stripped_cell.startswith("%%"):
         _ctoken = _stripped_cell.split(None, 1)[0].lower()
@@ -922,7 +997,10 @@ while True:
                    "error": "Unknown cell magic %s" % _ctoken,
                    "figures": [], "variables": _variables_snapshot()})
             continue
-        _cell_body = _stripped_cell[len(_ctoken):].strip()
+        _cell_rest = _stripped_cell[len(_ctoken):]
+        _cell_body = _cell_rest.strip()
+        if _cell_rest.startswith("\\n"):
+            _cell_offset = _src_offset + 1
         if not _cell_body:
             _emit({"id": _rid, "event": "stderr",
                    "text": "Usage: %s — the cell body follows the magic "
@@ -951,7 +1029,7 @@ while True:
         with contextlib.redirect_stdout(_out), contextlib.redirect_stderr(_err):
             if _cell_magic == "cell-time":
                 _ct0 = _time.perf_counter()
-                exec(compile(_cell_body, "<console>", "exec"), _NS)
+                exec(_compile_meta(_cell_body, _src_filename, _cell_offset), _NS)
                 _cell_dt = _time.perf_counter() - _ct0
             elif _cell_magic == "cell-timeit":
                 # NOTE: the body is re-executed 3 times, so any side
@@ -960,10 +1038,10 @@ while True:
                 _cell_times = []
                 for _crun in range(3):
                     _ct0 = _time.perf_counter()
-                    exec(compile(_cell_body, "<console>", "exec"), _NS)
+                    exec(_compile_meta(_cell_body, _src_filename, _cell_offset), _NS)
                     _cell_times.append(_time.perf_counter() - _ct0)
             elif _cell_magic == "cell-capture":
-                exec(compile(_cell_body, "<console>", "exec"), _NS)
+                exec(_compile_meta(_cell_body, _src_filename, _cell_offset), _NS)
                 _captured = _out.getvalue() + _err.getvalue()
                 _NS["_capture"] = _captured
             elif _magic == "help":
@@ -1002,16 +1080,23 @@ while True:
             else:
                 if _mode == "eval":
                     try:
-                        _result = eval(_exec_code, _NS)
+                        # the same blank-line prefix as the exec paths —
+                        # a runtime error inside eval reports the EDITOR's
+                        # line (eval has no filename, but its line numbers
+                        # count the padded source).
+                        _result = eval("\\n" * _src_offset + _exec_code, _NS)
                         if _result is not None:
- # Jupyter-style Out[N] prefix (3c): _rid is the
-                            # session's monotonic submission counter, the
-                            # same number the client prints as In[N].
-                            print("Out[%d]: %s" % (_rid, repr(_result)))
+                            # Jupyter-style Out[N] prefix (3c): stamped with
+                            # the kernel's OWN submission counter — the same
+                            # per-submission numbering the client gives its
+                            # In[N] labels — NOT the wire _rid: the route's
+                            # request id also counts inspect/tasks polls, so
+                            # Out used to jump erratically (issue #93).
+                            print("Out[%d]: %s" % (_SUBMISSIONS, repr(_result)))
                     except SyntaxError:
-                        exec(compile(_exec_code, "<console>", "exec"), _NS)
+                        exec(_compile_meta(_exec_code, _src_filename, _src_offset), _NS)
                 else:
-                    exec(compile(_exec_code, "<console>", "exec"), _NS)
+                    exec(_compile_meta(_exec_code, _src_filename, _src_offset), _NS)
     except BaseException as _e:
         _ok = False
         _error = "".join(traceback.format_exception_only(type(_e), _e)).strip() or str(_e)

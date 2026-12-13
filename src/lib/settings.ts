@@ -7,6 +7,7 @@
  * changed without editing `.env.local`.
  */
 import {STORAGE_PREFIX} from "@/lib/config";
+import {sanitizeSettingsBlob} from "@/lib/settings-schema";
 import {DEFAULT_NAMING_STYLES, type NamingStyle, type NamingStyleSettings,} from "@/lib/naming-styles";
 import {type IndentStyleName} from "@/lib/indent";
 
@@ -89,6 +90,11 @@ export interface Settings {
     captureDataframes: boolean;
     /** Trace coverage by default. */
     traceCoverage: boolean;
+    /** Stamp published snapshots with a provenance note (the origin,
+     *  date and app version travel INSIDE the payload, next to any
+     *  embedded figure data — "share snapshots embed figure data URLs
+     *  with no provenance/watermark option"). */
+    snapshotProvenance: boolean;
     /** Inspect variables by default. */
     inspectVariables: boolean;
     /** Hard run timeout in seconds. */
@@ -196,6 +202,15 @@ export interface Settings {
      *  Oldest groups are evicted beyond the limit. Range 10–5000,
      *  default 300 (the engine's historic EDITOR_UNDO_STACK_MAX). */
     undoHistoryMax: number;
+    /** MULTI-CURSOR UNDO GRANULARITY (undo settings — Settings ▸ History):
+     *  ▸ "grouped" (default) — one undo group per multi-cursor batch, so a
+     *    single Ctrl+Z reverts every cursor's edit at once (VS Code
+     *    semantics);
+     *  ▸ "per-caret" — the batch records one group PER edited cursor, so
+     *    each Ctrl+Z steps back through the batch one cursor's edit at a
+     *    time (the native caret lands on the reverted cursor's own row).
+     *  Missing key = "grouped" (returning installs keep the batch group). */
+    mcUndoGranularity?: "grouped" | "per-caret";
     /** CLIPBOARD HISTORY enable switch (— Settings ▸ History ▸
      *  Clipboard, the Win+V-style copy history): while true every text
      *  copy in the app is recorded (localStorage, text only); flipping
@@ -433,6 +448,13 @@ export interface Settings {
      *  script/pre/style/textarea bodies keep their authored whitespace
      *  (default on: samples inside fences must not be reformatted). */
     formatHygieneSkipFences?: boolean;
+    /** Python — exact number of spaces between a statement and its
+     *  trailing inline `#` comment (`x = 1  # note.`; default 2).
+     *  Applied by Format Document / Auto-format. */
+    formatCommentSpacing?: number;
+    /** Python — exact number of blank lines between the last top-level
+     *  import and the following code (PEP 8 asks for 2; default 2). */
+    formatBlankLinesAfterImports?: number;
     /** rainbow bracket colorization + pair guides. */
     rainbowBrackets: boolean;
     /** Custom AI question template. */
@@ -530,6 +552,10 @@ export interface Settings {
     defaultBottomTab: "output" | "diag" | "notes";
     /** Auto-switch to the Output tab when a run starts. */
     autoSwitchToOutputOnRun: boolean;
+    /** Where "Run Selection" sends the text: a fresh script process
+     *  ("script") or the persistent console kernel ("console" — the
+     *  interactive-window REPL path; state survives across runs). */
+    runSelectionTarget: "script" | "console";
     /** Show line/column position in the footer (cursor location). */
     showCursorPositionInFooter: boolean;
     /** Confirm before closing a tab with unsaved changes. */
@@ -540,10 +566,26 @@ export interface Settings {
      *  OFF by default — the floating card only appears when explicitly
      *  enabled (some users read the per-line hover as noise). */
     hoverSymbolTooltips: boolean;
+    // ─── Language servers (LSP) ─────────────────────────────────
+    /** #32: the Python group (pyright) — off disables every pyright
+     *  LSP feature (hovers, F12, live type diagnostics); the ruff
+     *  live-lint and the regex fallbacks stay. */
+    lspPythonServerEnabled: boolean;
+    /** #32: the Go group (gopls). */
+    lspGoServerEnabled: boolean;
+    /** #32: the TypeScript group (typescript-language-server/tsserver). */
+    lspTypescriptServerEnabled: boolean;
+    /** #32: the Rust group (rust-analyzer). */
+    lspRustServerEnabled: boolean;
+    /** #31: .js/.jsx/.mjs/.cjs ride the TypeScript server (tsserver
+     *  handles JS too — the historical always-on mapping). OFF = plain
+     *  JavaScript files get NO language server (the built-in regex
+     *  features stay); .ts/.tsx keep tsserver. */
+    lspJavascriptTypescriptServer: boolean;
     /** Hover tooltips on the menu bar's menus and menu items (the
-     *  styled Tip cards + their native title fallbacks). ON by
-     *  default; turning it off keeps the menus clean for users who
-     *  find the hover cards noisy. */
+     *  styled Tip cards + their native title fallbacks). OFF by
+     *  default (the menus stay clean until the user opts in);
+     *  turning it on restores the hover cards. */
     menuTooltips: boolean;
     /** Reopen the project that was active when the app last closed —
      *  a refresh or an app relaunch lands back IN that project instead
@@ -569,6 +611,15 @@ export interface Settings {
      *  A legacy "sandbox" value in older persisted settings is tolerated
      *  and treated as "normal" by the run handler. */
     defaultRunMode: "normal" | "sandbox" | "coverage";
+    /** Per-run sandbox profile: "off" (the default) runs unsandboxed;
+     *  "linux-bwrap" asks /api/run to wrap every interpreter spawn in
+     *  a Linux bubblewrap (bwrap) isolation profile — read-only system
+     *  mounts, the project directory the ONLY writable path, a private
+     *  tmpfs /tmp (HOME included), no network (--unshare-net), dying
+     *  with the server process. Fail-safe: when bwrap is unavailable
+     *  the run is rejected with a clear error, never silently run
+     *  unsandboxed. */
+    runSandboxMode?: "off" | "linux-bwrap";
     /** Auto-switch to the Diagnostics tab when a lint/typecheck
      *  finishes with errors. */
     autoSwitchToDiagnosticsOnError: boolean;
@@ -698,6 +749,19 @@ export interface Settings {
      * value when toggled back on, so flipping the ruler off and on
      * never loses a customized position. */
     rulerLastColumn: number;
+    /** Multi-cursor placement modifier — the mouse click + this key
+     *  adds an extra caret in the editor. Default "alt" (the classic
+     *  VS Code / Sublime gesture); "ctrl" for keyboards/OS layouts
+     *  where Alt+Click is taken by the system. */
+    multiCursorModifier: "alt" | "ctrl";
+    /** Run-value inlay hints — the gray `: type = value` ghosts next
+     *  to assignments/calls after a run. Separate from the mypy type
+     *  inlays (typeCheckEnabled). Default on. */
+    runtimeInlayHints: boolean;
+    /** Auto-save the active buffer when a run starts (the run guard
+     *  then skips its Save & Run prompt). Default OFF — the guard
+     *  dialog offers to enable it. */
+    autoSaveOnRun: boolean;
     /** Tab expands snippets — pressing Tab after a snippet trigger word
      *  inserts the snippet body instead of an indent. */
     tabSnippetExpansion: boolean;
@@ -898,6 +962,7 @@ export const DEFAULT_SETTINGS: Settings = {
     pythonInterpreter: "",
     captureDataframes: true,
     traceCoverage: false,
+    snapshotProvenance: true,
     inspectVariables: true,
     runTimeoutSeconds: 60,
     interactiveStdin: true,
@@ -1013,6 +1078,10 @@ export const DEFAULT_SETTINGS: Settings = {
     formatSqlKeywordCase: "keep",
     formatHtmlLowercaseTags: true,
     formatHygieneSkipFences: true,
+    // Python inline-comment spacing + import-block separation (the
+    // post-processor defaults in lib/format-post.ts read these).
+    formatCommentSpacing: 2,
+    formatBlankLinesAfterImports: 2,
     // ─── formatter defaults ──────────────────────────────
     // Auto-format-on-save for non-Python kinds: OFF by default (the
     // per-language table starts empty; true/false overrides the global).
@@ -1063,13 +1132,25 @@ export const DEFAULT_SETTINGS: Settings = {
     // ─── Extended editor / UX defaults ──────────────────────────────
     defaultBottomTab: "output",
     autoSwitchToOutputOnRun: true,
+    runSelectionTarget: "script",
     showCursorPositionInFooter: true,
     confirmCloseUnsavedTab: true,
     highlightCurrentLine: true,
     hoverSymbolTooltips: false,
-    // Menu tooltips ON by default — the styled hover cards over the
-    // menubar's menus/items (Settings → Nav → "Menu tooltips").
-    menuTooltips: true,
+    // ─── Language servers (LSP) defaults (#31/#32) ────────────────
+    // Every server group ON by default — the historical behavior.
+    // .js/.jsx ride the TypeScript server unless explicitly turned off
+    // (the #31 opt-out).
+    lspPythonServerEnabled: true,
+    lspGoServerEnabled: true,
+    lspTypescriptServerEnabled: true,
+    lspRustServerEnabled: true,
+    lspJavascriptTypescriptServer: true,
+    // Menu tooltips OFF by default — the styled hover cards over the
+    // menubar's menus/items (Settings → Nav → "Menu tooltips") stay
+    // muted until opted in (the "make menu tooltips off by default"
+    // ask).
+    menuTooltips: false,
     // Reopen the last active project on launch (Settings → Nav) — the
     // refresh/reopen bug fix; off restores the "start unloaded" flow.
     restoreLastProject: true,
@@ -1081,6 +1162,9 @@ export const DEFAULT_SETTINGS: Settings = {
     autoSaveOnBlur: false,
     maxLineLengthHint: 99, // PEP 8 default for "modern" code
     defaultRunMode: "normal",
+    // Sandbox profile OFF by default — the bubblewrap wrap is an
+    // opt-in isolation layer for Linux hosts with bwrap installed.
+    runSandboxMode: "off",
     autoSwitchToDiagnosticsOnError: false,
     // ─── Integrated AI assistant defaults ─────────────────────────────
     docstringStyle: "google",
@@ -1138,6 +1222,16 @@ export const DEFAULT_SETTINGS: Settings = {
     rulerColumn: 80,
     rulerLineWidth: 1, // 1–6 px, classic hairline by default
     rulerLastColumn: 80, // remembered position for the Ruler on/off switch
+    // Alt+Click places extra carets by default; the modifier is
+    // configurable (Settings → Editor) for layouts where Alt+Click is
+    // taken by the OS/window manager.
+    multiCursorModifier: "alt",
+    // run-value inlay hints on by default (the gray `: type = value`
+    // ghosts after a run) — switchable in Settings → Editor.
+    runtimeInlayHints: true,
+    // OFF by default: the run guard asks whether to save before running
+    // (an explicit opt-in — the dialog itself offers the switch).
+    autoSaveOnRun: false,
     tabSnippetExpansion: true,
     spellCheck: true,
     spellSuggestions: true,
@@ -1154,6 +1248,7 @@ export const DEFAULT_SETTINGS: Settings = {
     editorUndoHistory: "managed",
     undoGroupingMs: 1500,
     undoHistoryMax: 300,
+    mcUndoGranularity: "grouped",
     clipboardHistoryEnabled: true,
     clipboardHistoryMax: 50,
     // ─── clipboard history capture defaults (— the full
@@ -1264,10 +1359,15 @@ export function migrateSettingsBlob(parsed: Partial<Settings>): void {
 /** Load settings from localStorage, merged with defaults. */
 export function loadSettings(): Settings {
     if (cached) return cached;
-    if (typeof window === "undefined") return DEFAULT_SETTINGS;
+    // DEFAULTS BY VALUE — every defaults return below used to hand out
+    // the shared module-level DEFAULT_SETTINGS BY REFERENCE; client
+    // code mutated the returned object and POLLUTED the module
+    // defaults, so a later "reset to defaults" restored the polluted
+    // values. All defaults paths now return a shallow copy.
+    if (typeof window === "undefined") return {...DEFAULT_SETTINGS};
     try {
         const raw = window.localStorage.getItem(SETTINGS_KEY);
-        if (!raw) return DEFAULT_SETTINGS;
+        if (!raw) return {...DEFAULT_SETTINGS}; // copy — see above
         const parsed = JSON.parse(raw) as Partial<Settings>;
         // Content-based cleanup (runs every load, all idempotent):
         // A persisted provider entry of the removed built-in SDK kind is
@@ -1292,7 +1392,13 @@ export function loadSettings(): Settings {
          * The pure decision lives in migrateSettingsBlob (unit-tested
          * under BOTH vitest and `bun test`); loadSettings applies it. */
         migrateSettingsBlob(parsed);
-        cached = {...DEFAULT_SETTINGS, ...parsed} as Settings;
+        // SHAPE HYGIENE (the zod layer): the migrated blob is sanitized
+        // — unknown keys dropped (the stale-key defect class), wrong-
+        // typed values replaced by their defaults — BEFORE the merge.
+        // The cleaned blob is persisted by the write-back below, so a
+        // corrupted shape heals itself on the first load.
+        const sanitized = sanitizeSettingsBlob(parsed);
+        cached = {...DEFAULT_SETTINGS, ...sanitized} as Settings;
         // Persist the cleaned settings so the cleanup settles.
         try {
             window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(cached));
@@ -1300,7 +1406,7 @@ export function loadSettings(): Settings {
         }
         return cached;
     } catch {
-        return DEFAULT_SETTINGS;
+        return {...DEFAULT_SETTINGS}; // corrupt blob — copy, see above
     }
 }
 
@@ -1313,6 +1419,64 @@ export function saveSettings(next: Settings): void {
     } catch {
         /* quota exceeded — ignore */
     }
+}
+
+// ─── Settings revert-history (the shared push) ─────────────────
+// The dialog's Revert menu keeps the last saved blobs in localStorage
+// so a Save (or a profile APPLY) can be rolled back. The push logic
+// used to live inline in the dialog's Save handler ONLY, so the other
+// write path — applying a named profile — replaced the live settings
+// with NO snapshot and no Revert entry. The push now lives here and
+// BOTH paths share one mechanism; the dialog syncs its React state
+// from the returned array.
+
+/** localStorage slot holding the revert-history. */
+export const SETTINGS_HISTORY_KEY = `${STORAGE_PREFIX}.settings-history`;
+/** How many revert-history entries are kept. */
+export const SETTINGS_HISTORY_MAX = 10;
+
+/** One revert-history entry — WHEN a blob was replaced and by what. */
+export interface SettingsHistoryEntry {
+    at: number;
+    settings: Settings;
+}
+
+/** Read the persisted revert-history (newest first), tolerating a
+ *  missing / malformed / partial slot. */
+export function readSettingsHistory(): SettingsHistoryEntry[] {
+    if (typeof window === "undefined") return [];
+    try {
+        const raw = window.localStorage.getItem(SETTINGS_HISTORY_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw) as {at?: number; settings?: Settings}[];
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((e) => e && typeof e.at === "number" && e.settings && typeof e.settings === "object")
+            .map((e) => ({at: e.at as number, settings: e.settings as Settings}))
+            .slice(0, SETTINGS_HISTORY_MAX);
+    } catch {
+        return [];
+    }
+}
+
+/** Push a snapshot of the PREVIOUS persisted settings onto the
+ *  revert-history: newest first, an identical blob deduped out, capped
+ *  at SETTINGS_HISTORY_MAX. Returns the new history so React callers
+ *  can sync their state with what was persisted. */
+export function pushSettingsHistory(previous: Settings): SettingsHistoryEntry[] {
+    const prev = readSettingsHistory();
+    const next = [
+        {at: Date.now(), settings: previous},
+        ...prev.filter((e) => JSON.stringify(e.settings) !== JSON.stringify(previous)),
+    ].slice(0, SETTINGS_HISTORY_MAX);
+    if (typeof window !== "undefined") {
+        try {
+            window.localStorage.setItem(SETTINGS_HISTORY_KEY, JSON.stringify(next));
+        } catch {
+            /* quota — the in-memory view still works this session */
+        }
+    }
+    return next;
 }
 
 // ─── Project overrides merge ──────────────────────────────────

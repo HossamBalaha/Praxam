@@ -16,8 +16,11 @@ import {
     decompressFrameText,
     describeRemoteInput,
     domEngineIntervalMs,
+    HasNonStandardWindowChrome,
     mapFrameToHost,
     mapPopupToFrame,
+    clampWheelDelta,
+    computeFpsEma,
     mergeStreamTargets,
     parseRemoteFrameMeta,
     parseRemoteInput,
@@ -27,6 +30,8 @@ import {
     REMOTE_QUALITY_TIERS,
     REMOTE_STREAM_FPS_MAX,
     REMOTE_ZOOM_MAX,
+    StepQualityTier,
+    EvaluateFrameHealth,
     REMOTE_ZOOM_MIN,
     resolveStreamFps,
     resolveStreamQuality,
@@ -82,7 +87,43 @@ describe("parseRemoteInput (the injection gate)", () => {
         expect(parseRemoteInput({type: "text", text: "hello"})).toEqual({type: "text", text: "hello"});
         expect(parseRemoteInput({type: "text", text: ""})).toBeNull();
         expect(parseRemoteInput({type: "text", text: "a\u0000b"})).toBeNull();
-        expect(parseRemoteInput({type: "text", text: "x".repeat(600)})).toBeNull();
+        // The per-op cap is the CHUNK size now (large pastes split into
+        // ordered chunks - see RemoteInputOp.seq/part); 600 chars is a
+        // legal chunk, anything past the cap is refused.
+        expect(parseRemoteInput({type: "text", text: "x".repeat(600)})).toEqual({type: "text", text: "x".repeat(600)});
+        expect(parseRemoteInput({type: "text", text: "x".repeat(2_049)})).toBeNull();
+    });
+
+    it("carries chunk sequencing fields for ordered pastes (#26).", () => {
+        expect(parseRemoteInput({type: "text", text: "a", seq: 3, part: true})).toEqual({type: "text", text: "a", seq: 3, part: true});
+        expect(parseRemoteInput({type: "text", text: "a", seq: -1})).toEqual({type: "text", text: "a"});
+        expect(parseRemoteInput({type: "text", text: "a", seq: "3" as unknown as number})).toEqual({type: "text", text: "a"});
+    });
+
+    it("validates the drag gesture kinds (#1).", () => {
+        expect(parseRemoteInput({type: "dragstart", x: 5, y: 6, button: 0})).toEqual({type: "dragstart", x: 5, y: 6, button: 0});
+        expect(parseRemoteInput({type: "dragmove", x: 5, y: 6, button: 0})).toEqual({type: "dragmove", x: 5, y: 6, button: 0});
+        expect(parseRemoteInput({type: "dragend", x: 5, y: 6, button: 0})).toEqual({type: "dragend", x: 5, y: 6, button: 0});
+        expect(parseRemoteInput({type: "dragstart", x: -5, y: 6})).toBeNull();
+        expect(parseRemoteInput({type: "dragmove"})).toBeNull();
+    });
+
+    it("clamps wheel deltas to the per-op APPLY budget (#23).", () => {
+        expect(clampWheelDelta(5_000)).toBe(400);
+        expect(clampWheelDelta(-5_000)).toBe(-400);
+        expect(clampWheelDelta(-120)).toBe(-120);
+        expect(clampWheelDelta(Number.NaN)).toBe(0);
+    });
+
+    it("computes a true fps moving average, not a per-frame reciprocal (#12).", () => {
+        const now = 10_000;
+        // 10 frames over 5 s = 2 fps - a 2 s idle gap before them must
+        // not inflate the reading (the old 1000/max(80, delta) showed
+        // 12+ fps for exactly this shape).
+        const arrivals = [now - 5_000, now - 4_500, now - 4_000, now - 3_500, now - 3_000, now - 2_500, now - 2_000, now - 1_500, now - 1_000, now];
+        expect(Math.round(computeFpsEma(arrivals, now))).toBe(2);
+        expect(computeFpsEma([], now)).toBe(0);
+        expect(computeFpsEma([now], now)).toBe(1);
     });
 
     it("rejects unknown kinds outright.", () => {
@@ -106,6 +147,17 @@ describe("parseRemoteFrameMeta (what a popup may trust)", () => {
             engine: "dom",
         });
         expect(meta).toMatchObject({fmt: "svg", enc: "z", w: 1280, h: 800, seq: 7, cx: 12, cy: 30, engine: "dom"});
+    });
+
+    it("carries the screen-engine chromeSkew disclosure flag and defaults it absent.", () => {
+        const flagged = parseRemoteFrameMeta({fmt: "jpeg", enc: "p", w: 10, h: 10, seq: 1, engine: "screen", chromeSkew: true});
+        expect(flagged?.chromeSkew).toBe(true);
+        // Absent or falsy → undefined (the badge clears when the host
+        // undocks the panel).
+        const plain = parseRemoteFrameMeta({fmt: "jpeg", enc: "p", w: 10, h: 10, seq: 1, engine: "screen"});
+        expect(plain?.chromeSkew).toBeUndefined();
+        const off = parseRemoteFrameMeta({fmt: "jpeg", enc: "p", w: 10, h: 10, seq: 1, engine: "screen", chromeSkew: false});
+        expect(off?.chromeSkew).toBeUndefined();
     });
 
     it("rejects bad enums, dimensions and sequences.", () => {
@@ -223,6 +275,24 @@ describe("mergeStreamTargets (the host's effective knobs)", () => {
     it("returns the host defaults verbatim with no requests.", () => {
         expect(mergeStreamTargets(defaults, [])).toEqual(defaults);
     });
+
+    it("does NOT escalate the tier past the host default unless the host allows it (#11).", () => {
+        // One guest asking "sharp" must not inflate everyone's frames:
+        // the tier stays at the host's own baseline by default; the
+        // cheap axes (fps, resolution) still raise to the max ask.
+        expect(mergeStreamTargets(
+            {kind: "quality", fps: 5, resolution: 1280, quality: "balanced"},
+            [{kind: "quality", fps: 2, resolution: 640, quality: "sharp"}]
+        )).toEqual({kind: "quality", fps: 5, resolution: 1280, quality: "balanced"});
+    });
+
+    it("escalates the tier past the host default when the host opts in.", () => {
+        expect(mergeStreamTargets(
+            {kind: "quality", fps: 5, resolution: 1280, quality: "balanced"},
+            [{kind: "quality", fps: 30, resolution: 640, quality: "sharp"}],
+            true
+        )).toEqual({kind: "quality", fps: 30, resolution: 1280, quality: "sharp"});
+    });
 });
 
 describe("the stream clamps", () => {
@@ -243,7 +313,11 @@ describe("the stream clamps", () => {
 
 describe("the \"auto\" stream resolvers (the engine-aware sentinels)", () => {
     it("resolveStreamFps picks the livelier cap for DOM, the uplink-sane one for screen.", () => {
-        expect(resolveStreamFps("auto", "dom")).toBe(8);
+        // 10, matching the screen engine's auto tier: the DOM engine's
+        // tier spacing already throttles the capture cadence, and the
+        // old 8 read noticeably laggier than the screen engine
+        // ("is also slower than the other option").
+        expect(resolveStreamFps("auto", "dom")).toBe(10);
         // 10, not 15: the screen engine ships JPEG frames through the
         // POST relay, where every frame is real uplink bandwidth.
         expect(resolveStreamFps("auto", "screen")).toBe(10);
@@ -288,25 +362,50 @@ describe("domEngineIntervalMs (the DOM engine's fps-aware cadence)", () => {
     });
 
     it("tightens toward the floor on a higher ask and relaxes on a lower one.", () => {
-        // 30 fps pulls the sharp tier's 400 ms to the 100 ms floor.
-        expect(domEngineIntervalMs(400, 30)).toBe(100);
+        // 30 fps pulls the sharp tier's 300 ms to the 80 ms floor
+        // (the cadence tiers + floor were tightened — see
+        // DOM_INTERVAL_FLOOR_MS's comment).
+        expect(domEngineIntervalMs(REMOTE_QUALITY_TIERS.sharp.domMinIntervalMs, 30)).toBe(80);
         // 10 fps halves it; 2 fps doubles it (the 2× clamp).
-        expect(domEngineIntervalMs(400, 10)).toBe(200);
-        expect(domEngineIntervalMs(400, 2)).toBe(800);
+        expect(domEngineIntervalMs(REMOTE_QUALITY_TIERS.sharp.domMinIntervalMs, 10)).toBe(150);
+        expect(domEngineIntervalMs(REMOTE_QUALITY_TIERS.sharp.domMinIntervalMs, 2)).toBe(600);
     });
 
     it("never leaves the [floor, 2× baseline] window even for runaway asks.", () => {
-        expect(domEngineIntervalMs(150, 30)).toBe(100); // the floor guards the fast tier
-        expect(domEngineIntervalMs(150, 1)).toBe(300); // the 2× clamp guards slow asks
+        expect(domEngineIntervalMs(REMOTE_QUALITY_TIERS.fast.domMinIntervalMs, 30)).toBe(80); // the floor guards the fast tier
+        expect(domEngineIntervalMs(REMOTE_QUALITY_TIERS.fast.domMinIntervalMs, 1)).toBe(220); // the 2× clamp guards slow asks
     });
 });
 
 describe("the coordinate mapping math", () => {
-    it("mapFrameToHost scales frame px into viewport px.", () => {
-        // The DOM engine captures at CSS resolution — identity.
-        expect(mapFrameToHost(400, 300, 1280, 800, 1280, 800)).toEqual({x: 400, y: 300});
-        // The screen engine at 2× track resolution halves.
-        expect(mapFrameToHost(400, 300, 2560, 1600, 1280, 800)).toEqual({x: 200, y: 150});
+    it("mapFrameToHost is the identity for DOM frames and scales for screen frames.", () => {
+        // The DOM engine captures the app shell pinned to the viewport
+        // origin — frame space IS host client space, 1:1, whatever the
+        // viewport/body-rect size difference (the old spurious
+        // viewportW/frameW scale drifted clicks off-target).
+        expect(mapFrameToHost(400, 300, 1280, 800, 1280, 800, "dom")).toEqual({x: 400, y: 300});
+        expect(mapFrameToHost(400, 300, 1280, 900, 1280, 800, "dom")).toEqual({x: 400, y: 300});
+        // The default engine argument is the DOM identity.
+        expect(mapFrameToHost(400, 300, 2560, 1600, 1280, 800)).toEqual({x: 400, y: 300});
+        // The SCREEN engine at 2× track resolution halves (node env: no
+        // window → the scale fallback path).
+        expect(mapFrameToHost(400, 300, 2560, 1600, 1280, 800, "screen")).toEqual({x: 200, y: 150});
+    });
+
+    it("mapFrameToHost translates DOM frames by the capture-root origin (content-scope offset fix).", () => {
+        // The CONTENT scope's root ([data-screenshot-root]) sits at, say,
+        // (240, 96) in client space (sidebar + top chrome): frame (0,0) is
+        // the root's top-left, NOT the viewport origin. Without the
+        // origin, a guest click at frame (100, 100) injected at client
+        // (100, 100) — up-left of the target; with it, the click lands on
+        // the intended element at client (340, 196).
+        expect(mapFrameToHost(100, 100, 1040, 704, 1280, 800, "dom", 240, 96)).toEqual({x: 340, y: 196});
+        // Legacy frames (no origin fields) keep the 0,0 default — the
+        // APP-scope behavior is unchanged.
+        expect(mapFrameToHost(100, 100, 1040, 704, 1280, 800, "dom")).toEqual({x: 100, y: 100});
+        expect(mapFrameToHost(100, 100, 1040, 704, 1280, 800, "dom", 0, 0)).toEqual({x: 100, y: 100});
+        // The SCREEN engine ignores the DOM origin (its frame IS the window).
+        expect(mapFrameToHost(400, 300, 2560, 1600, 1280, 800, "screen", 240, 96)).toEqual({x: 200, y: 150});
     });
 
     it("mapPopupToFrame undoes the viewport transform.", () => {
@@ -316,6 +415,48 @@ describe("the coordinate mapping math", () => {
         expect(mapPopupToFrame(200, 150, 0, 0, 0.5)).toEqual({x: 400, y: 300});
         // A degenerate scale never divides by zero.
         expect(mapPopupToFrame(10, 10, 0, 0, 0)).toEqual({x: 10, y: 10});
+    });
+});
+
+describe("HasNonStandardWindowChrome (the docked-DevTools disclosure)", () => {
+    const chrome = (outerW: number, innerW: number, outerH: number, innerH: number) =>
+        vi.stubGlobal("window", {outerWidth: outerW, innerWidth: innerW, outerHeight: outerH, innerHeight: innerH});
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("returns false with no window (SSR/node) or on a throw.", () => {
+        vi.stubGlobal("window", undefined);
+        expect(HasNonStandardWindowChrome()).toBe(false);
+        vi.unstubAllGlobals();
+        // A window whose geometry getters throw degrades to "not flagged".
+        vi.stubGlobal("window", {
+            get outerWidth(): number {
+                throw new Error("detached");
+            },
+            innerWidth: 800,
+            outerHeight: 600,
+            innerHeight: 500,
+        });
+        expect(HasNonStandardWindowChrome()).toBe(false);
+    });
+
+    it("clears NORMAL chrome — title bar, borders, scrollbars.", () => {
+        // ~16–100 px of symmetric borders + a top title bar.
+        chrome(1280, 1264, 800, 736); // 16 px sides, 64 px top chrome
+        expect(HasNonStandardWindowChrome()).toBe(false);
+        chrome(1280, 1180, 800, 700); // 50 px sides, 100 px top
+        expect(HasNonStandardWindowChrome()).toBe(false);
+    });
+
+    it("flags a side- or bottom-docked DevTools/side panel.", () => {
+        // A 300 px side dock: outerW − innerW = 600 (both sides of the
+        // inset) — far past normal chrome.
+        chrome(1920, 1320, 1080, 1044);
+        expect(HasNonStandardWindowChrome()).toBe(true);
+        // A bottom dock eats inner height.
+        chrome(1280, 1272, 800, 520);
+        expect(HasNonStandardWindowChrome()).toBe(true);
     });
 });
 
@@ -359,5 +500,70 @@ describe("describeRemoteInput (the activity-feed labels)", () => {
         expect(describeRemoteInput({type: "key", key: "Enter", down: true})).toBe("pressed Enter");
         expect(describeRemoteInput({type: "key", key: " ", down: false})).toBe("released Space");
         expect(describeRemoteInput({type: "text", text: "hi"})).toBe("typed");
+    });
+});
+
+describe("StepQualityTier (the congestion downgrade ladder)", () => {
+    it("steps down the ladder one rung at a time and floors at fast.", () => {
+        expect(StepQualityTier("sharp", 0)).toBe("sharp");
+        expect(StepQualityTier("sharp", 1)).toBe("balanced");
+        expect(StepQualityTier("sharp", 2)).toBe("fast");
+        expect(StepQualityTier("sharp", 5)).toBe("fast");
+        expect(StepQualityTier("balanced", 1)).toBe("fast");
+        expect(StepQualityTier("fast", 1)).toBe("fast");
+    });
+
+    it("ignores non-positive or invalid step counts.", () => {
+        expect(StepQualityTier("balanced", -3)).toBe("balanced");
+        expect(StepQualityTier("balanced", 0)).toBe("balanced");
+        expect(StepQualityTier("balanced", Number.NaN)).toBe("balanced");
+    });
+});
+
+describe("EvaluateFrameHealth (the rolling congestion verdict)", () => {
+    it("reads idle below the judging floor — static content is not congestion.", () => {
+        const now = 10_000;
+        expect(EvaluateFrameHealth([], now, 12_000, 5)).toBe("idle");
+        const few = [
+            {at: now - 6_000, seq: 1},
+            {at: now - 5_000, seq: 2},
+            {at: now - 4_000, seq: 3},
+        ];
+        expect(EvaluateFrameHealth(few, now, 12_000, 5)).toBe("idle");
+    });
+
+    it("reads congested when seq holes exceed the drop ratio.", () => {
+        const now = 100_000;
+        // Ten arrivals with four seq holes: 4 dropped / 13 total > 0.2.
+        const samples = [] as Array<{at: number; seq: number}>;
+        let seq = 1;
+        for (let i = 0; i < 10; i++) {
+            samples.push({at: now - 10_000 + i * 900, seq});
+            seq += (i === 3 || i === 5 || i === 7) ? 2 : 1;
+        }
+        expect(EvaluateFrameHealth(samples, now, 12_000, 5)).toBe("congested");
+    });
+
+    it("reads congested when the median inter-arrival gap is far above cadence.", () => {
+        const now = 100_000;
+        // A steady trickle at ~1500 ms per frame against a 5 fps ask
+        // (a 200 ms wanted cadence) — the median gap is 7.5x wanted.
+        const samples = [] as Array<{at: number; seq: number}>;
+        for (let i = 0; i < 8; i++) samples.push({at: now - 12_000 + i * 1500, seq: i + 1});
+        expect(EvaluateFrameHealth(samples, now, 12_000, 5)).toBe("congested");
+    });
+
+    it("reads healthy on a steady at-cadence stream with no seq holes.", () => {
+        const now = 100_000;
+        const samples = [] as Array<{at: number; seq: number}>;
+        for (let i = 0; i < 10; i++) samples.push({at: now - 10_000 + i * 200, seq: i + 1});
+        expect(EvaluateFrameHealth(samples, now, 12_000, 5)).toBe("healthy");
+    });
+
+    it("ignores samples that fell out of the window.", () => {
+        const now = 100_000;
+        const samples = [] as Array<{at: number; seq: number}>;
+        for (let i = 0; i < 10; i++) samples.push({at: now - 40_000 + i * 200, seq: i + 1});
+        expect(EvaluateFrameHealth(samples, now, 12_000, 5)).toBe("idle");
     });
 });

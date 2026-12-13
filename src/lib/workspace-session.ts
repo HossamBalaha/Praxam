@@ -12,7 +12,9 @@
  * readBottomPanel/readSplitWidths helpers return null for those, so
  * the page keeps its defaults): `bottomPanel` (open/activeTab/height)
  * and `splitWidths` (horizontal + vertical split ratios and the
- * right-rail width).
+ * right-rail width). The terminal panel's split state
+ * (`terminalSplitId` / `terminalSplitRatio`) is likewise optional and
+ * owner-written by the terminal panel (#62).
  *
  * Storage: localStorage "praxam.session" — small, JSON;
  * entries with a stale version are dropped wholesale.
@@ -109,6 +111,14 @@ export interface WorkspaceSession {
     dirtyBuffers: Record<string, DirtyBufferSnapshot>;
     /** Live server terminal session ids (validated on restore). */
     terminalSessions: TerminalSessionSnapshot[];
+    /** The session id shown in the terminal SPLIT pane (null = closed).
+     *  Written by the terminal panel; the panel validates it against
+     *  /api/term action:"list" on restore and drops dead ids. */
+    terminalSplitId?: string | null;
+    /** The terminal split's MAIN-pane width share, 0.2–0.8 (null/absent
+     *  = the 50% default). Written by the split-resize drag; the loader
+     *  clamps it so a corrupt write can never wedge the layout. */
+    terminalSplitRatio?: number | null;
     consoleSessionId: string | null;
     savedAt: number;
 }
@@ -138,8 +148,33 @@ const RIGHT_RAIL_MIN_PX = 160;
 const RIGHT_RAIL_MAX_PX = 800;
 const RIGHT_RAIL_DEFAULT_PX = 400;
 
+// ── terminal split ratio (the main/side pane drag, #60/#62) ──
+/** The main pane's width share of the terminal split row: clamped
+ *  bounds so neither pane can be squeezed out of existence. */
+export const TERMINAL_SPLIT_RATIO_MIN = 0.2;
+export const TERMINAL_SPLIT_RATIO_MAX = 0.8;
+/** The split's default share — also the double-click-reset target. */
+export const TERMINAL_SPLIT_RATIO_DEFAULT = 0.5;
+
 const clamp = (v: number, min: number, max: number): number =>
     Math.min(max, Math.max(min, v));
+
+/** Clamp a candidate terminal split ratio into [0.2, 0.8] (pure —
+ *  the drag handler's live math and the loader's sanitize both funnel
+ *  through this, so the persisted bound and the UI bound can never
+ *  drift apart). */
+export function clampTerminalSplitRatio(v: number): number {
+    return Math.min(TERMINAL_SPLIT_RATIO_MAX, Math.max(TERMINAL_SPLIT_RATIO_MIN, v));
+}
+
+/** Sanitize a raw stored terminalSplitRatio: a finite number clamped
+ *  into range, anything else (absent / corrupt / NaN) → null so the
+ *  panel falls back to the 50% default. */
+export function sanitizeTerminalSplitRatio(v: unknown): number | null {
+    return typeof v === "number" && Number.isFinite(v)
+        ? clampTerminalSplitRatio(v)
+        : null;
+}
 
 /**
  * Sanitize a raw bottom-panel block. Tolerant like the loader itself:
@@ -198,6 +233,8 @@ export function emptyWorkspaceSession(): WorkspaceSession {
         splitWidths: null,
         dirtyBuffers: {},
         terminalSessions: [],
+        terminalSplitId: null,
+        terminalSplitRatio: null,
         consoleSessionId: null,
         savedAt: 0,
     };
@@ -221,7 +258,17 @@ export function loadWorkspaceSession(): WorkspaceSession | null {
                 if (!v || typeof v.content !== "string") continue;
                 if (v.content.length > MAX_DIRTY_BYTES) continue;
                 if (typeof v.savedAt === "number" && now - v.savedAt > DIRTY_TTL_MS) continue;
-                dirty[k] = {content: v.content, caret: v.caret ?? 0, savedAt: v.savedAt ?? now};
+                dirty[k] = {
+                    content: v.content,
+                    caret: v.caret ?? 0,
+                    // VIEWPORT ROUND-TRIP — the old reconstruction silently
+                    // dropped the persisted scrollTop, so the documented
+                    // F5 viewport restore never landed. Carry it through
+                    // (older snapshots lack the field — 0 is the sane
+                    // fallback; a corrupt non-number also reads as 0).
+                    scrollTop: typeof v.scrollTop === "number" ? v.scrollTop : 0,
+                    savedAt: v.savedAt ?? now,
+                };
             }
         }
         return {
@@ -264,6 +311,13 @@ export function loadWorkspaceSession(): WorkspaceSession | null {
                     (t) => t && typeof t.id === "string" && (t.kind === "shell" || t.kind === "python")
                 )
                 : [],
+            // #62 — the terminal split's session id round-trips (a string
+            // survives; anything else → null = closed). The panel validates
+            // it against the live session list before re-attaching.
+            terminalSplitId:
+                typeof parsed.terminalSplitId === "string" ? parsed.terminalSplitId : null,
+            // #60 — the split's main-pane share, clamped on read.
+            terminalSplitRatio: sanitizeTerminalSplitRatio(parsed.terminalSplitRatio),
             consoleSessionId:
                 typeof parsed.consoleSessionId === "string" ? parsed.consoleSessionId : null,
             savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : 0,
@@ -279,6 +333,103 @@ export function loadWorkspaceSession(): WorkspaceSession | null {
 // these helpers — callers never null-dig by hand, never see a partial
 // block — and every write re-sanitizes so a bogus value can never
 // reach localStorage.
+
+// ─── per-tab console session identity (cross-tab collision fix) ─────
+// The console kernel session id used to live ONLY in this shared
+// praxam.session doc — every tab adopted the SAME stored id on mount
+// and two tabs interleaved submissions into one kernel queue (409s,
+// stolen output). The identity is now PER TAB: sessionStorage (survives
+// reloads in the same tab, invisible to other tabs) carries the id,
+// with a ONE-TIME upgrade adoption of the old shared id so an existing
+// user's live kernel survives in the first tab that opens after the
+// upgrade. Subsequent new tabs generate fresh ids — their own kernel.
+
+/** sessionStorage key for THIS tab's console kernel session id. */
+export const CONSOLE_TAB_SESSION_KEY = "praxam.console.tabSessionId";
+/** localStorage marker — the shared doc's consoleSessionId was adopted
+ *  into a tab session once already (new tabs then never adopt it). */
+const CONSOLE_TAB_SESSION_ADOPTED_KEY = "praxam.console.tabSessionAdopted";
+
+export interface TabConsoleSession {
+    /** The tab's console session id (existing, adopted or fresh). */
+    id: string;
+    /** False when the id was JUST generated — no kernel can know it
+     *  yet, so the mount-time status ping would be a wasted trip. */
+    ping: boolean;
+}
+
+/** Resolve (and persist) THIS tab's console session id — the pure core
+ *  takes its storage handles so the vitest suite can drive the
+ *  adoption matrix without a DOM. Resolution order:
+ *    1. an existing tab id in sessionStorage (a reload of THIS tab);
+ *    2. the one-time upgrade adoption of the shared doc's
+ *       consoleSessionId, when present and not adopted anywhere yet;
+ *    3. a fresh generated id — every new tab gets its OWN kernel. */
+export function resolveTabConsoleSession(
+    tabStorage: Pick<Storage, "getItem" | "setItem">,
+    sharedStorage: Pick<Storage, "getItem" | "setItem">,
+    sharedConsoleSessionId: string | null,
+    makeId: () => string
+): TabConsoleSession {
+    const existing = tabStorage.getItem(CONSOLE_TAB_SESSION_KEY);
+    if (existing) return {id: existing, ping: true};
+    if (
+        sharedConsoleSessionId &&
+        sharedStorage.getItem(CONSOLE_TAB_SESSION_ADOPTED_KEY) !== "1"
+    ) {
+        tabStorage.setItem(CONSOLE_TAB_SESSION_KEY, sharedConsoleSessionId);
+        sharedStorage.setItem(CONSOLE_TAB_SESSION_ADOPTED_KEY, "1");
+        return {id: sharedConsoleSessionId, ping: true};
+    }
+    const id = makeId();
+    tabStorage.setItem(CONSOLE_TAB_SESSION_KEY, id);
+    return {id, ping: false};
+}
+
+/** Client wrapper the console panel calls ONCE on mount: resolves (and
+ *  persists) this tab's session id from sessionStorage + the shared
+ *  doc. Null only when storage is unavailable — the panel then simply
+ *  skips the restore ping and lets its first submission mint a session
+ *  (still per-tab: each mount gets its own). */
+export function initTabConsoleSession(): TabConsoleSession | null {
+    if (typeof window === "undefined") return null;
+    try {
+        return resolveTabConsoleSession(
+            window.sessionStorage,
+            window.localStorage,
+            loadWorkspaceSession()?.consoleSessionId ?? null,
+            () => crypto.randomUUID()
+        );
+    } catch {
+        return null;
+    }
+}
+
+/** THIS tab's console session id from sessionStorage (null when the
+ *  tab has none yet / storage is unavailable) — the Variables & Async
+ *  tabs attach to the tab's OWN kernel, never the shared doc's
+ *  last-writer id. */
+export function readTabConsoleSessionId(): string | null {
+    if (typeof window === "undefined") return null;
+    try {
+        return window.sessionStorage.getItem(CONSOLE_TAB_SESSION_KEY) || null;
+    } catch {
+        return null;
+    }
+}
+
+/** Persist the tab's CURRENT session id — the console panel calls this
+ *  whenever it adopts or starts a kernel, so a reload in THIS tab
+ *  reconnects to it. */
+export function saveTabConsoleSession(id: string): void {
+    if (typeof window === "undefined") return;
+    try {
+        window.sessionStorage.setItem(CONSOLE_TAB_SESSION_KEY, id);
+    } catch {
+        /* quota/blocked — a reload just starts a fresh kernel */
+    }
+}
+
 
 /** Bottom-panel state from a session (null when the snapshot predates
  *  the field — callers then keep their page defaults). */

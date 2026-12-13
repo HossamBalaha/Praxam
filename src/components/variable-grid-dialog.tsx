@@ -194,7 +194,14 @@ export function VariableGridDialog({open, onOpenChange, data}: VariableGridDialo
 
     const pageSize = pagination.pageSize;
     const setPageSize = (n: number) => {
-        setPagination((p) => ({pageIndex: p.pageIndex, pageSize: n}));
+        // Clamp to the last valid page: the old setter kept pageIndex
+        // verbatim, so INCREASING rows-per-page shrank the page count and
+        // could leave the index past the end — an empty grid page until
+        // Prev was pressed. filteredRows is the set the paginator rides.
+        setPagination((p) => ({
+            pageIndex: Math.max(0, Math.min(p.pageIndex, Math.ceil(filteredRows.length / n) - 1)),
+            pageSize: n,
+        }));
     };
 
     /** Update one column's filter query (snapping back to page 1 — a

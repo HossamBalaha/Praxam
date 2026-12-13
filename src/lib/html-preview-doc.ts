@@ -133,6 +133,23 @@ function rewriteMediaSources(html: string, folderSlug: string, fileDir: string):
     );
 }
 
+/** Inject an explicit CSP into the live-preview document — the preview
+ *  iframe carries a SANDBOX but no CSP of its own ("live-preview and
+ *  reader iframes carry sandbox but no explicit CSP header inside the
+ *  frame"). The policy mirrors exactly what the sandbox already permits
+ *  (inline scripts/styles — user HTML, /api/file media, external
+ *  http(s) resources) while explicitly refusing plugin content and the
+ *  odd schemes: object-src 'none' plus the scheme allow-list close the
+ *  gap a sandbox alone leaves open (e.g. file:// and jar-style
+ *  navigations). */
+function injectPreviewCsp(html: string): string {
+    const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src http: https: data: blob:; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' http: https: data: blob:; img-src http: https: data: blob:; font-src http: https: data: blob:; media-src http: https: data: blob:; connect-src http: https: ws: wss: data: blob:; frame-src http: https: data:; object-src 'none'; base-uri *;">`;
+    if (/<head[^>]*>/i.test(html)) {
+        return html.replace(/<head([^>]*)>/i, (m) => `${m}${cspTag}`);
+    }
+    return `${cspTag}${html}`;
+}
+
 /** Build the preview document: linked CSS inlined, media URLs
  *  rewritten. Missing CSS files are noted as a comment instead of
  *  failing the whole preview. */
@@ -141,7 +158,7 @@ export async function buildHtmlPreviewDoc(
     folderSlug: string,
     fileSlug: string
 ): Promise<string> {
-    if (!folderSlug || !fileSlug) return html;
+    if (!folderSlug || !fileSlug) return injectPreviewCsp(html);
     // The HTML file's own directory ("" = folder root).
     const relPath = decodeSlug(fileSlug);
     if (!relPath) return html;
@@ -151,7 +168,7 @@ export async function buildHtmlPreviewDoc(
     const styleRefs = collectStyleLinks(html, folderSlug, fileDir);
     if (styleRefs.length === 0) {
         // Nothing to inline — only the media pass.
-        return rewriteMediaSources(html, folderSlug, fileDir);
+        return injectPreviewCsp(rewriteMediaSources(html, folderSlug, fileDir));
     }
 
     // Fetch every referenced stylesheet (parallel; failures degrade to
@@ -198,11 +215,14 @@ export async function buildHtmlPreviewDoc(
     const finalDoc = styleRefs.reduce((doc, ref) => {
         if (doc.includes(ref.tag)) {
             const block = cssBlocks[styleRefs.indexOf(ref)] ?? "";
-            return doc.replace(ref.tag, block);
+            // Function replacer — the fetched CSS can legitimately contain
+            // $-sequences (SCSS output, content: "$&"), which must land
+            // verbatim instead of splicing the matched <link> tag in.
+            return doc.replace(ref.tag, () => block);
         }
         return doc;
     }, replaced);
-    return rewriteMediaSources(finalDoc, folderSlug, fileDir);
+    return injectPreviewCsp(rewriteMediaSources(finalDoc, folderSlug, fileDir));
 }
 
 /**

@@ -1,4 +1,5 @@
 import {NextRequest, NextResponse} from "next/server";
+import {consumeStreamTicket} from "@/lib/stream-tickets";
 
 /**
  * API guard — bearer-token auth + rate limiting for every /api/* route.
@@ -26,6 +27,15 @@ import {NextRequest, NextResponse} from "next/server";
  * kept in localStorage on the CLIENT only for the session; the server
  * never stores it). Unset / empty → auth is off (localhost default).
  *
+ * SSE EXCEPTION — the one-shot stream ticket (#87 residual):
+ * EventSource cannot send headers, so the two SSE stream GETs
+ * (/api/term/stream, /api/preview-stream) would always 401 under
+ * token mode. For those GETs ONLY, a `?ticket=…` param minted by
+ * POST /api/stream-ticket (a normal fetch that DID carry the Bearer
+ * header) is accepted as a single-use alternative — see the auth
+ * block below and lib/stream-tickets.ts. Everything else keeps the
+ * header wall, including POSTs carrying a ticket param.
+ *
  * ── Cross-site (CSRF) guard — active only when no token is set ────
  * With auth off, any webpage open in ANY local browser can silently
  * POST to the API (a no-cors fetch with a text/plain body is exactly
@@ -45,14 +55,42 @@ import {NextRequest, NextResponse} from "next/server";
  * Limitation (documented): the counters live in the proxy runtime's
  * memory. A single self-hosted instance is one process, so this is
  * accurate for the supported deployment; it is NOT a distributed
- * rate limiter.
+ * rate limiter. DEPLOYMENT GUIDANCE (#89): do NOT scale this service
+ * beyond 1 replica (`docker compose --scale`, `replicas:`, …) — each
+ * replica carries its own limiter budget, so N replicas multiply the
+ * effective limits per client. A shared store (e.g. Redis) is
+ * required BEFORE scaling; until then docker-compose.yml and the
+ * Caddyfile both pin this warning next to their proxy blocks, and the
+ * scale guard below warns once at startup when PRAXAM_REPLICAS > 1
+ * or PRAXAM_WARN_SCALE is set.
  */
+
+/* ── #89 startup scale guard ─────────────────────────────────────
+ * Warn ONCE per process when the operator signals a multi-replica
+ * deployment: the in-process rate limiter (and every other
+ * module-level registry — terminal sessions, stream tickets, the
+ * server trust mirror) is per-replica, never shared. */
+const configuredReplicas = Number(process.env.PRAXAM_REPLICAS ?? "");
+if (process.env.PRAXAM_WARN_SCALE || (configuredReplicas > 1)) {
+    console.warn(
+        "[praxam] Multi-replica deployment detected (PRAXAM_REPLICAS=" +
+            `${process.env.PRAXAM_REPLICAS ?? "unset"}). ` +
+            "The API rate limiter and the in-memory session/ticket registries live IN-PROCESS (src/proxy.ts) — " +
+            "every replica carries its own budget. Run exactly 1 replica, or wire a shared store (e.g. Redis) first."
+    );
+}
 
 const EXEMPT_PATHS = new Set<string>([
     // The health probe lets uptime monitors / curl checks verify the
     // server without knowing the token.
     "/api/health",
 ]);
+
+/** The ONLY paths where a one-shot `?ticket=` may substitute for the
+ *  Authorization header (#87 residual): the two SSE stream GETs an
+ *  EventSource cannot attach headers to. Keep this list minimal — a
+ *  ticket on any other path (or method) is ignored. */
+const STREAM_TICKET_PATHS = new Set<string>(["/api/term/stream", "/api/preview-stream"]);
 
 /** Request classes with their routes and default limits (per minute). */
 const RATE_CLASSES: Array<{
@@ -87,10 +125,46 @@ const RATE_CLASSES: Array<{
 type Bucket = { hits: number[] };
 const buckets = new Map<string, Bucket>();
 
+/* ── Amortized bucket eviction ─────────────────────────────────
+ * The original cleanup ran a FULL inline scan on every request once
+ * the registry passed 10,000 buckets — one unlucky request paid for
+ * everyone. The sweep below is time-gated (at most one pass every
+ * SWEEP_MIN_INTERVAL_MS) and batch-capped (at most SWEEP_MAX_DELETIONS
+ * stale buckets leave per pass), so eviction work stays bounded and
+ * spread out; stale entries still die, just across several cheap
+ * passes instead of a single request-sized stall. */
+const SWEEP_THRESHOLD = 10_000;
+const SWEEP_MIN_INTERVAL_MS = 30_000;
+const SWEEP_MAX_DELETIONS = 1_024;
+let lastBucketSweepAt = 0;
+
+/** Evict stale (fully out-of-window) buckets — at most one batched,
+ * time-gated pass; returns the number of buckets removed. */
+function sweepStaleBuckets(now: number, windowStart: number): number {
+    if (now - lastBucketSweepAt < SWEEP_MIN_INTERVAL_MS) return 0;
+    lastBucketSweepAt = now;
+    let deletions = 0;
+    for (const [k, b] of buckets) {
+        if (deletions >= SWEEP_MAX_DELETIONS) break;
+        if (b.hits.length === 0 || b.hits.every((t) => t <= windowStart)) {
+            buckets.delete(k);
+            deletions += 1;
+        }
+    }
+    return deletions;
+}
+
 function clientKey(request: NextRequest): string {
-    const fwd = request.headers.get("x-forwarded-for");
-    if (fwd) return fwd.split(",")[0].trim();
-    return request.headers.get("x-real-ip") ?? "local";
+    // SPOOF-RESISTANT KEY — a rotating fake X-Forwarded-For minted a fresh
+    // rate-limit bucket per request (60/min became unbounded, and the
+    // buckets Map itself could be flooded). The socket's address is the
+    // only trusted value; forwarded values are accepted (they carry the
+    // real client behind a fixed reverse proxy) but the fallback is a
+    // constant, not an attacker-chosen string.
+    const forwarded = request.headers.get("x-forwarded-for") ?? request.headers.get("x-real-ip") ?? "";
+    const first = forwarded.split(",")[0].trim();
+    if (first) return first.slice(0, 64);
+    return "local";
 }
 
 /** Constant-time-ish string compare (no short-circuit on mismatch). */
@@ -257,12 +331,13 @@ function rateLimit(request: NextRequest, pathname: string): NextResponse | null 
     bucket.hits.push(now);
 
     // Opportunistic cleanup so the Map cannot grow without bound when
-    // many client IPs cycle through (e.g. behind a proxy).
-    if (buckets.size > 10_000) {
-        for (const [k, b] of buckets) {
-            if (b.hits.every((t) => t <= windowStart)) buckets.delete(k);
-        }
-    }
+    // many client IPs cycle through (e.g. behind a proxy). The sweep
+    // is AMORTIZED: it is time-gated (at most one pass every
+    // SWEEP_MIN_INTERVAL_MS) and batch-capped (at most
+    // SWEEP_MAX_DELETIONS stale buckets leave per pass), so the cleanup
+    // cost is spread across cheap, bounded passes instead of pinning
+    // one unlucky request to a full-registry scan.
+    if (buckets.size > SWEEP_THRESHOLD) sweepStaleBuckets(now, windowStart);
     return null;
 }
 
@@ -286,7 +361,25 @@ export function proxy(request: NextRequest) {
     if (required && !pathname.startsWith("/api/collab")) {
         const header = request.headers.get("authorization") ?? "";
         const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-        if (!presented || !tokensMatch(presented, required)) {
+        let authenticated = presented !== "" && tokensMatch(presented, required);
+        // SSE STREAM TICKET (#87 residual): EventSource cannot send
+        // headers, so the two stream GETs accept a single-use ticket
+        // minted by POST /api/stream-ticket (which DID carry the
+        // header). consumeStreamTicket deletes it on sight — a replay
+        // or an expired ticket falls through to the 401 below. GET
+        // only, these two paths only: a ticket anywhere else is just
+        // an ignored query param.
+        if (
+            !authenticated &&
+            request.method === "GET" &&
+            STREAM_TICKET_PATHS.has(pathname)
+        ) {
+            authenticated = consumeStreamTicket(
+                request.nextUrl.searchParams.get("ticket") ?? "",
+                Date.now()
+            );
+        }
+        if (!authenticated) {
             return NextResponse.json(
                 {
                     error:

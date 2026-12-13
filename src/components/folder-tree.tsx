@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+    History,
     AlertTriangle,
     Archive,
     ArrowUp,
@@ -15,6 +16,7 @@ import {
     BookOpen,
     Box,
     Boxes,
+    Container,
     Braces,
     Briefcase,
     Bug,
@@ -80,6 +82,7 @@ import {
     Gem,
     GripVertical,
     GitBranch,
+    GitCommitHorizontal,
     GitCompare,
     Github,
     GitMerge,
@@ -155,6 +158,16 @@ import {
 // extension-aware terminal command for Run In Terminal (drift fix:
 // never python3 for a non-Python file).
 import {isRunnableKind, runLanguageForFile, terminalRunCommandFor} from "@/lib/run-languages";
+import {
+    ageBucket,
+    ageBucketColor,
+    ageBucketLabel,
+    aggregateMedianAge,
+    compareByLastCommit,
+    type FileAgeInfo,
+    gitAgeKey,
+    relativeAge,
+} from "@/lib/file-age-lens";
 import {queueConsoleRun, queueInlineAi} from "@/lib/pending-console-run";
 // language-aware wording (noun + markdown fence) for the AI ▸
 // Explain / Review & Improve file prompts — see handleAiOnFile.
@@ -197,7 +210,12 @@ import {
     ContextMenuSubTrigger,
     ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {ToastAction} from "@/components/ui/toast";
 import {useToast} from "@/hooks/use-toast";
+// Workspace trust (#70): the explorer's terminal/console actions are
+// EXECUTION entry points — the shared view resolves the project root
+// (/api/workspace-info) and gates them behind the trust decision.
+import {useWorkspaceTrust} from "@/components/workspace-trust-dialog";
 // the Explorer header label's translator (i18n: explore).
 import {useChromeLanguage} from "@/lib/i18n-react";
 // the per-browser file power-op stores (run entry
@@ -286,6 +304,19 @@ interface FolderTreeProps {
     /** hidden dot-files/dot-directories are shown. */
     showHidden?: boolean;
     gitStatusMap?: Record<string, string>;
+    /** The file-AGE lens (Git timeline): per-file last-commit info
+     *  keyed like gitStatusMap — the scripts-root-relative git path
+     *  (gitAgeKey: `${folderName}/${file.path}`, bare for the root
+     *  entry's files). */
+    gitFileAges?: Record<string, FileAgeInfo> | null;
+    /** Whether the age lens tint is ON. */
+    ageLensOn?: boolean;
+    /** Toggle the lens (the page refetches the ages). */
+    onToggleAgeLens?: () => void;
+    /** True while the lens data is (re)fetching — dots render a neutral
+     *  "scanning" state (tooltip "Scanning git history…") instead of a
+     *  misleading "Never committed" while gitFileAges is still null. */
+    ageLensLoading?: boolean;
     showFileSize?: boolean;
     /** Show the total file size of all scripts in each folder next to
      *  the file count in the folder header . */
@@ -345,6 +376,14 @@ interface FolderTreeProps {
      * user finishes the import-conflict dialog. The parent should
      * refresh its folder tree to show the new files. */
     onFilesImported?: (folderSlug: string, fileNames: string[]) => void;
+    /** PER-FILE IMPORT PROGRESS — fires as each dropped/uploaded file is
+     *  read client-side (the slow part for huge folders: every file rides
+     * a FileReader pass before the POST), and null when the import
+     * settles. The page wires it to the SAME importProgress banner the
+     * root-area drop path drives ("drag-importing a huge folder has no
+     * per-file progress UI" — the folder-row drop and the Properties
+     * dialog's upload used to show only a boolean spinner). */
+    onImportProgress?: (p: {done: number; total: number; name: string} | null) => void;
     /** Called after a file is deleted via the right-click context menu.
      *  The parent should refresh its folder tree + clear the selection
      *  if the deleted file was the active one. */
@@ -466,6 +505,11 @@ interface FolderTreeProps {
 }
 
 const TREE_EXPANDED_KEY = `${STORAGE_PREFIX}.tree-expanded`;
+
+/** The age-lens legend buckets, in display order (#45) — every bucket
+ *  gets one "colored dot + label" chip in the legend row under the
+ *  toolbar. Module scope so both mounted trees share one array. */
+const AGE_LEGEND_BUCKETS = ["day", "week", "month", "halfyear", "ancient", "never"] as const;
 
 /**
  * Module-level Set of handled event nonces — used to deduplicate
@@ -1465,11 +1509,11 @@ interface ExplorerDetailsTableProps {
     /** Project appearance (per-key icon / color overrides). */
     appearance: AppearanceMap;
     /** The active sort column. */
-    sortMode: "alpha" | "mtime" | "size" | "type";
+    sortMode: "alpha" | "mtime" | "size" | "type" | "commit";
     /** The active sort direction. */
     sortAsc: boolean;
     /** Change the sort (mode, direction). */
-    onSort: (mode: "alpha" | "mtime" | "size" | "type", asc?: boolean) => void;
+    onSort: (mode: "alpha" | "mtime" | "size" | "type" | "commit", asc?: boolean) => void;
     /** Row click (the parent supplies the flat key list for shift ranges). */
     onRowClick: (event: React.MouseEvent, folderSlug: string, fileSlug: string) => void;
     /** The per-row context menu content. */
@@ -2016,6 +2060,24 @@ const VIRTUAL_ROW_ESTIMATE: Record<VirtualTreeRowKind, number> = {
     file: 24,
 };
 
+/** The Shift-range selection between two entries of ONE ordered list —
+ *  the slice from the anchor to the clicked entry, or null when either
+ *  endpoint is not in the list (the caller falls back to a plain
+ *  select). The tree passes the folder's VISIBLE file slugs, so files
+ *  inside collapsed subfolders never join a range between two visible
+ *  rows (the old full-list slice silently selected invisible rows). */
+export function VisibleRangeSlugs(
+    orderedSlugs: string[],
+    anchorSlug: string,
+    clickedSlug: string
+): string[] | null {
+    const a = orderedSlugs.indexOf(anchorSlug);
+    const b = orderedSlugs.indexOf(clickedSlug);
+    if (a < 0 || b < 0) return null;
+    const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
+    return orderedSlugs.slice(lo, hi + 1);
+}
+
 /**
  * VSCode-style file-tree sidebar. Replaces the two dropdown selectors.
  *
@@ -2054,6 +2116,10 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onToggleSort,
                                                              showHidden,
                                                              gitStatusMap,
+                                                             gitFileAges,
+                                                             ageLensOn,
+                                                             onToggleAgeLens,
+                                                             ageLensLoading,
                                                              showFileSize,
                                                              showFolderSize,
                                                              showTags = true,
@@ -2071,6 +2137,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onOpenFolderPicker,
                                                              onProjectCreated,
                                                              onFilesImported,
+                                                             onImportProgress,
                                                              onFileDeleted,
                                                              onFileRenamed,
                                                              onOpenFolder,
@@ -2100,6 +2167,9 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onFormatFile,
                                                          }: FolderTreeProps) {
     const {toast} = useToast();
+    // Workspace trust (#70) — the root + gate the four terminal/console
+    // handlers below check before dispatching any execution action.
+    const workspaceTrust = useWorkspaceTrust();
     // translated chrome — the sidebar header label (i18n: explore);
     // English fallback, re-renders on Settings → Appearance → Language.
     const {t} = useChromeLanguage();
@@ -2201,6 +2271,19 @@ export const FolderTree = React.memo(function FolderTree({
     // right-click menu (Delete / Copy / Cut / Favorite selected).
     const [multiSelect, setMultiSelect] = React.useState<string[]>([]);
     const multiAnchorRef = React.useRef<string | null>(null);
+    // STATE mirror of multiAnchorRef — the anchor row renders a small
+    // "range start" marker, so the anchor must be render-visible (the
+    // ref alone never triggers a re-render). Kept in lockstep with the
+    // ref by every writer below.
+    const [multiAnchorSlug, setMultiAnchorSlug] = React.useState<string | null>(null);
+    /** Clear the multi-selection AND the shift anchor together — a
+     *  cleared selection must not leave a stale "range start" marker on
+     *  a row. */
+    const clearMultiSelect = React.useCallback(() => {
+        setMultiSelect([]);
+        multiAnchorRef.current = null;
+        setMultiAnchorSlug(null);
+    }, []);
     //: the row that last held focus — keyboard ops (Del, Ctrl+C/X,
     // F2) apply to it (or the multi-selection when it's part of one).
     const focusKeyRef = React.useRef<string | null>(null);
@@ -2344,6 +2427,9 @@ export const FolderTree = React.memo(function FolderTree({
         setFavNoted(loadFavNoted(favTtlMs));
         // Re-prune when the configured duration changes.
     }, [favTtlMs]);
+    // The tick is a render driver only (the component re-renders, which
+    // recomputes the anyFreshFav test inline above) — the counter value
+    // itself is never read, so only the dispatch half is kept.
     const [, forceFavTick] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => {
         // Re-render once a minute so expired "new" bubbles disappear even
@@ -2355,10 +2441,16 @@ export const FolderTree = React.memo(function FolderTree({
     // while at least one fresh-favorite highlight is showing,
     // tick every SECOND so it reverts to the plain star right on time
     // (the old 10-minute TTL only needed the 60s tick).
-    const anyFreshFav = React.useMemo(
-        () => favTtlMs > 0 && Object.values(favNoted).some((ts) => Date.now() - ts < favTtlMs),
-        [favNoted, favTtlMs]
-    );
+    // SELF-STOPPING — this is computed DIRECTLY (no useMemo) on every render:
+    // the reducer tick re-renders the component, which recomputes this
+    // expression, so once every highlight expired it flips to false and the
+    // effect's cleanup clears the interval. A memo used to cache `true`
+    // forever (deps [favNoted, favTtlMs] never changed), so the 1 s
+    // interval re-rendered the whole tree permanently after any star —
+    // the tick state was then welded into the deps as a cache-buster,
+    // which the linter correctly flags as an unused dependency; computing
+    // the cheap O(entries) test inline makes both problems disappear.
+    const anyFreshFav = favTtlMs > 0 && Object.values(favNoted).some((ts) => Date.now() - ts < favTtlMs);
     React.useEffect(() => {
         if (!anyFreshFav) return;
         const t = setInterval(() => forceFavTick(), 1_000);
@@ -2424,12 +2516,13 @@ export const FolderTree = React.memo(function FolderTree({
         return new Set();
     });
 
-    // ─── explorer sort (Name / Modified / Size / Type + dir) ─
-    // Extends the alpha/mtime `sortMode` prop with two more keys and a
+    // ─── explorer sort (Name / Modified / Size / Type / Last commit
+    // + dir) ─
+    // Extends the alpha/mtime `sortMode` prop with more keys and a
     // direction toggle, persisted locally (the header's sort button keeps
     // toggling alpha/mtime as before). Declared BEFORE the sort memo so
     // the memo can consume the effective values.
-    type ExplorerSortMode = "alpha" | "mtime" | "size" | "type";
+    type ExplorerSortMode = "alpha" | "mtime" | "size" | "type" | "commit";
     const TREE_SORT_KEY = `${STORAGE_PREFIX}.tree-sort`;
     const [explorerSort, setExplorerSort] = React.useState<{ mode: ExplorerSortMode; asc: boolean } | null>(() => {
         if (typeof window === "undefined") return null;
@@ -2437,7 +2530,10 @@ export const FolderTree = React.memo(function FolderTree({
             const raw = window.localStorage.getItem(TREE_SORT_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw) as { mode?: string; asc?: boolean };
-                if (parsed && (parsed.mode === "alpha" || parsed.mode === "mtime" || parsed.mode === "size" || parsed.mode === "type")) {
+                // TOLERANT — only known modes hydrate; anything else (a
+                // removed/renamed mode from an older build) falls back to
+                // null (= the prop's alpha/mtime) instead of breaking.
+                if (parsed && (parsed.mode === "alpha" || parsed.mode === "mtime" || parsed.mode === "size" || parsed.mode === "type" || parsed.mode === "commit")) {
                     return {mode: parsed.mode, asc: parsed.asc !== false};
                 }
             }
@@ -2457,8 +2553,9 @@ export const FolderTree = React.memo(function FolderTree({
     }, [TREE_SORT_KEY]);
     /** Effective sort: local override wins; else the prop's alpha/mtime. */
     const effectiveSortMode: ExplorerSortMode = explorerSort?.mode ?? (sortMode === "mtime" ? "mtime" : "alpha");
-    /** mtime/size default DESCENDING (newest/largest first) unless the
-     * user explicitly toggled a direction; alpha/type default ascending. */
+    /** mtime/size/commit default DESCENDING (newest/largest/last-committed
+     * first) unless the user explicitly toggled a direction; alpha/type
+     * default ascending. */
     const effectiveSortAsc =
         explorerSort?.asc ?? (effectiveSortMode === "alpha" || effectiveSortMode === "type");
 
@@ -2482,6 +2579,11 @@ export const FolderTree = React.memo(function FolderTree({
         } catch { /* ignore */
         }
     }, [TREE_VIEW_KEY]);
+
+    // ─── age-lens LEGEND visibility (#45) — the "(i)" button next to the
+    // History toggle flips this; the legend row renders under the toolbar
+    // only while the lens is ON. Not persisted (a per-session affordance).
+    const [ageLegendOpen, setAgeLegendOpen] = React.useState(false);
 
     // the per-folder file sort (favorites on top,
     // then mtime/alpha) is memoized keyed by (folders, favorites,
@@ -2508,10 +2610,25 @@ export const FolderTree = React.memo(function FolderTree({
                     const bf = favorites.has(`${folder.slug}/${b.slug}`) ? 0 : 1;
                     if (af !== bf) return af - bf;
                     if (effectiveSortMode === "mtime") {
-                        return ((b.mtime ?? 0) - (a.mtime ?? 0)) * dir;
+                        // Newest-first under DESCENDING — the old ((b-a)*dir) inverted the labels: descending showed OLDEST first, ascending newest first.
+                        return ((a.mtime ?? 0) - (b.mtime ?? 0)) * -dir;
                     }
                     if (effectiveSortMode === "size") {
-                        return ((b.size ?? 0) - (a.size ?? 0)) * dir;
+                        return ((a.size ?? 0) - (b.size ?? 0)) * -dir;
+                    }
+                    if (effectiveSortMode === "commit") {
+                        // Last-commit sort (#51): newest first by default,
+                        // never-committed LAST — the shared comparator in
+                        // lib/file-age-lens (stable via the alpha fallback).
+                        // With no lens data every ts is null, so this
+                        // degrades to the alpha order.
+                        return compareByLastCommit(
+                            gitFileAges?.[gitAgeKey(folder.name, a, folder.isRoot)]?.ts ?? null,
+                            gitFileAges?.[gitAgeKey(folder.name, b, folder.isRoot)]?.ts ?? null,
+                            a.name,
+                            b.name,
+                            dir
+                        );
                     }
                     if (effectiveSortMode === "type") {
                         // Group by extension, then name inside each group.
@@ -2524,7 +2641,7 @@ export const FolderTree = React.memo(function FolderTree({
             );
         }
         return map;
-    }, [folders, favorites, effectiveSortMode, effectiveSortAsc]);
+    }, [folders, favorites, effectiveSortMode, effectiveSortAsc, gitFileAges]);
 
     // Ref to the currently-selected file's DOM element, used by
     // "Reveal in Explorer" to scroll it into view.
@@ -2814,12 +2931,25 @@ export const FolderTree = React.memo(function FolderTree({
     }, [toast]);
 
     // ─── "Open in Terminal" / "Run in Console" ──────────────
+    /** Workspace-trust gate for the explorer's terminal/console actions
+     *  (#70): a restricted OR undecided workspace must not execute —
+     *  instead of dispatching the action, open the page's trust dialog
+     *  (the praxam:open-trust-dialog event) and explain via toast; the
+     *  user retries after trusting the workspace. */
+    const explorerActionAllowed = React.useCallback((): boolean => {
+        if (workspaceTrust.allowExecution()) return true;
+        window.dispatchEvent(new CustomEvent("praxam:open-trust-dialog"));
+        toast({title: "This action needs a trusted workspace."});
+        return false;
+    }, [workspaceTrust, toast]);
     /** Resolve a folder (+ optional nested sub) to its absolute path and
      *  hand it to the integrated terminal — the page reveals the Terminal
      *  tab, the TerminalPanel (force-mounted) either `cd`s the live shell
      *  session or starts one rooted there. Works from folder, subfolder
      *  and file rows (files pass their containing directory as `sub`). */
     const handleOpenInTerminal = React.useCallback(async (folderSlug: string, sub?: string) => {
+        // Trust gate (#70) — even a bare cd spawns a shell session.
+        if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
             if (sub) params.set("sub", sub);
@@ -2836,7 +2966,74 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, [toast]);
+    }, [toast, explorerActionAllowed]);
+
+    /** "Open Dev Container" — the folder tree's one-click devcontainer
+     *  open: probe /api/devcontainer (the three spec locations), then
+     *  hand the actual `devcontainer up --workspace-folder .` to the
+     *  integrated terminal through the SAME praxam:term-cd event Open
+     *  in Terminal uses (cd first, command a tick later). The honest
+     *  failures — no devcontainer.json, or the CLI not installed —
+     *  surface as toasts with the exact next step, never a silent
+     *  no-op. Long container builds belong in the cancellable
+     *  terminal stream, not a request handler. */
+    const handleOpenDevContainer = React.useCallback(async (folderSlug: string, sub?: string) => {
+        // Trust gate (#70) — the action ultimately spawns a terminal.
+        if (!explorerActionAllowed()) return;
+        try {
+            const params = new URLSearchParams({folder: folderSlug});
+            if (sub) params.set("sub", sub);
+            const res = await fetch(`/api/devcontainer?${params.toString()}`);
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                toast({variant: "destructive" as const, title: data.error ?? "Could not probe the Dev Container."});
+                return;
+            }
+            // No config — say exactly what is missing and where.
+            if (!data.found) {
+                toast({title: `No devcontainer.json in "${sub ? sub : "the folder"}"`, description: "Add a devcontainer.json (or .devcontainer/devcontainer.json) to open this folder in a Dev Container."});
+                return;
+            }
+            // No CLI — the install hint, not a dead command.
+            if (!data.cliInstalled) {
+                toast({title: "The devcontainer CLI is not installed", description: "Install it with `npm install -g @devcontainers/cli` (needs a container runtime: Docker or Podman), then open the Dev Container again."});
+                return;
+            }
+            // Resolve the folder's absolute path and dispatch cd + command.
+            const pathParams = new URLSearchParams({folder: folderSlug});
+            if (sub) pathParams.set("sub", sub);
+            const pathRes = await fetch(`/api/resolve-path?${pathParams.toString()}`);
+            const pathData = await pathRes.json();
+            if (!pathRes.ok || !pathData.absPath) {
+                toast({variant: "destructive" as const, title: pathData.error ?? "Could not resolve path."});
+                return;
+            }
+            window.dispatchEvent(new CustomEvent("praxam:term-cd", {
+                detail: {cwd: String(pathData.absPath), command: String(data.command)},
+            }));
+        } catch (e) {
+            toast({variant: "destructive" as const, title: `Network error: ${e instanceof Error ? e.message : String(e)}`});
+        }
+    }, [toast, explorerActionAllowed]);
+
+    /** Whether a folder (optionally a nested subfolder) carries a
+     *  devcontainer.json in any of the three spec locations — decided
+     *  from the tree's OWN file list (no probe): the root file, the
+     *  .devcontainer/ directory, or a named subfolder of it. */
+    const folderHasDevContainer = React.useCallback((folderSlug: string, sub?: string): boolean => {
+        const folder = folders.find((f) => f.slug === folderSlug);
+        if (!folder) return false;
+        // The base dir prefix inside the folder ("" = the folder root).
+        const prefix = sub ? `${sub}/` : "";
+        return folder.files.some(
+            (f) =>
+                // devcontainer.json at the folder/subfolder root.
+                ((f.dir ?? "") === prefix.replace(/\/$/, "") && f.name === "devcontainer.json") ||
+                // .devcontainer/devcontainer.json (or deeper — a named
+                // subfolder of .devcontainer).
+                ((f.dir ?? "").startsWith(`${prefix}.devcontainer`) && f.name === "devcontainer.json")
+        );
+    }, [folders]);
 
     /** Fetch the file fresh from disk and run it in the persistent Python
      *  console (the same durable queue the menu-bar's Run ▸ Run in
@@ -2844,6 +3041,8 @@ export const FolderTree = React.memo(function FolderTree({
      *  executes the code; the STORE makes the FIRST run work too,
      *  before the panel has mounted). Python files only. */
     const handleRunInConsole = React.useCallback(async (folderSlug: string, fileSlug: string, fileName: string) => {
+        // Trust gate (#70) — running a file in the console is execution.
+        if (!explorerActionAllowed()) return;
         try {
             const res = await fetch(`/api/code?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}`);
             const data = await res.json();
@@ -2862,7 +3061,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, [toast]);
+    }, [toast, explorerActionAllowed]);
 
     /** "Debug with pdb…" — the file right-click twin of the navbar's
      *  Run ▸ Debug: resolve the containing directory, then dispatch
@@ -2870,6 +3069,8 @@ export const FolderTree = React.memo(function FolderTree({
      *  pdb session starts inside the integrated terminal (b/n/s/c
      *  commands work because stdin is the live shell). */
     const handleDebugInTerminal = React.useCallback(async (folderSlug: string, sub: string | undefined, fileName: string) => {
+        // Trust gate (#70) — pdb runs the file under the debugger.
+        if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
             if (sub) params.set("sub", sub);
@@ -2894,7 +3095,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, [toast]);
+    }, [toast, explorerActionAllowed]);
 
     // ─── "Run in Terminal" / "AI ▸" file actions ───────────
     /** PyCharm-style "Run file in Terminal": resolve the containing
@@ -2907,6 +3108,8 @@ export const FolderTree = React.memo(function FolderTree({
      *  hard-code `python3 <file>` for every runnable kind, so a .js /
      *  .R / .sh / .c file dispatched a python3 command. */
     const handleRunInTerminal = React.useCallback(async (folderSlug: string, sub: string | undefined, fileName: string, kind?: string | null) => {
+        // Trust gate (#70) — running a file in the shell is execution.
+        if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
             if (sub) params.set("sub", sub);
@@ -2933,7 +3136,7 @@ export const FolderTree = React.memo(function FolderTree({
                 title: `Network error: ${e instanceof Error ? e.message : String(e)}`
             });
         }
-    }, [toast]);
+    }, [toast, explorerActionAllowed]);
 
     /** Fetch the file fresh from disk and hand it to the AI chat with an
      *  explain / improve prompt (the tree's equivalent of the editor's
@@ -3112,6 +3315,11 @@ export const FolderTree = React.memo(function FolderTree({
         sub?: string
     } | null>(null);
     const [importingZip, setImportingZip] = React.useState(false);
+    // The FULL per-entry error list of the last zip import while its
+    // details dialog is open (null = closed). The import toast stays
+    // short (first 3 entries + count); the dialog — opened by the
+    // toast's "Show all N" action — carries every collected entry.
+    const [zipEntryErrors, setZipEntryErrors] = React.useState<Array<{name: string; detail: string}> | null>(null);
     const handleImportZipClick = React.useCallback((folderSlug: string, folderName: string, sub?: string) => {
         setImportZipTarget({slug: folderSlug, name: folderName, sub});
         requestAnimationFrame(() => importZipInputRef.current?.click());
@@ -3136,11 +3344,33 @@ export const FolderTree = React.memo(function FolderTree({
                 return;
             }
             const n = Array.isArray(data.importedFiles) ? data.importedFiles.length : 0;
-            toast({
-                variant: "success" as const,
-                title: `Imported ${n} top-level item${n === 1 ? "" : "s"} into "${target.name}${target.sub ? "/" + target.sub : ""}".`,
-                description: data.extractorNote ? String(data.extractorNote) : undefined,
-            });
+            // PER-ENTRY FAILURES — the builtin extractor reports skipped /
+            // oversized entries by name ("zip import reports bad entries as
+            // a generic error — no per-entry list"); the toast lists the
+            // first three + the count, and its "Show all N" action opens
+            // the full-list dialog below.
+            const entryErrors: Array<{name: string; detail: string}> = Array.isArray(data.entryErrors) ? data.entryErrors : [];
+            if (entryErrors.length > 0) {
+                toast({
+                    variant: "warning" as const,
+                    title: `Imported ${n} item${n === 1 ? "" : "s"}; ${entryErrors.length} entr${entryErrors.length === 1 ? "y" : "ies"} skipped.`,
+                    description: entryErrors.slice(0, 3).map((er) => `${er.name}: ${er.detail}`).join(" · ") + (entryErrors.length > 3 ? ` (+${entryErrors.length - 3} more)` : ""),
+                    action: (
+                        <ToastAction
+                            altText={`Show all ${entryErrors.length} skipped entries`}
+                            onClick={() => setZipEntryErrors(entryErrors)}
+                        >
+                            Show all {entryErrors.length}
+                        </ToastAction>
+                    ),
+                });
+            } else {
+                toast({
+                    variant: "success" as const,
+                    title: `Imported ${n} top-level item${n === 1 ? "" : "s"} into "${target.name}${target.sub ? "/" + target.sub : ""}".`,
+                    description: data.extractorNote ? String(data.extractorNote) : undefined,
+                });
+            }
             onFilesImported?.(target.slug, Array.isArray(data.importedFiles) ? data.importedFiles : []);
             onRefresh();
         } catch (e2) {
@@ -3152,7 +3382,7 @@ export const FolderTree = React.memo(function FolderTree({
             setImportingZip(false);
             setImportZipTarget(null);
         }
-    }, [importZipTarget, onFilesImported, onRefresh, toast]);
+    }, [importZipTarget, onFilesImported, onRefresh, toast, setZipEntryErrors]);
 
     // ─── "New from Template ▸" ────────────────────────────────────────
     // Lazily fetches /api/templates the first time the submenu opens.
@@ -4338,10 +4568,10 @@ export const FolderTree = React.memo(function FolderTree({
                 fileName: files[0].fileName,
                 files,
             });
-            setMultiSelect([]);
+            clearMultiSelect();
             toast({title: `Cut ${files.length} file${files.length === 1 ? "" : "s"} — right-click a folder and pick Paste to move them.`});
         },
-        [resolveMultiFiles, persistClipboard, toast]
+        [resolveMultiFiles, persistClipboard, toast, clearMultiSelect]
     );
 
     const handleCopyFiles = React.useCallback(
@@ -4356,10 +4586,10 @@ export const FolderTree = React.memo(function FolderTree({
                 fileName: files[0].fileName,
                 files,
             });
-            setMultiSelect([]);
+            clearMultiSelect();
             toast({title: `Copied ${files.length} file${files.length === 1 ? "" : "s"} — right-click a folder and pick Paste to copy them.`});
         },
-        [resolveMultiFiles, persistClipboard, toast]
+        [resolveMultiFiles, persistClipboard, toast, clearMultiSelect]
     );
 
     // ─── drag-to-move handler lives after askPasteConflict
@@ -4476,7 +4706,7 @@ export const FolderTree = React.memo(function FolderTree({
                     onFileMoved?.(f.folderSlug, f.fileSlug, targetFolderSlug, data.newSlug, data.newName);
                 }
                 if (moved > 0) {
-                    setMultiSelect([]);
+                    clearMultiSelect();
                     toast({
                         variant: "success" as const,
                         title: `Moved ${moved} file${moved === 1 ? "" : "s"}${skipped > 0 ? ` · ${skipped} skipped` : ""}`,
@@ -4497,7 +4727,7 @@ export const FolderTree = React.memo(function FolderTree({
                 setMovingByDrag(false);
             }
         },
-        [movingByDrag, askPasteConflict, onFileMoved, onRefresh, toast]
+        [movingByDrag, askPasteConflict, onFileMoved, onRefresh, toast, clearMultiSelect]
     );
 
     /* ─── drag a SUBFOLDER to another folder ────────────────
@@ -4762,9 +4992,9 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setMultiDeleting(false);
             setMultiDeleteTarget(null);
-            setMultiSelect([]);
+            clearMultiSelect();
         }
-    }, [multiDeleteTarget, multiSelect, resolveMultiFiles, onFileDeleted, onRefresh, toast]);
+    }, [multiDeleteTarget, multiSelect, resolveMultiFiles, onFileDeleted, onRefresh, toast, clearMultiSelect]);
 
     /** Toggle favorites for every file in the multi-selection (all to the
      *  majority state — favoriting when any is unfavored, clearing when
@@ -4779,8 +5009,8 @@ export const FolderTree = React.memo(function FolderTree({
             if (!anyUnfavored && favorites.has(keys[i])) handleToggleFavorite(keys[i]);
         }
         toast({title: anyUnfavored ? `Added ${files.length} file${files.length === 1 ? "" : "s"} to favorites.` : `Removed ${files.length} file${files.length === 1 ? "" : "s"} from favorites.`});
-        setMultiSelect([]);
-    }, [multiSelect, resolveMultiFiles, favorites, handleToggleFavorite, toast]);
+        clearMultiSelect();
+    }, [multiSelect, resolveMultiFiles, favorites, handleToggleFavorite, toast, clearMultiSelect]);
 
     // ─── batch ZIP of the multi-selection ─────────────────
     // The deferred "zip" from the bulk-ops list: one POST /api/batch-zip
@@ -4873,9 +5103,12 @@ export const FolderTree = React.memo(function FolderTree({
      * selected file (it used to start empty) — so click A (it opens),
      * Ctrl+click B, Ctrl+click C → A,B,C all selected, and
      * "Delete selected (3)" deletes exactly what the user sees
-     * highlighted in the editor + rows. */
+     * highlighted in the editor + rows.
+     * The tree view passes the folder's VISIBLE file slugs (document
+     * order — see visibleFileSlugsByFolder), so a Shift range never
+     * selects files inside collapsed subfolders. */
     const handleFileRowClick = React.useCallback(
-        (e: React.MouseEvent, folderSlug: string, fileSlug: string, sortedSlugs: string[], sortedKeys?: string[]) => {
+        (e: React.MouseEvent, folderSlug: string, fileSlug: string, orderedSlugs: string[], sortedKeys?: string[]) => {
             const key = `${folderSlug}/${fileSlug}`;
             if (e.ctrlKey || e.metaKey) {
                 setMultiSelect((prev) => {
@@ -4891,35 +5124,35 @@ export const FolderTree = React.memo(function FolderTree({
                     return [...base, key];
                 });
                 multiAnchorRef.current = key;
+                setMultiAnchorSlug(key);
                 return;
             }
             if (e.shiftKey && multiAnchorRef.current) {
                 const anchorKey = multiAnchorRef.current;
                 // the flat/kind/details views pass the FULL ordered
                 // key list — Shift ranges work ACROSS folders there (the
-                // anchor may sit in a different folder than the clicked row).
-                if (
-                    sortedKeys &&
-                    sortedKeys.includes(key) &&
-                    sortedKeys.includes(anchorKey)
-                ) {
-                    const a = sortedKeys.indexOf(anchorKey);
-                    const b = sortedKeys.indexOf(key);
-                    const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
-                    const range = sortedKeys.slice(lo, hi + 1);
-                    setMultiSelect((prev) => [
-                        ...prev.filter((k) => !sortedKeys.includes(k)),
-                        ...range,
-                    ]);
-                    return;
+                // anchor may sit in a different folder than the clicked row);
+                // every row is visible in those views.
+                if (sortedKeys) {
+                    const flatRange = VisibleRangeSlugs(sortedKeys, anchorKey, key);
+                    if (flatRange) {
+                        setMultiSelect((prev) => [
+                            ...prev.filter((k) => !sortedKeys.includes(k)),
+                            ...flatRange,
+                        ]);
+                        return;
+                    }
                 }
                 if (anchorKey.startsWith(`${folderSlug}/`)) {
                     const anchorSlug = anchorKey.slice(folderSlug.length + 1);
-                    const a = sortedSlugs.indexOf(anchorSlug);
-                    const b = sortedSlugs.indexOf(fileSlug);
-                    if (a >= 0 && b >= 0) {
-                        const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
-                        const range = sortedSlugs.slice(lo, hi + 1).map((s) => `${folderSlug}/${s}`);
+                    // VISIBLE-rows-only range: orderedSlugs is the tree's
+                    // visible file list, so files inside collapsed
+                    // subfolders never join the range — and an anchor
+                    // hidden by a collapse returns null, falling through
+                    // to a plain select.
+                    const rangeSlugs = VisibleRangeSlugs(orderedSlugs, anchorSlug, fileSlug);
+                    if (rangeSlugs) {
+                        const range = rangeSlugs.map((s) => `${folderSlug}/${s}`);
                         setMultiSelect((prev) => [
                             ...prev.filter((k) => !k.startsWith(`${folderSlug}/`)),
                             ...range,
@@ -4938,6 +5171,7 @@ export const FolderTree = React.memo(function FolderTree({
             // the plain click becomes the NEW shift anchor (standard
             // explorer behavior — the anchor is wherever you last clicked).
             multiAnchorRef.current = key;
+            setMultiAnchorSlug(key);
             // A file selection takes over the subfolder highlight —
             // exactly ONE row may read as selected at a time.
             setSelectedSubfolderKey((prev) => (prev === null ? prev : null));
@@ -5217,6 +5451,8 @@ export const FolderTree = React.memo(function FolderTree({
         const pending: Array<{ name: string; content: string; encoding?: "utf-8" | "base64" }> = [];
         for (const f of files) {
             if (f.size === 0 && !f.name.includes(".")) continue;
+            // PER-FILE PROGRESS — same banner the drop path drives.
+            onImportProgress?.({done: pending.length, total: files.length, name: f.name});
             const ext = f.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
             const isBinary = BINARY_EXTS.has(ext);
             try {
@@ -5294,8 +5530,9 @@ export const FolderTree = React.memo(function FolderTree({
         } finally {
             setUploadingFiles(false);
             setUploadTargetFolder(null);
+            onImportProgress?.(null);
         }
-    }, [uploadTargetFolder, onFilesImported, onRefresh, toast]);
+    }, [uploadTargetFolder, onFilesImported, onImportProgress, onRefresh, toast]);
 
     // ─── Drag-and-drop file import state ─────────────────────────────
     // The folder row that the user is currently dragging files over
@@ -5391,6 +5628,9 @@ export const FolderTree = React.memo(function FolderTree({
             // The DataTransferItemList may include folders; FileReader would
             // read them as empty so we filter by size > 0 OR by extension.
             if (f.size === 0 && !f.name.includes(".")) continue;
+            // PER-FILE PROGRESS — reading a huge folder client-side is the
+            // slow half of the import; the page's banner mirrors the walk.
+            onImportProgress?.({done: pending.length, total: files.length, name: f.name});
             try {
                 const ext = f.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
                 const isBinary = BINARY_EXTS.has(ext);
@@ -5462,8 +5702,9 @@ export const FolderTree = React.memo(function FolderTree({
             });
         } finally {
             setImporting(false);
+            onImportProgress?.(null);
         }
-    }, [onFilesImported, onRefresh, pendingImport, toast]);
+    }, [onFilesImported, onImportProgress, onRefresh, pendingImport, toast]);
 
     /** Re-import with overwrite=true for the chosen files. */
     const resolveConflicts = React.useCallback(async (mode: "overwrite_all" | "skip_all") => {
@@ -5656,6 +5897,9 @@ export const FolderTree = React.memo(function FolderTree({
     interface FlatEntry {
         folderSlug: string;
         folderName: string;
+        /** the synthetic PROJECT-ROOT entry — its files' git keys are the
+         *  BARE path (they sit directly in the scripts root). */
+        isRoot?: boolean;
         file: TreeFile;
         key: string;
     }
@@ -5667,6 +5911,7 @@ export const FolderTree = React.memo(function FolderTree({
                 out.push({
                     folderSlug: folder.slug,
                     folderName: folder.name,
+                    isRoot: folder.isRoot,
                     file,
                     key: `${folder.slug}/${file.slug}`,
                 });
@@ -5683,6 +5928,16 @@ export const FolderTree = React.memo(function FolderTree({
             if (effectiveSortMode === "size") {
                 return ((b.file.size ?? 0) - (a.file.size ?? 0)) * dir;
             }
+            if (effectiveSortMode === "commit") {
+                // the tree's per-folder last-commit order, spanning folders.
+                return compareByLastCommit(
+                    gitFileAges?.[gitAgeKey(a.folderName, a.file, a.isRoot)]?.ts ?? null,
+                    gitFileAges?.[gitAgeKey(b.folderName, b.file, b.isRoot)]?.ts ?? null,
+                    a.file.name,
+                    b.file.name,
+                    dir
+                );
+            }
             if (effectiveSortMode === "type") {
                 const ea = (a.file.ext ?? "").toLowerCase();
                 const eb = (b.file.ext ?? "").toLowerCase();
@@ -5691,7 +5946,7 @@ export const FolderTree = React.memo(function FolderTree({
             return a.file.name.localeCompare(b.file.name, "en", {sensitivity: "base"}) * dir;
         });
         return out;
-    }, [filtered, sortedFilesByFolder, effectiveSortMode, effectiveSortAsc, favorites]);
+    }, [filtered, sortedFilesByFolder, effectiveSortMode, effectiveSortAsc, favorites, gitFileAges]);
     /** Ordered composite keys of the flat list — Shift ranges in the
      *  alternate views span the WHOLE visible list (across folders). */
     const flatEntryKeys = React.useMemo(() => flatEntries.map((e) => e.key), [flatEntries]);
@@ -5775,6 +6030,13 @@ export const FolderTree = React.memo(function FolderTree({
          *  the scoped list the folder right-click menu counts from
          *  (precomputed in the rows memo, same reason). */
         scopedFiles?: TreeFile[];
+        /** AGE-LENS aggregate for the row (folder header + subfolder rows,
+         *  #46/#47): the MEDIAN last-commit ts of the descendant files
+         *  that have ages + the population count. null when no file has
+         *  an age (or the lens is off) — the row then renders no dot.
+         *  Precomputed here so a collapsed ancestor still carries the
+         *  summary without re-walking its files per render. */
+        ageMedian?: {ts: number; count: number} | null;
         /** the file record (file rows). */
         file?: TreeFile;
         /** the row belongs to the synthetic PROJECT-ROOT entry — its
@@ -5805,6 +6067,16 @@ export const FolderTree = React.memo(function FolderTree({
      *  renderer at render time and never re-flattens the list. */
     const treeRows = React.useMemo(() => {
         const rows: VirtualTreeRow[] = [];
+        // AGE-LENS aggregate (#46/#47): the median last-commit ts of a
+        // row's descendant files — computed at flatten time so the dots
+        // ride the (already memoized) rows. Null when the lens is off
+        // (gitFileAges is nulled by the page) or no file has an age.
+        const medianAgeOf = (folder: TreeFolder, files: TreeFile[]) =>
+            gitFileAges
+                ? aggregateMedianAge(
+                      files.map((f) => gitFileAges[gitAgeKey(folder.name, f, folder.isRoot)]?.ts)
+                  )
+                : null;
         for (const folder of treeOrder) {
             // a folder-scoped find forces the folder open while its filter
             // box is showing.
@@ -5836,6 +6108,7 @@ export const FolderTree = React.memo(function FolderTree({
                     key: `f:${folder.slug}`,
                     kind: "folder",
                     isExpanded,
+                    ageMedian: medianAgeOf(folder, folderFiles),
                 });
                 // the folder-scoped find input sits right under the header.
                 if (folderFilterActive) {
@@ -5935,6 +6208,7 @@ export const FolderTree = React.memo(function FolderTree({
                         descendantCount,
                         subtreeBytes,
                         scopedFiles: scoped,
+                        ageMedian: medianAgeOf(folder, scoped),
                     });
                     if (isOpen) {
                         for (const child of childDirsOf(dirPath)) walkDir(child, depth + 1);
@@ -5980,7 +6254,25 @@ export const FolderTree = React.memo(function FolderTree({
         folderFilterText,
         sortedFilesByFolder,
         showTags,
+        gitFileAges,
     ]);
+
+    /** The VISIBLE file slugs per folder, in document order — the
+     *  file rows of the flattened tree, grouped by folder slug.
+     *  Shift-range selection ranges over THIS list (not the folder's
+     *  full sorted list, which also carries files inside collapsed
+     *  subfolders), so a range between two visible rows can never
+     *  include rows the user cannot see. */
+    const visibleFileSlugsByFolder = React.useMemo(() => {
+        const map = new Map<string, string[]>();
+        for (const row of treeRows) {
+            if (row.kind !== "file" || !row.file) continue;
+            const list = map.get(row.folder.slug);
+            if (list) list.push(row.file.slug);
+            else map.set(row.folder.slug, [row.file.slug]);
+        }
+        return map;
+    }, [treeRows]);
 
     /** measured row heights (key → px) — replaces the per-kind estimate
      *  for every row that has been mounted at least once. */
@@ -6394,7 +6686,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                 } satisfies SplitEditorDetail,
                                             })
                                         );
-                                        setMultiSelect([]);
+                                        clearMultiSelect();
                                     }}
                                     className="gap-2 cursor-pointer"
                                     title={`One side-by-side pane per selected file (${multiSelect.length})`}
@@ -6412,7 +6704,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                 } satisfies SplitEditorDetail,
                                             })
                                         );
-                                        setMultiSelect([]);
+                                        clearMultiSelect();
                                     }}
                                     className="gap-2 cursor-pointer"
                                     title={`One stacked pane per selected file (${multiSelect.length})`}
@@ -6442,7 +6734,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                     dest.slug,
                                                     dest.name
                                                 );
-                                                setMultiSelect([]);
+                                                clearMultiSelect();
                                             }}
                                             className="gap-2 cursor-pointer"
                                             title={`Move the ${multiSelect.length} selected file(s) into "${dest.name}"`}
@@ -6462,7 +6754,7 @@ export const FolderTree = React.memo(function FolderTree({
                             <span>Delete Selected ({multiSelect.length})…</span>
                         </ContextMenuItem>
                         <ContextMenuItem
-                            onClick={() => setMultiSelect([])}
+                            onClick={() => clearMultiSelect()}
                             className="gap-2 cursor-pointer"
                             title="Clear the multi-selection"
                         >
@@ -7587,6 +7879,19 @@ Paste, Rename and Open in Terminal. */}
                     <Terminal className="size-3.5 text-teal-500 shrink-0"/>
                     <span>Open in Terminal</span>
                 </ContextMenuItem>
+                {/* Open Dev Container — only on folders that carry a
+                        devcontainer.json (the probe + the honest failure
+                        toasts live in handleOpenDevContainer). */}
+                {folderHasDevContainer(folderSlug, sub) && (
+                    <ContextMenuItem
+                        onClick={() => void handleOpenDevContainer(folderSlug, sub)}
+                        className="gap-2 cursor-pointer"
+                        title={`Build + open this folder in its Dev Container (devcontainer up, streamed in the terminal)`}
+                    >
+                        <Container className="size-3.5 text-teal-500 shrink-0"/>
+                        <span>Open Dev Container</span>
+                    </ContextMenuItem>
+                )}
                 {/* ── Create ▸ ─────────────────────────────────── */}
                 <ContextMenuSub>
                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
@@ -7951,24 +8256,34 @@ inside folders. */}
                                     {mode: "mtime", label: "Modified", icon: Clock, hint: "Newest or oldest first"},
                                     {mode: "size", label: "Size", icon: HardDrive, hint: "Largest or smallest first"},
                                     {mode: "type", label: "Type", icon: FileType2, hint: "Grouped by extension"},
-                                ] as const).map(({mode, label, icon: IconCmp, hint}) => (
+                                    {mode: "commit", label: "Last commit", icon: GitCommitHorizontal, hint: "Newest or oldest last commit (needs the History lens)"},
+                                ] as const).map(({mode, label, icon: IconCmp, hint}) => {
+                                    // "Last commit" needs the lens data —
+                                    // disabled (with the hint) until the
+                                    // History lens loads it (#51).
+                                    const commitUnavailable = mode === "commit" && !gitFileAges;
+                                    return (
                                     <ContextMenuItem
                                         key={mode}
                                         onClick={() => handleSetExplorerSort(mode)}
-                                        className="gap-2 cursor-pointer"
-                                        title={`${hint} — click, then pick the direction`}
+                                        disabled={commitUnavailable}
+                                        className={cn("gap-2", !commitUnavailable && "cursor-pointer")}
+                                        title={commitUnavailable
+                                            ? "Turn on the History lens to sort by last commit"
+                                            : `${hint} — click, then pick the direction`}
                                     >
                                         <IconCmp className="size-3.5 text-muted-foreground shrink-0"/>
                                         <span className="flex-1">{label}</span>
                                         {effectiveSortMode === mode &&
                                           <Check className="size-3.5 text-emerald-500 shrink-0"/>}
                                     </ContextMenuItem>
-                                ))}
+                                    );
+                                })}
                                 <ContextMenuSeparator/>
                                 <ContextMenuItem
                                     onClick={() => handleSetExplorerSort(effectiveSortMode, true)}
                                     className="gap-2 cursor-pointer"
-                                    title={effectiveSortMode === "mtime" ? "Oldest first" : effectiveSortMode === "size" ? "Smallest first" : "A → Z"}
+                                    title={effectiveSortMode === "mtime" || effectiveSortMode === "commit" ? "Oldest first" : effectiveSortMode === "size" ? "Smallest first" : "A → Z"}
                                 >
                                     <ArrowUpDown className="size-3.5 text-muted-foreground shrink-0"/>
                                     <span className="flex-1">Ascending</span>
@@ -7977,7 +8292,7 @@ inside folders. */}
                                 <ContextMenuItem
                                     onClick={() => handleSetExplorerSort(effectiveSortMode, false)}
                                     className="gap-2 cursor-pointer"
-                                    title={effectiveSortMode === "mtime" ? "Newest first" : effectiveSortMode === "size" ? "Largest first" : "Z → A"}
+                                    title={effectiveSortMode === "mtime" || effectiveSortMode === "commit" ? "Newest first" : effectiveSortMode === "size" ? "Largest first" : "Z → A"}
                                 >
                                     <ArrowUpDown className="size-3.5 text-muted-foreground shrink-0 rotate-180"/>
                                     <span className="flex-1">Descending</span>
@@ -8244,7 +8559,11 @@ inside folders. */}
         const effTextColor = appearanceTextColor(fileAppearance);
         const isFav = favorites.has(key);
         const location = `${entry.folderName}${file.dir ? ` › ${file.dir}` : ""}`;
-        const gitStatus = gitStatusMap?.[`${entry.folderName}/${file.name}`];
+        // same full-path keying as the tree's file rows (gitAgeKey) —
+        // nested files match their real git paths here too, for BOTH the
+        // status letter and the age dot.
+        const gitKey = gitAgeKey(entry.folderName, file, entry.isRoot);
+        const gitStatus = gitStatusMap?.[gitKey];
         return (
             <ContextMenu key={key}>
                 <ContextMenuTrigger asChild>
@@ -8325,6 +8644,32 @@ inside folders. */}
                 {gitStatus}
               </span>
                         )}
+                        {/* AGE-LENS dot for the flat / kind rows (#47) — the
+              same dot (and keying) the tree's file rows render, loading
+              state included. */}
+                        {ageLensOn && (() => {
+                            const info = gitFileAges?.[gitKey];
+                            if (!info && ageLensLoading) {
+                                return (
+                                    <span className="text-[9px] shrink-0 text-muted-foreground/60" title="Scanning git history…">
+                                        ◦
+                                    </span>
+                                );
+                            }
+                            const bucket = ageBucket(info?.ts, Date.now());
+                            return (
+                                <span
+                                    className={cn("text-[9px] shrink-0", ageBucketColor(bucket))}
+                                    title={
+                                        info
+                                            ? `Last commit ${relativeAge(info.ts, Date.now())} — ${info.subject} (${info.author})`
+                                            : "Never committed (no git history for this file)"
+                                    }
+                                >
+                                    {bucket === "never" ? "◦" : "●"}
+                                </span>
+                            );
+                        })()}
                         {showFileSize && (
                             <TreeBadge variant="size" title={`${file.size.toLocaleString()} bytes`}>
                                 {formatSize(file.size)}
@@ -8498,6 +8843,11 @@ inside folders. */}
                                 }}
                                 onDrop={(e) => {
                                     e.preventDefault();
+                                    // The row is the AUTHORITATIVE drop target — stop
+                                    // the bubble BEFORE the page-level handler also
+                                    // imports the same files into the root/selection
+                                    // (the double-import twin of the old overlay).
+                                    e.stopPropagation();
                                     setDragOverFolder(null);
                                     // SUBFOLDER drags first — a folder row dragged from
                                     // the tree moves its whole directory here via
@@ -8647,6 +8997,20 @@ inside folders. */}
                                             <Database className="size-3"/>
                                         </button>
                                     )}
+                                    {/* AGE-LENS aggregate dot (#46/#47): the MEDIAN
+                      last-commit age of the folder's files — a collapsed
+                      folder still carries the summary on its header. */}
+                                    {ageLensOn && row.ageMedian && (() => {
+                                        const bucket = ageBucket(row.ageMedian.ts, Date.now());
+                                        return (
+                                            <span
+                                                className={cn("text-[9px] shrink-0", ageBucketColor(bucket))}
+                                                title={`Median last commit ${relativeAge(row.ageMedian.ts, Date.now())} — ${row.ageMedian.count} files`}
+                                            >
+                                                ●
+                                            </span>
+                                        );
+                                    })()}
                                     {folder.isEmpty ? (
                                         <span className="text-[9px] text-amber-500 shrink-0 w-6 text-right">empty</span>
                                     ) : (
@@ -8822,6 +9186,7 @@ inside folders. */}
                                 role="button"
                                 tabIndex={0}
                                 aria-expanded={row.isOpen}
+                                
                                 onClick={() => {
                                     // Toggle the subfolder's expansion as before.
                                     toggleFolderExpanded(folderKey);
@@ -8888,6 +9253,8 @@ inside folders. */}
                                 }}
                                 onDrop={(e) => {
                                     e.preventDefault();
+                                    // Authoritative target — see the folder-row twin above.
+                                    e.stopPropagation();
                                     setDragOverFolder(null);
                                     // SUBFOLDER drags first — dropping one folder row onto
                                     // another nests it inside this subfolder.
@@ -8964,6 +9331,21 @@ inside folders. */}
                     direct + nested files, size totals the whole
                     subtree (both precomputed in the rows memo). */}
                                 <span className="ml-auto shrink-0 flex items-center gap-1 pr-1.5">
+                  {/* AGE-LENS aggregate dot (#46/#47): the MEDIAN
+                      last-commit age of the subfolder's whole subtree
+                      (direct + nested files) — a collapsed subfolder
+                      still carries the summary. */}
+                  {ageLensOn && row.ageMedian && (() => {
+                      const bucket = ageBucket(row.ageMedian.ts, Date.now());
+                      return (
+                          <span
+                              className={cn("text-[9px] shrink-0", ageBucketColor(bucket))}
+                              title={`Median last commit ${relativeAge(row.ageMedian.ts, Date.now())} — ${row.ageMedian.count} files`}
+                          >
+                              ●
+                          </span>
+                      );
+                  })()}
                   <TreeBadge
                       variant="count"
                       title={`${directCount + descendantCount} file${directCount + descendantCount === 1 ? "" : "s"} inside ${folder.name}/${dirPath}`}
@@ -9011,6 +9393,10 @@ inside folders. */}
                 const isFav = favorites.has(fileKey);
                 // multi-select membership + visual.
                 const inMultiSelect = multiSelect.includes(fileKey);
+                // the SHIFT-RANGE anchor row — marked with a small emerald
+                // dot so the range start is visible BEFORE the first
+                // Shift+click (plain and Ctrl clicks move it).
+                const isRangeAnchor = multiAnchorSlug === fileKey;
                 // freshly-added favorite — keeps its highlight for the
                 // CONFIGURED number of seconds (favTtlMs), then reverts to a
                 // plain star (no "new" word, just the ring + a bold name + a
@@ -9027,7 +9413,17 @@ inside folders. */}
                     fileAppearance?.icon,
                     FILE_ICON_CHOICES
                 );
-                const gitKey = `${folder.name}/${file.name}`;
+                // git lookup key — the scripts-root-relative git path. The
+                // old `${folder.name}/${file.name}` NEVER matched files
+                // inside SUBFOLDERS (git paths carry the subfolder chain:
+                // "Folder/nested/file.py"), so nested files always read as
+                // "never committed"/statusless. `file.path` is the
+                // folder-relative path INCLUDING the subfolders, and the
+                // synthetic root entry's files sit directly in the scripts
+                // root (bare key) — gitAgeKey is the one shared builder for
+                // the status letter + the age dot (same shape the
+                // gitStatusMap keys use).
+                const gitKey = gitAgeKey(folder.name, file, folder.isRoot);
                 const gitStatus = gitStatusMap?.[gitKey];
                 return (
                     <ContextMenu>
@@ -9043,9 +9439,16 @@ inside folders. */}
                                 tabIndex={0}
                                 // Ctrl/Cmd click toggles the multi-selection, Shift
                                 // click ranges, plain click opens. Focus is tracked for
-                                // the keyboard ops (Del / Ctrl+C/X/V / F2).
+                                // the keyboard ops (Del / Ctrl+C/X/V / F2). The slug
+                                // list is the folder's VISIBLE rows — a Shift range
+                                // must only select what the user can see.
                                 onClick={(e) =>
-                                    handleFileRowClick(e, folder.slug, file.slug, row.folderFileSlugs)
+                                    handleFileRowClick(
+                                        e,
+                                        folder.slug,
+                                        file.slug,
+                                        visibleFileSlugsByFolder.get(folder.slug) ?? row.folderFileSlugs
+                                    )
                                 }
                                 // Shift+click range-select — the BROWSER's default
                                 // mousedown behavior extends the text selection from the
@@ -9114,10 +9517,22 @@ inside folders. */}
                                     treeRowFilePadClass(depth),
                                     isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                                     inMultiSelect &&
-                                    "ring-1 ring-inset ring-sky-500/70 bg-sky-500/10"
+                                    "ring-1 ring-inset ring-sky-500/70 bg-sky-500/10",
+                                    // positioning context for the anchor dot below.
+                                    isRangeAnchor && "relative"
                                 )}
                                 title={file.description ?? file.name}
                             >
+                                {/* the shift-range anchor marker — a small emerald
+                    dot pinned to the row's left edge (in the indent
+                    padding, so nothing shifts). */}
+                                {isRangeAnchor && (
+                                    <span
+                                        className="absolute left-1 top-1/2 -translate-y-1/2 size-1.5 rounded-full bg-emerald-500"
+                                        title="Range start"
+                                        aria-label="Range start"
+                                    />
+                                )}
                                 <button
                                     onClick={(e) => {
                                         e.stopPropagation();
@@ -9240,6 +9655,40 @@ inside folders. */}
                       {gitStatus}
                     </span>
                                     )}
+                                    {/* File-AGE lens dot: the time since the
+                                        file's LAST COMMIT (Git timeline). */}
+                                    {ageLensOn && (() => {
+                                        const info = gitFileAges?.[gitKey];
+                                        // While the (up to 15 s) git-log walk
+                                        // runs, a MISSING record means "not
+                                        // scanned yet", NOT "never committed"
+                                        // — render the neutral scanning dot
+                                        // instead of the misleading hollow
+                                        // one (#49).
+                                        if (!info && ageLensLoading) {
+                                            return (
+                                                <span
+                                                    className="text-[9px] shrink-0 text-muted-foreground/60"
+                                                    title="Scanning git history…"
+                                                >
+                                                    ◦
+                                                </span>
+                                            );
+                                        }
+                                        const bucket = ageBucket(info?.ts, Date.now());
+                                        return (
+                                            <span
+                                                className={cn("text-[9px] shrink-0", ageBucketColor(bucket))}
+                                                title={
+                                                    info
+                                                        ? `Last commit ${relativeAge(info.ts, Date.now())} — ${info.subject} (${info.author})`
+                                                        : "Never committed (no git history for this file)"
+                                                }
+                                            >
+                                                {bucket === "never" ? "◦" : "●"}
+                                            </span>
+                                        );
+                                    })()}
                                     {showTags && file.tags && file.tags.length > 0 && (
                                         <span
                                             className="text-[9px] text-emerald-600 dark:text-emerald-400 shrink-0 max-w-[60px] truncate">
@@ -9720,7 +10169,70 @@ dialog as File → Open project → Browse for folder… */}
                 >
                     <RefreshCw className={cn("size-3", loading && "animate-spin")}/>
                 </Button>
+                {/* ── File-AGE lens (Git timeline): tint each file by its
+                    last-commit age; hover a dot for the commit. While the
+                    git-log walk runs the icon spins (#49). */}
+                {onToggleAgeLens && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn("size-6", ageLensOn ? "text-orange-500" : "text-muted-foreground")}
+                        onClick={onToggleAgeLens}
+                        title={ageLensOn ? "File-age lens ON — tint = time since the file's last commit" : "Show the file-age lens (time since each file's last commit)"}
+                        aria-pressed={ageLensOn ?? false}
+                        aria-label="Toggle the file-age lens"
+                    >
+                        {ageLensOn && ageLensLoading
+                            ? <Loader2 className="size-3 animate-spin"/>
+                            : <History className="size-3"/>}
+                    </Button>
+                )}
+                {/* (i) — toggle the bucket legend row (#45): one compact
+              "dot + label" chip per age bucket, under the toolbar. */}
+                {ageLensOn && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn("size-6", ageLegendOpen ? "text-orange-500" : "text-muted-foreground")}
+                        onClick={() => setAgeLegendOpen((open) => !open)}
+                        title={ageLegendOpen ? "Hide the age-lens legend" : "Show the age-lens legend (what the dot colors mean)"}
+                        aria-pressed={ageLegendOpen}
+                        aria-label="Toggle the age-lens legend"
+                    >
+                        <Info className="size-3"/>
+                    </Button>
+                )}
             </div>
+
+            {/* Age-lens status strip (#45/#49) — sits between the toolbar
+                and the tree: the "Scanning git history…" chip while the
+                fetch runs, and the bucket legend when the "(i)" button
+                opened it. */}
+            {ageLensOn && (ageLensLoading || ageLegendOpen) && (
+                <div
+                    className="flex items-center gap-3 px-2 py-1 border-b bg-card/60 text-[10px] whitespace-nowrap overflow-x-auto shrink-0"
+                    data-testid="age-lens-legend"
+                >
+                    {ageLensLoading && (
+                        <span className="flex items-center gap-1 text-muted-foreground shrink-0">
+                            <Loader2 className="size-3 animate-spin"/>
+                            Scanning git history…
+                        </span>
+                    )}
+                    {ageLegendOpen && AGE_LEGEND_BUCKETS.map((b) => (
+                        <span
+                            key={b}
+                            className="flex items-center gap-1 shrink-0"
+                            title={b === "never" ? "No git history for the file" : `Last commit ${ageBucketLabel(b)}`}
+                        >
+                            <span className={cn("text-[9px]", ageBucketColor(b))}>
+                                {b === "never" ? "◦" : "●"}
+                            </span>
+                            <span className="text-muted-foreground">{ageBucketLabel(b)}</span>
+                        </span>
+                    ))}
+                </div>
+            )}
 
             {/* Tree — ScrollArea with min-h-0 so it actually scrolls instead
 of growing to fit content. The Radix inner wrapper defaults to
@@ -10238,11 +10750,19 @@ default menu. */}
                 <ScrollBar orientation="horizontal"/>
             </ScrollArea>
 
-            {/* Footer — total counts */}
+            {/* Footer — total counts. The synthetic PROJECT-ROOT carrier
+        (isRoot, the drive-icon row at the top of the tree) is the project
+        itself, not a folder — counting it read as one folder too many
+        ("project refresh shows 3 folders but there is only 2 folder"). */}
             <div
                 className="px-3 py-1.5 border-t bg-muted/20 text-[10px] text-muted-foreground flex items-center justify-between shrink-0">
         <span>
-          {folders.length} folder{folders.length === 1 ? "" : "s"}
+          {(() => {
+            // Real visible folders only: drop the isRoot carrier and any
+            // dot-directory the hidden toggle surfaced.
+            const real = folders.filter((c) => !c.isRoot && !c.name.startsWith("."));
+            return `${real.length} folder${real.length === 1 ? "" : "s"}`;
+          })()}
         </span>
                 <span>
           {folders.reduce((n, c) => n + c.files.length, 0)} script
@@ -10597,7 +11117,7 @@ Confirms the irreversible action before calling
             <Dialog open={!!multiDeleteTarget} onOpenChange={(o) => {
                 if (!o) {
                     setMultiDeleteTarget(null);
-                    setMultiSelect([]);
+                    clearMultiSelect();
                 }
             }}>
                 <DialogContent className="sm:max-w-md">
@@ -10614,7 +11134,7 @@ Confirms the irreversible action before calling
                     <DialogFooter className="gap-2">
                         <Button variant="ghost" onClick={() => {
                             setMultiDeleteTarget(null);
-                            setMultiSelect([]);
+                            clearMultiSelect();
                         }} disabled={multiDeleting}>
                             Cancel
                         </Button>
@@ -10678,6 +11198,43 @@ Confirms the irreversible action before calling
                                 Overwrite All
                             </Button>
                         )}
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* ─── zip import skipped-entry details ────────
+          The import toast stays short (first 3 entries + count);
+          this dialog — opened by the toast's "Show all N" action —
+          lists EVERY collected skipped entry (name + reason) in a
+          scrollable region. Purely informational: the extracted
+          files are already in the tree, and closing changes
+          nothing about the import. */}
+            <Dialog open={zipEntryErrors !== null} onOpenChange={(o) => {
+                if (!o) setZipEntryErrors(null);
+            }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <AlertTriangle className="size-4 text-amber-500"/>
+                            Skipped Zip Entries ({zipEntryErrors?.length ?? 0})
+                        </DialogTitle>
+                        <DialogDescription>
+                            Every entry the archive import skipped, with the reason. The
+                            extracted files are unaffected.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="max-h-64 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                        {(zipEntryErrors ?? []).map((er, i) => (
+                            <div key={`${er.name}·${i}`} className="text-xs break-words">
+                                <span className="font-mono font-medium">{er.name}</span>
+                                <span className="text-muted-foreground"> — {er.detail}</span>
+                            </div>
+                        ))}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="ghost" onClick={() => setZipEntryErrors(null)}>
+                            Close
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

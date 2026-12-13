@@ -18,12 +18,16 @@
  *     edit / completion / spell replace starts a fresh group).
  *  6. seq monotonicity, depth eviction, reset, and empty-stack no-ops.
  */
-import {beforeEach, describe, expect, it} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {
     EditorUndoHistory,
     EDITOR_UNDO_COALESCE_MS,
     EDITOR_UNDO_STACK_MAX,
     isStructuralEdit,
+    NotifyUndoEvicted,
+    ResetUndoEvictThrottleForTests,
+    UNDO_EVICTED_EVENT,
 } from "@/lib/editor-undo";
 
 /** A typing-paced noteChange (timestamps move forward by 50 ms). */
@@ -417,5 +421,90 @@ describe("EditorUndoHistory — the Undo History modal contracts", () => {
         const view = h.getHistoryView("a1");
         expect(view.undo[0].recordedAt).toBeGreaterThanOrEqual(before);
         expect(view.undo[0].recordedAt).toBeLessThanOrEqual(Date.now());
+    });
+});
+
+describe("EditorUndoHistory — the undo-eviction notice (#80)", () => {
+    // The dispatched events captured through a stubbed window.
+    let dispatched: Array<{type: string; detail: unknown}>;
+
+    beforeEach(() => {
+        dispatched = [];
+        stubGlobal("window", {
+            dispatchEvent: (e: unknown) => {
+                const ev = e as {type?: string; detail?: unknown};
+                dispatched.push({type: ev.type ?? "", detail: ev.detail});
+                return true;
+            },
+        });
+        ResetUndoEvictThrottleForTests();
+    });
+
+    afterEach(() => {
+        unstubAllGlobals();
+        ResetUndoEvictThrottleForTests();
+    });
+
+    it("notifies when the in-memory depth cap evicts the oldest entry", () => {
+        const small = new EditorUndoHistory(3, EDITOR_UNDO_COALESCE_MS);
+        small.pushGroup("s0", 0, 0);
+        small.pushGroup("s1", 0, 0);
+        small.pushGroup("s2", 0, 0);
+        // Under the cap: nothing dispatched.
+        expect(dispatched).toHaveLength(0);
+        small.pushGroup("s3", 0, 0);
+        expect(small.undoDepth()).toBe(3);
+        expect(dispatched).toHaveLength(1);
+        expect(dispatched[0].type).toBe(UNDO_EVICTED_EVENT);
+        expect(dispatched[0].detail).toEqual({reason: "depth", cap: 3});
+    });
+
+    it("notifies when configure() shrinks the cap and evicts", () => {
+        const h = new EditorUndoHistory(10, EDITOR_UNDO_COALESCE_MS);
+        h.pushGroup("a", 0, 0);
+        h.pushGroup("b", 0, 0);
+        expect(dispatched).toHaveLength(0);
+        h.configure({maxDepth: 1});
+        expect(h.undoDepth()).toBe(1);
+        expect(dispatched).toHaveLength(1);
+        expect(dispatched[0].detail).toEqual({reason: "depth", cap: 1});
+    });
+
+    it("dispatches each reason independently (persist-drop / bytes)", () => {
+        NotifyUndoEvicted("persist-drop", 40);
+        NotifyUndoEvicted("bytes", 1_500_000);
+        expect(dispatched.map((d) => d.type)).toEqual([UNDO_EVICTED_EVENT, UNDO_EVICTED_EVENT]);
+        expect(dispatched[0].detail).toEqual({reason: "persist-drop", cap: 40});
+        expect(dispatched[1].detail).toEqual({reason: "bytes", cap: 1_500_000});
+    });
+
+    it("throttles repeated notices per reason", () => {
+        NotifyUndoEvicted("depth", 3);
+        NotifyUndoEvicted("depth", 3); // within the throttle window — suppressed
+        NotifyUndoEvicted("depth", 300); // same reason — still suppressed
+        expect(dispatched).toHaveLength(1);
+        // A different reason is NOT suppressed by the depth throttle.
+        NotifyUndoEvicted("bytes", 1_500_000);
+        expect(dispatched).toHaveLength(2);
+    });
+
+    it("notifies again once the throttle window has passed", () => {
+        vi.useFakeTimers();
+        try {
+            NotifyUndoEvicted("depth", 3);
+            NotifyUndoEvicted("depth", 3);
+            expect(dispatched).toHaveLength(1);
+            vi.advanceTimersByTime(10_001);
+            NotifyUndoEvicted("depth", 3);
+            expect(dispatched).toHaveLength(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("is a no-op without a window (SSR / node test runner)", () => {
+        unstubAllGlobals();
+        expect(() => NotifyUndoEvicted("depth", EDITOR_UNDO_STACK_MAX)).not.toThrow();
+        expect(() => new EditorUndoHistory(1, EDITOR_UNDO_COALESCE_MS).pushGroup("x", 0, 0)).not.toThrow();
     });
 });

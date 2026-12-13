@@ -26,6 +26,22 @@ const config = defineConfig({
         // Pure logic modules — no DOM needed (see header comment).
         environment: "node",
         include: ["src/**/*.test.ts"],
+        // COVERAGE THRESHOLDS (#84) — floors, not ceilings: the suite
+        // covers the pure logic cores (the DOM-heavy components are the
+        // e2e suite's job). `bun run test:coverage` fails BELOW these
+        // numbers; ratchet them upward as coverage grows (never lower).
+        coverage: {
+            provider: "v8",
+            reporter: ["text", "text-summary", "lcov"],
+            include: ["src/lib/**", "src/hooks/**", "src/app/api/**"],
+            exclude: ["src/lib/examples-data/**", "src/lib/__tests__/**"],
+            thresholds: {
+                statements: 32,
+                branches: 22,
+                functions: 28,
+                lines: 32,
+            },
+        },
     },
 });
 

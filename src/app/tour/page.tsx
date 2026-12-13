@@ -98,7 +98,7 @@ const STEPS: readonly TourStep[] = [
         body: "The Explorer lists your existing directory of scripts — nothing is uploaded, nothing is converted. Folders, Markdown docs, data files and databases all browse in place, with Git badges (modified / added) on the dirty files and search that collapses the tree to the hits.",
         benefit: "Zero migration — your current projects work as-is, Git state visible at a glance",
         scene: "explorer",
-        kbd: ["Ctrl+B — toggle the Explorer", "Ctrl+P — go to file", "Ctrl+Shift+F — search everywhere"],
+        kbd: ["Ctrl+B — toggle the Explorer", "Ctrl+P — go to file", "Ctrl+Shift+H — search everywhere"],
         tryIt: {label: "Try it live — point it at a folder", href: "/ide"},
         detail: "The tree reads your real directory in place — nothing is indexed or uploaded — and the Git badges come straight from the repository's own status, the same modified / added flags git would print.",
     },
@@ -107,7 +107,7 @@ const STEPS: readonly TourStep[] = [
         body: "Runs execute on your machine with the interpreter you picked — your venvs are discovered automatically. The pill counts the elapsed time honestly, the active line lights up as the script executes, and the Output panel streams stdout the moment it happens.",
         benefit: "Your real interpreter, your real environment — not a sandbox in someone else's cloud",
         scene: "run",
-        kbd: ["Ctrl+Enter — run the file", "Ctrl+F2 — stop the run", "Ctrl+R — run with arguments"],
+        kbd: ["Ctrl+Enter — run the file", "Ctrl+. — stop the run", "Shift+Enter — run the code cell"],
         tryIt: {label: "Try it live — press Run", href: "/ide"},
         detail: "Runs launch under the interpreter you picked — .venv folders are discovered and offered automatically — and stdout is streamed as it is written, so the panel fills in real time rather than after the exit code.",
     },
@@ -122,19 +122,19 @@ const STEPS: readonly TourStep[] = [
     },
     {
         title: "Code that knows itself",
-        body: "A real language server (Pyright for Python, 30 more kinds behind it) reads the project as you type: completions ranked by symbol, signature help, go-to-definition, rename across files, and diagnostics squiggled with quick-fixes — the editor understands the AST, not just the characters.",
+        body: "A real language server (Pyright for Python, with Go, TypeScript/JavaScript and Rust behind the same adapter) reads the project as you type: completions ranked by symbol, signature help, go-to-definition, rename across files, and diagnostics squiggled with quick-fixes — the editor understands the AST, not just the characters.",
         benefit: "Refactor-grade editing — rename a symbol once, everywhere, with the compiler checking your back",
         scene: "intel",
-        kbd: ["Ctrl+Space — completions", "F12 — go to definition", "F2 — rename the symbol", "Ctrl+. — the quick-fix menu"],
+        kbd: ["Tab — accept the completion", "F12 — go to definition", "Shift+F6 — rename the symbol", "Alt+Enter — the quick-fix menu"],
         tryIt: {label: "Try it live — feel the intelligence", href: "/ide"},
-        detail: "Python intelligence is Pyright speaking the Language Server Protocol over JSON-RPC — the same standard other editors speak — and the same client drives the 30 more language kinds behind it.",
+        detail: "Python intelligence is Pyright speaking the Language Server Protocol over JSON-RPC — the same standard other editors speak — and the same client drives the Go, TypeScript, JavaScript and Rust servers behind it.",
     },
     {
         title: "Stop on any line",
         body: "Click a gutter, set the breakpoint, run — the script pauses with the full frame on display: the variables and their live values, the call stack you can walk up, watches that re-evaluate every step, and a flame graph of where the time actually went once it finishes.",
         benefit: "Debug like the big IDEs — breakpoints, stepping, stack and profile, zero setup",
         scene: "debug",
-        kbd: ["F9 — toggle the breakpoint", "F10 / F11 — step over / into", "Shift+F5 — stop the debug run", "Ctrl+Shift+F — the flame graph"],
+        kbd: ["Click the gutter — toggle a breakpoint", "Conditional breakpoints + logpoints — the pdb cockpit", "cProfile — the flame graph in the Diagnostics panel"],
         tryIt: {label: "Try it live — set a breakpoint", href: "/ide"},
         detail: "The debugger pauses the interpreter on your breakpoint and reads the frame directly — variables, the call stack, the watches — and the flame graph is assembled from a line-level profile of the same run.",
     },
@@ -152,7 +152,7 @@ const STEPS: readonly TourStep[] = [
         body: "Publish a read-only snapshot link of the files you pick, export the whole session (figures, tables, history included), or keep everything on the machine — the local-first default. Your call, every time.",
         benefit: "Full control — private by default, public only on purpose",
         scene: "share",
-        kbd: ["Ctrl+E — export everything", "Session Replay — record + replay", "Zip / HTML / .ipynb on demand"],
+        kbd: ["Ctrl+Shift+H — the run history", "Session Replay — record + replay", "Zip / HTML / .ipynb on demand"],
         tryIt: {label: "Try it live — publish a snapshot", href: "/features/python-ide"},
         detail: "The snapshot link carries exactly the files you checked, rendered read-only for anyone who opens it; the exporters bundle figures, tables and the run history into standalone HTML, .ipynb, Markdown or a zip.",
     },
@@ -365,7 +365,7 @@ function SceneExplorer() {
         ["5  ", '    """Throw darts; count hits."""', "doc"],
         ["6  ", "    inside = 0", "plain"],
         ["7  ", "    for i in range(darts):", "kw"],
-        ["8  ", "        x, y = random.random()", "plain"],
+        ["8  ", "        x, y = random.random(), random.random()", "plain"],
         ["9  ", "        if x * x + y * y <= 1.0:", "kw"],
         ["10 ", "            inside += 1", "plain"],
         ["11 ", "    return 4.0 * inside / darts", "kw"],
@@ -675,15 +675,15 @@ function SceneIntel() {
                                 <span className="ml-auto truncate text-[8px] italic">{hint as string}</span>
                             </div>
                         ))}
-                        <div className="border-t border-border/60 px-2 py-0.5 text-[8px] text-muted-foreground">↑↓ choose · Tab accept · Ctrl+Space</div>
+                        <div className="border-t border-border/60 px-2 py-0.5 text-[8px] text-muted-foreground">↑↓ choose · Tab accept · Esc close</div>
                     </div>
                 </div>
                 {/* The quick-fix + symbol-action chips. */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-amber-600 dark:text-amber-400">⚡ quick-fix: rename to `inside`</span>
-                    <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">F2 rename symbol</span>
+                    <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">Shift+F6 rename symbol</span>
                     <span className="rounded-full border border-border/60 px-2 py-0.5 text-muted-foreground">F12 go to def</span>
-                    <span className="ml-auto text-muted-foreground">Pyright strict · 30 kinds behind it</span>
+                    <span className="ml-auto text-muted-foreground">Pyright · Go, TS, JS, Rust behind it</span>
                 </div>
             </div>
         </div>
@@ -976,7 +976,7 @@ function SceneCustomize() {
                         ))}
                     </div>
                     <span className="text-[10px] text-foreground">Modern Minimal</span>
-                    <span className="text-[9px] leading-snug text-muted-foreground">22 themes · light + dark · font + text-size scaling</span>
+                    <span className="text-[9px] leading-snug text-muted-foreground">47 themes · light + dark · font + text-size scaling</span>
                     {/* The accessibility suite lives one row down. */}
                     <div className="mt-auto flex flex-col gap-0.5 text-[8.5px] leading-snug text-muted-foreground">
                         <span>High contrast · reduce motion · dyslexia font</span>
@@ -1511,7 +1511,7 @@ export function ProductTour() {
                 <div className="mx-auto w-full max-w-6xl px-4 py-14">
                     <h2 className="text-2xl font-bold tracking-tight">Why people run with Praxam</h2>
                     <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-                        The same six steps could run anywhere. These sixteen are the reasons to run them
+                        The same eight steps could run anywhere. These sixteen are the reasons to run them
                         HERE — the honest pitch, in one strip.
                     </p>
                     <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1568,7 +1568,7 @@ export function ProductTour() {
                     <h2 className="text-2xl font-bold tracking-tight">That&apos;s the whole idea</h2>
                     <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
                         Everything else — 29 more languages, the SQL workbench, the extension system,
-                        the desktop builds — hangs off these six steps. The best next move is
+                        the desktop builds — hangs off these eight steps. The best next move is
                         opening the IDE and pointing it at a folder you already have.
                     </p>
                     <div className="flex flex-wrap justify-center gap-3">

@@ -293,7 +293,11 @@ export async function POST(request: Request) {
                     : rawCode;
             lines.push("```python", code, "```");
         }
-        contextBlock = lines.join("\n") + "\n\n";
+        // COMPOSE (was `=`): the assignment discarded the @-mention
+        // context-files block accumulated above whenever a current
+        // file/folder/code was also present — the mentions silently
+        // vanished from the system prompt.
+        contextBlock += lines.join("\n") + "\n\n";
     }
 
     const fullSystemPrompt = contextBlock + baseSystemPrompt;
@@ -318,6 +322,10 @@ export async function POST(request: Request) {
             retryable: ce.retryable,
         })}\n\n`;
 
+    // Hoisted so the `cancel` handler below can tear them down on a
+    // client abort — the stream itself owns nothing else.
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
             // `enqueue` accepts either a raw Uint8Array (forwarded verbatim
@@ -336,8 +344,18 @@ export async function POST(request: Request) {
                     /* controller may already be closed — ignore */
                 }
             };
+            // SAFE CLOSE — the idle timer's own close path (and the
+            // no-stream early return) can beat the tail closes to it; a
+            // second controller.close() throws a TypeError that escaped
+            // start() as an unhandled rejection. Guarded like enqueue.
+            const safeClose = () => {
+                try {
+                    controller.close();
+                } catch {
+                    /* already closed — ignore */
+                }
+            };
 
-            let idleTimer: ReturnType<typeof setTimeout> | null = null;
             const resetIdleTimer = () => {
                 if (idleTimer) clearTimeout(idleTimer);
                 idleTimer = setTimeout(() => {
@@ -365,8 +383,6 @@ export async function POST(request: Request) {
                 }, UPSTREAM_IDLE_TIMEOUT_MS);
             };
 
-            let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-
             try {
                 // Resolve the chat provider: the client's selection (any
                 // OpenAI-compatible endpoint).
@@ -391,7 +407,7 @@ export async function POST(request: Request) {
                         })
                     );
                     safeEnqueue("data: [DONE]\n\n");
-                    controller.close();
+                    safeClose();
                     return;
                 }
 
@@ -418,13 +434,23 @@ export async function POST(request: Request) {
                 // Guarantee the client sees a terminator even if the upstream
                 // omitted one.
                 safeEnqueue("data: [DONE]\n\n");
-                controller.close();
+                safeClose();
             } catch (err) {
                 if (idleTimer) clearTimeout(idleTimer);
                 const ce = classifyAiError(err);
                 safeEnqueue(errorEvent(ce));
                 safeEnqueue("data: [DONE]\n\n");
-                controller.close();
+                safeClose();
+            }
+        },
+        cancel() {
+            // Client disconnected — stop the idle timer and release the
+            // upstream reader instead of reading the provider dry.
+            if (idleTimer) clearTimeout(idleTimer);
+            try {
+                reader?.cancel().catch(() => {
+                });
+            } catch { /* already closed */
             }
         },
     });

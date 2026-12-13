@@ -4,15 +4,25 @@ import * as React from "react";
 import Ansi from "ansi-to-react";
 import {Button} from "@/components/ui/button";
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+    Columns2,
     ArrowDown,
     Check,
     ChevronDown,
     ChevronUp,
     Copy,
     Loader2,
+    Lock,
     Plus,
     RotateCcw,
     Search,
+    ShieldCheck,
     Square,
     TerminalSquare,
     Trash2,
@@ -31,7 +41,26 @@ import {splitTerminalLinks, terminalLinkHref} from "@/lib/term-links";
 // crafted bytes); only printable characters + SGR color codes may
 // reach the ANSI renderer, and React HTML-escapes the result.
 import {sanitizeTerminalText} from "@/lib/term-sanitize";
-import {loadWorkspaceSession, saveWorkspaceSession,} from "@/lib/workspace-session";
+import {
+    clampTerminalSplitRatio,
+    loadWorkspaceSession,
+    sanitizeTerminalSplitRatio,
+    saveWorkspaceSession,
+    TERMINAL_SPLIT_RATIO_DEFAULT,
+} from "@/lib/workspace-session";
+// #69 — the restricted-mode gate: the terminal is an execution
+// surface (arbitrary shell commands), so the panel re-uses the trust
+// hook (its praxam:trust-changed listener re-renders this panel on
+// every decision) and opens the page-mounted trust dialog through
+// the window-event bridge instead of its own (unrendered) open().
+import {OPEN_TRUST_DIALOG_EVENT, useWorkspaceTrust} from "@/components/workspace-trust-dialog";
+// #87-residual — token mode: EventSource cannot send the
+// Authorization header, so stream URLs are decorated with a
+// single-use ticket first (fail-soft: falls back to the plain URL).
+import {withStreamTicket} from "@/lib/api-auth";
+// rafThrottle — coalesces the split-resize drag into one render per
+// frame (the same pattern the page's panel gutters use).
+import {rafThrottle} from "@/lib/raf-batch";
 // Perf HUD — counts every render of the terminal panel into the
 // per-panel registry (Settings → Editor → performance HUD).
 import {reportPanelRender} from "@/lib/perf-metrics";
@@ -118,6 +147,16 @@ function saveHistory(h: string[]): void {
  * • copy-scrollback button (strips ANSI codes), restart button when
  * a session exits, per-session close (×) chips, scroll-to-bottom
  * floating button when the view is scrolled up
+ * • split pane (#60/#61/#62/#64/#65) — a DRAGGABLE 20–80% divider
+ * between the panes (persisted as terminalSplitRatio), the side pane
+ * sharing the main pane's link-splitting scrollback, ↑/↓ history and
+ * Ctrl+F find bar, a Split DROPDOWN (new shell / move an existing
+ * session in / close), an explicit dead-session state with restart,
+ * and full split restore across reloads (terminalSplitId, validated
+ * against the live session list)
+ * • restricted mode (#69) — a restricted/undecided workspace replaces
+ * the whole panel with a gate notice (existing sessions keep their
+ * server-side state; nothing is killed) and no session is spawned
  *
  * Limitations (by design, documented in the README): no full-screen
  * TUI apps (vim/less), no interactive stdin prompts beyond line input
@@ -126,7 +165,28 @@ function saveHistory(h: string[]): void {
 export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     // Count THIS render into the Perf HUD's per-panel registry.
     reportPanelRender("Terminal");
+    // #69 — the trust gate: the hook's praxam:trust-changed listener
+    // re-renders this panel on every decision; UNDECIDED counts as
+    // restricted (the dialog is still pending). "loading" does NOT
+    // gate the display, but the auto-start waits for it to resolve.
+    const trust = useWorkspaceTrust();
+    const restricted = trust.status === "restricted" || trust.status === "undecided";
+    const trustResolved = trust.status !== "loading";
+    const restrictedRef = React.useRef(false);
+    restrictedRef.current = restricted;
     const [sessions, setSessions] = React.useState<TermSessionInfo[]>([]);
+    /* ── SPLIT PANE (parity): a second session shown side-by-side.
+     * The side pane is its own component with its OWN EventSource —
+     * both panes stream independently; the split state survives a
+     * reload through the workspace snapshot (terminalSplitId). */
+    const [splitId, setSplitId] = React.useState<string | null>(null);
+    /* #60 — the split's MAIN-pane width share (0.2–0.8), draggable via
+     * the separator below and persisted as terminalSplitRatio so a
+     * reload lands on the same layout. */
+    const [splitRatio, setSplitRatio] = React.useState<number>(TERMINAL_SPLIT_RATIO_DEFAULT);
+    const splitIdRef = React.useRef<string | null>(null);
+    splitIdRef.current = splitId;
+
     // ── SESSION RESTORE: the server's terminal sessions SURVIVE a page
     //    reload (module-level map + 30 min TTL) — only the client used
     //    to forget their ids. On mount, re-attach to the sessions the
@@ -137,7 +197,12 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     React.useEffect(() => {
         if (restoredRef.current) return;
         restoredRef.current = true;
-        const stored = loadWorkspaceSession()?.terminalSessions ?? [];
+        const snap = loadWorkspaceSession();
+        // #60 — the split ratio round-trips independently of the session
+        // list (it applies the moment a split opens, restored or new).
+        const storedRatio = snap?.terminalSplitRatio;
+        if (typeof storedRatio === "number") setSplitRatio(storedRatio);
+        const stored = snap?.terminalSessions ?? [];
         if (stored.length === 0) return;
         (async () => {
             try {
@@ -162,6 +227,12 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 setSessions(stillLive.map((s) => ({id: s.id, kind: s.kind, cwd: s.cwd, shell: s.shell})));
                 setActiveId(stillLive[0].id);
                 activeIdRef.current = stillLive[0].id;
+                // #62 — restore the split pane when its stored session is
+                // still alive; a DEAD stored id is simply not restored (the
+                // persist effect below writes the cleared null back on the
+                // next session change, so the stale id can never resurrect).
+                const storedSplit = snap?.terminalSplitId ?? null;
+                if (storedSplit && live.has(storedSplit)) setSplitId(storedSplit);
             } catch {
                 /* offline / server down — start clean like before */
             }
@@ -177,8 +248,12 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 dirtyBuffers: {}, terminalSessions: [], consoleSessionId: null, savedAt: 0,
             }),
             terminalSessions: sessions.map((s) => ({id: s.id, kind: s.kind, cwd: s.cwd, shell: s.shell})),
+            terminalSplitId: splitId,
+            // #60 — the dragged ratio round-trips (sanitized on write so a
+            // corrupt value can never reach localStorage).
+            terminalSplitRatio: sanitizeTerminalSplitRatio(splitRatio) ?? TERMINAL_SPLIT_RATIO_DEFAULT,
         });
-    }, [sessions]);
+    }, [sessions, splitId, splitRatio]);
     const [activeId, setActiveId] = React.useState<string | null>(null);
     const [starting, setStarting] = React.useState(false);
     const [lines, setLines] = React.useState("");
@@ -270,13 +345,16 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     }, []);
 
     // ─── Auto-start a shell session the first time the panel shows.
+    //    #69 — never auto-start while restricted, and WAIT for the trust
+    //    status to resolve ("loading") so an undecided workspace can't
+    //    race a shell into existence before its gate lands.
     React.useEffect(() => {
-        if (active && !startedOnceRef.current && sessions.length === 0) {
+        if (active && !startedOnceRef.current && sessions.length === 0 && !restricted && trustResolved) {
             startedOnceRef.current = true;
             void startSession("shell");
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, sessions.length]);
+    }, [active, sessions.length, restricted, trustResolved]);
 
     // ─── Attach the SSE stream for the active session. the
     // buffer is RESET first — the server replays the session's full
@@ -296,48 +374,61 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         bufRef.current = pendingHeaderRef.current;
         pendingHeaderRef.current = "";
         setLines(bufRef.current);
-        const es = new EventSource(`/api/term/stream?id=${encodeURIComponent(activeId)}`);
-        esRef.current = es;
-        es.onmessage = (ev: MessageEvent<string>) => {
-            if (!ev.data) return; // keep-alive comment
-            try {
-                const msg = JSON.parse(ev.data) as { out?: string; exit?: number };
-                if (typeof msg.out === "string") {
-                    bufRef.current += msg.out;
-                    scheduleFlush();
-                    // (5) live output while a command is presumed running — the
-                    // quiet timer decides when the prompt has come back.
-                    armRunningQuiet();
+        // #87-residual — the URL may need a one-shot ticket minted
+        // first (token mode), so construction is async; a cleanup
+        // before the mint lands just never connects.
+        let es: EventSource | null = null;
+        let cancelled = false;
+        const wireStream = (stream: EventSource) => {
+            stream.onmessage = (ev: MessageEvent<string>) => {
+                if (!ev.data) return; // keep-alive comment
+                try {
+                    const msg = JSON.parse(ev.data) as { out?: string; exit?: number };
+                    if (typeof msg.out === "string") {
+                        bufRef.current += msg.out;
+                        scheduleFlush();
+                        // (5) live output while a command is presumed running — the
+                        // quiet timer decides when the prompt has come back.
+                        armRunningQuiet();
+                    }
+                    if (typeof msg.exit === "number") {
+                        setExited(msg.exit);
+                        clearRunning();
+                        bufRef.current += `\n[process exited with code ${msg.exit}]\n`;
+                        scheduleFlush();
+                    }
+                } catch {
+                    /* malformed event — ignore */
                 }
-                if (typeof msg.exit === "number") {
-                    setExited(msg.exit);
-                    clearRunning();
-                    bufRef.current += `\n[process exited with code ${msg.exit}]\n`;
-                    scheduleFlush();
+            };
+            // (6) a successful (re)connect clears a TRANSIENT "conn lost"
+            // sentinel — but never a real exit code, which came from the
+            // session itself (EventSource auto-reconnects in the background).
+            stream.onopen = () => {
+                setExited((prev) => (prev === -1 ? null : prev));
+            };
+            stream.onerror = () => {
+                // (6) Stream dropped (server restart / session gone / network).
+                // The old handler rendered this as "exit 0" — success-looking
+                // fiction. -1 is the distinct CONNECTION-LOST sentinel: it shows
+                // a "conn lost" chip (not an exit code) and disables the input
+                // until a reconnect (onopen) or a genuine exit event resolves
+                // the real state.
+                if (activeIdRef.current === activeId) {
+                    setExited((prev) => prev ?? -1);
                 }
-            } catch {
-                /* malformed event — ignore */
-            }
+            };
         };
-        // (6) a successful (re)connect clears a TRANSIENT "conn lost"
-        // sentinel — but never a real exit code, which came from the
-        // session itself (EventSource auto-reconnects in the background).
-        es.onopen = () => {
-            setExited((prev) => (prev === -1 ? null : prev));
-        };
-        es.onerror = () => {
-            // (6) Stream dropped (server restart / session gone / network).
-            // The old handler rendered this as "exit 0" — success-looking
-            // fiction. -1 is the distinct CONNECTION-LOST sentinel: it shows
-            // a "conn lost" chip (not an exit code) and disables the input
-            // until a reconnect (onopen) or a genuine exit event resolves
-            // the real state.
-            if (activeIdRef.current === activeId) {
-                setExited((prev) => prev ?? -1);
-            }
-        };
+        void withStreamTicket(`/api/term/stream?id=${encodeURIComponent(activeId)}`).then((url) => {
+            if (cancelled) return;
+            const stream = new EventSource(url);
+            es = stream;
+            esRef.current = stream;
+            wireStream(stream);
+        });
         return () => {
-            es.close();
+            cancelled = true;
+            es?.close();
             if (flushTimerRef.current) {
                 clearTimeout(flushTimerRef.current);
                 flushTimerRef.current = null;
@@ -363,7 +454,12 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      *  session right there (or `cd`s an existing session — see the
      *  praxam:term-cd listener below). */
     const startSession = React.useCallback(
-        async (kind: "shell" | "python", cwdOverride?: string) => {
+        async (kind: "shell" | "python", cwdOverride?: string, opts?: {asSplit?: boolean}) => {
+            // #69 — belt-and-braces: NO session is ever spawned while the
+            // workspace is restricted/undecided (the ref skips the dep-array
+            // churn; every caller — toolbar, dropdown, menus, term-cd —
+            // funnels through here).
+            if (restrictedRef.current) return;
             setStarting(true);
             try {
                 const res = await fetch("/api/term", {
@@ -387,12 +483,18 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     cwd: data.cwd,
                     shell: data.shell,
                 };
-                pendingHeaderRef.current = `[${info.kind === "python" ? "python" : info.shell} in ${info.cwd}]\n`;
+                pendingHeaderRef.current = opts?.asSplit
+                    ? "" // the side pane renders its own header — don't bleed it into the main buffer
+                    : `[${info.kind === "python" ? "python" : info.shell} in ${info.cwd}]\n`;
                 setSessions((prev) => [...prev, info]);
-                setActiveId(info.id);
+                if (opts?.asSplit) {
+                    setSplitId(info.id);
+                } else {
+                    setActiveId(info.id);
+                }
                 setExited(null);
                 scheduleFlush();
-                requestAnimationFrame(() => inputRef.current?.focus());
+                if (!opts?.asSplit) requestAnimationFrame(() => inputRef.current?.focus());
             } finally {
                 setStarting(false);
             }
@@ -418,6 +520,9 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({action: "kill", id}),
         }).catch(() => undefined);
+        // #65 — closing the SPLIT session closes the pane with it (the
+        // pane used to keep rendering the dead session id forever).
+        if (splitIdRef.current === id) setSplitId(null);
         const rest = sessionsRef.current.filter((s) => s.id !== id);
         setSessions(rest);
         if (activeIdRef.current === id) {
@@ -429,7 +534,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 setExited(null);
             }
         }
-    }, [setActiveId, setExited, setSessions]);
+    }, [setActiveId, setExited, setSessions, setSplitId]);
 
     const sendInput = React.useCallback(
         async (text: string) => {
@@ -471,6 +576,16 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     );
 
     const activeSession = sessions.find((s) => s.id === activeId) ?? null;
+
+    /* #64 — the Split dropdown's move-in candidates: every session that
+     * could move into the split pane (NOT the split session itself, and
+     * NOT the active session — the tab-hover picker's guard, so the
+     * same session can never appear in both panes at once), capped at
+     * the ~6 most recent. */
+    const splitCandidates = React.useMemo(
+        () => sessions.filter((s) => s.id !== splitId && s.id !== activeId).slice(-6),
+        [sessions, splitId, activeId]
+    );
 
     // ── scrollback find matches + the current hit's absolute range ──
     // Computed against the RAW buffer (with ANSI codes) so the highlight
@@ -898,6 +1013,38 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         }
     };
 
+    // #69 — restricted mode replaces the WHOLE panel body with the gate
+    // notice (all hooks above keep running: existing sessions keep their
+    // server-side state — nothing is killed — and re-render the moment
+    // a trust decision lands via praxam:trust-changed).
+    if (restricted) {
+        return (
+            <div
+                className="h-full flex flex-col items-center justify-center gap-3 bg-zinc-950 px-6 text-center"
+                data-tutorial="terminal-panel"
+            >
+                <Lock className="size-5 text-amber-400" aria-hidden/>
+                <p className="text-xs text-zinc-300">
+                    Terminal disabled — this workspace is in restricted mode.
+                </p>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-[11px]"
+                    onClick={() => {
+                        // The page-mounted trust dialog opens through the
+                        // window-event bridge (this panel's own hook
+                        // instance renders no dialog).
+                        window.dispatchEvent(new CustomEvent(OPEN_TRUST_DIALOG_EVENT));
+                    }}
+                >
+                    <ShieldCheck className="size-3.5"/>
+                    Review trust
+                </Button>
+            </div>
+        );
+    }
+
     return (
         <div
             className="h-full flex flex-col overflow-hidden bg-zinc-950"
@@ -909,8 +1056,11 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 }
             }}
         >
-            {/* Session toolbar */}
+            {/* Session toolbar — role="tablist" supplies the missing parent
+                list for the session tabs below (they were role="tab" divs
+                orphaned from any tablist semantics). */}
             <div
+                role="tablist"
                 className="flex items-center gap-1 px-2 py-1.5 border-b border-zinc-800 bg-zinc-900/60 shrink-0 flex-wrap">
                 <TerminalSquare className="size-3.5 text-zinc-400"/>
                 <span className="text-xs font-medium text-zinc-200">Terminal</span>
@@ -918,10 +1068,22 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     <div
                         key={s.id}
                         role="tab"
+                        tabIndex={0}
                         aria-selected={s.id === activeId}
                         onClick={() => {
                             setActiveId(s.id);
                             setExited(null);
+                        }}
+                        // Keyboard parity: the tab was click-only (no
+                        // tabIndex / key handler), so keyboard users could
+                        // never switch sessions — Enter/Space now run the
+                        // exact same activation logic as the click.
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setActiveId(s.id);
+                                setExited(null);
+                            }
                         }}
                         className={cn(
                             "group flex items-center h-6 pl-2 pr-1 rounded-md text-[10px] font-medium transition-colors cursor-default",
@@ -935,6 +1097,20 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                         {s.id === activeId && exited !== null && (
                             <span className="ml-1 size-1.5 rounded-full bg-rose-500" title="exited"/>
                         )}
+                        <button
+                            className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-500 hover:text-sky-300"
+                            onClick={(ev) => {
+                                ev.stopPropagation();
+                                // Open THIS session in the split pane (an
+                                // already-split pane switches to it). The
+                                // active session never splits into itself.
+                                if (s.id !== activeId) setSplitId(s.id);
+                            }}
+                            aria-label={`Open ${s.kind === "python" ? "Python" : s.shell} session ${i + 1} in the split pane`}
+                            title="Open in split pane"
+                        >
+                            <Columns2 className="size-2.5"/>
+                        </button>
                         <button
                             className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-500 hover:text-zinc-200"
                             onClick={(ev) => {
@@ -984,6 +1160,72 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     {starting ? <Loader2 className="size-3 animate-spin"/> : <Plus className="size-3"/>}
                     Python
                 </Button>
+                {/* #64 — Split is a DROPDOWN now, not a toggle: a brand-new
+                    shell, any existing session moved into the side pane
+                    (the tab-hover picker's move, surfaced), and — when a
+                    split is open — the close action (the session stays
+                    open as a tab). */}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={starting}
+                            className={cn(
+                                "h-6 px-2 gap-1 text-[10px] hover:bg-zinc-800 hover:text-zinc-100",
+                                splitId ? "text-sky-300" : "text-zinc-300"
+                            )}
+                            title={splitId ? "The split pane — pick a session for it or close it" : "Split the terminal — a second session side-by-side"}
+                        >
+                            <Columns2 className="size-3"/>
+                            Split
+                            <ChevronDown className="size-2.5"/>
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-72">
+                        <DropdownMenuItem
+                            onClick={() => void startSession("shell", undefined, {asSplit: true})}
+                            className="gap-2 cursor-pointer"
+                            title="Start a fresh shell session in the side pane"
+                        >
+                            <Plus className="size-3.5"/>
+                            <span className="flex-1">New shell in split</span>
+                        </DropdownMenuItem>
+                        {splitCandidates.length > 0 && (
+                            <>
+                                <DropdownMenuSeparator/>
+                                {splitCandidates.map((s) => (
+                                    <DropdownMenuItem
+                                        key={s.id}
+                                        onClick={() => setSplitId(s.id)}
+                                        className="gap-2 cursor-pointer"
+                                        title={`Move this session into the split pane — ${s.cwd}`}
+                                    >
+                                        <Columns2 className="size-3.5 text-sky-400"/>
+                                        {/* The tab-hover picker's label: shell kind + its
+                                    working-directory hint. */}
+                                        <span className="flex-1 truncate font-mono text-[10px]">
+                                            {s.kind === "python" ? "python" : s.shell} — {s.cwd}
+                                        </span>
+                                    </DropdownMenuItem>
+                                ))}
+                            </>
+                        )}
+                        {splitId && (
+                            <>
+                                <DropdownMenuSeparator/>
+                                <DropdownMenuItem
+                                    onClick={() => setSplitId(null)}
+                                    className="gap-2 cursor-pointer"
+                                    title="Close the side pane — the session stays open as a tab"
+                                >
+                                    <X className="size-3.5"/>
+                                    <span className="flex-1">Close split pane</span>
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
                 <Button
                     variant="ghost"
                     size="sm"
@@ -1028,7 +1270,13 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 </Button>
             </div>
 
-            {/* Output scrollback */}
+            {/* Split row: the main scrollback + (open) the resize handle
+                (#60) + the side pane. The panes' widths are RATIO-DRIVEN
+                (splitRatio = the main pane's share, 20–80%), so the drag
+                and the keyboard resize share one source of truth. */}
+            <div className="flex-1 min-h-0 flex">
+            {/* Output scrollback — flex-1 when no split is open; a fixed
+                share of the row when one is (the side pane takes the rest). */}
             <div
                 ref={scrollRef}
                 onScroll={(e) => {
@@ -1037,7 +1285,11 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     stickBottomRef.current = stuck;
                     setStick(stuck);
                 }}
-                className="relative flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-200 whitespace-pre-wrap break-words"
+                className={cn(
+                    "relative min-w-0 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-200 whitespace-pre-wrap break-words",
+                    splitId ? "shrink" : "flex-1"
+                )}
+                style={splitId ? {width: `${(splitRatio * 100).toFixed(2)}%`} : undefined}
             >
                 {/* whitespace-pre-wrap — newlines in the PTY
             scrollback were collapsing into spaces (the container used
@@ -1062,73 +1314,87 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     </button>
                 )}
             </div>
-
+            {/* #60 — the split RESIZE handle (the page's panel-gutter
+                pattern): a vertical separator with pointer-drag (pointer
+                capture + window listeners, rAF-coalesced), keyboard
+                arrows (±5%) and double-click-to-reset (50%). The ratio
+                clamps to 20–80% so neither pane can vanish. */}
+            {splitId && (
+                <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize terminal split panes"
+                    aria-valuenow={Math.round(splitRatio * 100)}
+                    aria-valuemin={20}
+                    aria-valuemax={80}
+                    tabIndex={0}
+                    className="w-1 cursor-col-resize bg-zinc-800 hover:bg-sky-500/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                    onPointerDown={(e) => {
+                        if (e.pointerType === "mouse" && e.button !== 0) return;
+                        e.preventDefault();
+                        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                        const container = e.currentTarget.parentElement;
+                        if (!container) return;
+                        const rect = container.getBoundingClientRect();
+                        // rAF-coalesced resize (one render per frame max).
+                        const applyRatio = rafThrottle((r: number) => setSplitRatio(r));
+                        const onMove = (ev: PointerEvent) => {
+                            applyRatio(clampTerminalSplitRatio((ev.clientX - rect.left) / rect.width));
+                        };
+                        const onUp = () => {
+                            applyRatio.cancel();
+                            window.removeEventListener("pointermove", onMove);
+                            window.removeEventListener("pointerup", onUp);
+                            window.removeEventListener("blur", onUp);
+                            document.body.style.cursor = "";
+                            document.body.style.userSelect = "";
+                        };
+                        window.addEventListener("blur", onUp);
+                        window.addEventListener("pointermove", onMove);
+                        window.addEventListener("pointerup", onUp);
+                        document.body.style.cursor = "col-resize";
+                        document.body.style.userSelect = "none";
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === "ArrowLeft") {
+                            e.preventDefault();
+                            setSplitRatio((r) => clampTerminalSplitRatio(r - 0.05));
+                        } else if (e.key === "ArrowRight") {
+                            e.preventDefault();
+                            setSplitRatio((r) => clampTerminalSplitRatio(r + 0.05));
+                        }
+                    }}
+                    onDoubleClick={() => setSplitRatio(TERMINAL_SPLIT_RATIO_DEFAULT)}
+                    title="Drag to resize — arrow keys ±5%, double-click to reset (50%)"
+                />
+            )}
+            {splitId && (
+                <TerminalSidePane
+                    sessionId={splitId}
+                    sessions={sessions}
+                    widthPercent={1 - splitRatio}
+                    busy={starting}
+                    onClose={() => setSplitId(null)}
+                    onRestart={() => void startSession("shell", undefined, {asSplit: true})}
+                />
+            )}
+            </div>
             {/* Scrollback find bar (Ctrl+Shift+F / the Find button) — sits
           between the scrollback and the input line. Enter = next,
-          Shift+Enter = prev, Esc closes and returns focus to the input. */}
+          Shift+Enter = prev, Esc closes and returns focus to the input.
+          (#61 — the markup lives in the shared TerminalFindBar below so
+          the SPLIT pane fields the identical affordance.) */}
             {find.on && (
-                <div className="flex items-center gap-1.5 px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
-                    <Search className="size-3.5 text-zinc-400 shrink-0" aria-hidden/>
-                    <input
-                        ref={findInputRef}
-                        value={find.q}
-                        onChange={(e) => setFind((f) => ({...f, q: e.target.value, i: 0}))}
-                        onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                                e.preventDefault();
-                                closeFind();
-                            } else if (e.key === "Enter") {
-                                e.preventDefault();
-                                if (e.shiftKey) findPrev();
-                                else findNext();
-                            } else if (e.key === "F3") {
-                                e.preventDefault();
-                                findNext();
-                            }
-                        }}
-                        placeholder="Find in scrollback…"
-                        spellCheck={false}
-                        autoComplete="off"
-                        aria-label="Find in terminal scrollback"
-                        className="flex-1 min-w-0 bg-transparent outline-none font-mono text-[11px] text-zinc-100 placeholder:text-zinc-600"
-                    />
-                    <span
-                        className="text-[10px] tabular-nums text-zinc-400 shrink-0 select-none"
-                        aria-live="polite"
-                        title={`${findTotal} match${findTotal === 1 ? "" : "es"} in the scrollback`}
-                    >
-            {findCurrent} / {findTotal}
-          </span>
-                    <button
-                        type="button"
-                        onClick={findPrev}
-                        disabled={findTotal === 0}
-                        className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5 disabled:opacity-40"
-                        aria-label="Previous match"
-                        title="Previous match (Shift+Enter)"
-                    >
-                        <ChevronUp className="size-3.5"/>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={findNext}
-                        disabled={findTotal === 0}
-                        className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5 disabled:opacity-40"
-                        aria-label="Next match"
-                        title="Next match (Enter)"
-                    >
-                        <ChevronDown className="size-3.5"/>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={closeFind}
-                        className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5"
-                        aria-label="Close find bar"
-                        title="Close (Esc)"
-                    >
-                        <X className="size-3.5"/>
-                    </button>
-                </div>
+                <TerminalFindBar
+                    inputRef={findInputRef}
+                    query={find.q}
+                    onQueryChange={(q) => setFind((f) => ({...f, q, i: 0}))}
+                    onPrev={findPrev}
+                    onNext={findNext}
+                    onClose={closeFind}
+                    current={findCurrent}
+                    total={findTotal}
+                />
             )}
 
             {/* Reverse-i-search banner (Ctrl+R) */}
@@ -1291,5 +1557,491 @@ function TerminalScrollback({
                 );
             })}
         </>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Find bar — the shared scrollback-search chrome (#61)              */
+
+/* ------------------------------------------------------------------ */
+
+/** The scrollback FIND bar's chrome, shared by the main pane and the
+ *  split side pane (#61c): a query input (Enter = next, Shift+Enter =
+ *  prev, F3 = next, Esc = close), the live "n / total" counter and
+ *  prev/next/close buttons. The STATE and the match math stay with
+ *  each caller — only the chrome is shared, so both panes highlight
+ *  and step through matches identically. */
+function TerminalFindBar({
+                             inputRef,
+                             query,
+                             onQueryChange,
+                             onPrev,
+                             onNext,
+                             onClose,
+                             current,
+                             total,
+                         }: {
+    inputRef: React.RefObject<HTMLInputElement | null>;
+    query: string;
+    onQueryChange: (q: string) => void;
+    onPrev: () => void;
+    onNext: () => void;
+    onClose: () => void;
+    /** 1-based index of the current match (0 when none). */
+    current: number;
+    /** Total matches in the pane's scrollback. */
+    total: number;
+}) {
+    return (
+        <div className="flex items-center gap-1.5 px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
+            <Search className="size-3.5 text-zinc-400 shrink-0" aria-hidden/>
+            <input
+                ref={inputRef}
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                        e.preventDefault();
+                        onClose();
+                    } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (e.shiftKey) onPrev();
+                        else onNext();
+                    } else if (e.key === "F3") {
+                        e.preventDefault();
+                        onNext();
+                    }
+                }}
+                placeholder="Find in scrollback…"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label="Find in terminal scrollback"
+                className="flex-1 min-w-0 bg-transparent outline-none font-mono text-[11px] text-zinc-100 placeholder:text-zinc-600"
+            />
+            <span
+                className="text-[10px] tabular-nums text-zinc-400 shrink-0 select-none"
+                aria-live="polite"
+                title={`${total} match${total === 1 ? "" : "es"} in the scrollback`}
+            >
+                {current} / {total}
+            </span>
+            <button
+                type="button"
+                onClick={onPrev}
+                disabled={total === 0}
+                className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5 disabled:opacity-40"
+                aria-label="Previous match"
+                title="Previous match (Shift+Enter)"
+            >
+                <ChevronUp className="size-3.5"/>
+            </button>
+            <button
+                type="button"
+                onClick={onNext}
+                disabled={total === 0}
+                className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5 disabled:opacity-40"
+                aria-label="Next match"
+                title="Next match (Enter)"
+            >
+                <ChevronDown className="size-3.5"/>
+            </button>
+            <button
+                type="button"
+                onClick={onClose}
+                className="text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded p-0.5"
+                aria-label="Close find bar"
+                title="Close (Esc)"
+            >
+                <X className="size-3.5"/>
+            </button>
+        </div>
+    );
+}
+
+
+/* ── Terminal split pane (parity) ───────────────────────────────────
+ * A second session shown side-by-side with the main one. Self-
+ * contained: its OWN EventSource (the server streams every session
+ * independently), its own scrollback buffer and input line. Closing
+ * the pane keeps the session alive as a tab.
+ *
+ * #61 — the pane now shares the MAIN pane's machinery instead of a
+ * bare <Ansi> render: the same URL-splitting TerminalScrollback
+ * (clickable http(s)/www. links open exactly like the main pane's),
+ * ↑/↓ history over the SAME persisted command store (deduplicated,
+ * draft-preserving) and the same find bar (Ctrl/Cmd+F while this
+ * pane's input is focused — Ctrl+Shift+F also matches the main
+ * pane's combo) with the identical <mark> hit highlight.
+ *
+ * #65 — a dead stream (the session's exit event OR the SSE onerror
+ * conn-lost sentinel −1) renders an EXPLICIT ended banner with
+ * "Close pane" / "Restart shell here" instead of a silent blank
+ * pane; the input disables while dead. A pane rendered without a
+ * session record shows an explicit empty state instead. The pane's
+ * WIDTH comes from the parent's resize handle (#60, widthPercent). */
+function TerminalSidePane({
+    sessionId,
+    sessions,
+    widthPercent,
+    busy,
+    onClose,
+    onRestart,
+}: {
+    sessionId: string;
+    sessions: TermSessionInfo[];
+    /** The pane's share of the split row (0.2–0.8, driven by the drag). */
+    widthPercent: number;
+    /** The parent's starting flag — disables Restart while a session
+     *  is being spawned (the toolbar buttons share the same state). */
+    busy: boolean;
+    onClose: () => void;
+    onRestart: () => void;
+}) {
+    const info = sessions.find((s) => s.id === sessionId) ?? null;
+    const [text, setText] = React.useState("");
+    const [input, setInput] = React.useState("");
+    const [exited, setExited] = React.useState<number | null>(null);
+    // #61c — the side pane's own find state (the main pane's bar,
+    // retargeted at THIS pane's scrollback).
+    const [find, setFind] = React.useState<{ on: boolean; q: string; i: number }>({
+        on: false,
+        q: "",
+        i: 0,
+    });
+    const scrollRef = React.useRef<HTMLDivElement | null>(null);
+    const inputRef = React.useRef<HTMLInputElement | null>(null);
+    const findInputRef = React.useRef<HTMLInputElement | null>(null);
+    const bufRef = React.useRef("");
+    const flushRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const stickBottomRef = React.useRef(true);
+    // #61b — ↑/↓ history over the SAME persisted store the main pane
+    // uses (one shared command history, like a shell's history file),
+    // with the same draft preservation while navigating.
+    const historyRef = React.useRef<string[]>([]);
+    const historyIdxRef = React.useRef(-1);
+    const draftRef = React.useRef("");
+
+    React.useEffect(() => {
+        historyRef.current = loadHistory();
+    }, []);
+
+    React.useEffect(() => {
+        bufRef.current = "";
+        setText("");
+        setExited(null);
+        stickBottomRef.current = true;
+        // #87-residual — token mode mints a one-shot ticket first
+        // (fail-soft to the plain URL); a cleanup before the mint
+        // lands just never connects.
+        let es: EventSource | null = null;
+        let cancelled = false;
+        const wireStream = (stream: EventSource) => {
+            stream.onmessage = (ev: MessageEvent<string>) => {
+                if (!ev.data) return;
+                try {
+                    const msg = JSON.parse(ev.data) as { out?: string; exit?: number };
+                    if (typeof msg.out === "string") {
+                        bufRef.current = (bufRef.current + msg.out).slice(-MAX_RENDERED);
+                    }
+                    if (typeof msg.exit === "number") {
+                        setExited(msg.exit);
+                        bufRef.current += `\n[process exited with code ${msg.exit}]\n`;
+                    }
+                    if (flushRef.current) return;
+                    flushRef.current = setTimeout(() => {
+                        flushRef.current = null;
+                        setText(bufRef.current);
+                    }, 60);
+                } catch {
+                    /* ignore malformed frames */
+                }
+            };
+            stream.onopen = () => setExited((prev) => (prev === -1 ? null : prev));
+            // #65b — a dropped/404 stream flips the pane into the explicit
+            // DEAD state (the main pane's conn-lost sentinel): EventSource
+            // auto-reconnects in the background and a later onopen clears
+            // the sentinel, exactly like the main pane.
+            stream.onerror = () => setExited((prev) => (prev ?? -1));
+        };
+        void withStreamTicket(`/api/term/stream?id=${encodeURIComponent(sessionId)}`).then((url) => {
+            if (cancelled) return;
+            const stream = new EventSource(url);
+            es = stream;
+            wireStream(stream);
+        });
+        return () => {
+            cancelled = true;
+            es?.close();
+            if (flushRef.current) clearTimeout(flushRef.current);
+        };
+    }, [sessionId]);
+
+    // Stick to the bottom while the pane is scrolled down (a find jump
+    // drops the stick so new output doesn't yank the view off the hit).
+    React.useEffect(() => {
+        const el = scrollRef.current;
+        if (el && stickBottomRef.current) {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, [text]);
+
+    // #61a — the main pane's URL segmentation, memoized per flush.
+    const linkSegments = React.useMemo(() => splitTerminalLinks(text), [text]);
+
+    // #61c — the main pane's find math over THIS pane's buffer (the
+    // deferred query keeps keystrokes off the re-scan hot path).
+    const deferredFindQ = React.useDeferredValue(find.q);
+    const findMatches = React.useMemo(
+        () => (find.on ? findScrollbackMatches(text, deferredFindQ) : []),
+        [find.on, text, deferredFindQ]
+    );
+    const currentFindMatch =
+        findMatches.length > 0
+            ? findMatches[Math.min(find.i, findMatches.length - 1)]
+            : null;
+    const currentHit = React.useMemo(
+        () =>
+            currentFindMatch
+                ? {
+                    start: currentFindMatch.bufOffset + currentFindMatch.rawStart,
+                    end: currentFindMatch.bufOffset + currentFindMatch.rawEnd,
+                }
+                : null,
+        [currentFindMatch]
+    );
+    const findTotal = findMatches.length;
+    const findCurrent = findTotal > 0 ? Math.min(find.i, findTotal - 1) + 1 : 0;
+    // Scroll the CURRENT hit to the middle of the pane — the main
+    // pane's mark/offsetTop trick (the container is position:relative).
+    React.useEffect(() => {
+        if (!find.on || !currentHit) return;
+        const container = scrollRef.current;
+        const mark = container?.querySelector<HTMLElement>("mark[data-term-find-hit]");
+        if (container && mark) {
+            container.scrollTop = Math.max(0, mark.offsetTop - container.clientHeight / 2);
+            stickBottomRef.current = false;
+        }
+    }, [find.on, find.i, deferredFindQ, currentHit]);
+
+    const findNext = React.useCallback(() => {
+        if (findMatches.length === 0) return;
+        setFind((f) => ({...f, i: (f.i + 1) % findMatches.length}));
+    }, [findMatches.length]);
+    const findPrev = React.useCallback(() => {
+        if (findMatches.length === 0) return;
+        setFind((f) => ({...f, i: (f.i - 1 + findMatches.length) % findMatches.length}));
+    }, [findMatches.length]);
+    const openFind = React.useCallback(() => {
+        setFind({on: true, q: "", i: 0});
+        requestAnimationFrame(() => findInputRef.current?.focus());
+    }, []);
+    const closeFind = React.useCallback(() => {
+        setFind({on: false, q: "", i: 0});
+        requestAnimationFrame(() => inputRef.current?.focus());
+    }, []);
+
+    const send = React.useCallback((data: string) => {
+        // FIXED IN PASSING: this used to POST {action:"input"} — an
+        // action /api/term never had, so every Enter in the split pane
+        // fell through to the route's DEFAULT branch and STARTED A NEW
+        // SHELL instead of writing to this session. The write action is
+        // the main pane's path.
+        void fetch("/api/term", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({action: "write", id: sessionId, input: data}),
+        }).catch(() => undefined);
+    }, [sessionId]);
+
+    return (
+        <div
+            style={{width: `${(widthPercent * 100).toFixed(2)}%`}}
+            className="min-w-[240px] flex flex-col border-l border-zinc-800 bg-zinc-950/60"
+            data-tutorial="terminal-split"
+        >
+            <div className="flex items-center gap-1 px-2 py-1 border-b border-zinc-800 bg-zinc-900/60 shrink-0">
+                <span className="text-[10px] font-mono text-sky-300 shrink-0">
+                    {info?.kind === "python" ? "python" : info?.shell ?? "shell"} — split
+                </span>
+                {exited !== null && (
+                    <span
+                        className="text-[10px] text-rose-400 font-mono shrink-0"
+                        title={exited === -1
+                            ? "The event stream dropped (server restart / network) — restart below to continue"
+                            : "The split session exited"}
+                    >
+                        {exited === -1 ? "conn lost" : `exit ${exited}`}
+                    </span>
+                )}
+                <div className="flex-1"/>
+                <button
+                    onClick={openFind}
+                    className="text-zinc-500 hover:text-zinc-200 p-0.5"
+                    aria-label="Find in the split pane scrollback (Ctrl+F)"
+                    title="Find in this pane's scrollback (Ctrl+F)"
+                >
+                    <Search className="size-3"/>
+                </button>
+                <button
+                    onClick={onClose}
+                    className="text-zinc-500 hover:text-zinc-200 p-0.5"
+                    aria-label="Close the split pane (the session stays open as a tab)"
+                    title="Close the split pane — the session stays open as a tab"
+                >
+                    <X className="size-3"/>
+                </button>
+            </div>
+            {/* #65c — the empty state: the pane rendered without a session
+                record (a stale id that missed the restore validation —
+                rare). The SSE stream above still errors into the dead
+                sentinel, but the banner below stays hidden without info. */}
+            {!info ? (
+                <div className="flex-1 min-h-0 flex items-center justify-center px-4">
+                    <p className="text-[11px] text-zinc-500 text-center">
+                        No session in this pane — use Split to add one.
+                    </p>
+                </div>
+            ) : (
+                <div
+                    ref={scrollRef}
+                    onScroll={(e) => {
+                        const el = e.currentTarget;
+                        stickBottomRef.current =
+                            el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+                    }}
+                    className="relative flex-1 min-h-0 overflow-y-auto px-2 py-1.5 font-mono text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words"
+                >
+                    {/* #61a — the main pane's link-splitting scrollback
+                    renderer: identical anchors (target _blank, noopener
+                    noreferrer) and find-hit <mark>s. */}
+                    <TerminalScrollback segments={linkSegments} hit={find.on ? currentHit : null}/>
+                </div>
+            )}
+            {/* #61c — the shared find bar chrome, retargeted at this pane. */}
+            {find.on && (
+                <TerminalFindBar
+                    inputRef={findInputRef}
+                    query={find.q}
+                    onQueryChange={(q) => setFind((f) => ({...f, q, i: 0}))}
+                    onPrev={findPrev}
+                    onNext={findNext}
+                    onClose={closeFind}
+                    current={findCurrent}
+                    total={findTotal}
+                />
+            )}
+            {/* #65b — the DEAD state: an explicit ended banner with the
+                two recovery paths; the input below stays disabled. */}
+            {exited !== null && info && (
+                <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
+                    <span className="text-[10px] font-mono text-rose-400 shrink-0">
+                        The split session ended{exited === -1 ? " (connection lost)" : ` (exit ${exited})`}.
+                    </span>
+                    <div className="flex-1"/>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={onClose}
+                        disabled={busy}
+                        className="h-6 px-2 gap-1 text-[10px] text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                        title="Close the pane — the ended session stays in the tabs"
+                    >
+                        <X className="size-3"/>
+                        Close pane
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={onRestart}
+                        disabled={busy}
+                        className="h-6 px-2 gap-1 text-[10px] text-emerald-300 hover:bg-zinc-800 hover:text-emerald-200"
+                        title="Start a fresh shell session in this pane"
+                    >
+                        {busy ? <Loader2 className="size-3 animate-spin"/> : <RotateCcw className="size-3"/>}
+                        Restart shell here
+                    </Button>
+                </div>
+            )}
+            <div className="flex items-center gap-2 px-2 py-1 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
+                <span className="font-mono text-[11px] shrink-0 select-none" aria-hidden>
+                    {info?.kind === "python" ? <span className="text-emerald-400">&gt;&gt;&gt;</span> : <span className="text-sky-400">$</span>}
+                </span>
+                <input
+                    ref={inputRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                        // #61 — the main pane's line discipline, trimmed to
+                        // what a lean side pane needs: find toggle, Enter
+                        // submit (persisted, deduplicated history) and ↑/↓
+                        // navigation with draft preservation.
+                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+                            e.preventDefault();
+                            openFind();
+                            return;
+                        }
+                        if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (exited !== null) return;
+                            if (input.trim()) {
+                                bufRef.current += `${info?.kind === "python" ? ">>> " : "$ "}${input}\n`;
+                                setText(bufRef.current);
+                                const h = historyRef.current;
+                                if (h[h.length - 1] !== input) {
+                                    h.push(input);
+                                    saveHistory(h);
+                                }
+                            }
+                            historyIdxRef.current = -1;
+                            draftRef.current = "";
+                            send(input + "\n");
+                            setInput("");
+                            return;
+                        }
+                        if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            const h = historyRef.current;
+                            if (h.length === 0) return;
+                            if (historyIdxRef.current === -1) {
+                                draftRef.current = input;
+                                historyIdxRef.current = h.length - 1;
+                            } else {
+                                historyIdxRef.current = Math.max(0, historyIdxRef.current - 1);
+                            }
+                            const value = h[historyIdxRef.current] ?? "";
+                            setInput(value);
+                            requestAnimationFrame(() => inputRef.current?.setSelectionRange(value.length, value.length));
+                            return;
+                        }
+                        if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            const h = historyRef.current;
+                            if (historyIdxRef.current === -1) return;
+                            historyIdxRef.current += 1;
+                            if (historyIdxRef.current >= h.length) {
+                                historyIdxRef.current = -1;
+                                setInput(draftRef.current);
+                            } else {
+                                const value = h[historyIdxRef.current] ?? "";
+                                setInput(value);
+                                requestAnimationFrame(() => inputRef.current?.setSelectionRange(value.length, value.length));
+                            }
+                        }
+                    }}
+                    disabled={exited !== null || !info}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder={
+                        exited !== null
+                            ? "Session ended — restart above"
+                            : info?.kind === "python"
+                                ? "Python REPL (↑ history · Ctrl+F find)"
+                                : "Type a command… (↑ history · Ctrl+F find)"
+                    }
+                    className="flex-1 min-w-0 bg-transparent outline-none font-mono text-[11px] text-zinc-100 placeholder:text-zinc-600"
+                    aria-label="Terminal split pane input"
+                />
+            </div>
+        </div>
     );
 }

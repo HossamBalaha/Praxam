@@ -90,7 +90,9 @@ export function ProjectHealthDialog({
     files: ProjectFileRef[];
     /** The environment selected in Settings (pythonInterpreter). */
     interpreter?: string;
-    coverage?: Record<string, number[]>;
+    /** The LATEST coverage run's map — both coverage.json shapes
+     *  (legacy line arrays + {lines, arcs}) normalize in the scorer. */
+    coverage?: Record<string, unknown>;
 }) {
     // The three scans' state (null = not run yet, loading = skeleton).
     const [texts, setTexts] = React.useState<HealthFileText[] | null>(null);

@@ -5,513 +5,1057 @@ All notable changes to **Praxam** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres
 to [Semantic Versioning](https://semver.org).
 
-## [0.3.0] - 2026-12-06
+## [0.4.0] - 2026-12-13
 
 ### Added
 
-- **The collaboration remodel and remote-display layer**: Guests now work in their own independent, draggable, resizable
-  popup window over the owner's screen. The host can switch live between **Mirror mode** (broadcast, where all
-  participants see and interact with the same view) and **Individual mode** (independent viewports, where actions
-  execute on the host but view state is per-guest). The session bar and card show the live mode, and peer carets/flags
-  render in both view and edit modes.
-- **View/frame transfer and input mapping**: The host captures its running application and streams it via **DOM frames**
-  (serialized app shell, CSS inlined with caching, raw-DEFLATE compressed) or **screen video** (WebRTC rasterized to
-  JPEG). Guest clicks, scrolls, and keystrokes are mapped, relayed (AES-GCM sealed), validated, and injected into the
-  host's live DOM.
-- **The thin `/join` guest page and guest popup**: Invite links and QR codes point to a lightweight `/join?collab=…`
-  page that never boots the full IDE. Guests get a draggable, minimizable, maximizable remote-display window with
-  fit/zoom/pan controls, Interact/Pan-view tools, and engine/fps/participant readouts.
-- **Multi-collaborator support and live session hosting**: Multiple guests connect simultaneously. The collaboration
-  relay now supports door passwords (verified on every SSE connect and POST), AES-GCM encryption of all operation
-  payloads, and automatic password rotation. External hosting is supported via tunnel/reverse proxy configurations.
-- **Session Replay Studio and persistent Live activity feed**: Record any live session as an encrypted event log
-  (local + peer actions, edits, carets, terminal output), replay with timeline scrubbing, and export. The session card
-  keeps the last 24 mirrored actions for two minutes with per-peer colors.
-- **State synchronization and UI-action mirroring**: Menu clicks, view ⇄ edit mode flips, live edits in edit-mode
-  viewers, and horizontal/vertical scroll mirroring now replicate in real time across all connected windows. UI actions
-  mirror on every peer's screen via a validated `uiaction` presence kind.
-- **Terminal output mirroring and follow mode**: Terminal output relays to the room under a peer banner. A joiner's
-  editor can now follow the presenter, opening the same file and jumping to the line when the host switches files or
-  moves their caret.
-- **Create Session / Join Session dialogs with participant caps**: The Collaborate menu now features dedicated dialogs
-  for creating and joining sessions, including a live probe (`GET /api/collab?probe=1`) that reports unknown rooms,
-  wrong passwords, or session capacity before connecting.
-- **A dedicated top-level Extensions menu and five-tab Extensions center**: Extensions moved to a top-level menu. The
-  center includes **Manage** (built-ins + installed), **Examples Gallery** (12 functional example plugins), **Plugin
-  Tutor** (7-step in-app walkthrough), **Verify Plugin** (field-by-field manifest report), and **Test Plugin I/O** (live
-  sandbox console).
-- **Installable plugins and snippet marketplace**: Plugins are JSON manifests with worker-side JavaScript, validated
-  before execution. The Snippet Manager gained a Marketplace tab, cross-device AES-GCM-sealed sync, and a
-  Snippet-to-Extension Promoter.
-- **Visual schema editor and GUI CRUD for SQLite databases**: Create, rename, or drop tables and columns in a
-  form-driven editor, compiled to real DDL. The workbench gained a Data view for inline cell editing, add/delete rows,
-  and "Empty = NULL" toggles, plus Schema SQL (DDL) surfaces.
-- **Eloquent, TypeORM, and GORM ORM model generation**: The flavor selector now offers six flavors (SQLAlchemy, Django,
-  Prisma, Eloquent, TypeORM, GORM) for generating ORM models from schema.
-- **Six new tools**: Semantic Snippet Search (matching by code shape), Git Graph View (visual DAG of repository
-  history), Smart Paste (context-aware clipboard conversion), Project Health Score (test coverage, TODO density,
-  dependency staleness), Voice Transcripts (opt-in local speech-to-text), and Run Diff Timeline (side-by-side comparison
-  of the last ten runs).
-- **The public website and GitHub Pages deployment**: A marketing front page at `/` with a live, read-only editor demo,
-  and the IDE moved to `/ide`. Includes `/tour`, `/download`, `/templates`, `/extensions`, `/collaboration`,
-  `/release-notes` (RSS-enabled), `/architecture`, `/privacy`, `/accessibility`, and `/security`. Automatically deployed
-  via GitHub Actions.
-- **ReadTheDocs documentation**: A full Sphinx site under `docs/` rendered with Furo theme, covering every feature,
-  guide, settings, shortcuts, and developer guide, with zero warnings.
-- **Bitly-style SHORT links for Publish Snapshot**: The share sheet's primary link is a short
-  `<origin>/s/<8-char code>`, stored on the machine's Praxam server, with a scannable QR code built from the short link.
-- **Ambient mixer expansion and sound waves**: 38 one-click real-world blends, 121 synthesized sounds, and 10 selectable
-  live sound-wave canvas styles (Bars, Wave, Mirror, Bubbles, Radar, Ribbon, Dots, Tunnel, Sunburst, Equalizer mirror).
-  The mixer can minimize to the wave bar alone.
-- **Update checks with reminders**: Server-side proxy to GitHub Releases API, comparing against the build's version,
-  with startup reminders and skip actions.
-- **HTML previews capturing linked stylesheets**: `<link>` tags in sandboxed srcDoc previews are resolved, fetched, and
-  inlined as `<style>` blocks, with relative URLs rewritten.
-- **Explorer Advanced Search and "Browse data" buttons**: A draggable popup for advanced filtering (name, extension,
-  description/tags, case-sensitivity). Every table card in the `.db` viewer opens the workbench straight on that table's
-  Data view.
-- **"Use device public IP" for collaboration invites**: One-click fill of `http://<public-ip>:<port>` resolved
-  server-side, with an AES-GCM encrypted session badge.
-- **Draggable PERF HUD and resizable ambient mixer**: The performance overlay and floating mixer can now be
-  dragged/resized by edge/corner grips, with Free ⇄ 1:1 ratio toggles and persisted sizes.
-- **"Reopen the last project on launch" and "Examples open mode"**: Defaults to restoring the last session on clean
-  launch. Examples can now open as unsaved in-memory drafts when no project is loaded, or save straight into the project
-  folder.
-- **Python environment discovery for Ubuntu/Linux and "Locate venv…" browser**: Expanded scanning for conda, micromamba,
-  system binaries, and project-local venvs, plus a server-side folder picker with a validating probe route.
-- **Session restore modes and Run output sharing**: "Restore automatically" is the new default. Finished run labels and
-  output tails ride the terminal mirror so every connected window sees execution results.
-- **Live mouse pointers and remote cursors**: Peers in an open file render their colored caret + name flag. A master
-  switch toggles remote cursors for behind-the-scenes sessions.
-- **The two-minute tour rebuilt**: Advanced miniatures for Explorer, editor, structured Output, collab scene, and share
-  scene, with autoplay, speed control, direction-aware slide-ins, and per-step keyboard-shortcut chips.
-- **Git availability gating and Project Health recheck explained**: Git menu actions are disabled with honest tooltips
-  when no repository is present. The Recheck control now carries a full tooltip and helper line explaining its function.
-- **Collapse all / Expand all in the JSON inspector**: One click folds or unfolds every object and array in the tree.
-- **`DISCLAIMER.md` and `IP_NOTICE.md`**: Added liability, local-execution risk, data privacy, AI-content, and domain
-  disclaimers, plus an Intellectual Property & Ideas Protection Notice detailing the two-layer model (open code,
-  reserved ideas).
-- **New unit suites**: Extensive new tests for remote-display, collab-modes, session-replay, snapshot-store, ORM
-  flavors, update-check, html-preview-doc, and more, bringing the total to over 2,200 passing tests.
+#### Added — security and correctness hardening
 
-### Changed
+A double code audit raised 101 provable defects; this release lands the security- and correctness-critical ones, all
+verified by the consolidated gates at the end of the release.
 
-- **The collaboration remodel — a true remote-desktop-style remote display**: The previous state-synchronization logic
-  (buffer mirroring, terminal sharing, structured view-sync actions) was discarded entirely in favor of view/frame
-  transfer and input mapping.
-- **Stream-quality control end to end**: The guest popup gained a **Stream** menu (resolution, fps, quality tier) whose
-  requests ride the relay's validated presence to the host. The host merges defaults with every active guest ask,
-  retuning the live engines on the next tick.
-- **The join door is now visibly gated**: A `/join?collab=…` visit no longer silently auto-tries the room code; the
-  entry card shows with a required door-password/key field. Guest connections can no longer create rooms or steal
-  hostship.
-- **Popup auto-fit and DOM-frame fidelity**: Maximizing, restoring, or minimizing the guest popup re-fits its viewport.
-  DOM frames no longer degrade to gray boxes; live `<canvas>` is snapshotted, `<video>` elements ride their current
-  frame, live form state is mirrored, and scrolled regions are reproduced at the exact scroll offset.
-- **Docs version auto-sync**: `docs/conf.py` now reads `package.json` at build time, ensuring the published docs always
-  show the pushed release's version, preventing drift.
-- **DOM-frame fidelity, round two**: The capture root is now the whole `document.body`, streaming body-level portal
-  overlays. The frame wrapper carries `<html>`/body theme classes, so dark-mode frames finally render dark, and inert
-  payloads are hollowed out.
-- **The join door's rejoin timing**: A remembered door only slips straight back in when written within the last 90
-  seconds. Revisiting later shows the door card with a "remembered from your last visit" hint.
-- **The settings dialog's vertical rail auto-fits and source surfaces wrap**: The sidebar width hugs the widest tab name
-  with real breathing room. Source badges and toast paths wrap instead of truncating.
-- **The double-mouse echo and owner-cursor echo closed**: Host-side session elements are marked `data-collab-chrome` and
-  stripped at capture time. Injected events are ignored by the tracker, so the painted owner's cursor is genuinely the
-  owner's hand.
-- **The DOM engine's per-capture walk cost halved**: Form-state mirror and scroll-offset emulation now share one
-  parallel walk, halving the walk cost.
-- **The download page's version auto-tracks the release**: `docs/conf.py` exposes the package.json version as a MyST
-  substitution, generating artifact names at docs build time.
-- **Trademark-safe wording, project-wide**: Third-party remote-desktop vendors previously name-dropped are replaced by
-  generic descriptive terms.
-- **The Intellectual Property & Ideas Protection Notice is now a documentation page**: Summarizes the repository's
-  `IP_NOTICE.md` and points at every project legal and community file.
-- **Popup frames no longer flash between updates**: Incoming frames are preloaded offscreen and only take the screen
-  once decoded (committed-frame double buffer), eliminating the blank flash.
-- **The stream is bounded-latency end to end**: Host frame POSTs are awaited and ride the ship gate, preventing
-  unbounded pile-up. The relay skips frames for guests whose SSE pipe is draining, keeping the stream near-live.
-- **Deep-shelled screens keep their mirroring**: The form-state + scroll-offset repair walk cap is raised to 24,000
-  elements, ensuring real workspaces fit comfortably.
-- **DOM frames ship on a CSS channel**: The stylesheet text rides only frames where it changed, dropping the wire
-  payload of a steady-state DOM frame from "whole app CSS + DOM" to "DOM only".
-- **The stream's round-trip ceiling is doubled**: The host's frame POST pipeline is now two deep, doubling the ceiling
-  and preventing stale state.
-- **Saner Auto defaults for the screen engine**: Auto frame rate resolves to 10 fps and Auto resolution caps at 1280 px,
-  preventing heavy 1920-px JPEGs on the whole session.
-- **Intellectual property made explicit**: The new `IP_NOTICE.md` states the two-layer model (open code under CC BY-NC
-  4.0, reserved ideas) with express patent reservation and trademark rules.
-- **Retired with the state-sync era**: Spatial voice channel signaling, editor-side peer cursor overlays,
-  follow/auto-follow, scroll mirroring, and buffer/terminal sync were retired as the IDE page lost ~1,200 lines of
-  state-sync wiring.
-- **Support the project — the coffee QR**: Help ▸ Support The Project opens a dialog with a phone-scannable coffee QR
-  beside the link.
-- **The release workflow guide**: Documented the full path from local gate through version-bump consistency,
-  annotated-tag CI trigger, manual Windows build chain, and GitHub Actions housekeeping.
-- **Clean project launch and "Reopen last session"**: The app opens on the welcome screen on every launch, with a
-  one-click "Reopen last session" button restoring tabs, active file, split panes, and caret.
-- **Font ligatures off by default**: A fresh install now renders plain ASCII operators, with a one-time settings schema
-  migration flipping returning installs.
-- **Live Focus menu session controls**: "Start Countdown" shows the armed clock and disables itself while counting.
-- **Dependency Manager spacing pass and Explorer scroll smoothness**: Vertical rhythm tightened, overscan hysteresis
-  widened, and per-row hover repaints removed.
-- **Line and Memory Profile tab**: Opens and auto-switches to a new persistent Profile bottom-panel tab, accumulating
-  runs into session history.
-- **Installer upgrade announcements and App-styled Run All confirmation**: Windows installer detects existing
-  installations; browser-default confirmation replaced by standard AlertDialog.
-- **"Show full code" default and Default themes**: Long files now open expanded. Code editor defaults to One Light,
-  run-output to Daylight.
-- **Unified diff Git-style patch view and CSS view/edit mode lag elimination**: `.diff`/`.patch` files open in Git-style
-  patch view. View renders through the same worker-backed pipeline as the Python editor.
-- **Mode-switch project hygiene and `prismLanguageFor` relocation**: `CodeViewSurface` extracted, shared source-view
-  style pair moved to `lib/SourceViewStyle.ts`, and kind-to-Prism grammar map relocated.
-- **Unsaved edit protection in non-Python languages and Redundant file-name bar removal**: Leaving edit mode with
-  unsaved edits asks first via AlertDialog. Symbol-path breadcrumbs bar removed.
-- **About The Author update**: Re-rendered from the current portfolio with updated degree names, citation metrics,
-  awards, and publication details.
+- **Trust-gate completeness (security)**: Run Cell, Run All, Run All Tests and Debug with Node were never gated — a
+  restricted workspace could execute all of them with no prompt. All four now call the trust gate first (ide/page.tsx).
+- **Electron hardening**: the screen-capture auto-share matches the window EXACTLY by title (the substring match shared
+  any window containing "Praxam" in its name, and the || sources[0] fallback shared an arbitrary window); the persisted
+  window state rejects degenerate bounds (a corrupted state file with width:-5 produced a broken window that
+  re-persisted forever).
+- **Spoof-resistant rate-limit keys (proxy.ts)**: a rotating fake X-Forwarded-For minted a fresh 60/min budget per
+  request and could flood the buckets Map; keys are now bounded and fall back to a constant.
+- **Caddyfile / Docker publication safety**: a loopback warning header now fronts the Caddyfile (its :81 listener
+  publishes unauthenticated /api/run + /api/term to every interface); the Dockerfile gained a non-root USER and a
+  HEALTHCHECK, plus a .dockerignore (node_modules/.git/.env no longer bake into the image).
+- **Snippets validation caps** (200 entries, 60k chars, 8 tags) and the **pyproject freeze regex** now balances brackets
+  (the lazy [\s\S]*?] cut inside requests[security] and corrupted pyproject.toml).
+- **rAF-throttle final-value flush**: pointerup settled resize/split drags one frame behind the release position.
+- **Console restart race**: restart() read the busy STATE instead of the synchronous busyRef (the file's own warned
+  race) — now the ref.
+- **AI chat history cap** honors the user's "max messages" setting above 50 (was a silent hard cap).
+- **Run-cell one-shot overrides** are cleared AFTER the body is serialized (the old placement silently dropped every
+  "Run with…" capture toggle).
+- **gh-pages link gate** extracts single-quoted href/src too (broken hand-edited links used to ship silently).
+- **DuckDB runQuery generation guard**: a stale response from the previous target file no longer renders under the new
+  file's title.
+- **CI hygiene**: every job in all four workflows gained timeout-minutes (hung jobs capped at 45m instead of GitHub's 6h
+  default) and release-desktop pins bun 1.3.14 like every other job (was `latest`).
+- **Publication structure completed from the helpers kit**: SECURITY.md, ATTRIBUTION.md, root requirements.txt +
+  robots.txt, .github/FUNDING.yml, tools/ — closing the last gaps against the repository convention.
+
+#### Added — streaming, collaboration and file-safety hardening
+
+Every item below was traced against the actual code (md files were never trusted) and verified by `tsc --noEmit` + the
+185-file/3,039-test suite staying green:
+
+- **Tour-above-trust ordering (the "messy together" verdict)**: the first-launch tour now renders ABOVE the
+  workspace-trust modal — the Tutorial announces its liveness (`praxam:tutorial-active`) and the trust dialog's
+  AUTO-OPEN defers behind the walkthrough; a manual gate open (a Run attempt) still interrupts immediately. The old 6 s
+  offline fallback that un-held the gate with the dialog still open (painting z-200 over z-50 mid-question) is gone; the
+  grace window now only avoids the boot splash.
+- **DOM mirror fidelity + cadence**: the canvas/video/iframe snapshot passes now STAGE their replacements and apply them
+  after the repair walk (an in-place replaceWith broke the live/clone pairing and silently skipped the form+scroll
+  walk); the content scope's cadence floor dropped 60→40 ms with a quartered tier baseline (sharp content scope ≈ 25 fps
+  instead of ≈ 7); the DOM engine's frame POST pipeline is 3-deep (screen stays 2 — bandwidth discipline).
+- **Guest cursor stream made non-droppable**: the relay treated the tiny host-pointer presence ops as droppable frames,
+  so a frame burst silently froze the guests' cursor; they are control-class now (audience: main), while the host's 50
+  ms throttle keeps volume bounded.
+- **Read-only + pan guests see their own hand**: the local prediction arrow renders for read-only watchers and pan-tool
+  moves too (it never sends anything); it hides on rest on both engines.
+- **Chrome-skew detection threshold**: 180/160 px missed compact DevTools docks; 140 px now catches every real dock
+  while still clearing 4K-maximized normal chrome.
+- **Image/font inlining budgets fixed**: per-image inline cap 8 MB (one huge image used to push every frame past the
+  relay's 4 MB op cap and freeze guests' streams); the webfont budget resets per theme cycle (no more permanent
+  fallback-font misses); the double-counted image-cache ledger fixed (concurrent same-src fetches no longer evict other
+  images early).
+- **Token-bucket refill bug**: `rateLimited` re-armed a FULL 8-token bucket on every ≥24 ms admission (sustained ~320
+  ops/s instead of the documented ~42); the refill now accrues by elapsed time. Held text queues of departed senders are
+  swept (30 s) instead of wedging the maps forever.
+- **Hidden-folder delete guards**: `folder-delete`/`file-delete` slugs decoding to `.git`/`.praxam` passed containment
+  and could `fs.rm -r` the project's VCS history; both routes reject hidden top-level folders now.
+- **Terminal hardening**: `sseResponse` runs the source teardown on the NORMAL completion path (every finished one-shot
+  exec used to leak its 20 s keep-alive interval for the process lifetime); the term action whitelist turns unknown
+  actions into a 400 instead of silently starting a session.
+- **Screenshot Studio SVG sanitizer**: unquoted `onload=` handlers passed the quoted-only regex (stored XSS); the
+  pattern now catches unquoted event handlers.
+- **Sort-direction inversion (mtime/size)**: the explorer's Modified/Size comparators inverted their menu labels across
+  the tree, flat, kind and details views; descending is newest/largest first everywhere now.
+- **Fresh-favorite tick self-stops**: the 1 s re-render interval kept re-rendering the 12.7k-line tree forever after any
+  star (stale `useMemo`); the memo re-evaluates per tick and the effect's cleanup kills the interval.
+- **Editor-tab selection prune**: closing one of a multi-selection left stale ids in the split menu ("Split 3 selected"
+  over two live tabs); the prune effect now cleans both sets.
+- **Listings cache poisoning**: a `?hidden=1` request cached the hidden-inclusive tree into the single-slot cache and
+  fed `.git`/`.praxam` entries to search/run-all/AI for 5 s; hidden listings are never cached now.
+- **Join flow stale-state reset + host-ended phase**: a Rejoin after Leave rendered the frozen OLD popup over the door
+  card (stale host identity made `showPopup` true during "joining"); a terminal offline status now lands the ended card
+  (the doc comment promised it); the ended card no longer promises a remembered door that Leave actually clears.
+- **External-change detection e2e**: new `e2e/external-change-detection.spec.ts` — files/folders created and deleted
+  through plain `fs` (the OS channel) must appear/disappear in the explorer with NO manual refresh, through the
+  watch-dir SSE; the #39 toast's path naming asserted softly (platform-dependent).
+
+#### Added — diagnostics, runs and integrations
+
+The user's remaining report was traced item-by-item against the code (code only, md files were not trusted) and
+everything real was implemented, still inside v0.4.0:
+
+- **SSE-push LSP diagnostics**: the 1.5 s diagnostics poll is replaced by ONE long-lived
+  `GET /api/lsp/diagnostics/stream` connection per open file — a 250 ms server-side watcher
+  (`src/lib/lsp-diagnostics-watcher.ts`, one shared timer for every stream, zero timers while idle) over both managers'
+  version counters pushes a fresh event the moment a batch lands; the stream self-closes every 5 minutes and the client
+  reconnects (the initial snapshot heals any missed batch); when the stream cannot be established (offline route, old
+  deployment, the JSON "off" answer) the hook falls back to the original poll loop unchanged; a settings save
+  re-connects the stream so server toggles apply immediately (unit-tested).
+- **Bounded-parallel Run-all**: the batch runs MIN(4, files) files at once instead of strictly sequentially
+  (`PRAXAM_RUN_ALL_CONCURRENCY`, clamped 1-8) — every child also registers under a per-batch composite key so the
+  batch's stop/disconnect sweep kills the WHOLE pool, not only the last spawn (the single-entry overwrite bug the
+  sequential loop could never expose).
+- **Structured run metadata (JSONL)**: every finished run (single + batch) appends one JSON line to
+  `<project>/.praxam/runs.jsonl` — file, language, interpreter, exit code, duration, timeout/stop flags, output byte
+  counts, figure count, app version — FIFO-bounded at 2,000 lines, best-effort (a read-only project never fails a run),
+  with `GET /api/run-journal` as the read side for the future run-comparison UI (parse/trim/appends unit-tested).
+- **Extension commands in the command palette (the fuzzy action API)**: every command a plugin registered (manifest
+  contributions or the runtime `registerCommand` RPC) now surfaces as a palette action under a new Extensions group,
+  matched with the same fzy scoring the built-ins use and invoked through the permission-checked RPC bridge.
+- **Session replay → WebM export**: the replay studio renders the recorded picture track (inflate → CSS stitch → canvas
+  at the recorded time offsets, VP9/VP8) to a plain `.webm` file that plays anywhere — no passphrase, no Praxam; the
+  button reports render progress and the honest failure cases (no MediaRecorder, no frames) say so plainly.
+- **Screen-reader announcement mode for the diff viewer**: DiffView gained an "Announce" toggle — an aria-live summary (
+  "Diff loaded: N hunks, +A added, −R removed") plus a focusable plain-language hunk list (location, sizes,
+  removed/added lines, capped per side) built by the new pure `lib/diff-announcements.ts` (unit-tested); the visual
+  surface is unchanged with the toggle off.
+- **Opt-in local-minidump crash reporting**: the desktop build starts Electron's crashReporter ONLY behind an explicit
+  Settings ▸ Advanced consent switch (`crashReports: true` in praxam-desktop.json, default off), always with
+  `uploadToServer: false` — dumps stay in the local Crashpad folder, nothing ever leaves the machine, and the settings
+  row lists how many dumps exist on disk.
+- **One-click Dev Container open**: the explorer's folder context menu gains "Open Dev Container" on folders carrying a
+  `devcontainer.json` (the three spec locations) — `/api/devcontainer` probes the config + the CLI (minute-cached,
+  honest toasts for both missing cases), and the actual `devcontainer up --workspace-folder .` runs in the cancellable
+  integrated terminal through the existing term-cd event.
+- **Type-safe settings schema (zod)**: a zod schema DERIVED from DEFAULT_SETTINGS (222 keys — it cannot drift from the
+  defaults the way a hand-mirrored copy would) now sanitizes every loaded settings blob: unknown keys are DROPPED (the
+  stale-key defect class), wrong-typed values fall back to their defaults, and the structured fields (AI providers,
+  export sections, spell language) get explicit per-row/per-key tolerant schemas; the sanitized blob re-persists, so a
+  corrupted shape heals itself on first load (unit-tested).
+- **Relay load-test harness**: `bun run load:relay` (scripts/load-test-relay.mjs) puts hard numbers on the collab
+  relay — N simulated guests over SSE while a host posts synthetic frames at a target cadence; the report covers
+  delivery ratio, measured fps (median/p95), POST→SSE latency (median/p95/max) and join handshake times.
+- **Mermaid diagrams in the docs**: the ReadTheDocs build now renders ```mermaid fenced blocks (sphinxcontrib-mermaid +
+  MyST fence mapping, version pinned) — the previously static code blocks in components-reference render, and the guide
+  gained 9 new diagrams plus new tables across collaboration, AI, data files, editor, running, workbenches, desktop,
+  updates, templates and the project layout (all facts traced from code, banned vocabulary clean).
+
+#### Added — IDE parity features
+
+The 30-item top-tier IDE parity list landed inside v0.4.0 (28 implemented + 2 deferred with notes; every item was traced
+in code and unit-tested, never taken from md files):
+
+- **Interactive window (REPL)**: "Run selection" can now target the persistent console kernel (Settings ▸ Editor ▸ "Run
+  selection target") — selections execute as REPL cells whose variables survive across runs; the classic fresh-script
+  target stays the default.
+- **DAP-style debugger parity**: conditional breakpoints (`b file:line, cond`) and logpoints (auto-continue + `{expr}`
+  interpolation printed to the output pane) join the existing watch expressions; the pdb cockpit gained per-breakpoint
+  condition/log editors.
+- **Terminal split panes**: a second live session side-by-side (its own EventSource + input line); the split state
+  survives reload through the workspace snapshot; every tab carries a hover "open in split" button.
+- **Workspace trust (restricted vs full-execute)**: a workspace starts RESTRICTED — Run, Debug, the console kernel and
+  pip installs open the trust dialog instead of executing; editing/browsing/Git stay open; the decision is per-root and
+  reviewable later.
+- **File-age lens (Git timeline)**: the explorer tints each file by time-since-last-commit (one bounded
+  `git log --name-only` walk; hover shows the commit); never-committed files get their own bucket.
+- **Signed extension metadata**: every registry entry carries a SHA-256 digest over a canonical manifest projection; the
+  shipped table pins the builtins (drift renders a "modified" badge), user plugins get an install-time receipt, and the
+  panel shows per-card verdicts (honest scope: tamper-evidence, not third-party code signing).
+- **Generic LSP adapter**: gopls / typescript-language-server (tsserver) / rust-analyzer now run behind the SAME
+  /api/lsp pipe pyright uses — a generic stdio sidecar (availability-probed, crash-auto-restarting, mock-server-tested)
+  serves hover/definition/references/rename/diagnostics for Go/TS/JS/Rust; Python keeps its interpreter-bound pyright
+  manager; the editor's LSP gate widened to all five languages.
+- **Call + Type hierarchy views**: project-wide AST walks (one fixed Python snippet, bounded) build callers/callees and
+  base-chain/subclass trees from the editor's Refactor ▸ menu; rows jump through the existing open-file-line event.
+- **Named settings profiles**: full settings snapshots under a name with one-click Apply (writes through saveSettings +
+  the settings-saved broadcast) in Settings ▸ Backup; capped at 12, LRU-evicted.
+- Also in this set: inline peek definitions (Alt+F12), sticky scroll, Zen/distraction-free, split panes, 3-pane merge,
+  local-history restore points, notebook-cells-over-kernel, multi-file staged replace + review, rename-symbol with
+  multi-file diff preview, keybinding recorder with conflict detection, palette fzy + MRU + pins, background tasks
+  panel, terminal sessions surviving reload, test explorer with pytest badges + coverage overlay, Emmet expansion,
+  clipboard ring 0-9, encrypted Gist sync now covering custom keybindings, and the numbered clipboard ring hotkeys.
+
+Also fixed alongside them (traced, unit-tested): the keybinding-recorder import corruption, the Emmet gutter wiring
+(`language` scope), the `lint-with-budget` script's broken batched mode (#77 finally actually runnable),
+`verify-format-idempotency` (bun alias import), four settings rows missing from the search index, and the max-lines
+ratchets re-based to the real counts.
+
+#### Added — command palette, cloud sync and adaptive streaming
+
+The pre-publication request asked for IDE-parity improvements plus a double-check of an external "final review" list.
+The list was audited item-by-item against THIS codebase by tracing code only: 10 items were genuinely present here and
+are fixed below; 15 were already handled or impossible by design (evidence in VERIFICATION_REPORT.md); the remaining 75
+reference LaTeX-studio machinery (CodeMirror, pdf.js client rendering, SyncTeX, ink annotations, presentation mode, a
+fancyhdr/theorem/bib toolbox) that has no counterpart in Praxam's textarea-editor + poppler-PDF architecture and are
+recorded as not-applicable with the nearest-equivalent evidence. The version stays 0.4.0. The parity improvements that
+were missing are now applied:
+
+- **Command palette mode prefixes**: Ctrl+Shift+P now routes by its first character — "@" narrows to the ACTIVE FILE's
+  parsed symbols (jump-to-line on pick), "#" quick-opens every PROJECT file (type-as-you-search, flattened from the live
+  folders state so watcher refreshes follow), and everything else stays the command list with its "Recently used" MRU.
+  The custom modes use a prefix-aware scorer (exact start > word boundary > substring, pinned by unit tests) and keep
+  cmdk's keyboard navigation.
+- **Encrypted settings-profile sync (GitHub Gist)**: Settings → Backup gained a "Cloud sync (GitHub Gist)" section — the
+  current profile is sealed client-side with AES-256-GCM (PBKDF2-SHA256, 250k iterations, random salt/IV per push) and
+  stored as a SECRET gist on the user's own GitHub account; Pull decrypts on any machine with the same token +
+  passphrase. The PAT and passphrase live in component state only (cleared on every close path), never in storage; the
+  gist id is remembered for one-click pulls. Push/Pull share the exact serializer and validation/merge flow the file
+  export/import use.
+- **Undo persistence upgraded to IndexedDB**: the per-file undo history (already surviving reloads via sessionStorage)
+  now dual-writes into a total, never-throwing IndexedDB key-value store — a reload, a restored tab, or a sessionStorage
+  quota miss all hydrate from the IDB mirror under the same 40-entry/1.5 MB bounds; blocked storage degrades to the old
+  behavior silently.
+- **Reader-view revalidation (ETag)**: `/api/reader-view` computes a strong ETag over the raw upstream body + final URL;
+  a cached snapshot revalidates with `If-None-Match` and a 304 skips the upstream fetch AND the whole parse5 sanitize
+  pass while refreshing the cache's TTL window. The 200-after-revalidation path re-renders from the pre-buffered raw
+  (never a second download).
+- **Delta auto-updates**: the NSIS `differentialPackage` flag is enabled — electron-updater (already wired for the
+  GitHub Releases feed, sha512-verified via latest.yml and the /download page's pinned sha256 digests) now downloads
+  only the CHANGED blocks of an installer instead of the whole artifact.
+- **System-audio toggle in screen sharing**: the host's session card carries a "Share system audio" checkbox — it
+  controls whether the share grant REQUESTS an audio track at picker time, and turning it OFF mid-share kills the live
+  audio path immediately (recorder + track) while the video frames continue; the hint is honest about re-enabling
+  needing the next share grant.
+- **Congestion-adaptive streaming**: the guest popup now MEASURES its stream health (wire-seq holes = relay-dropped
+  frames, plus the median inter-arrival gap against the wanted cadence, over a rolling 12 s window) and, while its
+  quality knob is "auto", steps the effective tier one rung down the fidelity ladder (sharp → balanced → fast) under
+  sustained congestion and climbs back after a healthy stretch — cooldowns prevent oscillation, a static screen reads
+  "idle" (never a false downgrade), a manually picked tier is never touched, and the Stream menu discloses the
+  adaptation in amber while it is active.
 
 ### Fixed
 
-- **Collaboration and Session Sync**: Two tabs of one browser never mirrored each other (per-tab identity), ghost-room
-  trap in Join dialog, host's guest permission enforced backwards, snapshot restore failure, refresh with live session
-  keeps full state, public collaboration links "no access" fixed (token wall exemption, guest diagnosis, SSE buffering),
-  "Only the cursor is synced" closed via two-envelope crypto scheme, collab e2e specs hardened for dev-mode timing.
-- **UI and Layout Polish**: Clicking a folder no longer opens its first file, console scrollback adoption race and
-  marker accumulation, "Nothing publishable in that folder" fixed, path traversal in local-history API and drive-by CSRF
-  fixed, deployment defaults secured, dead menu-mirror close frames and duplicated error boundary removed, documentation
-  set consolidated, Explorer folders collapse/expand during search, refresh/relaunch no longer loses DEFAULT project,
-  long-output run no longer freezes Explorer, `?project=default` launch no longer loses project, skeleton loading across
-  popup surfaces, Explorer search filter showed every file fixed, Extensions center tabs vertical scrollbar added, open
-  menu unreachable under floating widget fixed, settings search results now actually open the setting, desktop splash
-  "logo swap" lag fixed, SQLite `RETURNING` mutations cross-surface refresh fixed, refresh with no project open no
-  longer loads default project, ambient mixer wave-style menu rendered behind panel fixed, hydration failure on
-  production boot fixed, Run All left Output panel collapsed fixed, floating windows opened below true center fixed,
-  Output DOM corruption/dead fold toggles fixed, ambient mixer froze while Settings open fixed, File ▸ Open Project MRU
-  pollution fixed, scheme-less IP external hosts forced `https://` fixed, menubar clipped right-side menus on narrow
-  screens fixed, Project Health recheck button overlap fixed, AI test preview double vertical scrollbar fixed, Tests
-  panel nested failure-message scrollbar fixed.
-- **Editor and Code Handling**: `.exe` fixture removed, `NameError` in LongModule.py fixed, Say hello / Lorem Ipsum
-  inserts with txt/C file open fixed, multiple Ctrl+Z "XXX" hallucination and undo history corruption resolved (session
-  restore stomping, DOM value desync, native-undo leaks, coalescing window/caret placement, highlight LRU cache key
-  collision), HTML/CSS edit-mode flicker and coloring persistence fixed (worker crash, divergent Prism cores, sync
-  tokenizer ceiling, stale service worker caching), pretty-printed `.jsonl` files fixed, settings toggles not reaching
-  open files fixed, caret-placement race scrambling fast typing fixed, tutor/time-travel export in expanded view fixed,
-  project settings resurrecting unticked export sections fixed, long file names cut in headers fixed, installer upgrade
-  notice missing fixed, Scheduled Runs "last: OK" never showing fixed, unknown-source download guidance added, Explorer
-  scroll lag fixed, menu-bar "Run All In Folder" event leak fixed, dismissed Run All dialog reopening fixed, "No
-  subfolders here" vertical centering fixed, restored UI components, Editor Enter misplaced code fixed, "Discard and
-  switch" re-prompting fixed, ghost "Unsaved changes" modal fixed, tab session and workspace layout key collision fixed,
-  Run All output not refreshed/available fixed, README Electron badge broken image fixed, fit-content floating windows
-  positioning fixed, modals re-opening off-center fixed, bottom dock rail scrollbar fixed, footer status chips
-  flickering fixed, DuckDB Workbench silent no-op fixed, "Close Anyway" button styling fixed, Line and Memory Profile
-  multi-second void fixed, three shipped example programs broken code fixed, menu tooltips on disabled items fixed,
-  edit-mode spell zigzags alignment fixed, capability-gated menu item tooltips fixed, view-mode and edit-mode base color
-  fixed, view-mode zigzags offset fixed.
+#### Fixed — user-report and full-audit fixes
 
-### Housekeeping
+The remaining reported issues were re-traced in code and fixed where real, and a fresh audit swept the app for 100+
+genuine defects (every fix traced before editing, all gates re-run):
 
-- **No versioning outside the canonical places**: Every revision-artifact marker was rewritten as a content description.
-  Artifact-named e2e scratch files were renamed, and batch-numbered specs were consolidated. Version strings now live
-  only in CHANGELOG.md, package.json, CITATION.cff, and the docs.
-- **Version bumped to 0.3.0**: Across `package.json`, `CITATION.cff`, and the example template badge. `APP_VERSION` is
-  injected from package.json at build time. No `[Unreleased]` section remains.
-- **The desktop app now ASKS before exiting**: The window's close event is intercepted with an app-styled dialog.
-- **Unit suites grew**: To 137 files / 2,291 tests, pinning plugin-manifest validation, terminal sanitization, output
-  caps, and more.
-- **The `python_scripts/README/` folder was dissolved**: Folded into the docs, and every Markdown file was normalized to
-  single-line paragraphs.
-- **Docs reference set CONSOLIDATED**: Root `READMEs/` and `docs/READMEs/` mirrors removed. `docs/reference/` is the
-  single source. `mkdocs.yml` removed.
-- **Docs: one home, no duplicated mirrors**: Root `ARCHITECTURE.md` and `SECURITY.md` copies removed.
-  `docs/changelog.md` became a MyST `{include}` of the root `CHANGELOG.md`.
-- **The Collaborate menu was extracted**: To keep `menu-bar.tsx` under the lint line budget.
-- **The e2e suite grew**: To 35 specs / 112+ tests, pinning long-module tree toggles, heavy-console caps, Extensions
-  card flips, and UI-flow project restores.
-- **Developer Experience and Lint Budget**: Lint warning budget ratcheted to 0. Unused variables, dead code, and
-  incomplete dependency arrays cleaned up.
-- **Test Runner Compatibility**: Unit suite is runner-agnostic, passing under both `vitest run` and `bun test`.
-- **Typecheck and Snapshot Hygiene**: `bun run check` is immune to local snapshot folders. Typecheck failures resolved.
-- **Test Suite Naming and Documentation**: Versioned file names renamed to content-based names. Residual version tags
-  scrubbed.
-- **Docs admonition pass for the Furo build**: Legacy mkdocs-style blocks converted to proper MyST directives.
-- **The IDE route moved from `/` to `/ide/`**: PWA `start_url`, service worker, sitemap, and e2e paths follow it.
-- **Lint budgets**: Raised for `page.tsx`, `file-viewer.tsx`, and `menu-bar.tsx` with documented growth notes.
-- **New unit tests**: Added for caret-insert, api-guard-collab-exempt, collab crypto envelopes, shape search, smart
-  paste, health pillars, voice-transcript smoothing, run-diff LCS, and more.
-- **Docs (ReadTheDocs)**: New pages added for download, collaboration, templates, privacy, safety, and accessibility.
-  `sphinx -W` build is green.
-- **One version, one place**: Every in-flight 0.3.x bump folded back. No version strings exist in the e2e suite.
-- **Markdown files keep natural wrapping**: Audited for no arbitrary hard line breaks.
-- **The documentation set redesigned**: As one exhaustive, merged Furo site with TL;DR admonitions, exhaustive
-  settings/shortcuts/menu references, and zero warnings.
+- **Trust gate vs first-launch tutorial overlap**: the workspace-trust dialog and the "Tutorial · Step 1 of 5"
+  walkthrough used to open ON TOP of each other on a first launch. The trust gate now owns the screen first — the
+  tutorial holds (a 1.2 s first-show grace covers the trust fetch) and starts the moment the gate closes (decision or
+  "later"), with a 6 s offline fallback so a dead workspace-info API can never mute the tour forever.
+- **Malformed site links**: the three `**ossambalaha.github.io/Praxam](…)**` shapes (missing bracket + wrong domain
+  text) in docs/index.md, docs/getting-started.md and docs/guide/site.md rendered as literal broken markdown — now
+  proper links to hossambalaha.github.io/Praxam.
+- **The [statcomp] product-name leftovers**: the run route's truncation marker still said `[statcomp]` where every
+  sibling route says `[praxam]`.
+- **A11y audit (38 fixes)**: 27 icon-only buttons gained aria-labels (find bars, clipboard rows, image/pdf galleries,
+  zoomers, ER-diagram, snippets, scheduler, transform pipeline); three click-only elements (the clipboard-history
+  reveal, the DataFrame sortable header, the slowest-lines row) gained keyboard activation + focus-visible states; three
+  find inputs regained focus-visible rings; two loading states became announced role="status" regions; three inert
+  aria-labels moved onto role="img" icons.
+- **Reliability audit (12 fixes)**: three `$&`-style replacement bugs (spell-suggest, editor Replace-All, the HTML
+  preview's stylesheet splice) now use function replacers; a corrupted output-cache blob could crash every subsequent
+  run-cache write (shape validation added); the nested/sibling venv discovery passed `{withTypes: true}` instead of
+  `{withFileTypes: true}` (two dead scans revived); jsonToTypes threw on legal JSON with an empty key; jwtSignHs256
+  threw on non-Latin-1 claims; the spell popover had a stale-response race (sequence guard); a double-copy timer race
+  and an unbounded suggestion cache are capped/guarded; the settings-profiles store accepted arrays as maps (all saves
+  silently no-op'd).
+- **API-route audit (20 fixes)**: /api/validate-config validated an EMPTY document on every call (stdin was never
+  wired — now staged like /api/convert); Properties on a multi-GB file buffered the whole file (50 MB cap, 400 beyond);
+  four routes returned 500 on malformed JSON (now 400); four routes missed the nested-path traversal guards their
+  siblings carry; two local-history routes returned 500 + raw ENOENT for a missing snapshot (404); pip
+  install/upgrade/uninstall reported success on a NON-ZERO exit (now ok:false); two AI SSE streams leaked their idle
+  timer + upstream reader after client abort; the stats route's per-pid CPU map grew forever (50-entry cap); one SSE
+  route missed the charset header.
+- **Site-pages audit (25 fixes)**: the hero badge and three JSON-LD softwareVersion fields said 0.3.0 (now the app
+  version constant); the tour page documented seven keyboard shortcuts that do not exist (Ctrl+Shift+F, Ctrl+F2, Ctrl+R,
+  F2, Ctrl+., Ctrl+E, Ctrl+Space) plus a fabricated debug-chip row — all replaced with the real bindings from the
+  keymap; "30 more kinds behind it" LSP claims corrected to the five real servers (Pyright, Go, TS/JS, Rust); "22
+  themes" corrected to 47; "six steps" corrected to eight; the miniature code pane had invalid Python
+  (`x, y = random.random()`); docs/SECURITY.md and docs/features.md links pointed at nonexistent files; the extensions
+  spotlight deep-links targeted anchors that did not exist; /tour gained the metadata/canonical every sibling page
+  carries.
 
-## [0.2.0] - 2026-11-30
+#### Fixed — console, debugger, LSP, trust and terminal
 
-### Added
+The full 100-item pre-publication issue list was re-traced against the RUNNING code (code only — md files were not
+trusted): 72 items were confirmed real and are fixed below, 2 additional real bugs were discovered during the tracing
+and fixed with them, 22 were traced to code that already behaves correctly, and 6 had already been fixed elsewhere in
+this release — no code was changed for those 28. The version stays 0.4.0:
 
-- **`e2e/remaining-issues-2.spec.ts`**: The 6-test regression suite for the remaining-issues round 2. This includes the
-  XXX scenario on a CSS file, rapid Ctrl+Z presses walking the sequenced history, a LIVE worker-asset probe, the
-  keystroke-frame color assertion, the view-mode-switch guard dialog flow, and the view-to-edit switch latency
-  measurements.
-- **`src/lib/__tests__/highlight-worker-parity.test.ts`**: The 49-test worker and main grammar-parity suite. It verifies
-  the worker module loads correctly, the clike-based family tokenizes with keyword branches, the HTML `<style>` embed
-  runs, and the worker's serialized token trees are byte-identical to the main-thread singleton's for all 45 language
-  IDs.
-- **`e2e/remaining-issues.spec.ts`**: The 5-test regression suite for this round. It covers the gated session-restore
-  scenario, the long-session variant, the `<style>`-block color persistence, the mid-file color persistence, and the
-  frame-accurate rAF flicker sweep.
-- **IDE-managed undo history**: The IDE's own undo history is now an explicit Edit-menu option named "Praxis-Managed
-  Undo History". The shared sequenced `EditorUndoHistory` engine owns Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y in both editors,
-  keeping the browser's native textarea undo queue sealed. The choice persists in settings via the `editorUndoHistory`
-  key and applies live.
-- **Cross-editor Undo and Redo**: Edit ▸ Undo and Redo now serve both editors. The click routes by file kind in the
-  page, dispatching new `praxis:file-viewer-undo` and `praxis:file-viewer-redo` events for non-Python files.
-- **One-click package installation**: One-click "Install" buttons are now placed next to every missing-package copy
-  command. The DuckDB workbench and hypothesis workbench missing-package cards now carry the `PipInstallButton`, running
-  `pip install` into the selected Python environment.
-- **`.ndjson` file support**: `.ndjson` files now open in the JSON inspector. The canonical NDJSON extension is
-  classified as a `json` kind and joins `.jsonl` in the data-file browser.
-- **`?project=default` URL launch parameter**: This parameter starts the app with the active project's tree already
-  loaded. The e2e suite and desktop shortcuts use it to open Praxis pre-loaded.
-- **Editing round regression suites**: Two new regression suites pin the editing round's fixes.
-  `e2e/editor-undo-quality.spec.ts` contains four production probes against the FileViewer editor.
-  `src/lib/__tests__/settings-ligature-migration.test.ts` contains five cases pinning the extracted-pure
-  `migrateSettingsBlob`.
-- **Step-through tutor diagram export**: The Step-through tutor's memory-model diagram is now exported. The pure diagram
-  pipeline moved to `src/lib/tutor-diagram.ts` and gained `diagramToSvg`, a standalone-SVG serializer of the same layout
-  the panel renders.
-- **`tokenizeSyncMain` function**: Main-thread synchronous Prism tokenization through the refractor core singleton is
-  now available in `src/lib/highlight-client.ts`. This serves as the foundation of the persistent-colors edit backdrop.
-- **"Export EVERYTHING at once"**: Every report export now bundles every bottom-panel tab, not just the source and
-  stdout. The bundle is configurable in the new Settings ▸ Export tab with eleven checkboxes, all ticked by default.
-- **Tutor and Time-travel debugger exports**: Both run modes gained styled HTML, PNG image, and real PDF exports. The
-  Profile tab's export menu carries the same HTML, PNG, and PDF family.
-- **Excel-grade slowest-lines columns**: The Profile tab's slowest-lines table auto-fits every column to its actual cell
-  content. Every column border carries a drag-to-resize grip, and manually dragged widths persist at
-  `praxis.profileColWidths.v1`.
-- **Line and Memory Profile advanced report**: The new Profile tab is a real profiler surface featuring summary chips, a
-  slowest-lines table with proportional share bars, the tracemalloc per-function table, and a comparison against the
-  previous run.
-- **Zoom and export in run modes**: Both run modes gained an advanced zoom ladder scaling the whole body. Both also
-  gained the Output panel's export family, built by the pure, unit-tested `src/lib/trace-export.ts`.
-- **Scheduled Runs round 2**: Every schedule can now fire only on chosen weekdays. Each row shows a recent-runs popover,
-  schedules can be duplicated, the whole set exports and imports as JSON, long lists get a filter box, and Pause all and
-  Resume all act on the whole set.
-- **Run All background indicator**: A clickable "Run All" chip in the status bar carries a live finished and total
-  counter while a "Run All In Folder" batch runs. It reopens the live batch dialog on click.
-- **Comment continuation on Enter**: Pressing Enter inside a line comment starts the next line with the same comment
-  token at the same indentation. Single-caret and multi-caret Enter paths share the pure, unit-tested
-  `commentContinuationPrefix` helper.
-- **Run All In Folder live progress**: The batch dialog now shows a real progress bar, the file currently executing with
-  its index, and a per-file log that fills in one by one as each file finishes.
-- **CITATION.cff support**: Citation File Format files classify as YAML-family text. They open, edit, spell-check,
-  validate, re-indent, and highlight like `.yaml`.
-- **Extensionless text files**: Well-known extensionless names like `LICENSE`, `AUTHORS`, `NOTICE`, `CONTRIBUTING`,
-  `CHANGELOG`, `Makefile`, `Dockerfile`, and `Jenkinsfile` open as editable text. Unknown extensionless files are
-  content-sniffed.
-- **Dynamic Folder Format menu**: Folders and subfolders now have a Format right-click submenu. It formats only the
-  suitable file types and hides entirely when no file in the folder is formattable.
-- **Fast Markdown badge rendering**: Linked badge rows render as clickable badge images. Badge images load eagerly, the
-  app preconnects to badge hosts, and a shimmering skeleton pill holds the badge's shape while it streams in.
-- **Dependency Manager environment switching**: A new Environment row lists every discovered interpreter plus the
-  configured working env. Switching re-lists instantly and changes nothing app-wide until "Make Current Working Env"
-  persists it.
-- **Scheduled Runs advanced options**: Every schedule can now carry a custom interval, a daily firing window, a run cap,
-  and a ready pattern. The add row exposes all four fields behind an Advanced toggle with live validation.
-- **Scheduled Runs and Run Queue sizing**: Both dialogs grew in width and height, and every file path now wraps instead
-  of ellipsizing, keeping long labels fully readable.
-- **Show in large area**: Both bottom-panel run modes gained a maximize control that promotes the same component
-  instance to a centered overlay. The recording, step, narration, watches, and time breakpoints survive the round trip.
-- **Snippet starter pack**: The snippet library no longer starts life-empty. The API seeds a 16-entry starter pack on
-  first run only, covering Python, JavaScript, Bash, R, and MATLAB.
-- **Clipboard History**: Every text copy is recorded through central capture hooks. The store persists to
-  `praxis.clipboardHistory`, dedupes re-copies, caps entries, and features a live filter box. It is implemented as a
-  draggable, non-modal floating panel, allowing the editor and history to work together without locking the page.
-  `Ctrl+Shift+V` toggles the panel, and keyboard flow includes real listbox semantics. Settings allow configuring
-  minimum entry size, duplicate policy, row preview length, and recording tool-button copies.
-- **Advanced undo configuration and timeline**: The engine's grouping timeout and max history size are now user settings
-  that apply live. The new Undo History modal lists every recorded state, and "Restore" jumps straight to any state,
-  bypassing sequential walks while preserving the timeline via `jumpUndoTo` and `jumpRedoTo`.
-- **Dedicated Settings History tab**: The undo and clipboard history configuration now reside in their own discoverable
-  tab. The clipboard section includes the full capture set, and all keys joined the settings search index.
-- **Context-aware Data tools**: Chart Preview and Transform Pipeline enable only when a text CSV or TSV table is
-  actually active. Profile This File enables only for the table viewers it applies to, and handlers exit silently on a
-  context mismatch.
+- **Console kernel (per-tab sessions, honest submissions)**: each browser TAB now owns its console kernel
+  (sessionStorage identity — two tabs can no longer interleave submissions into one queue); a 45 s status poll surfaces
+  the idle-TTL recycle the moment it happens ("session recycled after idle — previous variables were cleared") instead
+  of failing on the next submission; the console input gained a `%`/`%%` magic-autocomplete popup (alias tables +
+  descriptions, full keyboard support); "Run selection ▸ console" now WARNS when the selection leads with a magic,
+  syntax-checks the selection first (`/api/lint` E999 — malformed selections never reach the kernel), and every
+  submission carries `{filename, startLine}` so tracebacks point at the EDITOR's file and line instead of `<console>`
+  (blank-line prefixing preserves exact line numbers; cell-magic bodies offset correctly).
+- **Debugger (pdb)**: breakpoint-set failures are now per-line structured `bp-error` events (toast + error state in the
+  breakpoint list — pdb's `***` echoes are parsed, no more anonymous stdout); the debug output pane renders through the
+  ANSI renderer; logpoint hits highlight their editor line transiently; breakpoints AND their conditions/logpoints
+  persist across reloads (per-file store); the breakpoint area gained Copy / Export / Import (JSON round-trip,
+  validated + merged); the watch input offers completions from the current frame's locals; "Debug With Node
+  (experimental)" launches `node --inspect-brk` for .js/.mjs/.cjs files and surfaces the DevTools WebSocket URL with
+  copy + stop; the hierarchy dialog listens to debug frame events and highlights the in-flight frame.
+- **Generic LSP adapter (one dispatcher, five languages)**: a single language-gated dispatcher now backs every
+  `/api/lsp/*` route — the pyright/sidecar split brain (one document synced into BOTH servers, generic documents never
+  closed) is gone; diagnostics reflect the live BUFFER instead of disk; a restart generation counter drives client
+  re-sync; server availability probes persist to disk (24 h TTL); `textDocument/documentSymbol` +
+  `textDocument/semanticTokens/full` + `textDocument/codeAction` are implemented on BOTH the pyright and generic
+  managers (symbols/semantic-tokens routes; quick-fixes render in the editor context menu and apply as text edits);
+  per-server enable/disable toggles and a JS→tsserver opt-out ship in Settings; the Diagnostics panel renders a
+  per-server status block with install hints.
+- **Hierarchy views**: same-file definitions win symbol resolution (duplicate names across modules no longer merge onto
+  the first definition — ambiguous rows carry a "?" badge); the project walk is TTL-cached server-side (15 s) with an
+  explicit Refresh bypass; callers/callees recurse to depth 5 (cycle-guarded, 400-node cap, collapsible tree UI); the
+  dialog is resizable AND pinnable (pinned rows navigate without closing); rows carry a context menu (Go to definition /
+  Find references); the walker's dotted-base resolution was fixed (`class A(a.B)` now records `B`, not the module
+  segment — verified against the real Python).
+- **Explorer / Git file-age lens**: the age lookup key now matches NESTED files (the old `${folder}/${file.name}` key
+  never matched subfolder paths — nested files always read "never committed"); ages refetch after every commit and
+  project refresh while the lens is on; the lens state persists across reloads; a "Scanning git history…" indicator
+  replaces the misleading hollow dots during the walk; a bucket legend renders beside the toggle; folders show a
+  median-age badge (collapsed ancestors carry the summary); the mobile explorer gets the lens too; "Last commit" joins
+  the sort modes.
+- **Extensions**: a per-plugin receipt HISTORY log (install/uninstall/verify entries, capped, shown as a collapsible
+  per-card list); the integrity badge is screen-reader labeled (glyphs aria-hidden, aria-label = the explanation);
+  modified builtins surface the exact regeneration command with a Copy button.
+- **Terminal (a real split)**: the split panes are draggable AND keyboard-resizable (20–80 %, ratio persisted in the
+  workspace snapshot); the side pane renders through the main pane's scrollback (link detection), keeps its own ↑/↓
+  history, and gains a find bar; the split session restores across reloads (the loader bug that dropped
+  `terminalSplitId` is fixed); the Split button became a dropdown (new shell / move an existing session / close); dead
+  and empty split panes explain themselves with restart/close actions; a restricted workspace disables the Terminal tab
+  (with the same notice in the panel body) — and the side pane's Enter no longer spawns a stray shell (its input wrote
+  to an action the route never had).
+- **Workspace trust (identity + audit + server mirror)**: the "later" dismissal persists (24 h cooldown — the dialog no
+  longer re-opens every session); trust decisions are double-keyed by a `.praxam/project-id` identity so a moved/cloned
+  project KEEPS its decision (with a restore notice); every decision/dismissal/adoption is audit-logged (capped, shown
+  as "Recent decisions" in the dialog); the explorer's Open-in-Terminal / Run-in-Terminal / pdb-in-terminal /
+  Run-in-Console paths respect the gate (they used to bypass it entirely); a server-side mirror enforces the
+  spawn-capable routes (`/api/run`, `/api/term` start, `/api/debug`, `/api/debug/node`, `/api/hierarchy`,
+  `/api/git-file-ages`) once a workspace is explicitly restricted (fail-open for fresh checkouts — documented); the
+  trust dialog is translated (EN/AR).
+- **Settings profiles (safe to apply)**: Apply now snapshots the CURRENT settings into the history first (undoable) and
+  migrates stale keys through the same pipeline a cold load uses; single-profile Export/Import (JSON, name-collision
+  suffixing, validated); profiles sort by last-applied with an "applied <time>" note and a "current" badge; profile
+  Delete/Overwrite and the backup-zip import confirm before replacing anything; the search-index drift guard now catches
+  dynamically-built row labels (the extractor extension surfaced 32 unindexed quick-action rows — all indexed).
+- **Editor core**: undo evictions announce themselves (throttled toast per reason — depth cap, persistence cap, 1.5 MB
+  drop); Emmet is reachable from the command palette AND works in the FileViewer where HTML/CSS files actually open; CSS
+  abbreviations landed (40+ property aliases, multi-value, unit letters, hex expansion, `!important`); `!`/`html:5`
+  expand the HTML5 boilerplate; the clipboard ring shows per-entry slot badges and its 0-9 chords are documented in the
+  shortcuts help.
+- **Security**: SSE streams authenticate through single-use 60 s tickets under token mode (the two EventSource routes
+  could never send the Authorization header — they 401'd); the single-instance rate-limiter contract is documented at
+  every deployment surface (docker-compose, Caddyfile, proxy) with a replica warning; the builtin integrity table can be
+  Ed25519-SIGNED at generation time (`PRAXAM_INTEGRITY_SIGNING_KEY`) and verified at runtime (fail-closed on tamper,
+  no-op when unconfigured).
+- **Tests / CI**: new e2e specs for the LSP status surface (with a CI job that installs typescript-language-server so
+  the gated semantic check actually runs), workspace-trust gating (fresh auto-open + gated Run + trust-unlocks-run, and
+  a seeded no-dialog path), and the terminal split lifecycle; the collab/menu verify scripts run in CI against a booted
+  server; `ratchet-max-lines` actually parses the eslint config now (its regex never matched — it always reported
+  "holds"); the changelog is canonically structured (one Added/Changed/Fixed/Deferred per release) with a release-time
+  cross-check script.
+- **Traced, already correct (no code changed)**: run-selection console targeting + queue filenames, kernel interrupt
+  (SIGINT survives), cell history, inline figures, grid-bridge error surfacing, the breakpoint list itself, logpoint
+  `{expr}` escaping, `npx --no-install` (no network), the LSP status route's purity, integrity-table CI drift checks,
+  receipt verification memoization, uninstall receipt cleanup, the Split tooltip, PTY-less Ctrl+C (SIGINT channel
+  ships), column selection (Shift+Alt+drag), the Insert/overtype toggle, the CSP header + report-only twin,
+  workspace-info proxy rate limiting, the sidecar crash-test backoff (tunable, fast), and the hierarchy route's
+  path-safety (no root param exists).
 
-### Changed
+The full-suite e2e pass ALSO caught two pre-existing publication bugs outside the 100-item list, both fixed: the
+Settings ▸ Advanced tab crashed the WHOLE PAGE (a Radix `SelectItem` rendered outside its `SelectContent` on the "Run
+selection target" row — every Advanced-tab visit died to the error boundary), and four pre-existing specs had drifted
+from the live UI (the API Client item moved into Tools ▸ Workbenches, "Documents/Notes.txt" was consolidated under
+"Data & Docs", the collab pointer spec's stream helper double-locked its reader, and the narrow-width spec burned its
+whole budget re-waiting for a once-per-context tutorial).
 
-- **Clean project launch**: The app now starts with no project loaded. A clean launch shows a "No project open" landing
-  state. Loading is always a deliberate act via File ▸ Open project, Explorer buttons, or explicit URL parameters.
-- **Font ligatures off by default**: The Settings ▸ Editor switch still turns JetBrains Mono's contextual programming
-  ligatures on, but a fresh install now renders plain ASCII operators. A one-time settings schema migration flips
-  returning installs.
-- **Live Focus menu session controls**: "Start Countdown" shows the armed clock and disables itself while counting. The
-  smart button relabels Start, Pause, and Resume by mode, and a pulsing dot marks the running countdown.
-- **Dependency Manager spacing pass**: The dialog's vertical rhythm tightened, and the Packages toolbar gained real
-  breathing room under the Environment band.
-- **Explorer scroll smoothness**: The tree virtualizer's overscan hysteresis widened, and per-row hover repaints were
-  removed to reduce style recalculations during long flicks.
-- **Line and Memory Profile tab**: Run ▸ Line and Memory Profile now opens and auto-switches to a new persistent Profile
-  bottom-panel tab. Every click accumulates a run into the session history.
-- **Installer upgrade announcements**: The Windows assisted installer now detects an existing installation and shows a
-  notice that continuing replaces the older version while preserving projects and settings. macOS builds are now ad-hoc
-  signed.
-- **App-styled Run All confirmation**: The browser-default confirmation box is replaced by the standard AlertDialog
-  family, featuring the scoped file count in the title.
-- **"Show full code" default**: Long files now open expanded. The default for Settings ▸ Editor ▸ "Collapse long files
-  by default" flipped to off, with a one-time settings migration applying the new default.
-- **Clean launch every time**: The app opens on the welcome screen on every launch. The welcome card gained a one-click
-  "Reopen last session" button, restoring tabs, active file, split panes, and caret on demand.
-- **Default themes**: The code editor now defaults to One Light, and the run-output panel defaults to Daylight.
-- **Ambient mixer expansion**: 38 one-click real-world blends were added. The blend chips now live in their own inner
-  vertical scroller.
-- **Unified diff Git-style patch view**: `.diff` and `.patch` files now open in a Git-style patch view featuring
-  per-file section cards, colored rows with line-number gutters, and word-level highlights. A Patch to Source toggle
-  keeps the diff-grammar syntax coloring one click away.
-- **CSS view and edit mode lag elimination**: The view now renders through the same worker-backed pipeline the Python
-  editor uses. Tokenization occurs off the main thread, and an instant metrically-identical skeleton ensures correct
-  measurements.
-- **Mode-switch project hygiene**: `CodeViewSurface` was extracted to `components/CodeViewSurface.tsx`, and the shared
-  source-view style pair moved to `lib/SourceViewStyle.ts`, keeping the file viewer under lint ceilings.
-- **CSS view to edit switch lag eliminated**: With the worker repaired, entering edit mode paints the sync-colored
-  backdrop on the mount frame while the worker tokenizes off-thread.
-- **`prismLanguageFor` relocation**: The kind to Prism grammar map moved from `components/file-viewer.tsx` to
-  `lib/prism-language.ts`.
-- **Unsaved edit protection in non-Python languages**: Leaving edit mode with unsaved edits no longer silently discards
-  them. All exit paths funnel through one guarded cancel action that asks first through the standard AlertDialog.
-- **Redundant file-name bar removal**: The symbol-path breadcrumbs bar was removed along with its associated logic,
-  returning the space to the editor.
-- **About The Author update**: Help ▸ About The Author re-rendered from the current portfolio, featuring updated degree
-  names, citation metrics, awards, and publication details.
+#### Fixed — live collaboration blockers
 
-### Fixed
+The four remaining user-reported blockers, re-traced against the RUNNING app (code only — md files were not trusted;
+every fix was reproduced live in a two-browser session through the real relay) and closed. The version stays 0.4.0:
 
-- **Multiple Ctrl+Z "XXX" Hallucination and Undo History Corruption**:
-    - **Page-level session restore stomping**: The workspace session's dirty-buffer capture would snapshot the unsaved
-      buffer and restore it on the next re-render, resurrecting just-removed text. The restore is now gated to only feed
-      an untouched editor.
-    - **DOM value desynchronization**: Editors' restores updated React state but not the textarea's DOM value
-      synchronously. A stale-DOM seal now writes the buffer into the textarea's DOM value in the same task.
-    - **Native-undo leaks**: Three native-undo leaks let the browser's undo queue fire underneath our stacks. All three
-      are now sealed, and the Python editor's dictionary-add undo branch now consumes the keystroke.
-    - **Coalescing window and caret placement**: Structural edits now properly close the typing coalescing window, and
-      pre-edit selection is captured via `beforeinput` to ensure the caret restores exactly where the undone group
-      started.
-    - **Highlight LRU cache key collision**: The cache previously keyed entries by language, length, and head/tail
-      characters, causing same-length middle edits to return stale token trees. The key now carries a full-content
-      64-bit digest to guarantee uniqueness.
-- **HTML/CSS Edit-Mode Flicker and Coloring Persistence**:
-    - **Worker crash at import**: The worker's grammar registry was in the wrong dependency order, causing it to crash
-      at evaluation. The registry is now strictly dependency-ordered.
-    - **Divergent Prism cores**: The main thread and worker imported different Prism bases, causing silent divergence in
-      token trees. Both sides now run the same grammar modules over the same clean `prism-core` base.
-    - **Synchronous keystroke tokenizer ceiling**: The edit backdrop's first paint previously did a second whole-file
-      main-thread tokenize. It now mount-seeds from the synchronous tokenizer, and the synchronous full-buffer
-      tokenization ceiling was raised to 40 KB.
-    - **Stale service worker caching**: The service worker's static-asset strategy was cache-first, replaying an old
-      worker script. It now serves `/highlight-worker.js` network-first and purges cached copies on activation.
-- **Pretty-printed `.jsonl` files**: The JSON inspector's NDJSON fallback assumed one record per line. The parsing now
-  lives in `lib/json-records.ts` and uses a record-stream scanner to extract each top-level JSON value individually.
-- **Settings toggles not reaching open files**: The Settings dialog's save broadcast merged just-saved local values with
-  stale project overrides. The page now merges through a fresh mirror of the overrides.
-- **Caret-placement race scrambling fast typing**: Every programmatic edit scheduled its caret positioning for the next
-  animation frame. Every deferred placement is now stale-guarded, applying only while the buffer is still the exact
-  content the position was computed for.
-- **Tutor and time-travel debugger export in expanded view**: The Export dropdown rendered behind the expanded panel.
-  The menu content now layers above the panel, making all formats reachable.
-- **Project settings resurrecting unticked export sections**: `exportSections` was not in the per-key-merged map
-  settings. It now merges per key, ensuring project pins win and browser entries fill the rest.
-- **Long file names cut in headers**: File names in the tutor and time-travel debugger headers now wrap instead of
-  ellipsizing, keeping the full name readable.
-- **Installer upgrade notice missing**: The `build/installer.nsh` file was gitignored. It is now restored, and
-  `.gitignore` keeps the file while still ignoring build output.
-- **Scheduled Runs "last: OK" never showing**: The page now stamps the `lastOutcome` field and a newest-first history
-  from every new run-history entry matching the schedule's file.
-- **Unknown-source download guidance**: Every GitHub Actions desktop artifact now ships with a generated SHA-256
-  checksum file, and the release body explains how to verify downloads and open the app past OS prompts.
-- **Explorer scroll lag**: The virtualized tree's scroll and resize handling is now rAF-coalesced, the overscan band
-  widened, and subfolder row counts are precomputed once at row-flatten time.
-- **Menu-bar "Run All In Folder" event leak**: The menu item passed the DOM click event into the batch scope argument.
-  The handler now normalizes any non-string scope away.
-- **Dismissed Run All dialog reopening**: Triggering Run All again while a batch is running now reopens the live batch
-  dialog instead of dead-ending on a toast.
-- **"No subfolders here" vertical centering**: The Open Project Folder picker's empty states now fill the ScrollArea's
-  fixed height so the message sits in the true vertical center.
-- **Restored UI components**: `ui/label.tsx` and `ui/separator.tsx` were restored from the base library after shipping
-  empty in the previous archive.
-- **Editor Enter misplaced code**: Every programmatic single-caret edit now computes from the live DOM buffer, and the
-  buffer ref syncs synchronously on every edit.
-- **"Discard and switch" re-prompting**: The discard action now drops the live viewer's buffer first, resets the
-  page-level dirty mirror, and clears the left tab's dirty dot.
-- **Ghost "Unsaved changes" modal**: The dialog's file name now resolves from the active tab or the current tree
-  selection, and a dirty mirror with no open file is treated as stale and cleared silently.
-- **Tab session and workspace layout key collision**: The tab session now lives at its own key through
-  `lib/tab-session.ts`, and both stores persist deterministically.
-- **Run All output not refreshed**: Each `file-end` event now pushes its result straight into the output panel when that
-  file is the one open in the editor.
-- **Run All output availability**: Each per-file result is cached the instant its `file-end` event arrives, so opening a
-  file that already finished mid-batch auto-loads its fresh output immediately.
-- **README Electron badge broken image**: The badge row's Electron link now points to a proper badge URL, rendering
-  correctly on GitHub.
-- **Fit-content floating windows positioning**: A ResizeObserver now keeps the window glued to the real height's center
-  on every content resize until the user drags.
-- **Modals re-opening off-center**: Floating windows now land in the true horizontal and vertical center on every open,
-  with recentering firing on re-shown portals.
-- **Bottom dock rail scrollbar**: The rail now keeps a thin styled scrollbar, rendered only when the list actually
-  overflows.
-- **Footer status chips flickering**: `mergeStatusBarItem` now updates the chip in place, and `setState` gained a no-op
-  guard that skips the emit entirely.
-- **DuckDB Workbench silent no-op**: The workbench now opens for every file state, showing a no-file picker card when an
-  analytical file is not active.
-- **"Close Anyway" button styling**: The dirty-tab close confirmation's action button now uses the same muted outline as
-  the switch guard's action.
-- **Line and Memory Profile multi-second void**: The profiler now has a real output surface that opens instantly and
-  fills with summary chips and tables.
-- **Three shipped example programs broken code**: The Julia regex and Swift equality examples now emit the intended
-  source with properly escaped backslashes.
-- **Menu tooltips on disabled items**: Every titled menubar item's title attribute now renders as a fast Radix tooltip,
-  and the disabled state no longer hides it.
-- **Edit-mode spell zigzags alignment**: `markSpellWords` now demands a non-letter on both sides of every word, ensuring
-  the full mark list is identical between view and edit mode.
-- **Capability-gated menu item tooltips**: The shared capability hint now carries the concrete extension list for every
-  kind, naming the file types that enable the action.
-- **View-mode and edit-mode base color**: `WorkerHighlightBlock` now resolves the theme plain color and merges it into
-  the pre style, ensuring the worker render, main-thread fallback, and edit backdrop are pixel-identical.
-- **View-mode zigzags offset**: The gutter chip is now located by its class with a pure-number heuristic kept as a
-  secondary path, and a one-shot MutationObserver re-measures when a late-mounting pre appears.
+- **Help ▸ external links navigate directly ("remove open in modal")**: the three external destinations (View On
+  GitHub / Read The Docs / Support The Project) no longer open the in-app "how to open" chooser with its "Open in modal"
+  iframe preview — one click navigates straight to the external page in a new browser tab (`noopener,noreferrer`). All
+  three sites send `X-Frame-Options: deny`, so the modal stage could only ever reach its refusal fallback while charging
+  an extra click; the chooser dialog, its reader-view fallback machinery and its state/effects were removed from the
+  menu bar (the reader-view libs and their tests stay server-side and drop out of the client bundle — the open-URL HTTP
+  route itself is gone, the pure sanitization pipeline lives on in `src/lib/reader-view-core.ts`), and the dead
+  reader-view i18n keys left the dictionary (the drift-guard test holds EN/AR parity).
+- **Live host cursor on the guest (DOM engine — "i don't see the cursors and when to move the mouse")**: DOM frames ship
+  only on VISUAL CHANGE, so the cursor position riding frame metadata (`cx`/`cy`) went stale the moment the host's
+  screen was quiet — a moving host mouse over an idle workspace rendered NOTHING on the guests. A new tiny
+  `{kind:"pointer"}` presence op now streams the host's physical pointer (frame coordinates + an in-region flag) at a 50
+  ms cadence, droppable under congestion exactly like a frame; the relay validates it like every presence op, only the
+  host's id is trusted, the host's pointerout/blur hides the guest's arrow, and the popup paints it whenever the local
+  hand is still (the single-cursor prediction keeps priority while the guest moves). The arrow's label now tells the
+  truth about WHO it is — "You" (the guest's own color) while predicted locally, the host's name+color when echoing the
+  owner's hand — so the mirrored owner cursor can never masquerade as a second personal mouse again.
+- **The guest's own pointer visible over the screen-share video**: with the screen engine streaming, the guest's OS
+  cursor is `cursor-none` over the popup surface and no synthetic arrow rendered for that engine — the guest's moving
+  mouse was INVISIBLE ("in the mirror when screen sharing i can see but when i move the mouse, i don't see it"). The
+  local prediction arrow now renders for BOTH engines; on the screen engine it is purely the guest's own hand and
+  auto-hides 700 ms after the hand rests (the video pixels already carry the owner's real cursor, so nothing lingers as
+  a frozen second mouse).
+- **Content-scope DOM cadence doubled ("slower than the other option … flickering in the DOM like refreshing the DOM not
+  smooth")**: the content scope serializes a few dozen elements into a ~2 KB deflated frame, yet it ran at the APP
+  scope's tier baseline (sharp ≈ one frame per 150 ms ≈ 6.7 fps — big visual steps that read as slow flickering
+  refreshes). The content scope now halves the tier baseline and runs at a 60 ms floor
+  (`DOM_CONTENT_INTERVAL_FLOOR_MS`), so continuous typing/scrolling streams at up to ~16 fps of small steps; APP scope
+  keeps the full baseline + the 80 ms floor (whole-shell captures are the expensive ones).
 
-### Housekeeping
+Verified live (two Playwright browser contexts through the real door): the guest's arrow follows the host's mouse across
+an idle screen with ZERO new frames shipped (pointer ops alone); moving the host's pointer outside the mirrored region
+hides the arrow; 20 content mutations stream 20 frames; the screen-engine guest sees a "You" arrow while moving and none
+after resting; the explorer picks up externally created AND deleted files (0.3 s / 0.4 s measured); Help ▸ external
+items `window.open` the destinations directly with no dialog, and
+`bunx playwright test e2e/collab-remote-display.spec.ts` passes end-to-end (door gate → popup → stream → injected
+click → mode switch → leave).
 
-- **Developer Experience and Lint Budget**: The lint warning budget ratcheted to 0, enforcing a zero-warning policy.
-  Unused variables, dead code, and incomplete dependency arrays were cleaned up. `eslint.config.mjs` gained standard
-  unused-variable ignore patterns.
-- **Test Runner Compatibility**: The unit suite is now runner-agnostic, passing under both `vitest run` and `bun test`.
-  A compatibility shim implements Vitest-only primitives for Bun, and environment pinning was fixed to prevent
-  cross-test pollution in Bun's shared process.
-- **Typecheck and Snapshot Hygiene**: `bun run check` is now immune to local snapshot folders, which are excluded from
-  `tsconfig.json`, `eslint.config.mjs`, and `.gitignore`. Typecheck failures in `comment-continuation.test.ts` were
-  resolved by properly exporting the helper.
-- **Test Suite Naming and Documentation**: Versioned file names were renamed to content-based names. Residual version
-  tags in comments and documentation were scrubbed. The unused orchestration workspace mentions were removed.
-  `CITATION.cff` and `package.json` reflect the 2026-11-30 release date.
+#### Fixed — external-review items
 
-## [0.1.0] - 2026-11-26
+- **Menu bodies localized (EN/AR)**: the menubar's ITEM labels, section headers and title tooltips — the entire long
+  tail the translated trigger labels used to front — now ride the i18n dictionary (659 keys, EN/AR parity enforced by
+  the drift-guard test), from File ▸ New Folder… through Help's last entry. Dynamic values (theme names, engine names,
+  counts, chords) stay as-is by design; the HONEST SCOPE note now names the actual remaining tail (settings row
+  labels/hints, toasts, dialog bodies).
+- **Explorer shift-range selects only VISIBLE rows**: a Shift-click range used to slice the folder's ENTIRE file list —
+  silently selecting files hidden inside COLLAPSED subfolders. The range now walks the flattened VISIBLE row list
+  (`VisibleRangeSlugs`, pure + pinned by tests); a hidden anchor (its folder collapsed after being set) degrades to a
+  plain select.
+- **Shift-select anchor is visible**: the range-start row now carries a small emerald dot with a "Range start" tooltip,
+  and the anchor clears wherever the selection is consumed (cut/copy/move/delete/favorite/split/Clear-Selection) — the
+  anchor state moved out of its handler-only ref.
+- **Git-status refetch storm**: the `/api/git-status` effect refires on every folders identity change (each watcher
+  event) with no staleness window; it now honors a 10 s completed-fetch window, still always fetching on initial load,
+  project switch, and every user-driven path (commit dialog, Git menu).
+- **Binary-preview extension drift**: the drop-preview's inline extension regex (which had already drifted — `.avif`
+  missing) was replaced by SHARED constants in `lib/file-capabilities` (the classifier's image set + the historical
+  extras); the classifier table and the drop preview now read one source (parity pinned by tests).
+- **Zip conflict report shows the full list**: the extraction warning toast keeps its short body but gained a "Show all
+  N" action opening a scrollable dialog with every collected entry error — the "+N more" dead end is gone.
+- **Streaming file downloads**: `/api/file` and `/api/download` no longer buffer the whole file in RSS (`fs.readFile`) —
+  both serve from `createReadStream` with the stat's size as the exact Content-Length, so a 1 GB log streams through and
+  the browser gets a real progress bar.
+- **Per-room join-gate budget**: the collab door-password failure window is now keyed per IP AND per room — a valid
+  credential for one room can no longer interleave successes to reset the brute-force budget against every other room's
+  password (the GET join and every POST action both honor it).
+- **Amortized rate-limit eviction**: the API proxy's stale-bucket sweep no longer runs a full inline registry scan on
+  every request past 10,000 buckets — it is time-gated (one pass per 30 s) and batch-capped (≤ 1,024 deletions per
+  pass).
+- **Word/char chip on narrow bars**: the footer counts now condense to "1,234w · 5,678c" below the lg breakpoint instead
+  of vanishing — the full form and tooltip stay on wide bars.
 
-### Added
+#### Fixed — platform-limit closures
 
-- **Polyglot Execution Engine**: Browser and desktop IDE supporting Python first alongside 29+ languages.
-- **Interactive Python Scientific Workbenches**: Streaming stdout and stderr output, automatic matplotlib figure
-  capture, pandas DataFrame previews, live variable inspector, line-by-line code coverage, profiling panels, and
-  integrated Ruff and mypy diagnostics.
-- **Language Intelligence**: Integrated Pyright LSP sidecar, Web Worker syntax highlighting, and 7-dictionary
-  spellchecking.
-- **Data and Web Workbenches**: Built-in SQLite, DuckDB in-memory SQL runner, and CORS-free HTTP API client workbench.
-- **Workspace, Git and AI Tools**: Auto-discovered filesystem chapter trees, integrated terminal, local Git workflows,
-  offline write queue with F5-proof session restoration, and OpenAI-compatible AI provider integration.
-- **Accessibility and Internationalization**: WCAG-minded interface with English and Arabic UI localization and PWA
-  offline support.
-- **Native Desktop Distributions**: Cross-platform desktop packaging via Electron and electron-builder, producing
-  single-file portable executables and system installers for Windows, Linux, and macOS.
-- **CI/CD and Documentation**: Automated GitHub Actions pipelines for CI verification and multi-OS desktop release
-  builds, alongside full architecture and feature documentation.
+The last documented remainder — the platform-limit items earlier sections had left open with their reasons — was
+re-traced in code and everything a patch CAN close is now closed; the version stays 0.4.0. Each item carries its
+verification in the consolidated gates listed at the end of the release:
+
+- **Streamed SANITIZATION (the whole-document limit)**: `/api/reader-view` no longer waits for the upstream download to
+  finish before the first sanitized byte leaves — the new `StreamedSanitizer` re-runs the exact audited pipeline (parse5
+  parse → tree-walk sanitize → serialize → absolutize → srcset → base/CSP/relay/landmark injections) after each
+  downloaded increment and releases the provably stable new suffix as Html lines while the body is still arriving. The
+  stability discipline is explicit: a suffix is released only while everything previously emitted remains a byte prefix
+  of the newest rendering, the cut never ends inside the MOVABLE trailing end-tag run (a truncated table's implied
+  `</tbody></table></body></html>` jumps after the rows that arrive later), and the 2 MB cap now aborts the upstream
+  download mid-stream instead of paying full bandwidth for a page that will be rejected. In the rare case late tree
+  construction reshapes an already-emitted prefix, the stream sends one authoritative `Reset` line carrying the full
+  document. The final document is ALWAYS the one the audited pipeline produced over the complete input — streaming only
+  moves the already-stable part of it onto the wire earlier.
+- **Progressive in-frame painting (the opaque-origin sandbox limit)**: the old "contentDocument write path" could never
+  work — the reader frame is sandboxed WITHOUT `allow-same-origin`, so the parent's writes are blocked in every real
+  engine and every stream fell back to the full-srcDoc-on-Done render. The relay script that the sanitizer already
+  injects (the only executable the reader frame ever runs) gained a second job: PAINT RECEIVER. The parent boots the
+  frame from a shared bootstrap document (`lib/reader-relay` — the identical CSP + relay constants the server injects)
+  and streams the sanitized chunks INTO the frame through `{PraxamReader: "paint", Op: begin/chunk/done}` postMessages —
+  which cross the sandbox boundary the parent could never write through — and the frame's own relay transcribes them
+  with `document.write`, rendering the page progressively while it is still downloading, inside the same sandbox with
+  the same CSP (no remote loads, no form submits, default-src 'none'). A relay-ready/relay-done handshake gates it: no
+  ack → the buffered full-srcDoc fallback renders on Done exactly as before, and the painted document and the fallback
+  are byte-identical by construction. A `Reset` repaints the authoritative document in one step.
+- **Persistent reader cache (the per-session memory limit)**: reader snapshots now survive reloads — the newest bounded
+  set (≤ 6 entries, 10-minute TTL, ≤ 1.2 MB total HTML budget so a 2 MB snapshot simply re-fetches instead of evicting
+  the settings/history pool) mirrors into `praxam.readerCache.v1` and primes the in-memory cache on mount, so repeat
+  opens after a reload serve from cache with zero network. Corrupt, foreign and expired payloads load as empty; a
+  blocked or quota-exceeded storage degrades to the old per-session behavior without a throw.
+- **Localization coverage doubled on the established pattern (the EN/AR scaffold limit)**: the i18n dictionary grew from
+  the menu/AI/chrome surface to the full SETTINGS DIALOG chrome (all seventeen tab names, the search placeholder, the
+  clear/reset/export/import/revert/cancel/save actions) and the full READER VIEW chrome (the notice bar, the history
+  back/forward labels, the open-live-site button, the JS-shell notice, the streaming line) — EN and AR, same RTL shell
+  flip, and a new drift-guard test (`i18n-wiring.test.ts`) scans the tree so a dictionary key nothing consumes fails CI
+  instead of looking like translated chrome. The long tail (every settings row label/hint, tooltips, toasts, dialog
+  bodies) remains honestly English — the pattern and the drift guard make extending it mechanical.
+- **Reader stale-stream race (found by this release's self-review)**: a superseded reader fetch kept reading its NDJSON
+  stream to the end and then pushed ITS document onto the reader history — clobbering the newer in-reader navigation the
+  user had just followed. A superseded stream now cancels its fetch as soon as the next navigation begins; only the
+  newest navigation ever commits.
+
+Still platform-locked (documented, not code-closable): server-side SPA rendering for the reader (needs executing the
+page's own JS — the script-free reader shows the initial HTML and the JS-shell notice stays); cross-origin iframe DOM
+serialization (labeled placeholders are the honest rendering); exact screen-engine cursor geometry under a docked
+DevTools (unknowable from the web platform — disclosed live); full localization of the settings row labels, tooltips and
+dialog bodies beyond the translated chrome (content-scale work on the guarded pattern).
+
+#### Fixed — editor, reader, desktop and debugger completions
+
+The last remainder of the 100-issue list, re-verified by TRACING CODE ONLY (md files were not trusted), then closed —
+the version stays 0.4.0. Every item below carries its verification in the consolidated gates listed at the end of the
+release:
+
+- **Multi-cursor undo granularity (the all-or-one gap)**: Settings → History → "Multi-cursor undo granularity" now
+  offers **Grouped** (default — one Ctrl+Z reverts the whole multi-cursor batch, VS Code semantics) vs **Per cursor**
+  (one undo group PER edited caret, so each Ctrl+Z steps back through the batch one cursor's edit at a time and the
+  native caret lands on the reverted cursor's own row; redo re-lands the post-edit caret set).
+- **Smart Paste under multi-cursor**: a convertible clipboard (CSV / JSON / URL → Python) pasted with extra carets
+  active now opens the SAME conversion dialog, and the chosen conversion inserts at EVERY caret through the
+  `applyToAllCarets` batch (one undo group); non-Python files and non-convertible text keep the raw multi-caret paste.
+- **Wrap-aware modifier-click placement**: Alt/Ctrl+click on a WRAPPED long line maps the pointer through the
+  inverse-geometry twins (`logicalLineOfVisualRow` / `logicalColOfVisual`) — the clicked VISUAL row resolves to its
+  owning logical line and column instead of the old row==line guess that could land the caret on the wrong line.
+- **Terminal keyboard-zoom parity**: after clicking into the terminal, Ctrl+= / Ctrl+- / Ctrl+0 now adjust the CODE font
+  exactly like the Ctrl+wheel rule always did (the keyboard region tracker no longer labels the terminal as output).
+- **Streaming reader delivery**: `/api/reader-view` now answers with a streamed NDJSON pipeline — the notice bar and
+  skeleton paint from the META line the moment upstream headers land, the sanitized document arrives in 64 KB Html
+  chunks consumed with `res.body.getReader()` (no whole-payload `JSON.parse` main-thread stall), and the Done line
+  completes the cache/history entry exactly as before. (The two limits this section left open — sanitization waiting for
+  the whole download, and the contentDocument paint path — were closed in the platform-limit closures above: the
+  streamed `StreamedSanitizer` and the relay's in-frame paint receiver.)
+- **In-reader link navigation**: links clicked INSIDE the reader frame no longer escape to the browser — a relay script
+  (the only script the sanitizer-then-inject pipeline ever allows) forwards the href to the modal, which navigates the
+  reader through the same pipeline and pushes a real history entry (Back/Forward now walk in-content navigation). Form
+  submits are held, not posted.
+- **Screen-share AUDIO channel**: `getDisplayMedia` now requests audio; when the user grants it, an opus MediaRecorder
+  sidecar (24 kbps, 500 ms slices) ships base64 chunks through the relay as a droppable, never-cached, never-replayed
+  `audio` op — and the guest popup plays them through MediaSource with a mute/volume control, seq-gap resilience (brief
+  gap, then re-sync) and an honest "playback unsupported" note where MediaSource is missing.
+- **Docked-DevTools cursor disclosure (screen engine)**: a non-standard window chrome shape (side/bottom-docked DevTools
+  or split panels) is detected host-side; the host gets a one-time toast advising to undock for exact tracking, every
+  guest sees an amber "Cursor approximate (non-standard window chrome)" badge, and the badge clears live when the panel
+  is undocked. (Exact geometry is unknowable from the web platform — the offset is disclosed instead of silently wrong;
+  the DOM engine's existing compensation is untouched.)
+- **PDB locals on the stopped line**: every live pdb stop now ships the frame's local variables (bounded: dunder-free,
+  ≤40 vars, 2 KB per repr, 16 KB total, state-machine-parsed from `locals()` — nested strings and brackets survive); the
+  editor renders them as inline-value chips at the end of the stopped line (the same inlay family as the run-value
+  hints) and hovering a variable name shows `name = value` with a "pdb" source badge — cleared on resume, stop, or a
+  frame in another file.
+- **Two-run STATE diff**: the debugger persists the LAST TWO traces per file (pair-capped at the same 500 KB budget),
+  and the run-diff timeline gains a "Variables (final state)" section — the two runs' final locals side by side with
+  changed markers (and an inline note to record traces when either run has none). The stdout/figures diff is unchanged.
+- **Degraded-watcher refresh cadence**: while a volume's watcher is flaky (SMB-style error loops), the client now runs
+  the silent tree refresh every 30 s until it heals — the degraded toast's claim is now true, and there is zero added
+  polling on healthy volumes.
+- **Installer inline port validation (NSIS)**: an invalid Advanced-mode port now shows the exact reason INLINE in red
+  under the field, preserves the entered text, keeps the field enabled, and re-focuses it (5 attempts, then the
+  announced Basic fallback) — the modal retry-rebuild that discarded the entry is gone.
+- **First-run port prompt for macOS / Linux / portable**: targets with no installer options page (dmg / AppImage / deb /
+  portable) get a one-time native prompt at first launch — "Use default port (3333)" writes the config, "Pick later in
+  Settings" defers to the in-app setting; a marker makes it one-time per install.
+- **Deep-link registration at build time**: electron-builder's `protocols` entry now registers `praxam://` in the macOS
+  Info.plist and Linux desktop files at build time (the runtime registration stays as the belt to that suspenders).
+- **Real per-run sandbox (Linux bubblewrap)**: Settings → Advanced → "Run in sandbox (Linux bubblewrap)" is a REAL
+  isolation profile — read-only system mounts, writable project directory only, tmpfs /tmp and HOME, no network, dies
+  with the server. Requests are fail-safe: unavailable (non-Linux or bwrap missing) aborts the run with an explicit
+  error instead of silently running unsandboxed.
+- **Download-page digest VERIFICATION**: each artifact's "Verify" button now streams the release from GitHub, computes
+  SHA-256 in-browser (crypto.subtle, live progress) and reports Verified ✓ / Digest mismatch ✗ inline — the digest table
+  is now checkable, not just displayed (the /download route's CSP admits exactly github.com and
+  objects.githubusercontent.com for this; every other route keeps `connect-src 'self'`).
+
+#### Fixed — editor engine, coverage and collaboration deep-fixes
+
+The platform-level remainder the audit documented is now APPLIED in code (the project version stays 0.4.0 — this hardens
+the release). Each item below was verified by tracing the implementation, and every new engine carries a unit suite:
+
+- **Box/column selection (Shift+Alt+drag)**: the editor gesture the multi-caret engine was missing — dragging a
+  rectangle places one selection per visual row through the same extra-caret machinery the modifier-click uses (the head
+  row rides the native selection). Wrap-aware end to end: the pointer maps back into the buffer through the NEW
+  inverse-geometry pair (`logicalLineOfVisualRow` / `logicalColOfVisual`, `lib/editor-geometry`) so a band over a
+  wrapped long line lands on the right VISUAL rows, tabbed columns snap to the tab grid, and rows past the file's end
+  dedupe onto one caret (typing never inserts N duplicates). Esc cancels mid-drag; a plain click dismisses the committed
+  set.
+- **Find/replace across a live multi-caret set**: the caret set now RIDES the edit instead of being collapsed — offsets
+  before the replacement stay, ones after shift by the length delta, ones inside land just after it (`remapExtraCarets`,
+  `lib/caret-insert`). Replace-all applies every match at once, and both paths record the pre/post caret SET in the
+  shared multi-caret undo pair, so Ctrl+Z restores the set as it stood before the replace and redo re-lands the remapped
+  one.
+- **Tabstop snippets under multi-caret**: a trigger word before the native caret expands the body at EVERY caret in one
+  batch (trigger-bearing carets get the rendered snippet; the rest keep the plain indent unit). The extras then
+  collapse — the merged TABSTOP TOUR owns the caret: one session whose ranges are every expansion's placeholders,
+  grouped by tabstop number ($1 of every site first, then $2…, $0 last), cycled with Tab, ended by Esc or any edit.
+- **Vim visual-mode paste**: `p` / `P` over a selection replaces it with the register's content (previously the key fell
+  through to the editor). The full shape matrix — charwise register over a span (cursor on the last pasted char),
+  linewise register over a span (vim's `viwp` line split), linewise selection replaced whole — plus the classic register
+  swap (the replaced text becomes the unnamed register, so `v`p` twice swaps two blocks), the count repeat, and
+  dot-repeat.
+- **At-rest relay storage (the collaboration relay)**: the relay now KEEPS the last validated frame per room (sealed
+  ciphertext, freshness-TTL'd) and serves it to every connecting client straight after their hello — a guest whose popup
+  REFRESHES gets the current picture immediately instead of a blank stream until the host's next heartbeat; a newer
+  frame replaces the stored one, an expired one is never replayed. The documented boundary stays honest: rooms are
+  ephemeral and the per-room session secret is random per room, so a cross-PROCESS replay is cryptographically
+  impossible by design.
+- **DevTools-docked offset compensation**: docking/undocking DevTools (any window resize) now CANCELS the pending
+  tier-spaced capture and re-origined frame ships ~one frame out (16 ms) — a guest click in the old 120 ms debounce
+  window used to map through the STALE capture-root origin and land offset; worse, a capture timer already pending
+  swallowed the resize's request outright.
+- **Per-guest focus isolation**: each guest's last-clicked focusable is remembered host-side, and their key/text ops
+  dispatch at THEIR element — two guests can type into two fields simultaneously without fighting over the single host
+  `activeElement` (a textarea's keydown handler is on the element, so the editor reacts even while another guest holds
+  the host focus). Dead/disabled records drop; the map is bounded like the flood buckets.
+- **Session Replay frame recording**: the host engine announces every shipped frame on a window event, and the recorder
+  samples it (≥700 ms spacing, 120-frame cap, drop-oldest) as a `frame` track inside the encrypted recording — the
+  studio's replay surface now shows THE PICTURE at the playhead, decoded exactly the way a guest popup decodes a live
+  one (inflate → CSS-channel cache → stitch → blob/data URL). Frames stay out of the narrative tracks/log; the whole
+  recording is still passphrase-sealed on export.
+- **True branch coverage**: the run tracer records the ARC set (from-line → to-line per file) alongside the executed
+  lines — an if/elif/while/for header that executed with only ONE distinct out-arc is a PARTIAL branch (the decision
+  never went both ways). The gutter gains a THIRD mark — the amber dash-pattern strip (data-coverage="partial", the
+  color-blind pattern layer) beside the emerald hit stripes and the red miss dots — and the Coverage tab's branch list
+  becomes the arc-derived union of unexecuted decisions and partial branches (the line-only heuristic remains the
+  fallback for arc-less legacy data).
+- **PDB-style variable values while stepping (run-state in the editor)**: the time-travel debugger's CURRENT step now
+  flows to the page (`onStepChanged`), and the editor's run-value inlay layer prefers the step's locals over the run's
+  final variables — the inline values follow the scrubber, per line, updating as you step (the recorded locals are
+  reprs, so a step's inlay reads `x = 42`; a typed run variable keeps `: int = 42`).
+- **Run-history intermediate-state stepping**: the last recorded trace of a file is persisted (sessionStorage,
+  size-capped, per folder+file) and the debugger offers to RESUME it when reopened — the finished run's intermediate
+  states stay browsable after the panel (or the page) closed, with the full stepping UI and nothing re-run.
+- **A general migration story for praxam.* localStorage keys**: one versioned, ordered registry
+  (`lib/storage-migrations`) now owns key renames — applied once per boot at the root provider (forward-only: a move
+  runs only when the old key holds a value AND the new one is empty; unreadable payloads drop). The previously ad-hoc
+  `praxam.outputZoom` → per-tab map migration moved into the registry; the versioned `.v1` renames (bookmarks, plots,
+  schedules, session, profile column widths) are registered for any install that still holds pre-v1 values. Future
+  renames append a row and bump the stamp.
+
+Deliberately NOT applied at the time (platform limits — kept documented with their reasons; four were closed by the
+editor, reader, desktop and debugger completions section above: screen-share audio, the macOS/Linux/portable first-run
+port prompt, per-run filesystem sandboxing via Linux bubblewrap, and the multi-cursor Smart Paste conversions): SPA
+rendering in the script-free reader (needs executing page JS server-side); cross-origin iframe serialization in DOM
+frames (the browser forbids reading cross-origin frame DOM); full localization beyond the EN/AR scaffold (content-scale
+work).
+
+#### Fixed — editor, external edits, output panel and settings hardening
+
+One pass over the shipped tree that closes the remaining code-level gaps — each item traced in code, not docs:
+
+- **Editor & multi-caret**: the extra/native caret overlay now uses the same SOFT-WRAP row math as the spell layer
+  (`editRowPrefix` + `visualPositionOf`), so carets and multi-caret selections land on the correct visual rows of
+  wrapped long lines and a selection spanning wrapped rows renders one rect PER visual row; the overlay carets
+  BLINK at the native caret's cadence (reduced-motion honored); modifier-click column snapping accounts for
+  letter-spacing (the glyph advance, not the raw char width); `applyToAllCarets` places the native caret
+  synchronously (the old `requestAnimationFrame` placement raced a keystroke landing in the same window); extra
+  carets whose lines become folded are dropped (they used to sit beneath fold covers); **Ctrl+Alt+Up/Down** walks
+  the caret set (VS Code's next/previous-caret traversal); vim mode and multi-caret are composable (while extras
+  are active the multi-caret handler owns the keys); the AI-completion pause under multi-caret gained a visible
+  chip + an `aria-live` announcement; the completion popup's geometry falls back to the LAST measured glyph width
+  instead of the raw monospace guess; and **PASTE under multi-caret** inserts the clipboard text at EVERY caret
+  through the same `applyToAllCarets` batch as typing (one undo group — the native paste used to land at the
+  native caret only, leaving the extras at stale offsets; the Python Smart Paste conversions were later extended
+  to multi-caret in the editor, reader, desktop and debugger completions section above).
+- **External edits & the Explorer**: an external rewrite of a file with UNSAVED in-app edits now surfaces a
+  conflict banner (`Load disk version` / `Keep mine`) instead of a silent last-write-wins, and a CLEAN buffer
+  silently resyncs; externally deleted files close their ghost tabs (with a toast naming them); an external change
+  to the OPEN file re-runs its lint pass; the fallback watcher reconciles in a bounded cascade when it adopts new
+  directories (a brand-new nested tree appears in ~2 s, not the next 30 s tick) and TELLS the client when the
+  volume is flaky (SMB-style death loops → one "watcher unstable" toast); the refresh toast shows the hidden-count
+  whenever one exists; drag-import reads show a per-file progress banner; renames/moves rewrite the recent-files
+  history; ZIP imports report per-entry failures (skipped, oversized, traversal) instead of one generic error.
+- **Output panel**: the whole readback body scales via CSS zoom (text, figures, tables AND inline-action hit
+  targets — the mpld3 companion rides the same scaling), not just the three `<pre>` elements; the zoom level is
+  remembered PER bottom tab (Output and Console each keep theirs — `praxam.outputZoomTabs`, migrated from the old
+  scalar); Ctrl+wheel over the TERMINAL zooms the code font again (the router's own contract, restored); the
+  global Ctrl+A never falls back to selecting panel chrome; Ctrl+C on an empty panel says why instead of silently
+  doing nothing; `displayCleared` is announced to screen readers; the render-limit notice gained **Show more**
+  (each click triples the shown window) and the byte-cap notice links straight into Settings → Advanced; both
+  resize handles reset on double-click.
+- **Reader view**: an EMBED PREFLIGHT (`/api/reader-view?probe=1`) reads the destination's headers BEFORE the
+  iframe mounts — a confirmed refusal skips the watchdog guessing game and goes straight to the reader; the
+  snapshot cache (10 min, newest 6) serves repeat opens with zero refetch; srcset is SANITIZED (candidates
+  absolutized, dangerous schemes dropped) so high-DPI images keep their resolution; JS-built SPA shells are
+  detected and explained in-reader; the reader keeps an in-modal BACK/FORWARD history; a restrictive CSP is
+  injected into the snapshot; and the sanitizer is now a REAL HTML PARSER pass (parse5) — the regex layer remains
+  only as the pre-shrink and the fallback, and malformed-markup evasions (comment-split tags, attribute-name
+  tricks) are neutralized by the tree walk.
+- **Collaboration**: flood control is PER GUEST (one guest's pointer stream can no longer starve another's);
+  the host's mirrored arrow HIDES when the pointer leaves the mirrored region (it used to clamp to the frame
+  edge and sit there); DOM-frame placeholders for cross-origin iframes carry the hidden frame's URL; the guest
+  popup badges the MIRROR SCOPE (Workspace content vs Whole app) and a SIMPLIFIED MIRROR warning when the
+  serialization walk hit its cap; the stream auto-adapts its quality tier to the measured relay RTT (congestion
+  steps sharp → balanced → fast, recovery steps back toward the user's pick — the setting itself is untouched);
+  destructive guest clicks (delete/remove/clear-shaped controls) ask the HOST first (Settings → Collaboration →
+  Confirm destructive guest actions, default on); guest typing during a run's `input()` lands in the stdin box
+  regardless of the host's focus; guest key forwarding composes with IME (the composed string rides one text op);
+  a live mirror→individual switch shows a "Syncing view mode" transition; the activity feed keeps 120 entries
+  with a Show-all expander; the relay caps pending frames per client so a frame burst cannot starve presence;
+  the DOM mirror redacts password/secret inputs and strips `data-redact="block"` subtrees (the Settings dialog
+  marks itself — an open settings page is never streamed in app scope); and door-password attempts are rate
+  limited per IP at the route (10 failures/60 s → 60 s block).
+- **Desktop**: the installer's port field reports invalid entries and re-asks (up to three tries with the exact
+  reason — the third falls back to Basic with an explanation), never silently substituting 3333; the serving port
+  is editable IN-APP (Settings → Advanced → Desktop server port — written to the user-data config, no elevation
+  needed; macOS/Linux gain the same capability the installer's Advanced mode gave Windows); `electron-updater`
+  is wired (download/restart prompts against the GitHub Releases feed, fully guarded so dev/offline degrade
+  silently); a TRAY icon (show + quit) ships; and `praxam://open?folder=&file=&line=` DEEP LINKS are registered
+  with the OS — a second launch forwards its link to the running instance and jumps to the file AND line (the IDE
+  handles the `line` param).
+- **Run/Python**: auto-run-on-change stands down while a time-travel replay is active; a
+  requirements-vs-interpreter divergence check runs once per project (`/api/env-drift`, pip freeze cached 5 min)
+  and warns with the missing/mismatched counts.
+- **Web/PWA**: the offline experience restores the folder tree (`/api/folders` joins the runtime cache), so the
+  PWA's offline start page actually reopens the last project; the service worker's registration URL is stamped
+  with a build id (`build-id.json`), forcing immediate worker freshness checks instead of the 24 h throttle;
+  find-in-files discloses its match cap (both the quick palette and the find-and-replace dialog); per-file undo
+  timelines survive a reload (sessionStorage, 40 entries / 1.5 MB per file, restored only when the disk still
+  matches the stamp); and the clipboard history gains time-based expiry (sensitive-looking entries 30 min,
+  ordinary 24 h) with secret-shape masking (provider key prefixes, PEM blocks, Luhn-valid card numbers,
+  high-entropy tokens render masked with an explicit reveal).
+- **Settings**: a drift-guard unit test now scans every static `SettingRow` label against the search index (a
+  future row without an entry fails CI instead of going invisible); the settings profile exports/imports as JSON
+  (settings + collab/focus/shortcut/appearance companion stores); each page gained **Reset This Page**; every
+  Save pushes the previous blob into a 10-entry REVERT history; search can be scoped to the current tab; and the
+  shortcuts tab lists any pre-existing double-bind in a live audit (the recording flow already refuses new ones
+  — the stale "not wired" note is gone).
+- **Accessibility & security**: a guaranteed-contrast focus ring (light/dark pairs) floors every theme family;
+  coverage chips carry a PATTERN overlay (stripes for hits, dots for misses) so the executed/unexecuted
+  distinction survives color blindness; the reader/preview frames gained landmark structure; the update feed
+  surfaces every release asset's sha256 digest (pin-able before download); published snapshots can carry a
+  provenance note (Settings → Capture → Snapshot provenance, default on) naming the source project, date and
+  version.
+
+#### Fixed — follow-up code-audit fixes
+
+A second pass over the SAME 100-issue list, this one tracing the SHIPPED 0.4.0 tree file-by-file and closing
+what the earlier hardening sweep left half-landed or over-claimed (all verified by `tsc --noEmit`, the full unit suite,
+the lint budget and a production `next build`):
+
+- **Editor & multi-caret**: the FIRST (native) caret is now VISIBLE from the instant extras engage — the
+  modifier-click placement and Ctrl+D seed the native-caret overlay directly (preventDefault meant no select
+  event ever fired; the ref is also synced synchronously so the mirror guard reads the fresh caret set) — and
+  the overlay clears on toggle-off/file switch; modifier-click snapping no longer DOUBLE-COUNTS letter-spacing (the
+  probe-measured char width already includes it, so the added spacing snapped one cell off); **Tab under
+  multi-caret** inserts the indent at every caret (or collapses to the single-caret Smart Tab when any caret
+  holds a selection) instead of falling through to the single-caret snippet path and stranding the extras at
+  stale offsets; Shift+Tab collapses the extras before the dedent; find/replace COLLAPSES an active
+  multi-caret set before shifting the buffer (replace-all/replace-current used to leave stale extras editing
+  wrong cells); the signature popup is suppressed under multi-caret like the completion popup; `mcGroupRef`
+  and the native mirror reset on file switch; the inline-AI/peek anchors reuse the LAST measured glyph width
+  instead of the raw monospace guess; Ctrl+Alt+Up/Down announces the caret's ordinal and line/column through
+  the live region; the editor coverage gutters carry the same hit/miss PATTERN attributes as the Output panel
+  chips; and Smart Paste stands down while extras are active (the viewer's onPaste then applies the clipboard
+  at every caret — the interceptor used to hold the paste into the single-caret dialog).
+- **Output panel**: the ⌘= / ⌘- / ⌘0 KEYBOARD path is now region-aware (focus in the bottom panel adjusts the
+  OUTPUT zoom through the same `adjustOutputZoom` the buttons/wheel use — it always adjusted the code font);
+  the byte-cap notice's "Raise the cap" deep-link opens the PYTHON tab where `maxOutputBytes` actually lives (it landed
+  on Advanced and the user had to hunt); the dead `data-zoomed-pre` attributes were removed.
+- **Reader view**: the back/forward HISTORY actually grows — destinations switched inside one open modal push
+  onto the stack (the reset-on-every-destination left the buttons permanently disabled with one entry); the
+  iframe's onLoad no longer promotes a frame to "loaded" while the server EMBED PROBE is still pending (a
+  header-refusing site used to flash as loaded for a beat before the probe flipped it); the reader body renders
+  as a framed light "page" on the app's themed surface (the raw white-on-dark seam is gone) and the snapshot's
+  `<body>` carries `role="main"` plus a navigation landmark on the notice bar.
+- **Collaboration**: the mirrored host arrow now HIDES when frames stop carrying cx/cy (it used to freeze at
+  its last in-region position and read as a stuck ghost cursor); the destructive-click gate covers ALL THREE
+  click-family ops (dblclick and contextmenu used to bypass it) and a `confirm` throw now DENIES instead of
+  injecting the destructive click; key/keyup forwarding honors the IME composition guard; the flood limiter
+  gained per-key buckets (auto-repeat throttled, distinct keys never dropped) and a bounded map; click-family
+  and key ops are rate-limited per guest like pointer/wheel/text.
+- **Explorer/files**: the flat-mode watcher adopts BFS shallow-first to depth 8 (the same cap the listing
+  walks — it stopped at 4 while claiming parity, so changes below depth 5 waited for the 30 s reconcile); the
+  hidden-count toast is computed from the FULL listing (the fetch always asks `?hidden=1` and the visible tree
+  is filtered client-side, so the "(+N hidden)" suffix is accurate with the toggle OFF too); the open
+  NON-Python file revalidates its disk copy on every tree refresh (a `contentVersion` counter feeds the
+  FileViewer — clean buffers adopt silently, DIRTY buffers get the same `Load disk version` / `Keep mine`
+  conflict banner the Python editor has); the FileViewer's undo timeline persists across reloads like the
+  Python editor's; folder-row drops and the Properties-dialog upload drive the SAME per-file import-progress
+  banner the root-area drop has; the NEW-PROJECT zip path returns per-entry extraction failures (and the
+  archive-tools extract toast surfaces the entryErrors it used to drop on the floor).
+- **Settings**: the search-index drift guard actually MATCHES rows now — its old regex could not cross the
+  `>` inside `icon={<Icon/>}` and matched ZERO rows (the guard passed vacuously); the extractor is a small
+  JSX-aware scanner and four genuinely unindexed rows (session restore, the three collaboration defaults) were
+  added to the index; the double-bind AUDIT renders unconditionally (it was nested inside the conflict banner
+  block and invisible until a live conflict happened).
+- **Run/Python**: auto-run-on-change stands down while a PDB session is live too (the diagnostics panel now
+  sets the same `data-praxam-debug` beacon the time-travel debugger sets — only the debugger ever did).
+- **Desktop**: the tray gained **Run current file** (dispatched into the page over the no-preload bridge; the
+  IDE runs the open file through the same handler the Run button uses); the phantom `praxam:deep-link`
+  CustomEvent comment and the dead if/else in DeliverDeepLink were corrected to the navigation reality.
+- **Web/PWA/perf**: the three heaviest core surfaces — the folder tree, the Python editor and the split pane —
+  are now CODE-SPLIT chunks with panel skeletons (they shipped in the IDE's initial bundle; the dialogs were
+  already split); clipboard-history reads now PRUNE expired entries (sensitive values' 30-minute TTL used to
+  hold until the next copy event); the update-check client parses and carries the feed's ASSET DIGESTS (they
+  were dropped on the floor — the reminder points at the /download page and the page renders GitHub's live
+  sha256 per artifact in its checksum table); and the live-preview document embeds an explicit CSP meta (object-src
+  'none' + the sandbox-mirrored scheme allow-list — the sandbox alone left plugin content and odd
+  schemes unconstrained).
+- **Platform cleanup**: ten `praxam:announce` dispatch sites that had NO listener now route through the
+  action-announcement pipeline (visible toast + the screen-reader live region — format failures and the
+  undo-mode switch were dead events); docs/guide/editor.md no longer claims box selection exists.
+
+#### Fixed — editor, formatting and explorer polish
+
+- **Editor auto-indent engine** rebuilt structure-aware: nested blocks (an `if` inside a function) keep their outer
+  indentation instead of collapsing to column 0; multiline container literals, function definitions, call arguments
+  and cascaded brackets receive hanging indents at the CONFIGURED width (2 spaces by default); the statement-after
+  comment spacing (default 2 spaces) is applied by auto-format. The **Enter key** on a blank line now inherits the
+  enclosing block's level (the root cause of statements landing at column 0 mid-function), and the re-indenter lifts
+  the syntactically impossible first body line back into its block (a `):` header can never legally close onto a
+  column-0 statement).
+- **Format Document** now respects the configured indent width instead of forcing 4 spaces, and separates imports
+  from the code body by the configured number of blank lines (default 2); auto-format no longer requires multiple
+  passes to converge, auto-indent/auto-format keep the current viewport instead of jumping to the last line, and
+  auto-indent no longer triggers the auto-import popup on completion.
+- **Multi-cursor placement** fixed: the first Alt+Click no longer counts twice, the browser's default Alt behavior
+  is suppressed, and the modifier (Alt or Ctrl) is configurable in Settings → Editor.
+- **Ctrl+S in edit mode** stays in edit mode. Line-level clipboard operations added: with the caret on a line and no
+  selection, Ctrl+X cuts the whole line, Ctrl+C copies it, and Ctrl+V pastes it on a new line below, pushing the rest
+  of the code down. Ctrl+A is context-aware in view mode (editor code or output text, depending on cursor position).
+- **Zoom fidelity**: indent guides, ruler and inlay hints now track the zoom level in BOTH view and edit modes (an
+  edit-mode measurement probe was added); the navbar zoom readout updates live; the output area zooms with the mouse
+  wheel over it; inlay hints gained a Settings toggle and no longer overlap code at zoom.
+- **Explorer**: external filesystem changes (files added/deleted outside the IDE) are detected by a self-healing
+  watcher; the hidden-files toggle hides again on the second click; the refresh count excludes the synthetic
+  project-root row (no more "3 folders" for 2 folders).
+- **Drag & drop split into two zones**: dropping onto the explorer imports into a targeted folder/subfolder (with
+  root-shadow fallback outside folders); dropping onto the editor area previews the file without importing.
+- **Settings search** shows the current effective values — including the UNSAVED in-dialog draft (change the ruler
+  to 0, search "ruler", see 0, not the old 75) — no duplicate rows, and one ruler setting renders one ruler.
+- **Run guard**: running with unsaved edits prompts Save & Run / Discard & Run (plus a one-click auto-save-on-run
+  toggle, default off, persisted in Settings).
+- **Per-project persistence**: run outputs are stored in `<project>/.praxam/outputs.json` and travel with the
+  project; the pinned interpreter is remembered per project (`.praxam/interpreter.json`) with a fallback-plus-warning
+  when the env is missing on another machine.
+- **Usages lens** recomputes from the live buffer, so line numbers stay accurate after unsaved edits.
+- **UI polish**: the Dependency Manager "free" chip no longer touches the content above it (both scroll views
+  reserve the chip's corner); modal X closes on a single click; the output/diagnostics rail auto-fits its width; the
+  collapse and tab-label toggles share one row; the Support dialog auto-fits narrow viewports; Help links (View on
+  GitHub, Read the Docs, Support) offer in-app modal or external browser opening; the contact email is updated
+  app-wide.
+- **Collaboration**: guest cursor rendering is engine-aware (no double cursor, no offset), the DOM-frame mirroring
+  path is complete and smoother, and the shared-input path no longer drags.
+- **Desktop installer**: a Basic/Advanced mode choice (Advanced pins the serving port, default 3333).
+- **Docs**: `SECURITY.md` renamed to lowercase `security.md`, all docs pages follow one format, the README was
+  slimmed (the Features inventory moved to and expanded in the documentation), and the first launch no longer
+  auto-loads a default project.
+
+#### Fixed — multi-cursor rendering, Ctrl+A honesty and reader fallback
+
+- **Multi-cursor, the full trio**: the FIRST (native) caret now renders exactly like the extra carets (same color,
+  width and metrics — the browser caret is hidden via `caret-color: transparent` while a multi-caret session is
+  active, and an overlay draws the native caret in the same style); a modifier-click that lands exactly on the
+  native caret's spot no longer stacks a second caret there ("select the first cursor twice"), and Ctrl+D never
+  pushes a duplicate range. **Multi-cursor undo** is now one transaction: the whole per-caret edit lands as ONE
+  undo group (`applyToAllCarets` pushes a single `pushGroup` instead of one engine entry per caret), so a single
+  Ctrl+Z reverts every caret's change at once and restores the pre-edit caret SET (undo re-lands the pre-extras,
+  redo re-lands the post-extras) — no more partial undos that "go to other lines".
+- **Context-aware Ctrl+A tells the truth when there is nothing to select**: pressing Ctrl/Cmd+A with no file open,
+  in an empty output area, or outside both text panes now toasts "Nothing to select" (with a tailored line for
+  each case) instead of silently no-op'ing; the empty output panel's focused handler does the same. When there IS
+  output, the output body (or its readback) is selected — never the whole IDE document.
+- **Output zoom mirrors the editor toolbar exactly**: the same − / level / + group (h-8 bar, w-8 buttons, w-10
+  mono level cell, matching tooltips), the same multiplicative ×1.15 step (÷1.15 down), the same 60%–250% clamp —
+  one consistent step for the buttons, the Ctrl+wheel path and the +/- keys; clicking the level cell resets to
+  100%.
+- **"This site refuses to be embedded" got an intelligent fallback**: when an external destination blocks framing
+  (X-Frame-Options / CSP — nothing can bypass that), the modal now automatically fetches a sanitized READER VIEW
+  through the new `/api/reader-view` route: the server fetches the page (no CORS, no frame policy applies),
+  strips every executable surface (scripts, inline handlers, `javascript:` URLs, iframes/objects/embeds, srcset),
+  absolutizes every URL against the post-redirect address and injects a `<base>`; the modal renders the snapshot
+  in a fully inert sandboxed frame (no `allow-scripts` by construction) with a notice bar, a loading skeleton and
+  an honest "open the live site" fallback when the fetch itself fails. SSRF-guarded (loopback/private/link-local
+  targets refused), 2 MB / 10 s bounds.
+- **Housekeeping**: the session-debug probe scripts were removed from the tree; two unused imports left by the
+  earlier sweep were pruned; the per-file max-lines ratchets for `code-viewer.tsx` and `menu-bar.tsx` were
+  re-based with documentation. The DOM-mirror content scope (themeless, HTML-only), the guest-side single-cursor
+  presentation (`cursor-none` + client-side prediction), the frame↔host coordinate mapping (screen-engine
+  monitor/window shapes), the double-buffered frame presentation, the self-healing external-change watcher and
+  the Basic/Advanced installer (port 3333 default, `praxam-desktop.json`) were all re-verified in place.
+
+#### Fixed — tour, save-run and zoom verification fixes
+
+- **First-launch tour waits for the app**: the tutorial overlay used to mount while the boot splash was still up —
+  it now starts only after the loader has faded and the workspace is painted.
+- **Save & Run / Ctrl+S keep the edit mode**: saving a non-Python file (FileViewer) no longer flips to view mode —
+  the buffer re-seeds with the saved text so the dirty state stays truthful; the autosave mirrors the formatted
+  text into both buffers.
+- **Ctrl+A is fully context-aware**: the editor textarea keeps its native select-all (both modes), the view-mode
+  code and the output readback select via a last-clicked-region tracker, and a Ctrl+A outside those areas does
+  NOTHING — the browser can no longer sweep the whole IDE document.
+- **Multi-cursor (Sublime semantics)**: modifier-clicking the SAME point removes that caret (toggle-off), a plain
+  click dismisses the whole set, the modifier's browser default is always swallowed, no completion/ghost popups
+  while several carets are active, and the Settings → Editor modifier row is actually WIRED now (it was never
+  passed to the editor).
+- **View-mode squiggle geometry survives edit-mode zooms**: the measurement effect re-runs on every view/edit
+  flip, so zooming in edit mode and switching back no longer renders zigzags, spell chips, ruler and find rects at
+  the pre-zoom geometry.
+- **Settings search draft precedence**: an entry with a value reader owns its display (the Ruler alias renders
+  On/Off from the DRAFT), so searching "ruler" after setting it to 0 shows the live value, never the parked 75/80.
+- **Auto-indent/format never touch the viewport**: the FileViewer formatter and every Python path re-pin the
+  caret line and scrollTop after the rewrite (the textarea seal used to park the caret at the end and scroll to
+  the last line); the menubar Auto-Indent routes Python through the editor's engine instead of a dead
+  FileViewer-only event.
+- **Inline-comment spacing joins Auto-Indent**: `reindentPython` output runs the same `formatCommentSpacing` pass
+  Format Document honors (`df = len(observed) - 1# Calculate the DOF.` → two spaces), in the editor, the menubar,
+  the Explorer right-click and the notebook cells.
+- **Enter-key scope detection**: block-EXITING statements (return / pass / break / continue / raise) dedent the
+  new line; open brackets nest (+1) and a closing continuation line returns one level; the `:` block-open check
+  is comment- and string-aware (`x = 1  # note:` no longer opens a block). Blank-line inheritance applies the same
+  rules (a blank line after `return` inherits the PARENT level).
+- **Per-project run archive**: every finished run is also filed into `<project>/.praxam/outputs/` (one JSON per
+  run, FIFO-capped, 40k-char fields) and listed in the Run history drawer's "From this project" section —
+  restoring one reloads its stdout/stderr into the output panel. The store route restores the active project
+  root before any read/write.
+- **Output zoom buttons**: the output panel header gains the − / level / + / 100% cluster (the twin of the
+  editor toolbar's), driving the same persisted `praxam.outputZoom` as Ctrl+wheel.
+- **Open-in-modal gets a skeleton and an honest refusal state**: the embedded preview shows shimmering skeleton
+  rows while loading, and sites that send X-Frame-Options / frame-ancestors (GitHub, Read the Docs, Buy Me a
+  Coffee) show a "refuses to be embedded" card with a one-click external open instead of a blank white page. The
+  release sweep found the deeper blank-page cause — the app's OWN CSP `frame-src` blocked every external https
+  frame, so even embeddable destinations painted white; the directive now allows https: (http stays blocked, and
+  the modal's iframe remains sandboxed).
+- **About The Author** dialog widened (widened from `sm:max-w-lg` to `sm:max-w-2xl`).
+- **DOM-frame mirroring scope**: the DOM engine now mirrors the WORKSPACE content (editor + output) as clean
+  themeless HTML by default — no host theme classes, no theme variables, no whole-page CSS, no IDE chrome — with
+  a Settings → Collaboration → "DOM mirror scope" switch back to the full-app remote-desktop mirror. The far
+  smaller subtree also makes the capture measurably cheaper.
+- **Guest frame flicker**: the remote display renders through a 2-deep double buffer — a new frame lands on a
+  fresh <img> above the still-painted previous one, so a src swap can never blank the surface; read-only rooms
+  hide the guest's OS pointer too (the mirrored host cursor is the single mouse on screen).
+- **Screen-engine click offset**: whole-MONITOR shares are detected and mapped through the window's screen
+  position (screenX/screenY) instead of assuming the frame is the app window — the fixed mouse-offset report
+  on the "other approach".
+
+#### Fixed — content-scope mapping and collaboration polish
+
+- **Content-scope mouse offset**: DOM frames now carry the capture root's viewport origin (`ox`/`oy`) end to end —
+  capture, relay validation, guest input mapping, ghost cursor and the host's mirrored pointer all translate by
+  it. The content scope's root sits inside the app shell, so without the origin every guest click landed up-left
+  of its target and the host's cursor painted down-right of the real one (the "mouse if offseted i think?"
+  report); the host pointer now rides frame-relative and clamps to the frame edge instead of floating in the
+  margin.
+- **Collaboration actually streams in development builds**: the guest popup's unmounted guard was never reset
+  after React StrictMode's mount → cleanup → remount pass, so every frame commit no-op'd and dev sessions sat on
+  "Waiting for the host's first frame…" forever (production never double-mounts, which is why CI passed). The
+  guard resets on every effect setup.
+- **Plain (content) mirror is truly themeless**: the captured clone strips inline `style` attributes and class
+  lists in plain scope — syntax colors, theme fonts and absolute overlay geometry used to bleed straight through
+  a frame that had no stylesheet to counter them; the guest now reads a clean plain-HTML document.
+- **Content scope never falls back to the whole app**: with every tab closed the capture root used to silently
+  become document.body (with plain styling still on), mirroring the entire unstyled IDE shell; the welcome
+  screen now carries the capture root itself, and a missing root skips the frame instead.
+- **DOM-engine cadence and cost**: the auto fps cap rises 8 → 10 (matching the screen engine — the DOM mirror read
+  noticeably laggier, "slower than the other option"), and live canvases re-snapshot at most twice a second
+  instead of re-encoding their pixels into every single capture.
+- **One mouse in the guest, always**: the synthetic cursor hides while the pan tool is active (the pan hand
+  un-hides the OS pointer, and the frozen arrow next to it read as a second mouse), and the ghost-cursor TTL
+  sweeper reads the shared constant instead of a drifted hardcoded copy.
+- **Format Document / Auto-Indent get a busy state**: both menubar items and the editor right-click Format ▸
+  submenu show a spinner, swap to "Formatting…/Re-indenting…" and disable until the op completes (a second
+  trigger is refused mid-flight). A direct-DOM busy beacon paints the state during the blocking re-render of
+  long buffers — the menubar re-render alone could never land mid-freeze — and the busy flip bypasses the
+  menubar's 120 ms update debounce so the item state is on screen before the heavy pass starts.
+- **Right-click Auto-Indent parity**: the edit-mode context menu's Auto-Indent File now runs the same engine as
+  the menubar (block-level re-indent PLUS the inline-comment spacing pass) instead of a bare `reindentPython`
+  that left `…- 1# note` untouched.
+- **Docs and defaults agree**: the collaboration settings tab and store comments claimed the screen engine's
+  auto tier was 15 fps — both engines resolve to 10, and the text now says so.
+- **CI / actions / deps**: GitHub Actions upgraded to their current majors (checkout v7, upload-pages-artifact
+  v5, deploy-pages v5, upload-artifact v7, softprops/action-gh-release v3 — v2 is EOL on the deprecated Node 20
+  runtime), Next.js pinned forward to ^16.5.1 (the December security line) and @playwright/test to ^1.65.2.
+  New unit coverage pins the frame-origin mapping math.
+
+#### Fixed — the publication-gate blockers (`bun run check` on a machine with a desktop build)
+
+The reported `bun run check` failure was traced to its exact mechanism (the report itself was pasted and read
+file-by-file), and every item below was verified by re-running the full gate suite on this tree with a planted
+`dist-desktop/` build output present:
+
+- **The lint gate no longer walks the packaged desktop build**: after `bun run desktop:build`,
+  `dist-desktop/win-unpacked/…/.next/standalone` holds thousands of minified server chunks. The flat-config ESLint
+  ignores covered `node_modules`/`.next`/`out`/`build` but NOT `dist-desktop` (flat config does not read `.gitignore`),
+  so `eslint .` linted the bundler's output — the report grew past `spawnSync`'s 1 MiB stdout cap and the runner died
+  with `spawnSync node ENOBUFS`, failing the whole `check` script. `eslint.config.mjs` now ignores `dist/**` and
+  `dist-desktop/**`, and `tsconfig.json` excludes the same two trees so `tsc --noEmit` can never walk the packaged
+  `.d.ts` chunks either. The lint runner additionally runs eslint with a 64 MiB stdout buffer, so even a future
+  large-but-legitimate report prints instead of crashing the gate.
+- **The real lint debt behind the buffer crash was fixed, not budgeted away** (the budget is zero, so each of these
+  blocked `check`): the env-sync pyproject freeze regex's useless `\[` escapes inside character classes (six warnings —
+  the regex keeps its exact balanced-bracket semantics); the DuckDB workbench's run-query generation guard, which
+  incremented a counter but never compared it (the stale-response guard the release notes claimed — every state write
+  now gates on the generation, and a target switch retires in-flight queries); the snippets validation caps, which
+  existed as dead code never called by POST (the 200-entry / 120-char-name / 60k-char / 8-tag caps now actually run, and
+  a full library returns a readable 400 instead of growing past the cap); the console restart callback's leftover `busy`
+  state dep (the gate reads the synchronous ref); a dead `nextSelected` Set in the tab-close selection prune; and the
+  favorite-highlight tick, whose cache-buster memo dependency was replaced by computing the cheap fresh-favorite test
+  inline (removing both the lint warning and the stale-memo hazard, with the render-driver counter's unused value
+  dropped).
+- **The three max-lines caps were re-based to the shipped counts** through the repo's own `ratchet-max-lines` tool
+  (ide/page.tsx, folder-tree.tsx, collab-session.tsx — the delivered tree sat 49/10/13 lines above the last recorded
+  caps from untracked feature wiring), each with a dated reason comment in `eslint.config.mjs`.
+- **Root cleanup, every deletion verified unreferenced by tracing**: the stale root `requirements.txt` (a duplicate of
+  `docs/requirements.txt` still pinning the `sphinxcontrib-mermaid==0.9.2` line that breaks under Sphinx 9 — the exact
+  break this release's docs pin fixed; nothing references the root copy: ReadTheDocs, the README and CONTRIBUTING all
+  point at `docs/requirements.txt`); the empty `python_scripts/zzz-watch-probe.txt` watcher-test artifact; and the two
+  one-off `scripts/verify-format-idempotency.mjs` / `verify-indent-user-cases.mjs` debug runners whose cases are
+  permanently covered by `format-additions.test.ts`, `format-post-quotes.test.ts` and `indent.test.ts` in the wired unit
+  suite (no package.json script, workflow or doc ever ran them).
+- **`ATTRIBUTION.md` describes THIS project**: the file shipped with another project's content (a dual MIT/CC-BY-SA
+  anatomy-app attribution: quiz banks, Wikimedia diagrams — a helpers-kit leftover that named the wrong project
+  entirely). It is rewritten from the installed dependency metadata: the bundled application stack, the dev toolchain,
+  the vendored 7-Zip 16.02 console binary (LGPL-2.1 with the unRAR restriction), the OFL fonts, the docs toolchain, the
+  runtime-integrated tools (Pyright and the other language servers are user-installed, never bundled) and the project's
+  own assets — and it is now linked from the README's license section, where no link existed at all.
+- **Release-date consistency**: `CITATION.cff` reads `date-released: "2026-12-13"` (the release date this section
+  carries), so the citation, the changelog heading and the archived `docs/changelog/0.4.0.md` page agree on one date for
+  v0.4.0.
+
+[0.4.0]: https://github.com/HossamBalaha/Praxam/compare/v0.3.0...v0.4.0
+
+#### Fixed — run-journal trim cost and sidecar pipe teardown
+
+Two suite-stability defects surfaced by the delivered tree's own gates on Windows, both traced to mechanism and both
+re-verified by the full suite:
+
+- **Run-journal append cost (the bounded-window test timeout)**: the trim gate compared the file against a static 2
+  200 × 160 = 352 KB byte estimate while a real journal line weighs ~215 bytes — after the first trim rewrote the file
+  to 2 000 lines (~430 KB), the file sat ABOVE the gate forever, so every subsequent append paid the full O(file)
+  read+parse+rewrite (463 consecutive rewrites in the unit test — 2.4 s on Linux, past the 5 s timeout on Windows, where
+  the timed-out test's still-draining writes then raced the cleanup rmdir for the reported ENOTEMPTY). The gate is now
+  calibrated from the file's own measured average line size (the 160 default stays as the early-fire floor, so a
+  crossing is never missed): a probe that fires while the file is still inside the window recalibrates and appends
+  without the rewrite, and a real trim re-arms the gate past the 10 % hysteresis margin — the O(file) pass runs once
+  per ~200-line crossing, never per append (the bounded-window test dropped 2.4 s → 0.37 s and now asserts the honest
+  contract: the file trims into the [2 000, 2 200] hysteresis band, FIFO-contiguous, newest surviving).
+- **Sidecar stdin EPIPE (the unhandled-error noise)**: `send()` wrapped `stdin.write()` in try/catch, but a pipe write
+  racing the child's death (the KILL_SERVER crash tests, `shutdown()`'s SIGKILL right after the exit notification) fails
+  asynchronously — the socket's `error` event fired with no listener and rethrew as an uncaught EPIPE. The child's stdin
+  now carries an error listener at spawn (a dead pipe during teardown is expected; the exit handler owns the recovery).
+
+#### Verification
+
+Every change above was traced in the actual code (md files were never trusted) and gated on the shipped tree:
+`tsc --noEmit` clean · `bun run test:unit` → 185 files / 3,039 tests, all passing · `bun run lint` → 0 errors / 0
+warnings against the zero lint budget · `ratchet-max-lines` holds · `bun run build` → the production build succeeds ·
+the full Playwright e2e suite passes (125 passed / 1 skipped — the tsserver-gated LSP check runs in its dedicated CI
+job, and trust-gated surfaces are seeded trusted suite-wide by a global setup) · `check:changelog` holds ·
+`check:citation` in sync (v0.4.0). This release's final pass re-ran the whole suite live on the delivered tree WITH a
+planted `dist-desktop/` build output present: `bun run check` exits 0 end-to-end (highlight worker → lint 0/0 → tsc
+clean → 3,039 tests), `ratchet-max-lines --check` holds, and the Sphinx docs build stays warning-free on the pinned
+toolchain.
+
+### Deferred
+
+Every item intentionally NOT shipped in 0.4.0, one bullet per deferral with its standing replacement (the list below is
+what `scripts/check-changelog.mjs` cross-checks at release time):
+
+- Deferred: true concurrent multi-root workspaces — named workspace sessions + switchable custom projects cover the
+  switching case today (tracked for the parity backlog).
+- Deferred: a per-commit interactive-rebase todo editor — rebase runs through the branch picker today (tracked for the
+  parity backlog).
+- Deferred: full localization of the settings row labels, tooltips and dialog bodies beyond the translated chrome
+  surface (EN/AR chrome is translated; the long tail is content-scale work on the guarded pattern).
+- Deferred: server-side SPA rendering for the reader view and exact screen-engine cursor geometry under non-standard
+  window chrome — platform-locked, disclosed live in-product instead.
+
+## Previous releases
+
+The per-release changelogs live in `docs/changelog/` (split from this file — one file per release):
+
+- [`0.1.0`](docs/changelog/0.1.0.md)
+- [`0.2.0`](docs/changelog/0.2.0.md)
+- [`0.3.0`](docs/changelog/0.3.0.md)

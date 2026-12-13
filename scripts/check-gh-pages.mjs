@@ -82,8 +82,10 @@ function ResolvesInBundle(sourceFile, reference) {
 
     // Determine the directory path for index.html resolution.
     const directoryPath = targetPath.endsWith("/") ? targetPath : `${targetPath}/`;
-    // Check if an index.html file exists in the resolved or directory path.
-    return existsSync(path.join(directoryPath, "index.html")) || existsSync(`${targetPath}/index.html`);
+    // #72 — resolve the directory-style reference against the EXPORTED
+    // site (siteDir): joining the WEB path directly tested the launcher's
+    // CWD / the filesystem root instead of the bundle.
+    return existsSync(path.join(siteDir, `.${directoryPath}`, "index.html"));
   }
 
   // Resolve relative paths based on the source file's directory.
@@ -123,7 +125,9 @@ for (const htmlFile of htmlFiles) {
   // Read the content of the current HTML file.
   const fileContent = readFileSync(htmlFile, "utf8");
   // Extract all href and src attribute values using a regular expression.
-  const references = [...fileContent.matchAll(/(?:href|src)\s*=\s*"([^"]+)"/g)].map((match) => match[1]);
+  // SINGLE-QUOTED ATTRIBUTES TOO — the double-quote-only regex silently
+  // skipped hand-edited href='…' links, so broken references shipped.
+  const references = [...fileContent.matchAll(/(?:href|src)\s*=\s*(["'])([^"']+)\1/g)].map((match) => match[2]);
 
   // Iterate over each extracted reference.
   for (const ref of references) {

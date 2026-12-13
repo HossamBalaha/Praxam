@@ -75,7 +75,7 @@ const FILES_CACHE_MAX_ENTRIES = 120;
 /* Exact path prefixes served by the runtime strategy. Matched on full
  * segments ("/api/file" matches "/api/file" and "/api/file/…", never
  * "/api/file-write"). */
-const FILE_API_PREFIXES = ["/api/code", "/api/file"];
+const FILE_API_PREFIXES = ["/api/code", "/api/file", "/api/folders"];
 /* Query params that mark a URL as a one-shot cache-buster. None of the
  * app's current file URLs use them (folder= / file= only) — this is
  * future-proofing so a `?fresh=1`-style request can never be answered

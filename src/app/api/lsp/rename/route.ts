@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {getPyrightLspManager} from "@/lib/pyright-lsp";
+import {lspManagerFor, lspTogglesFromBody} from "@/app/api/lsp/lsp-dispatch";
 import {joinScriptPath, type LspRequestBody, readLineSnippet, resolveLspDocument, slugify} from "@/lib/lsp-request";
 import {mapPrepareRename, mapRenameEdits} from "@/lib/lsp-mapping";
 import {getScriptsRoot} from "@/lib/scripts";
@@ -8,8 +8,12 @@ import {getScriptsRoot} from "@/lib/scripts";
  * POST /api/lsp/rename
  *
  * Semantic project-wide rename (F2) in two phases. Body:
- *   { folder, file, content, line, col, interpreter? }             — phase 1
- *   { ..., mode: "apply", newName: "valid_identifier" }            — phase 2
+ *   { folder, file, content, line, col, interpreter?, lspOff? }       — phase 1
+ *   { ..., mode: "apply", newName: "valid_identifier" }               — phase 2
+ *
+ * The language gate (#22/#29) picks the ONE manager that owns the file
+ * (python → pyright; go/ts/rust → the generic sidecar); both phases
+ * route through it and the response shapes are identical.
  *
  * Phase 1 (prepare): asks textDocument/prepareRename. Response:
  *   { ok, available, supported, placeholder?, line?, col?, endCol? }
@@ -54,15 +58,28 @@ export async function POST(request: Request) {
     if (typeof body.content !== "string") {
         return NextResponse.json({ok: false, error: "Body must include 'content'."}, {status: 400});
     }
-    // The sidecar manager.
-    const manager = getPyrightLspManager();
-    // Ensure the sidecar against the configured interpreter.
+    // ── The language gate (#22/#29): exactly ONE manager per document.
+    const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
+    // A disabled server group (#31/#32) — the documented fallback.
+    if (dispatch.kind === "off") {
+        return NextResponse.json({ok: true, available: false, supported: false});
+    }
+    // Not an LSP language (defensive).
+    if (dispatch.kind === "none") {
+        return NextResponse.json({ok: false, error: "File type has no language server."}, {status: 400});
+    }
+    // Ensure the owning manager first (pyright: against the configured
+    // interpreter; the generic sidecar ignores the hint — no
+    // interpreter binding).
     const interpreter = typeof body.interpreter === "string" && body.interpreter.trim() ? body.interpreter.trim() : undefined;
-    const usable = await manager.ensure(interpreter);
+    const usable = dispatch.kind === "pyright" ? await dispatch.manager.ensure(interpreter) : await dispatch.manager.ensure();
     // The fallback case.
     if (!usable) {
         return NextResponse.json({ok: true, available: false, supported: false});
     }
+    // The owning manager (both classes expose the identical
+    // prepareRename + rename surface used below).
+    const manager = dispatch.manager;
     // The shared document handle.
     const doc = {uri: resolved.doc.uri, text: body.content};
 

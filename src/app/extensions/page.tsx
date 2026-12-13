@@ -289,7 +289,7 @@ export default function ExtensionsPage() {
                     {/* The 12-card grid. */}
                     <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {EXAMPLE_PLUGINS.map((plugin) => (
-                            <div key={plugin.id} className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-5">
+                            <div key={plugin.id} id={plugin.id} className="flex flex-col gap-3 scroll-mt-20 rounded-2xl border border-border/60 bg-card p-5">
                                 {/* Name + machine id. */}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <h3 className="text-[15px] font-semibold">{plugin.name}</h3>

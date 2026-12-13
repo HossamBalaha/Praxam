@@ -81,12 +81,23 @@ export async function encryptJson(
         key,
         plaintext as unknown as BufferSource
     );
+    // CHUNKED base64 — a single String.fromCharCode(...bytes) spread
+    // carries the whole ciphertext as ARGUMENTS and blows the engine's
+    // call-argument limit (a large exported pack/recording threw
+    // RangeError and the export failed). 32 KB slices are the same
+    // discipline the remote frame serializer uses.
+    const bytes = new Uint8Array(cipher);
+    let binary = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
     return {
         format,
         kdf: {name: "PBKDF2", hash: KDF_HASH, iterations: KDF_ITERATIONS},
         salt: toHex(salt),
         iv: toHex(iv),
-        data: btoa(String.fromCharCode(...new Uint8Array(cipher))),
+        data: btoa(binary),
     };
 }
 

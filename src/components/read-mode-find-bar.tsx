@@ -73,6 +73,11 @@ export function ReadModeFindBar({
             <input
                 ref={inputRef}
                 type="text"
+                // The input's ONLY label used to be its placeholder — no
+                // accessible name for screen readers. aria-label reuses the
+                // same string so AT users get a real field name (the file
+                // ships no i18n wrapper, so the literal is correct here).
+                aria-label="Find in file"
                 value={findText}
                 onChange={(e) => onFindTextChange(e.target.value)}
                 onKeyDown={(e) => {
@@ -96,7 +101,7 @@ export function ReadModeFindBar({
                     }
                 }}
                 placeholder="Find in file"
-                className="h-6 w-44 bg-transparent text-xs outline-none px-1 font-mono"
+                className="h-6 w-44 rounded-sm bg-transparent text-xs outline-none px-1 font-mono focus-visible:ring-1 focus-visible:ring-ring"
                 spellCheck={false}
             />
             <span
@@ -105,10 +110,13 @@ export function ReadModeFindBar({
         {matches.length > 0 ? `${Math.min(currentMatch + 1, matches.length)}/${matches.length}` : "0/0"}
       </span>
             <Button variant="ghost" size="icon" onClick={onPrev} disabled={matches.length === 0} className="size-6"
-                    title="Previous occurrence (↑ / Shift+Enter)"><ChevronUp className="size-3.5"/></Button>
+                    title="Previous occurrence (↑ / Shift+Enter)" aria-label="Previous occurrence"><ChevronUp
+                className="size-3.5"/></Button>
             <Button variant="ghost" size="icon" onClick={onNext} disabled={matches.length === 0} className="size-6"
-                    title="Next occurrence (↓ / Enter)"><ChevronDown className="size-3.5"/></Button>
-            <Button variant="ghost" size="icon" onClick={onClose} className="size-6" title="Close (Escape)"><X
+                    title="Next occurrence (↓ / Enter)" aria-label="Next occurrence"><ChevronDown
+                className="size-3.5"/></Button>
+            <Button variant="ghost" size="icon" onClick={onClose} className="size-6" title="Close (Escape)"
+                    aria-label="Close find bar"><X
                 className="size-3.5"/></Button>
         </div>
     );

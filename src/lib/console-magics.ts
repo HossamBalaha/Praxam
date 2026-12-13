@@ -7,8 +7,10 @@
  * sending: parsing the magic token (LINE magics `%time …` and CELL
  * magics `%%time …` — the cell body is the whole submission), listing
  * the magics for %help, validating unknown %/%% commands, the
- * persisted-history array ops and the pandas DataFrame repr detector
- * used to render rich tables.
+ * autocomplete rows for the input's magic popup, the editor-provenance
+ * helpers behind run-selection → console (the magic warning gate and
+ * the traceback-mapping meta), the persisted-history array ops and the
+ * pandas DataFrame repr detector used to render rich tables.
  *
  * Pure logic only (no React / window / fetch) so the vitest suite can
  * cover the parsing edge cases directly
@@ -54,8 +56,10 @@ export interface ParsedConsoleMagic {
     token: string;
 }
 
-/** Input aliases per canonical magic (%magic lists them, like IPython). */
-const MAGIC_ALIASES: Array<{ names: string[]; canonical: ConsoleMagicName }> = [
+/** Input aliases per canonical magic (%magic lists them, like IPython).
+ *  Exported for the autocomplete tests (every alias must carry a
+ *  suggestion + description). */
+export const MAGIC_ALIASES: Array<{ names: string[]; canonical: ConsoleMagicName }> = [
     {names: ["%time"], canonical: "%time"},
     // %timeit-lite is the advertised single-shot name; bare %timeit is
     // accepted as the same thing so muscle memory works.
@@ -68,7 +72,7 @@ const MAGIC_ALIASES: Array<{ names: string[]; canonical: ConsoleMagicName }> = [
     {names: ["%help", "%magic"], canonical: "%help"},
 ];
 
-const CELL_MAGIC_ALIASES: Array<{ names: string[]; canonical: ConsoleCellMagicName }> = [
+export const CELL_MAGIC_ALIASES: Array<{ names: string[]; canonical: ConsoleCellMagicName }> = [
     {names: ["%%time"], canonical: "%%time"},
     {names: ["%%timeit"], canonical: "%%timeit"},
     {names: ["%%capture"], canonical: "%%capture"},
@@ -142,6 +146,122 @@ const LINE_MAGIC_HINTS = [
     "%help",
 ];
 const CELL_MAGIC_HINTS = ["%%time", "%%timeit", "%%capture"];
+
+/* ------------------------------------------------------------------ */
+/*  Magic autocomplete (5)                                              */
+/* ------------------------------------------------------------------ */
+
+/** One autocomplete row under the console input: the alias as typed
+ *  plus the one-line description %help prints for it. */
+export interface ConsoleMagicSuggestion {
+    name: string;
+    description: string;
+}
+
+/** Help descriptions per CANONICAL magic — the same text rows
+ *  CONSOLE_MAGIC_HELP lists (keep the two in sync). */
+const MAGIC_DESCRIPTIONS: Record<ConsoleMagicName, string> = {
+    "%time": "run the code once and report the wall time",
+    "%timeit": "single-shot timing (no repeat loop)",
+    "%who": "list the names defined in the namespace",
+    "%whos": "list names with their types and values",
+    "%tasks": "asyncio task tree in the kernel (Async tab twin)",
+    "%reset": "clear the whole namespace (state is lost)",
+    "%history": "list this session's submissions",
+    "%help": "this list",
+};
+
+const CELL_MAGIC_DESCRIPTIONS: Record<ConsoleCellMagicName, string> = {
+    "%%time": "time the whole cell (wall time)",
+    "%%timeit": "best of 3 runs — the cell re-runs 3 times, side effects repeat",
+    "%%capture": "capture the cell's stdout/stderr into _capture",
+};
+
+/** Every LINE-magic alias as an autocomplete row (built FROM the
+ *  alias tables so a new magic can never miss the popup — the two
+ *  non-obvious aliases describe themselves instead of their canonical). */
+const LINE_MAGIC_SUGGESTIONS: ConsoleMagicSuggestion[] = MAGIC_ALIASES.flatMap((m) =>
+    m.names.map((name) => ({
+        name,
+        description:
+            name === "%timeit"
+                ? "single-shot timing (alias of %timeit-lite)"
+                : name === "%magic"
+                    ? "alias of %help — this list"
+                    : MAGIC_DESCRIPTIONS[m.canonical],
+    }))
+);
+
+/** Every CELL-magic alias as an autocomplete row. */
+const CELL_MAGIC_SUGGESTIONS: ConsoleMagicSuggestion[] = CELL_MAGIC_ALIASES.flatMap((m) =>
+    m.names.map((name) => ({name, description: CELL_MAGIC_DESCRIPTIONS[m.canonical]}))
+);
+
+/** The leading %/%% token of a console input (lowercased), or "" when
+ *  the input does not start with a magic — the popup's trigger AND its
+ *  filter key (the popup shows while the FIRST token is still being
+ *  typed; `print("%time")` and friends never trigger). */
+export function consoleMagicToken(input: string): string {
+    const stripped = input.trimStart();
+    if (!stripped.startsWith("%")) return "";
+    return stripped.split(/\s+/, 1)[0].toLowerCase();
+}
+
+/** Autocomplete rows for the current console input: null when the
+ *  input is not magic-like (no popup at all), otherwise the aliases
+ *  whose name starts with the typed token — case-insensitive like the
+ *  parser, `%%` selects the cell-magic pool, `%` the line-magic pool.
+ *  An empty array means magic-like but nothing matches (popup hides). */
+export function filterConsoleMagicSuggestions(input: string): ConsoleMagicSuggestion[] | null {
+    const token = consoleMagicToken(input);
+    if (!token) return null;
+    const pool = token.startsWith("%%") ? CELL_MAGIC_SUGGESTIONS : LINE_MAGIC_SUGGESTIONS;
+    return pool.filter((s) => s.name.toLowerCase().startsWith(token));
+}
+
+/* ------------------------------------------------------------------ */
+/*  Editor-sourced submissions (9 + 12)                                 */
+/* ------------------------------------------------------------------ */
+
+/** Optional exec meta the console API accepts for EDITOR-sourced
+ *  submissions (Run Selection / Run file in console): the file the
+ *  code came from and the 1-based line it starts at, so kernel
+ *  tracebacks point at the EDITOR's lines instead of "<console>". */
+export interface ConsoleSubmitMeta {
+    filename?: string;
+    startLine?: number;
+}
+
+/** True when the selection's first non-empty line leads with a console
+ *  magic (%line or %%cell) — the run-selection warning gate (9). Only
+ *  the FIRST line counts: the kernel interprets a magic only as the
+ *  submission's first token, so a % buried mid-selection is ordinary
+ *  code, not a magic. */
+export function selectionLeadsWithConsoleMagic(text: string): boolean {
+    for (const line of text.split("\n")) {
+        if (!line.trim()) continue;
+        return parseConsoleMagic(line).token.startsWith("%");
+    }
+    return false;
+}
+
+/** The 1-based editor line where a trimmed selection begins inside its
+ *  source buffer (the console exec meta's startLine, 12). The selection
+ *  is TRIMMED before locating (some callers pass untrimmed text — the
+ *  trimmed selection is what Run Selection executes) and its first
+ *  occurrence counted; 1 when it cannot be found (notebook cells,
+ *  remote buffers) — no offset, safe default. */
+export function selectionStartLine(source: string, selection: string): number {
+    const needle = selection.trim();
+    if (!needle) return 1;
+    const idx = source.indexOf(needle);
+    if (idx < 0) return 1;
+    let line = 1;
+    for (let i = 0; i < idx; i++) {
+        if (source.charCodeAt(i) === 10) line++;
+    }
+    return line;
+}
 
 /** Friendly one-line hint for an unrecognized `%`/`%%` token — the
  * panel prints this as a sys entry instead of shipping the line to

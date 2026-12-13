@@ -10,6 +10,57 @@ import type {ToastActionElement, ToastProps,} from "@/components/ui/toast"
 // silently dropped. The previous limit of 1 replaced the first
 // toast before the user could read it.
 const TOAST_LIMIT = 3
+
+/** The displacement rank of a toast: destructive and warning toasts
+ *  out-rank success/default ones; the winner of a burst keeps its
+ *  slot until its own lifetime ends. Pure (unit-tested shape). */
+const toastPriority = (t: {variant?: string | null}): number => {
+    if (t.variant === "destructive") return 3;
+    if (t.variant === "warning") return 2;
+    if (t.variant === "success") return 1;
+    return 0;
+};
+
+/** Admit one toast into the bounded queue: under the limit it
+ *  prepends; at the limit it replaces the lowest-priority (or, among
+ *  equals, the OLDEST = the queue's tail) member. Pure. */
+export function admitWithPriority<T extends {id: string; variant?: string | null}>(
+    current: ReadonlyArray<T>,
+    incoming: T
+): Array<T> {
+    if (current.length < TOAST_LIMIT) {
+        return [incoming, ...current];
+    }
+    const incomingRank = toastPriority(incoming);
+    let victimIndex = -1;
+    let victimRank = Number.POSITIVE_INFINITY;
+    for (let i = current.length - 1; i >= 0; i--) {
+        const rank = toastPriority(current[i]);
+        // Strictly lower rank loses its slot first; among equal ranks
+        // the OLDEST (iterating from the tail) is the victim.
+        if (rank < incomingRank && rank < victimRank) {
+            victimRank = rank;
+            victimIndex = i;
+        }
+    }
+    if (victimIndex < 0) {
+        // No one out-rankable. If the OLDEST member strictly out-ranks the
+        // newcomer, the newcomer is the one dropped — "high-priority toasts
+        // survive bursts" (#96): a "Saved" success toast arriving during an
+        // active destructive error burst must never knock the error off
+        // screen. Equal ranks keep the documented oldest-first displacement.
+        const tailRank = toastPriority(current[current.length - 1]);
+        if (tailRank > incomingRank) {
+            return [...current];
+        }
+        // Equal ranks — the OLDEST (the tail) gives up its slot.
+        victimIndex = current.length - 1;
+    }
+    const next = [...current];
+    next[victimIndex] = incoming;
+    // Keep newest-first order stable (the incoming is newest).
+    return [incoming, ...next.filter((t) => t !== incoming)];
+}
 // Dismissed toasts only need to stay mounted long enough for the
 // exit animation to finish (~400ms). The previous value of ~16
 // minutes caused hidden DOM nodes to accumulate over a long session.
@@ -83,7 +134,15 @@ export const reducer = (state: State, action: Action): State => {
         case "ADD_TOAST":
             return {
                 ...state,
-                toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+                // PRIORITY QUEUEING (#63) — a toast burst (the watcher
+                // echoing a run that wrote 20 files) used to flood the
+                // three slots with the newest default toasts while a
+                // destructive warning scrolled away unseen. At the limit,
+                // the newcomer displaces the LOWEST-priority toast
+                // (default < success < warning < destructive); against
+                // equals it displaces the OLDEST. High-priority toasts
+                // survive bursts.
+                toasts: admitWithPriority(state.toasts, action.toast),
             }
 
         case "UPDATE_TOAST":

@@ -51,6 +51,9 @@ export interface PeekReferencesPopupProps {
     /** Semantic (Pyright LSP) references — when provided, shown verbatim
      *  instead of the full-text-search fetch (the ⇧F12 LSP-first path). */
     hitsOverride?: ReferenceHit[];
+    /** Overrides the header label (“Definition — sym” for the Alt+F12
+     *  peek-definition mode; the default stays “References”). */
+    titleOverride?: string;
     /** Close (Esc, click-outside, ×, or after a jump). */
     onClose: () => void;
     /** Jump to one reference (the host decides same-file vs
@@ -63,6 +66,7 @@ export function PeekReferencesPopup({
                                         anchor,
                                         currentFile,
                                         hitsOverride,
+                                        titleOverride,
                                         onClose,
                                         onJump,
                                     }: PeekReferencesPopupProps) {
@@ -135,7 +139,7 @@ export function PeekReferencesPopup({
         <div
             ref={cardRef}
             role="dialog"
-            aria-label={`References to ${symbol}`}
+            aria-label={`${titleOverride ?? "References"} — ${symbol}`}
             className="z-40 w-[400px] max-w-[92vw] rounded-lg border bg-popover/95 text-popover-foreground shadow-lg backdrop-blur"
             style={{top: anchor.top, left: anchor.left}}
             // Clicks inside the popup must not reach the editor underneath.
@@ -147,7 +151,7 @@ export function PeekReferencesPopup({
             <div className="flex items-center gap-1.5 border-b px-3 py-2">
                 <Search className="size-3.5 shrink-0 text-primary" aria-hidden/>
                 <span className="truncate text-xs font-semibold">
-          References — <span className="font-mono">{symbol}</span>
+          {titleOverride ?? "References"} — <span className="font-mono">{symbol}</span>
         </span>
                 {!loading && (
                     <span
@@ -174,8 +178,8 @@ export function PeekReferencesPopup({
           the popup's footprint. */}
             <div className="max-h-[264px] overflow-y-auto">
                 {loading && (
-                    <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground">
-                        <Loader2 className="size-3.5 animate-spin text-emerald-500" aria-label="Searching references"/>
+                    <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground" role="status">
+                        <Loader2 className="size-3.5 animate-spin text-emerald-500" aria-hidden/>
                         Searching references…
                     </div>
                 )}

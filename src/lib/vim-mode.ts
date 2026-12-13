@@ -975,7 +975,9 @@ export class VimController {
                 this.stage = "g";
                 return true;
             case "p":
-                return false; // visual paste not implemented — pass through
+            case "P":
+                this.visualPaste();
+                return true;
             default: {
                 const res = this.runMotion(key);
                 if (res) {
@@ -1558,6 +1560,61 @@ export class VimController {
         }
         this.exitVisual();
         this.message = "yanked";
+    }
+
+    /* ── VISUAL PASTE ──────────────────────────────────────────────
+     * `p`/`P` in visual mode replaces the selection with the register's
+     * content (both letters behave the same over a selection — the
+     * selection itself defines what is replaced). Classic vim register
+     * swap: the REPLACED text is what the unnamed register holds after
+     * the paste, so `v`p` twice swaps two blocks. The shape matrix
+     * (every case is ONE replace op on the selection's extent):
+     *   • charwise register — the span is replaced by the register text
+     *     (repeated ×count), cursor on the last pasted char;
+     *   • linewise register over a charwise span — the span is replaced
+     *     by the register's lines (the line's remaining prefix/suffix
+     *     wrap around them, exactly vim's `viwp`);
+     *   • linewise selection — the whole-line extent is replaced (a
+     *     linewise register re-lines the block; a charwise register
+     *     lands at the block's first line start), cursor at the first
+     *     non-blank.
+     * The dot-repeat rides the generic ops record. */
+    private visualPaste(): void {
+        const n = Math.max(1, this.count ?? 1);
+        this.count = null;
+        const sel = this.visualSelection();
+        if (!sel) {
+            this.exitVisual();
+            return;
+        }
+        const entry = this.readRegister();
+        if (!entry || !entry.text) {
+            this.exitVisual();
+            this.message = "empty register";
+            return;
+        }
+        const text = this.doc.getText();
+        // The replaced extent: the selection itself, or its whole-line
+        // extent in a linewise (V) selection.
+        const start = sel.linewise ? lineStartOfLine(text, lineIndex(text, sel.s)) : sel.s;
+        const end = sel.linewise
+            ? Math.min(lineEndOfLine(text, lineIndex(text, Math.max(sel.s, sel.e - 1))) + 1, text.length)
+            : sel.e;
+        const body = entry.text.endsWith("\n") ? entry.text : entry.text + "\n";
+        const payload = entry.linewise ? body.repeat(n) : entry.text.repeat(n);
+        const replaced = text.slice(start, end);
+        const ops: VimEditOp[] = [{start, end, text: payload, kind: "replace"}];
+        const next = applyOps(text, ops);
+        this.doc.setText(next, ops);
+        this.cursor = entry.linewise
+            ? (next.length > 0 ? firstNonBlankOf(next, Math.min(start, next.length - 1)) : 0)
+            : clampCursor(next, payload.length > 0 ? start + payload.length - 1 : start);
+        // Register swap — the replaced text becomes the unnamed register
+        // (v`p twice swaps the two blocks, like vim).
+        this.setRegister(replaced, sel.linewise);
+        this.exitVisual();
+        this.lastChange = {kind: "ops", anchor: start, ops};
+        this.message = "replaced with register";
     }
 
     private visualChange(): void {

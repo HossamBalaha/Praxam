@@ -1063,6 +1063,21 @@ body {
    markdown component map, so no extra rule is needed for them; the
    bubbles' tail corners use rounded-ee/rounded-es likewise.) */
 
+/* EDITOR LTR ISLAND (#67) — code is directional content: under the
+   RTL app shell the editor's gutter + code body + overlays must stay
+   LTR (the gutter/code boundary used to mirror, breaking the column
+   math, the line-number alignment and every absolute-positioned
+   overlay). The code containers pin direction + text-align; the
+   app chrome around them keeps flipping. */
+[dir="rtl"] .code-viewer-root,
+[dir="rtl"] .code-viewer-root pre,
+[dir="rtl"] .code-viewer-root textarea,
+[dir="rtl"] .edit-gutter,
+[dir="rtl"] .edit-highlight-backdrop {
+    direction: ltr;
+    text-align: left;
+}
+
 /* ─── High-contrast accessibility theme ────────────────────────────
    Toggled by setting `data-high-contrast="true"` on the <html>
    element (set by an inline <head> script in layout.tsx before
@@ -2791,3 +2806,45 @@ pre span.token {
     .praxam-remote-hover::after {animation: none;}
 }
 
+
+/* ── Multi-caret overlay caret blink — parity with the native caret ──
+   The extra/native-mirror carets painted by the editor overlay blink at
+   the browser caret's cadence; honors the reduced-motion preference. */
+@keyframes praxam-caret-blink {
+    0%, 49% {opacity: 1;}
+    50%, 100% {opacity: 0;}
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-multicaret="caret"] {animation: none !important;}
+}
+
+/* ── Coverage pattern overlays (color-blind support) ────────────────
+   The coverage chips keep their green/amber/red semantics but gain a
+   PATTERN so the executed/unexecuted distinction survives without
+   color perception: hits carry diagonal stripes, misses carry dots. */
+[data-coverage="hit"] {
+    background-image: repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.14) 0 2px, transparent 2px 6px);
+}
+[data-coverage="miss"] {
+    background-image: radial-gradient(rgba(0, 0, 0, 0.22) 1px, transparent 1.4px);
+    background-size: 7px 7px;
+}
+/* TRUE BRANCH COVERAGE — partial branches (executed decisions that only
+   ever took ONE side) carry horizontal dashes: a THIRD pattern beyond
+   the hit stripes and the miss dots. */
+[data-coverage="partial"] {
+    background-image: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 1.5px, transparent 1.5px 5px);
+}
+
+/* ── Focus-ring contrast floor ─────────────────────────────────────
+   "Focus-ring contrast varies by theme family with no forced minimum":
+   every focus-visible ring gets a guaranteed-contrast outline — the
+   accent-driven emerald in light themes, the sky-white pair in dark —
+   independent of the theme family's palette. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #0ea472;
+    outline-offset: 1px;
+}
+.dark :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #7dd3fc;
+}

@@ -58,6 +58,19 @@ export interface RemoteClientCallbacks {
     onFrame: (frame: RemoteFrameView, fps: number) => void;
     onViewport: (viewport: RemoteViewportWire) => void;
     onHostAction: (user: GuestUser, label: string) => void;
+    /** The HOST's live cursor position (DOM engine) — frame coordinates
+     *  plus the in-region flag; the popup paints the owner's arrow from
+     *  it between frames (frames only ship on visual change). */
+    onHostPointer: (x: number, y: number, inside: boolean) => void;
+    /** LIVE LINK TELEMETRY — the round-trip time (ms) and jitter (mean
+     *  absolute deviation of consecutive RTTs, ms) measured by the
+     *  ping/pong presence loop. "slow" used to be undiagnosable in-app
+     *  (fps alone cannot separate a slow relay from a slow capture). */
+    onLinkTelemetry: (rttMs: number, jitterMs: number) => void;
+    /** The room's door password ROTATED — connected guests are already
+     *  through the door, but any share/QR surface they render must
+     *  refresh (the rotation used to reach the host card only). */
+    onPasswordRotated: (password: string) => void;
 }
 
 export interface RemoteClientOptions {
@@ -91,6 +104,10 @@ export class RemoteDisplayClient {
 
     private roomKey: CryptoKey | null = null;
     private roomSecret = "";
+    // The HOST's participant id — set from the hello frame; only the
+    // host's live-pointer presence op is trusted to move the owner's
+    // arrow in this guest's popup.
+    private hostId = "";
 
     // Frame bookkeeping: the blob URLs of the last few frames (a
     // shallow ring — see consumeFrame) + the rolling 5 s window behind
@@ -98,6 +115,11 @@ export class RemoteDisplayClient {
     private static readonly URL_RING = 4;
     private frameUrlRing: {url: string; isBlob: boolean}[] = [];
     private frameTimes: number[] = [];
+    // STALE-FRAME WATERMARK — the seq of the last frame RENDERED (handed
+    // to onFrame). consumeFrame stays fire-and-forget, so an older
+    // frame can finish after a newer one; anything below this mark is
+    // stale by then and gets dropped instead of repainted.
+    private lastRenderedSeq = -1;
 
     // The CSS channel's guest-side cache: styleHash → the stylesheet
     // text the host sealed alongside a frame once. The DOM engine's
@@ -105,10 +127,22 @@ export class RemoteDisplayClient {
     // CHANGED, so a cache hit is the normal path (the whole-app CSS
     // no longer downloads on every frame — it downloads once per
     // theme switch). A missed hash (the css frame was dropped by the
-    // relay's droppable-frame policy) is requested back (cssmiss).
+    // relay's droppable-frame policy) is requested back (cssmiss) —
+    // and while the exact block is in flight, the LAST KNOWN block
+    // stitches the frame so the picture keeps flowing (a reconnecting
+    // guest used to stare at a frozen frame until the re-ship landed).
     private static readonly CSS_CACHE_MAX = 6;
     private cssByHash = new Map<string, string>();
     private lastCssMissAt = 0;
+    private lastKnownCss: string | null = null;
+
+    // LIVE LINK TELEMETRY — a presence ping every 2 s; the host echoes
+    // a pong carrying the guest's own timestamp back. rtt = now - t;
+    // jitter = mean absolute deviation of the last 8 RTTs.
+    private pingTimer: number | undefined;
+    private rttSamples: number[] = [];
+    private static readonly PING_INTERVAL_MS = 2_000;
+    private static readonly RTT_SAMPLE_MAX = 8;
 
     constructor(opts: RemoteClientOptions) {
         this.room = opts.room;
@@ -143,10 +177,23 @@ export class RemoteDisplayClient {
         this.disposed = true;
         this.intentionalClose = true;
         if (this.retryTimer !== undefined) window.clearTimeout(this.retryTimer);
+        if (this.pingTimer !== undefined) window.clearInterval(this.pingTimer);
         void this.post("leave");
         this.es?.close();
         this.es = null;
         this.revokeLastFrame();
+    }
+
+    /** Kill the presence-ping interval — every path that lands the
+     *  client in a TERMINAL state (retry give-up, unreachable, full,
+     *  rejected) must call this: the interval used to be cleared ONLY
+     *  by stop(), so a dead-but-not-disposed client kept POSTing
+     *  presence pings every 2 s forever. */
+    private killPingTimer(): void {
+        if (this.pingTimer !== undefined) {
+            window.clearInterval(this.pingTimer);
+            this.pingTimer = undefined;
+        }
     }
 
     /* ── POST relay ─────────────────────────────────────────────── */
@@ -185,12 +232,79 @@ export class RemoteDisplayClient {
             guest: "1",
         });
         this.gotHello = false;
+        /* PROBE-FIRST GUEST CONNECT (#17) - opening the EventSource on a
+         * not-yet-open room made the relay answer 404 {error:"not-open"}
+         * on every retry during a join (each one logged a console error
+         * the guest could not act on). The guest PROBES first - a plain
+         * fetch that always answers 200 JSON - and only opens the stream
+         * once the room exists; the waiting-for-host card explains the
+         * pause. */
+        void this.probeBeforeConnect(params);
+    }
+
+    /** Probe the room BEFORE opening the guest stream (#17): the probe
+     *  answers 200 JSON for every door state (no 404 console noise);
+     *  only an existing, non-full room proceeds to the EventSource. */
+    private async probeBeforeConnect(params: URLSearchParams): Promise<void> {
+        if (this.disposed || this.intentionalClose) return;
+        let exists = true;
+        let full: {max: number; participants: number} | null = null;
+        let reached = true;
+        try {
+            const res = await fetch(
+                `/api/collab?room=${encodeURIComponent(this.room)}&probe=1&pw=${encodeURIComponent(this.password)}`
+            );
+            reached = res.ok;
+            if (res.ok) {
+                const json = (await res.json()) as {exists?: boolean; full?: boolean; maxUsers?: number; participants?: number};
+                exists = json.exists !== false;
+                if (json.full) full = {max: json.maxUsers ?? 8, participants: json.participants ?? 0};
+            }
+        } catch {
+            reached = false;
+        }
+        if (this.disposed || this.intentionalClose) return;
+        if (!reached) {
+            this.cb.onUnreachable(true);
+            this.cb.onStatus("offline");
+            return;
+        }
+        if (full) {
+            this.cb.onFull(full);
+            this.cb.onStatus("offline");
+            return;
+        }
+        if (!exists) {
+            // The host has not opened their session yet - keep polling
+            // quietly via probes (no 404s), the card explains the wait.
+            this.cb.onWaitingForHost(true);
+            this.cb.onStatus("reconnecting");
+            this.retryTimer = window.setTimeout(() => this.connect(), RETRY_DELAY_MS);
+            return;
+        }
+        this.cb.onWaitingForHost(false);
         this.es = new EventSource(`/api/collab?${params.toString()}`);
-        this.es.onopen = () => {
+        this.wireEventSource();
+    }
+
+    /** The SSE handlers (split from connect so the probe-first path
+     *  shares them). */
+    private wireEventSource(): void {
+        if (!this.es) return;
+        const es = this.es;
+        es.onopen = () => {
             this.attempts = 0;
             this.cb.onStatus("connected");
             void this.post("join");
             void this.post("presence", {kind: "cryptocap", aead: supportsAesGcm()});
+            // LIVE LINK TELEMETRY — the ping loop starts with the
+            // connection and dies with it (stop() clears the timer).
+            if (this.pingTimer === undefined) {
+                this.pingTimer = window.setInterval(() => {
+                    if (!this.disposed) void this.post("presence", {kind: "ping", t: Date.now()});
+                }, RemoteDisplayClient.PING_INTERVAL_MS);
+                void this.post("presence", {kind: "ping", t: Date.now()});
+            }
         };
         this.es.onmessage = (msg) => this.handleEvent(String(msg.data));
         this.es.onerror = () => {
@@ -202,6 +316,11 @@ export class RemoteDisplayClient {
                 return;
             }
             if (this.attempts >= MAX_RETRY_ATTEMPTS) {
+                // RETRY GIVE-UP IS TERMINAL — the ping interval started
+                // in onopen used to survive this branch, so the
+                // permanently-offline client kept POSTing presence
+                // pings every 2 s forever.
+                this.killPingTimer();
                 this.cb.onStatus("offline");
                 return;
             }
@@ -227,11 +346,13 @@ export class RemoteDisplayClient {
             reachedServer = false;
         }
         if (!reachedServer) {
+            this.killPingTimer(); // terminal — see killPingTimer
             this.cb.onUnreachable(true);
             this.cb.onStatus("offline");
             return;
         }
         if (probeJson?.full) {
+            this.killPingTimer(); // terminal — see killPingTimer
             this.cb.onFull({max: probeJson.maxUsers ?? 8, participants: probeJson.participants ?? 0});
             this.cb.onStatus("offline");
             return;
@@ -244,6 +365,7 @@ export class RemoteDisplayClient {
             this.retryTimer = window.setTimeout(() => this.connect(), RETRY_DELAY_MS);
             return;
         }
+        this.killPingTimer(); // terminal — see killPingTimer
         this.cb.onPasswordRejected(true);
         this.cb.onStatus("offline");
     }
@@ -264,6 +386,7 @@ export class RemoteDisplayClient {
                     ev.mode === "individual" ? "individual" : "mirror",
                     (ev.hostUser as GuestUser | null) ?? null
                 );
+                this.hostId = typeof (ev.hostUser as GuestUser | undefined)?.id === "string" ? (ev.hostUser as GuestUser).id : "";
                 this.cb.onRoomPolicy(
                     ev.guestPermission === "read" ? "read" : "edit",
                     typeof ev.maxUsers === "number" && typeof ev.participants === "number"
@@ -295,7 +418,7 @@ export class RemoteDisplayClient {
             }
             case "presence": {
                 const payload = ev.payload as
-                    | {kind?: string; user?: GuestUser; label?: string; scale?: number; fit?: boolean}
+                    | {kind?: string; user?: GuestUser; label?: string; scale?: number; fit?: boolean; x?: number; y?: number; inside?: boolean; t?: number}
                     | undefined;
                 if (!payload?.user || payload.user.id === this.identity.id) break;
                 if (payload.kind === "uiaction" && typeof payload.label === "string") {
@@ -303,6 +426,31 @@ export class RemoteDisplayClient {
                 } else if (payload.kind === "viewport") {
                     const parsed = parseRemoteViewport(payload);
                     if (parsed) this.cb.onViewport(parsed);
+                } else if (payload.kind === "pointer") {
+                    // The owner's live cursor — only the HOST's pointer op is
+                    // consumed (any other sender is ignored: a guest must
+                    // never paint a cursor into someone else's popup).
+                    if (!this.hostId || payload.user.id !== this.hostId) break;
+                    const x = payload.x;
+                    const y = payload.y;
+                    if (typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)) {
+                        this.cb.onHostPointer(x, y, payload.inside !== false);
+                    }
+                } else if (payload.kind === "pong") {
+                    // The host's echo of THIS guest's ping — only our own
+                    // timestamps count (the payload carries our clock).
+                    if (typeof payload.t === "number" && payload.user.id === this.hostId) {
+                        const rtt = Math.max(0, Date.now() - payload.t);
+                        this.rttSamples.push(rtt);
+                        if (this.rttSamples.length > RemoteDisplayClient.RTT_SAMPLE_MAX) this.rttSamples.shift();
+                        let jitter = 0;
+                        if (this.rttSamples.length >= 2) {
+                            let devSum = 0;
+                            for (let i = 1; i < this.rttSamples.length; i++) devSum += Math.abs(this.rttSamples[i] - this.rttSamples[i - 1]);
+                            jitter = devSum / (this.rttSamples.length - 1);
+                        }
+                        this.cb.onLinkTelemetry(Math.round(rtt), Math.round(jitter));
+                    }
                 }
                 break;
             }
@@ -317,8 +465,14 @@ export class RemoteDisplayClient {
                 break;
             }
             case "password": {
-                // Door rotation — connected guests are unaffected (they
-                // authenticated at the door).
+                // Door rotation — connected guests authenticated at the
+                // door and stay connected, but any share/QR surface they
+                // render must refresh: the fresh password is forwarded
+                // (the relay broadcasts it to every AUTHENTICATED
+                // participant now, not the host card alone).
+                if (typeof ev.password === "string" && ev.password.length > 0) {
+                    this.cb.onPasswordRotated(ev.password);
+                }
                 break;
             }
         }
@@ -366,8 +520,8 @@ export class RemoteDisplayClient {
         // STUB — splice the cached stylesheet over the stub before it
         // becomes a picture. The stylesheet text rides `cssData` only
         // when it changed; a cache miss asks the host to re-ship it
-        // (the frame is dropped — an unstyled frame is worse than no
-        // frame; the previous picture stays on screen).
+        // and — meanwhile — the LAST KNOWN stylesheet stitches the
+        // frame (see the cssByHash comment above the class).
         const styleHash = meta.styleHash ?? null;
         if (styleHash !== null) {
             const cssData = payload.cssData;
@@ -375,6 +529,7 @@ export class RemoteDisplayClient {
                 const css = await this.unsealFramePart(cssData, meta.enc);
                 if (css !== null && css.length > 0) {
                     this.cssByHash.set(styleHash, css);
+                    this.lastKnownCss = css;
                     while (this.cssByHash.size > RemoteDisplayClient.CSS_CACHE_MAX) {
                         const oldest = this.cssByHash.keys().next().value;
                         if (oldest === undefined) break;
@@ -384,11 +539,29 @@ export class RemoteDisplayClient {
             }
             const css = this.cssByHash.get(styleHash) ?? null;
             if (css === null) {
+                // CSS-MISS FALLBACK — ask for the exact block, but keep
+                // the stream ALIVE: the last known stylesheet stitches
+                // this frame now (a near-identical block in almost every
+                // case — the CSS changes rarely), and the exact block
+                // replaces it on the next frame after the re-ship. Only
+                // a guest with NO cached CSS at all keeps the previous
+                // picture frozen (nothing better exists to show).
                 void this.requestCss(styleHash);
-                return;
+                if (this.lastKnownCss === null) return;
+                text = stitchFrameCss(text, this.lastKnownCss);
+            } else {
+                text = stitchFrameCss(text, css);
             }
-            text = stitchFrameCss(text, css);
         }
+
+        // MONOTONIC SEQ GUARD — consumeFrame stays fire-and-forget, so
+        // two in-flight frames can complete out of order and briefly
+        // paint an OLDER frame over a newer one. Anything below the
+        // last RENDERED seq is stale by now — drop it instead of
+        // repainting (checked at the render decision point, after the
+        // awaits, so the race itself is caught).
+        if (meta.seq < this.lastRenderedSeq) return;
+        this.lastRenderedSeq = meta.seq;
 
         // Build the displayable URL. Superseded URLs stay alive one
         // ring deep: the popup preloads each incoming frame and only
@@ -429,11 +602,15 @@ export class RemoteDisplayClient {
                 fmt: meta.fmt,
                 w: meta.w,
                 h: meta.h,
+                ox: meta.ox ?? 0,
+                oy: meta.oy ?? 0,
                 seq: meta.seq,
                 cx: meta.cx ?? null,
                 cy: meta.cy ?? null,
                 engine: meta.engine,
                 at: now,
+                scope: meta.scope ?? "content",
+                capped: meta.capped === true,
             },
             Math.round(fps)
         );

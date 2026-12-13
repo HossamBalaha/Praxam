@@ -26,6 +26,9 @@ import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
 import {DEFAULT_SETTINGS, saveSettings} from "@/lib/settings";
 import {
     ClearClipboardHistory,
+    ClipboardRingEntry,
+    ClipboardRingSlots,
+    CLIPBOARD_RING_SIZE,
     GetClipboardHistory,
     InitClipboardHistory,
     RecordClipboardText,
@@ -213,5 +216,61 @@ describe("ClipboardHistory — the Win+V store contract", () => {
                 Object.defineProperty(globalThis, "navigator", originalDescriptor);
             }
         }
+    });
+});
+
+describe("ClipboardHistory — the numbered ring (slots 9…0)", () => {
+    it("maps the newest-first store order onto slots 9…0", () => {
+        for (let i = 0; i < 12; i++) {
+            RecordClipboardText(`copy-${i}`, "selection");
+        }
+        const items = GetClipboardHistory();
+        const slots = ClipboardRingSlots(items);
+        expect(slots).toHaveLength(CLIPBOARD_RING_SIZE);
+        // The NEWEST copy occupies the HIGHEST slot (9)…
+        expect(slots[9]?.text).toBe("copy-11");
+        expect(slots[8]?.text).toBe("copy-10");
+        // …the 10th-newest is the ring's tail (slot 0)…
+        expect(slots[0]?.text).toBe("copy-2");
+        // …and only ten entries are on the ring at all.
+        expect(slots.filter(Boolean)).toHaveLength(10);
+    });
+
+    it("resolves ring pastes through ClipboardRingEntry (the chord's lookup)", () => {
+        RecordClipboardText("first", "selection");
+        RecordClipboardText("second", "selection");
+        const items = GetClipboardHistory();
+        expect(ClipboardRingEntry(items, 9)?.text).toBe("second"); // newest = slot 9
+        expect(ClipboardRingEntry(items, 8)?.text).toBe("first");
+        // Unfilled slots and invalid slot numbers resolve to null.
+        expect(ClipboardRingEntry(items, 7)).toBeNull();
+        expect(ClipboardRingEntry(items, -1)).toBeNull();
+        expect(ClipboardRingEntry(items, 10)).toBeNull();
+        expect(ClipboardRingEntry(items, 2.5)).toBeNull();
+    });
+
+    it("shifts every slot when a new copy lands (the ring semantics)", () => {
+        RecordClipboardText("a", "selection");
+        RecordClipboardText("b", "selection");
+        let items = GetClipboardHistory();
+        expect(ClipboardRingEntry(items, 9)?.text).toBe("b");
+        expect(ClipboardRingEntry(items, 8)?.text).toBe("a");
+        RecordClipboardText("c", "selection");
+        items = GetClipboardHistory();
+        expect(ClipboardRingEntry(items, 9)?.text).toBe("c");
+        expect(ClipboardRingEntry(items, 8)?.text).toBe("b");
+        expect(ClipboardRingEntry(items, 7)?.text).toBe("a");
+    });
+
+    it("re-copies keep the ring stable (dedupe moves, slots follow)", () => {
+        RecordClipboardText("a", "selection");
+        RecordClipboardText("b", "selection");
+        RecordClipboardText("c", "selection");
+        RecordClipboardText("a", "app"); // re-copy moves "a" back to the top
+        const items = GetClipboardHistory();
+        expect(items.map((i) => i.text)).toEqual(["a", "c", "b"]);
+        expect(ClipboardRingEntry(items, 9)?.text).toBe("a");
+        expect(ClipboardRingEntry(items, 8)?.text).toBe("c");
+        expect(ClipboardRingEntry(items, 7)?.text).toBe("b");
     });
 });

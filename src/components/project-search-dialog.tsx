@@ -954,7 +954,14 @@ function ProjectSearchForm({
                 ) : activeQuery ? (
                     <>
             <span>
-              {totalMatches} match{totalMatches === 1 ? "" : "es"} in{" "}
+              {totalMatches} match{totalMatches === 1 ? "" : "es"}{" "}
+              {/* MATCH-CAP DISCLOSURE — the find-and-replace search stops at
+                  100 hits; the count at the cap means MORE may exist
+                  ("find-in-files streams results with no disclosed match
+                  cap"). */}
+              {totalMatches === 100 && (
+                <span className="opacity-70">(first 100 — refine the query)</span>
+              )}{" "}
                 {totalFiles} file{totalFiles === 1 ? "" : "s"}
                 {activeUseRegex && (
                     <Badge variant="secondary" className="ml-2 text-[10px]">

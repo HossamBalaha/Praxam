@@ -42,6 +42,16 @@ export async function POST(request: Request) {
     if (!folderName || !oldFileName || !newFileName) {
         return NextResponse.json({error: "Invalid slugs."}, {status: 400});
     }
+    // Nested-safe guard (same as file-write / file-delete): the old file
+    // slug may encode a relative path, but never traversal, backslashes,
+    // absolute/trailing-slash forms or hidden segments.
+    if (
+        oldFileName.includes("..") || oldFileName.includes("\\") ||
+        oldFileName.startsWith("/") || oldFileName.endsWith("/") ||
+        oldFileName.split("/").some((seg) => !seg || seg.startsWith("."))
+    ) {
+        return NextResponse.json({error: "Invalid file path (traversal or hidden segments not allowed)."}, {status: 400});
+    }
     if (!NAME_RE.test(newFileName)) {
         return NextResponse.json(
             {error: "Invalid new filename. Must be 1–200 chars, start with a letter/digit, and end with an extension."},

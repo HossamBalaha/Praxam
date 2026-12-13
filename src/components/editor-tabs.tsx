@@ -293,7 +293,19 @@ export function EditorTabs({
             setPinnedTabIds(nextPinned);
             writePinnedTabIds(nextPinned);
         }
-    }, [liveTabIds, tabOrder, pinnedTabIds]);
+        // SELECTION PRUNE — the multi-select sets used to keep closed
+        // tab ids forever: the context menu branched on stale counts
+        // ("Split 3 selected" over two live tabs) and the split
+        // dispatched fewer targets than the label promised.
+        const nextSelectionOrder = selectionOrder.filter((id) => live.has(id));
+        if (nextSelectionOrder.length !== selectionOrder.length) {
+            setSelectionOrder(nextSelectionOrder);
+            setSelectedIds((prev) => {
+                const pruned = new Set([...prev].filter((id) => live.has(id)));
+                return pruned.size === prev.size ? prev : pruned;
+            });
+        }
+    }, [liveTabIds, tabOrder, pinnedTabIds, selectionOrder, selectedIds]);
 
     // Ctrl+\ / Cmd+\ → split editor (with the current multi-selection).
     React.useEffect(() => {

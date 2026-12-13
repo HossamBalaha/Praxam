@@ -231,6 +231,7 @@ export function SplitFilePane({
                                 rulerColumn={settings.rulerColumn}
                                 rulerLineWidth={settings.rulerLineWidth}
                                 rainbowBrackets={settings.rainbowBrackets}
+                                multiCursorModifier={settings.multiCursorModifier}
                                 indentWidth={settings.editorIndentWidth}
                                 indentStyle={settings.indentStyle}
                                 // Read-only reference view: no save hook, no run-cell, no

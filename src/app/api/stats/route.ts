@@ -16,6 +16,11 @@ export const dynamic = "force-dynamic";
 
 const lastCpuByPid = new Map<number, { pid: number; cpuTime: number; ts: number }>();
 
+/** Same eviction ceiling the code/lint/diff route caches use — a
+ *  poller that stops before the run's end would otherwise pin every
+ *  observed pid forever. */
+const LAST_CPU_MAX = 50;
+
 async function readProcStat(pid: number): Promise<{
     utime: number;
     stime: number;
@@ -79,6 +84,12 @@ export async function GET(request: Request) {
         const dtime = (now - prev.ts) / 1000; // seconds
         // Assume 100 Hz clock ticks (standard on Linux).
         cpuPercent = dtime > 0 ? (dticks / 100 / dtime) * 100 : 0;
+    }
+    // Evict the oldest entry at the cap so abandoned runs cannot grow
+    // the map unboundedly (mirrors the code/lint/diff cache pattern).
+    if (lastCpuByPid.size >= LAST_CPU_MAX && !lastCpuByPid.has(pid)) {
+        const firstKey = lastCpuByPid.keys().next().value;
+        if (firstKey !== undefined) lastCpuByPid.delete(firstKey);
     }
     lastCpuByPid.set(pid, {pid, cpuTime: totalTicks, ts: now});
 

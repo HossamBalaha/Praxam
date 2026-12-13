@@ -6,72 +6,72 @@
      (the list mirrors src/lib/site-nav.ts SITE_SITEMAP_PATHS). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-        <loc>https://github.com/hossambalaha/praxam/</loc>
+        <loc>https://hossambalaha.github.io/Praxam/</loc>
         <changefreq>weekly</changefreq>
         <priority>1.0</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/tour</loc>
+        <loc>https://hossambalaha.github.io/Praxam/tour</loc>
         <changefreq>monthly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/download</loc>
+        <loc>https://hossambalaha.github.io/Praxam/download</loc>
         <changefreq>weekly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/templates</loc>
+        <loc>https://hossambalaha.github.io/Praxam/templates</loc>
         <changefreq>monthly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/extensions</loc>
+        <loc>https://hossambalaha.github.io/Praxam/extensions</loc>
         <changefreq>weekly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/collaboration</loc>
+        <loc>https://hossambalaha.github.io/Praxam/collaboration</loc>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/features/python-ide</loc>
+        <loc>https://hossambalaha.github.io/Praxam/features/python-ide</loc>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/features/sql-workbench</loc>
+        <loc>https://hossambalaha.github.io/Praxam/features/sql-workbench</loc>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/release-notes</loc>
+        <loc>https://hossambalaha.github.io/Praxam/release-notes</loc>
         <changefreq>weekly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/architecture</loc>
+        <loc>https://hossambalaha.github.io/Praxam/architecture</loc>
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/privacy</loc>
+        <loc>https://hossambalaha.github.io/Praxam/privacy</loc>
         <changefreq>monthly</changefreq>
         <priority>0.6</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/accessibility</loc>
+        <loc>https://hossambalaha.github.io/Praxam/accessibility</loc>
         <changefreq>monthly</changefreq>
         <priority>0.6</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/security</loc>
+        <loc>https://hossambalaha.github.io/Praxam/security</loc>
         <changefreq>monthly</changefreq>
         <priority>0.6</priority>
     </url>
     <url>
-        <loc>https://github.com/hossambalaha/praxam/ide</loc>
+        <loc>https://hossambalaha.github.io/Praxam/ide</loc>
         <changefreq>monthly</changefreq>
         <priority>0.5</priority>
     </url>

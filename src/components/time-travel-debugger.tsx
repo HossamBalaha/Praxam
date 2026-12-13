@@ -127,6 +127,74 @@ function normalizeTrace(raw: unknown): TimeTravelTrace {
 
 const EMPTY_EVENTS: TimeTravelEvent[] = [];
 
+/* ── the TWO-TRACE replay store (sessionStorage) ──────────────────
+ *
+ * The LAST TWO recorded traces per file are persisted (newest first,
+ * at most two) so two features can look back one run:
+ *   • resume-stepping still reads the LATEST (the single-trace
+ *     consumer — unchanged behavior);
+ *   • the Run Diff Timeline can diff the last two runs' FINAL states
+ *     ("outputs diff exists, states don't").
+ * The slot shape is an array now; a legacy single-trace value (the
+ * old store) migrates to a one-element pair. The pair's serialized
+ * size stays under the same 500KB budget the single trace had —
+ * when the pair busts it, the OLDER trace is dropped first. */
+
+/** The sessionStorage key of a file's persisted replay-trace pair. */
+export function replayTraceStorageKey(folderSlug: string, fileSlug: string): string {
+    return `praxam.replayTrace.${folderSlug}.${fileSlug}`;
+}
+
+/** The serialized budget of the persisted trace pair (chars). */
+export const REPLAY_PAIR_MAX_CHARS = 500_000;
+
+/**
+ * Read the persisted pair for a key — the traces NEWEST-FIRST, at most
+ * two, every one normalized + non-empty. A legacy single-trace value
+ * migrates to a one-element pair; corrupt/unparseable input yields []
+ * (the caller decides whether to drop the slot).
+ */
+export function loadReplayTracePair(raw: string | null): TimeTravelTrace[] {
+    if (!raw) return [];
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(parsed)) {
+        // Legacy shape — the old single-trace slot.
+        const single = normalizeTrace(parsed);
+        return single.ok && single.events.length > 0 ? [single] : [];
+    }
+    const out: TimeTravelTrace[] = [];
+    for (const item of parsed.slice(0, 2)) {
+        const t = normalizeTrace(item);
+        if (t.ok && t.events.length > 0) out.push(t);
+    }
+    return out;
+}
+
+/**
+ * Serialize the NEXT pair (the fresh recording first, the previous
+ * store's traces behind it, newest-first) under the size cap: when the
+ * pair busts REPLAY_PAIR_MAX_CHARS the OLDER trace drops first (the
+ * newest always survives). Returns null when even the new trace alone
+ * exceeds the budget — the caller then leaves the previous pair as-is.
+ */
+export function serializeReplayTracePair(
+    newest: TimeTravelTrace,
+    previous: TimeTravelTrace[]
+): string | null {
+    const next = [newest, ...previous].slice(0, 2);
+    let serialized = JSON.stringify(next);
+    while (serialized.length > REPLAY_PAIR_MAX_CHARS && next.length > 1) {
+        next.pop(); // drop the OLDER trace — the newest always stays.
+        serialized = JSON.stringify(next);
+    }
+    return serialized.length <= REPLAY_PAIR_MAX_CHARS ? serialized : null;
+}
+
 function isDunder(name: string): boolean {
     return name.length > 4 && name.startsWith("__") && name.endsWith("__");
 }
@@ -212,6 +280,12 @@ export interface TimeTravelDebuggerProps {
      *  Replay section without re-recording. Fires on every successful
      *  record. */
     onTraceRecorded?: (trace: TimeTravelTrace) => void;
+    /** RUN-STATE FOLLOWS THE EDITOR — fires on every scrub/step change
+     *  with the CURRENT event's line + locals (null when no trace is
+     *  loaded). The page feeds these to the editor's inline-value
+     *  layer (the "pdb variable-hover/inline values" gap: the values at
+     *  the CURRENT replay state paint beside the code as you step). */
+    onStepChanged?: (step: {line: number; locals: Record<string, string>} | null) => void;
 }
 
 interface VarRow {
@@ -230,6 +304,28 @@ const KIND_BADGE: Record<TraceEventKind, string> = {
 /** The zoom ladder for the advanced zoom controls . */
 const ZOOM_STEPS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
 
+/* ── data-praxam-debug beacon refcount (window-scoped) ───────────
+ * The beacon is co-owned by TWO debug surfaces (this trace debugger
+ * and the pdb diagnostics panel), so each file carries an identical
+ * copy of these helpers — the counter itself lives on `window` (the
+ * only state both component files share; a per-module `let` would
+ * NOT be). The old owners removed the attribute unconditionally on
+ * end, so whichever surface ended first stripped the flag while the
+ * other was still mid-debug, un-gating the page's auto-run watcher. */
+function debugBeaconAcquire(): void {
+    const w = window as typeof window & { __praxamDebugBeaconOwners?: number };
+    w.__praxamDebugBeaconOwners = Math.max(0, w.__praxamDebugBeaconOwners ?? 0) + 1;
+}
+
+/** Drops one beacon reference; only the LAST owner out removes the
+ *  attribute (a stray negative count is clamped defensively). */
+function debugBeaconRelease(): void {
+    const w = window as typeof window & { __praxamDebugBeaconOwners?: number };
+    const next = (w.__praxamDebugBeaconOwners ?? 0) - 1;
+    w.__praxamDebugBeaconOwners = Math.max(0, next);
+    if (next <= 0) document.documentElement.removeAttribute("data-praxam-debug");
+}
+
 export function TimeTravelDebugger({
                                        active,
                                        folderSlug,
@@ -237,7 +333,8 @@ export function TimeTravelDebugger({
                                        fileName,
                                        code,
                                        onGoToLine,
-                                       onTraceRecorded
+                                       onTraceRecorded,
+                                       onStepChanged
                                    }: TimeTravelDebuggerProps) {
     const {toast} = useToast();
     const [trace, setTrace] = React.useState<TimeTravelTrace | null>(null);
@@ -257,6 +354,27 @@ export function TimeTravelDebugger({
     // - advanced zoom controls: scale the debugger BODY (event
     // details, variables table, watchpoints) between 75% and 150%.
     const [zoom, setZoom] = React.useState(1);
+    // DEBUG-ACTIVE FLAG — a loaded/scrubbed trace marks <html> with
+    // data-praxam-debug="1" so page-level watchers can stand down (the
+    // auto-run-on-change watcher used to re-run the script MID-REPLAY:
+    // "the auto-run-on-change watcher can trigger during an active debug
+    // session"). The flag is best-effort DOM state; the page reader is
+    // equally defensive.
+    React.useEffect(() => {
+        const root = typeof document !== "undefined" ? document.documentElement : null;
+        if (!root) return;
+        if (trace !== null) {
+            // Refcounted acquire/release: the old effect removed the
+            // beacon unconditionally (both the cleanup AND the
+            // trace→null body), so dropping this trace stripped the
+            // flag while the pdb diagnostics panel still held it —
+            // only the last owner out may remove it now.
+            debugBeaconAcquire();
+            root.setAttribute("data-praxam-debug", "1");
+            return () => debugBeaconRelease();
+        }
+        return undefined;
+    }, [trace]);
 
     /** Step one rung up the zoom ladder (clamped at the top). */
     const zoomIn = () => {
@@ -283,6 +401,54 @@ export function TimeTravelDebugger({
         return () => window.removeEventListener("keydown", onKey, true);
     }, [expanded]);
 
+    // RUN-HISTORY INTERMEDIATE-STATE STEPPING — the last TWO recorded
+    // traces of THIS file are persisted (sessionStorage, size-capped;
+    // see the TWO-TRACE replay store up top) so the stepping survives a
+    // panel/session reopen AND the Run Diff Timeline can compare the
+    // last two runs' states: the run's intermediate states stay
+    // browsable AFTER the run finished, which is the "run-history
+    // intermediate-state stepping" gap. Resume-stepping reads the
+    // pair's LATEST entry.
+    const replayStorageKey = React.useMemo(
+        () => replayTraceStorageKey(folderSlug, fileSlug),
+        [folderSlug, fileSlug]
+    );
+    const [resumable, setResumable] = React.useState<TimeTravelTrace | null>(null);
+    React.useEffect(() => {
+        // A different file must never resume the previous file's trace.
+        setResumable(null);
+        try {
+            const raw = window.sessionStorage.getItem(replayStorageKey);
+            if (!raw) return;
+            const latest = loadReplayTracePair(raw)[0];
+            if (latest) {
+                setResumable(latest);
+            } else {
+                // Corrupt/too-large entry — forget it.
+                window.sessionStorage.removeItem(replayStorageKey);
+            }
+        } catch {
+            /* storage blocked — nothing to resume */
+        }
+    }, [replayStorageKey]);
+    const resumeStoredTrace = () => {
+        if (!resumable) return;
+        setTrace(resumable);
+        setResumable(null);
+        setStep(0);
+        setMarkers([]);
+        toast({
+            title: "Trace resumed",
+            description: `Stepping through the ${resumable.events.length} recorded events of the last run — nothing re-runs.`,
+        });
+    };
+    const dismissStoredTrace = () => {
+        setResumable(null);
+        try {
+            window.sessionStorage.removeItem(replayStorageKey);
+        } catch { /* storage blocked */ }
+    };
+
     // a different file must never replay the previous file's recording
     React.useEffect(() => {
         setTrace(null);
@@ -301,6 +467,12 @@ export function TimeTravelDebugger({
     const prevEv = idx > 0 ? events[idx - 1] : undefined;
     const srcLines = React.useMemo(() => (code ?? "").split(/\r?\n/), [code]);
     const lineText = ev && ev.line >= 1 ? srcLines[ev.line - 1]?.trim() : undefined;
+    // RUN-STATE FOLLOWS THE EDITOR — the current event's line + locals go
+    // to the page on every scrub/step change (null when no trace is
+    // loaded). The page feeds the editor's inline-value layer.
+    React.useEffect(() => {
+        onStepChanged?.(ev ? {line: ev.line, locals: {...ev.locals}} : null);
+    }, [ev, onStepChanged]);
 
     const ticks = React.useMemo(() => computeTicks(events, 420), [events]);
     const markerSet = React.useMemo(() => new Set(markers), [markers]);
@@ -438,6 +610,20 @@ export function TimeTravelDebugger({
                 onTraceRecorded?.(normalized);
                 setStep(0);
                 setMarkers([]);
+                // RUN-HISTORY PERSISTENCE — the LAST TWO traces are kept
+                // (newest first) so the Run Diff Timeline can diff the two
+                // runs' final states; the pair is size-capped and the OLDER
+                // trace drops first when over (skipped silently when even
+                // the new one alone busts the budget).
+                try {
+                    const previous = loadReplayTracePair(
+                        window.sessionStorage.getItem(replayStorageKey)
+                    );
+                    const serialized = serializeReplayTracePair(normalized, previous);
+                    if (serialized !== null) {
+                        window.sessionStorage.setItem(replayStorageKey, serialized);
+                    }
+                } catch { /* storage blocked or full — the live trace still works */ }
                 toast({
                     title: "Run recorded",
                     description:
@@ -454,7 +640,7 @@ export function TimeTravelDebugger({
         } finally {
             setBusy(false);
         }
-    }, [folderSlug, fileSlug, code, fileName, toast, onTraceRecorded]);
+    }, [folderSlug, fileSlug, code, fileName, toast, onTraceRecorded, replayStorageKey]);
 
     // playback at 800ms — stops when it ARRIVES at a time breakpoint
     React.useEffect(() => {
@@ -617,6 +803,22 @@ export function TimeTravelDebugger({
                     Record a run once, then travel to any event — inspect the variables, watch a name across
                     the whole timeline, and drop breakpoints in time. Nothing re-runs; every state is already recorded.
                 </p>
+                {/* RUN-HISTORY RESUME — the last recorded trace of THIS file
+                survived the panel reopen (sessionStorage): stepping through
+                the finished run's intermediate states without re-running. */}
+                {resumable && (
+                    <div className="flex max-w-sm flex-wrap items-center justify-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                        <span className="text-amber-600 dark:text-amber-400">
+                            The last recorded trace ({resumable.events.length} events) is still here.
+                        </span>
+                        <Button size="sm" className="h-6 gap-1 px-2 text-[11px]" onClick={resumeStoredTrace}>
+                            Resume stepping
+                        </Button>
+                        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={dismissStoredTrace}>
+                            Dismiss
+                        </Button>
+                    </div>
+                )}
                 {recordButton("Record a run")}
             </div>
         );

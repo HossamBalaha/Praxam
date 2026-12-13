@@ -7,6 +7,7 @@ import {
     Image as ImageIcon,
     Timer,
     TriangleAlert,
+    Variable,
 } from "lucide-react";
 import {
     Dialog,
@@ -18,6 +19,11 @@ import {
 import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
 import {loadHistory, type HistoryEntry} from "@/components/run-history";
+import {
+    loadReplayTracePair,
+    replayTraceStorageKey,
+    type TimeTravelTrace,
+} from "@/components/time-travel-debugger";
 
 /**
  * RunDiffTimelineDialog — the AUTOMATIC side-by-side comparison of
@@ -125,21 +131,70 @@ function runLabel(run: HistoryEntry): string {
 /** Up to how many runs the timeline lists. */
 const MAX_RUNS = 10;
 
+/** Up to how many variable rows the comparison table renders. */
+const MAX_VAR_ROWS = 100;
+
+/** True for frame-machinery names (`__name__`…) — the debugger's own
+ *  variable table filters them too, and they'd drown the diff. */
+function isDunderName(name: string): boolean {
+    return name.length > 4 && name.startsWith("__") && name.endsWith("__");
+}
+
+/** The Variables section's grid template (name / baseline / latest /
+ *  changed marker) — one literal so the header and rows stay aligned. */
+const VAR_ROW_GRID =
+    "grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_minmax(0,1fr)_0.875rem] items-baseline gap-x-2";
+
+/**
+ * Diff the FINAL step locals of a persisted trace pair (older trace →
+ * baseline column, newest → latest): the union of names, dunder-free,
+ * sorted, with a `changed` marker for every added / removed / changed
+ * variable. Pure — unit-testable.
+ */
+export function diffFinalLocals(
+    pair: TimeTravelTrace[]
+): Array<{name: string; a: string | null; b: string | null; changed: boolean}> | null {
+    if (pair.length < 2) return null;
+    const older = pair[pair.length - 1]!;
+    const newer = pair[0]!;
+    const a = older.events[older.events.length - 1]?.locals ?? {};
+    const b = newer.events[newer.events.length - 1]?.locals ?? {};
+    const rows: Array<{name: string; a: string | null; b: string | null; changed: boolean}> = [];
+    for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        if (isDunderName(name)) continue;
+        const va = name in a ? a[name]! : null;
+        const vb = name in b ? b[name]! : null;
+        rows.push({name, a: va, b: vb, changed: va !== vb});
+    }
+    rows.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+    return rows;
+}
+
 export function RunDiffTimelineDialog({
     open,
     onOpenChange,
     fileName,
+    folderSlug,
+    fileSlug,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     /** The file whose runs are compared (the open file's name). */
     fileName: string | null;
+    /** The open file's slugs — the persisted Time-Travel trace pair is
+     *  read for the Variables comparison (both optional; without them
+     *  the section shows its "record a trace" note instead). */
+    folderSlug?: string;
+    fileSlug?: string;
 }) {
     // The file's runs, newest first.
     const [runs, setRuns] = React.useState<HistoryEntry[] | null>(null);
     // The selected pair: [baseline, latest] by entry id.
     const [baseId, setBaseId] = React.useState<string | null>(null);
     const [latestId, setLatestId] = React.useState<string | null>(null);
+    // The file's persisted Time-Travel trace pair (newest first) — the
+    // Variables section diffs the two runs' FINAL-step locals from it.
+    const [tracePair, setTracePair] = React.useState<TimeTravelTrace[]>([]);
 
     // Load the file's runs on open.
     React.useEffect(() => {
@@ -150,7 +205,20 @@ export function RunDiffTimelineDialog({
         // Default pair: the two most recent.
         setBaseId(mine.length > 1 ? mine[1]!.id : null);
         setLatestId(mine.length > 0 ? mine[0]!.id : null);
-    }, [open, fileName]);
+        // The recorded-trace pair rides along (storage failures degrade
+        // to "no traces" — the note below, never an error).
+        try {
+            setTracePair(
+                folderSlug && fileSlug
+                    ? loadReplayTracePair(
+                        window.sessionStorage.getItem(replayTraceStorageKey(folderSlug, fileSlug))
+                    )
+                    : []
+            );
+        } catch {
+            setTracePair([]);
+        }
+    }, [open, fileName, folderSlug, fileSlug]);
 
     const base = runs?.find((r) => r.id === baseId) ?? null;
     const latest = runs?.find((r) => r.id === latestId) ?? null;
@@ -162,6 +230,10 @@ export function RunDiffTimelineDialog({
     }, [base, latest]);
     const counts = rows ? diffCounts(rows) : null;
     const identical = rows != null && counts != null && counts.added === 0 && counts.removed === 0;
+
+    // The variables comparison — the two most recent recorded traces'
+    // FINAL-step locals (null when fewer than two traces exist).
+    const varRows = React.useMemo(() => diffFinalLocals(tracePair), [tracePair]);
 
     // The timeline's proportional timing scale.
     const maxDuration = runs?.reduce((m, r) => Math.max(m, r.durationMs), 0) ?? 0;
@@ -368,6 +440,87 @@ export function RunDiffTimelineDialog({
                                                 ))}
                                             </pre>
                                         </div>
+                                    </div>
+
+                                    {/* ── The variables comparison (recorded trace pair). ──
+                                        The two runs' FINAL states from the
+                                        persisted Time-Travel trace pair: name,
+                                        baseline value, latest value and a changed
+                                        marker. An inline note when the traces
+                                        are missing — the stdout/figures diff
+                                        never depends on them. */}
+                                    <div className="flex flex-col gap-2">
+                                        <span className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                            <Variable className="size-3" aria-hidden="true"/>
+                                            Variables (final state)
+                                            {varRows && (
+                                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal">
+                                                    {varRows.filter((r) => r.changed).length} changed
+                                                </span>
+                                            )}
+                                        </span>
+                                        {varRows ? (
+                                            <div
+                                                className="overflow-hidden rounded-xl border border-border/60"
+                                                role="table"
+                                                aria-label="The final-state variables of the two recorded runs"
+                                            >
+                                                <div className="max-h-56 overflow-y-auto font-mono text-[10.5px] leading-relaxed">
+                                                    <div
+                                                        role="row"
+                                                        className={cn(
+                                                            VAR_ROW_GRID,
+                                                            "sticky top-0 border-b border-border/60 bg-muted/60 px-3 py-1 text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground"
+                                                        )}
+                                                    >
+                                                        <span role="columnheader">name</span>
+                                                        <span role="columnheader">baseline</span>
+                                                        <span role="columnheader">latest</span>
+                                                        <span role="columnheader" aria-label="changed"/>
+                                                    </div>
+                                                    {varRows.slice(0, MAX_VAR_ROWS).map((row) => (
+                                                        <div
+                                                            key={row.name}
+                                                            role="row"
+                                                            title={`${row.name}: ${row.a ?? "undefined"} → ${row.b ?? "undefined"}`}
+                                                            className={cn(
+                                                                VAR_ROW_GRID,
+                                                                "border-b border-border/30 px-3 py-0.5 last:border-b-0",
+                                                                row.changed && "bg-amber-500/[0.07]"
+                                                            )}
+                                                        >
+                                                            <span role="cell" className="truncate text-foreground/80">{row.name}</span>
+                                                            <span role="cell" className={cn("truncate", row.a === null ? "text-muted-foreground/60" : row.changed && "text-rose-700 dark:text-rose-400")} title={row.a ?? "undefined in the baseline trace"}>
+                                                                {row.a ?? "—"}
+                                                            </span>
+                                                            <span role="cell" className={cn("truncate", row.b === null ? "text-muted-foreground/60" : row.changed && "text-emerald-700 dark:text-emerald-400")} title={row.b ?? "undefined in the latest trace"}>
+                                                                {row.b ?? "—"}
+                                                            </span>
+                                                            <span role="cell" className="flex items-center">
+                                                                {row.changed && (
+                                                                    <span
+                                                                        className="size-1.5 rounded-full bg-amber-500"
+                                                                        aria-label="changed between the runs"
+                                                                    />
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                    {varRows.length > MAX_VAR_ROWS && (
+                                                        <p className="px-3 py-1 text-[10px] text-muted-foreground">
+                                                            +{varRows.length - MAX_VAR_ROWS} more variables not shown
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                <p className="border-t border-border/60 bg-muted/20 px-3 py-1 text-[10px] text-muted-foreground">
+                                                    From the two most recent Time-Travel traces recorded for this file (their final recorded states).
+                                                </p>
+                                            </div>
+                                        ) : (
+                                            <p className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-3.5 py-2.5 text-[12px] text-muted-foreground">
+                                                Record a Time-Travel trace for both runs to compare variables.
+                                            </p>
+                                        )}
                                     </div>
 
                                     {/* ── The figures pair. ── */}

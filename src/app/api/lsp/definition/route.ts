@@ -1,5 +1,5 @@
 import {NextResponse} from "next/server";
-import {getPyrightLspManager} from "@/lib/pyright-lsp";
+import {lspManagerFor, lspTogglesFromBody} from "@/app/api/lsp/lsp-dispatch";
 import {type LspRequestBody, resolveLspDocument, slugify} from "@/lib/lsp-request";
 import {mapDefinition} from "@/lib/lsp-mapping";
 import {getScriptsRoot} from "@/lib/scripts";
@@ -46,8 +46,26 @@ export async function POST(request: Request) {
     if (typeof body.content !== "string") {
         return NextResponse.json({ok: false, error: "Body must include 'content'."}, {status: 400});
     }
-    // The sidecar manager.
-    const manager = getPyrightLspManager();
+    // ── The language gate (#22/#29): exactly ONE manager per document.
+    const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
+    // A disabled server group (#31/#32) — the documented fallback.
+    if (dispatch.kind === "off") {
+        return NextResponse.json({ok: true, available: false, targets: [], externalCount: 0});
+    }
+    // Not an LSP language (defensive).
+    if (dispatch.kind === "none") {
+        return NextResponse.json({ok: false, error: "File type has no language server."}, {status: 400});
+    }
+    // ── The generic sidecar branch (gopls / tsserver / rust-analyzer).
+    if (dispatch.kind === "sidecar") {
+        const usableGen = await dispatch.manager.ensure();
+        if (!usableGen) return NextResponse.json({ok: true, available: false, targets: [], externalCount: 0});
+        const rawGen = await dispatch.manager.definition({uri: resolved.doc.uri, text: (body.content ?? "")}, line, col);
+        const mappedGen = mapDefinition(rawGen, getScriptsRoot(), slugify);
+        return NextResponse.json({ok: true, available: true, ...mappedGen});
+    }
+    // ── The pyright branch (interpreter-bound, unchanged).
+    const manager = dispatch.manager;
     // Ensure the sidecar against the configured interpreter.
     const interpreter = typeof body.interpreter === "string" && body.interpreter.trim() ? body.interpreter.trim() : undefined;
     const usable = await manager.ensure(interpreter);

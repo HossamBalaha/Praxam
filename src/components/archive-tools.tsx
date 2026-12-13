@@ -281,10 +281,18 @@ export function ArchiveTools({
             .then(async (res) => {
                 const data = await res.json().catch(() => null);
                 if (!res.ok || !data?.ok) throw new Error(data?.error ?? `HTTP ${res.status}`);
+                // PER-ENTRY failures ride the /api/archive extract
+                // response (entryErrors) — surface them in the toast
+                // instead of letting the data land unread ("zip import
+                // reports bad entries as a generic error").
+                const bad: Array<{name?: unknown; detail?: unknown; reason?: unknown}> = Array.isArray(data.entryErrors) ? data.entryErrors : [];
+                const entryNote = bad.length > 0
+                    ? ` — ${bad.length} entr${bad.length === 1 ? "y" : "ies"} skipped: ${bad.slice(0, 3).map((e) => `${typeof e.name === "string" ? e.name : "?"} (${typeof e.detail === "string" ? e.detail : typeof e.reason === "string" ? e.reason : "unreadable"})`).join("; ")}${bad.length > 3 ? "…" : ""}`
+                    : "";
                 toast({
                     title: "Archive extracted",
-                    description: `${data.count !== undefined ? `${data.count} files → ` : ""}${data.path ?? "the containing folder"}`,
-                    variant: "success",
+                    description: `${data.count !== undefined ? `${data.count} files → ` : ""}${data.path ?? "the containing folder"}${entryNote}`,
+                    variant: bad.length > 0 ? "warning" : "success",
                 });
                 refreshTree();
             })
