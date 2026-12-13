@@ -3,11 +3,15 @@
 out/
 dist/
 dist-desktop/
-# build/ is ignored EXCEPT the NSIS installer include the Windows
-# setup build references (package.json → build.nsis.include) — the
-# file must live in version control.
+# build/ is ignored EXCEPT the packaging scripts the desktop builds
+# reference (package.json → build.nsis.include for the Windows setup,
+# build.deb.afterInstall for the .deb) — both must live in version
+# control, or electron-builder's targets ENOENT on the runner with no
+# local way to see why (the .deb job reads the afterInstall script
+# BEFORE any compile step runs).
 build/*
 !build/installer.nsh
+!build/postinst-deb.sh
 *.tsbuildinfo
 
 # ─── Dependencies ─────────────────────────────────────────────
