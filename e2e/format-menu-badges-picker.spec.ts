@@ -154,11 +154,31 @@ test("dynamic folder Format menu", async ({page, request}) => {
 
     // ── 4) Folder-picker empty state fills the viewport height (issue 4).
     await page.keyboard.press("Escape");
-    await page.getByRole("menuitem", {name: "File"}).click();
-    const openProject = page.getByText("Open Project").first();
-    await openProject.hover();
-    await page.waitForTimeout(600);
+    // The File ▸ Open Project drill-down CLICKS the sub-trigger open —
+    // the hover path rode ONE pointerenter (0.4.0 CI #34: on a loaded
+    // single-worker runner the File menu content could still be settling
+    // when the pointer arrived, the enter never fired, and "Open Folder…"
+    // stayed unfound the full 8s). The click-open pattern is the one
+    // extensions-and-outputs.spec.ts settles the same submenu with, and it
+    // passed in that very CI run while this hover form failed. The whole
+    // dance sits in the case-2-style retry loop (Radix menu timing varies
+    // run to run): each attempt re-opens File, clicks Open Project, and
+    // only proceeds when the submenu item is actually on screen.
     const openFolderItem = page.getByRole("menuitem", {name: "Open Folder…"}).first();
+    let submenuOpen = false;
+    for (let attempt = 0; attempt < 3 && !submenuOpen; attempt++) {
+        await page.getByRole("menuitem", {name: "File", exact: true}).first().click();
+        await page.getByRole("menuitem", {name: /Open Project/}).first().click();
+        await page.waitForTimeout(700);
+        submenuOpen = await openFolderItem.isVisible().catch(() => false);
+        if (!submenuOpen) {
+            // Close whatever did open (the submenu, then the File menu)
+            // before the next attempt re-opens the bar.
+            await page.keyboard.press("Escape");
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(400);
+        }
+    }
     await expect(openFolderItem).toBeVisible({timeout: 8_000});
     await openFolderItem.click();
     const pickerDialog = page.getByRole("dialog");
