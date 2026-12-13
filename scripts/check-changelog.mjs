@@ -12,18 +12,23 @@
  *   3. every `### Deferred` bullet follows the machine-checkable shape:
  *      starts with `- Deferred: ` and carries a parenthesized standing
  *      replacement / tracking note — so the release checklist can diff this
- *      list against the issue tracker instead of re-reading prose;
+ *      list against the issue tracker instead of re-reading prose. The note
+ *      is tested on the bullet's LOGICAL text (wrapped continuation lines
+ *      are joined first): commit-time formatters hard-wrap prose, and the
+ *      note routinely lands past the wrap width on the continuation line;
  *   4. the "Deferred" umbrella exists whenever a version's body mentions a
  *      "Deferred" item (guards against deferrals hiding inside prose).
  *
  * Exit 0 = structure holds; exit 1 = a violation with file:line detail.
+ * An optional argv[2] overrides the changelog path (defaults to the repo's
+ * root CHANGELOG.md) so the checks can be exercised against fixtures.
  */
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
-import {dirname, join} from "node:path";
+import {dirname, join, resolve} from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const changelogPath = join(root, "CHANGELOG.md");
+const changelogPath = process.argv[2] ? resolve(process.argv[2]) : join(root, "CHANGELOG.md");
 const text = readFileSync(changelogPath, "utf8");
 const lines = text.split("\n");
 
@@ -84,19 +89,32 @@ for (const section of sections) {
     if (deferredStart > 0) {
         let inDeferred = false;
         let bullets = 0;
+        let currentBullet = null; // {line, text} — text joins wrapped continuation lines
+        const flushBullet = () => {
+            if (!currentBullet) return;
+            bullets++;
+            if (!currentBullet.text.startsWith("- Deferred: ")) {
+                problems.push(`line ${currentBullet.line}: Deferred bullet must start with "- Deferred: " (got: "${currentBullet.text.slice(0, 60)}…")`);
+            }
+            // The note regex runs on the LOGICAL bullet text: a formatter's
+            // hard wrap moves the parenthetical onto a continuation line, and
+            // the note's PRESENCE — not its column position — is the contract.
+            if (!/\(.*\)|—/.test(currentBullet.text)) {
+                problems.push(`line ${currentBullet.line}: Deferred bullet carries no parenthesized tracking/standing-replacement note`);
+            }
+            currentBullet = null;
+        };
         for (const entry of section.body) {
             if (entry.line === deferredStart) { inDeferred = true; continue; }
             if (inDeferred && /^(## |### )/.test(entry.text)) break;
             if (inDeferred && entry.text.startsWith("- ")) {
-                bullets++;
-                if (!/^ - Deferred: /.test(" " + entry.text) || !entry.text.startsWith("- Deferred: ")) {
-                    problems.push(`line ${entry.line}: Deferred bullet must start with "- Deferred: " (got: "${entry.text.slice(0, 60)}…")`);
-                }
-                if (!/\(.*\)|—/.test(entry.text)) {
-                    problems.push(`line ${entry.line}: Deferred bullet carries no parenthesized tracking/standing-replacement note`);
-                }
+                flushBullet();
+                currentBullet = {line: entry.line, text: entry.text};
+            } else if (inDeferred && currentBullet && entry.text.trim()) {
+                currentBullet.text += " " + entry.text.trim();
             }
         }
+        flushBullet();
         if (bullets === 0) {
             problems.push(`version [${section.version}]: "### Deferred" section exists but lists no bullets`);
         }

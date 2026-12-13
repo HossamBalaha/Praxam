@@ -5,18 +5,20 @@
 How to turn a parsed SQL schema — the CREATE TABLE statements in a .sql file or a live .db database — into ORM models in one click, client-side, offline. Six flavors are covered — SQLAlchemy 2.0 declarative, Django, Prisma, Eloquent, TypeORM, GORM — and every generator preserves exact table and column names and pairs each foreign key into a two-sided relation. Open a .sql or .db file, pick a flavor in the ORM tab, and copy the output.
 ```
 
-Any parsed SQL schema — a `.sql` file's `CREATE TABLE` statements or a live `.db` database — can be turned into ORM models **client-side, offline, in one click**. Both the `.sql` viewer (ORM Models tab) and the `.db` viewer / workbench carry the same flavor selector.
+Any parsed SQL schema — a `.sql` file's `CREATE TABLE` statements or a live `.db` database — can be turned into ORM
+models **client-side, offline, in one click**. Both the `.sql` viewer (ORM Models tab) and the `.db` viewer / workbench
+carry the same flavor selector.
 
 ## The six flavors
 
-| Flavor | Output | Highlights |
-|--------|--------|------------|
-| **SQLAlchemy** | Python `models.py` | SQLAlchemy 2.0 declarative classes with `Mapped[]`/`mapped_column`, `ForeignKey` columns and paired `relationship()`s |
-| **Django** | Python `models.py` | `models.ForeignKey(on_delete=…)`, `db_column` preserved, `Meta.db_table` + `managed = False` |
-| **Prisma** | `schema.prisma` | models with `@id`/`@map`, `@relation(fields: […], references: […])` pairs |
-| **Eloquent (Laravel)** | PHP `app/Models/*.php` | `protected $table`, `$fillable`, native `$casts`, `belongsTo()` / `hasMany()` methods with return types |
-| **TypeORM** | TypeScript entities | `@Entity("…")` with `@PrimaryColumn`/`@Column`, `@ManyToOne` / `@OneToMany` pairs, nullable + length options |
-| **GORM** | Go structs | `gorm:"column:…;primaryKey"` tags, JSON tags, a `TableName()` method pinning the exact table name |
+| Flavor                 | Output                 | Highlights                                                                                                            |
+|------------------------|------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| **SQLAlchemy**         | Python `models.py`     | SQLAlchemy 2.0 declarative classes with `Mapped[]`/`mapped_column`, `ForeignKey` columns and paired `relationship()`s |
+| **Django**             | Python `models.py`     | `models.ForeignKey(on_delete=…)`, `db_column` preserved, `Meta.db_table` + `managed = False`                          |
+| **Prisma**             | `schema.prisma`        | models with `@id`/`@map`, `@relation(fields: […], references: […])` pairs                                             |
+| **Eloquent (Laravel)** | PHP `app/Models/*.php` | `protected $table`, `$fillable`, native `$casts`, `belongsTo()` / `hasMany()` methods with return types               |
+| **TypeORM**            | TypeScript entities    | `@Entity("…")` with `@PrimaryColumn`/`@Column`, `@ManyToOne` / `@OneToMany` pairs, nullable + length options          |
+| **GORM**               | Go structs             | `gorm:"column:…;primaryKey"` tags, JSON tags, a `TableName()` method pinning the exact table name                     |
 
 Every generator:
 
@@ -61,14 +63,13 @@ class Books extends Model
 
 The generation is pure client-side code (`src/lib/sql-orm.ts`) — no server round-trip, no network, works offline.
 
-
 ## Model pipeline
 
-| Stage | Tool | Output |
-| --- | --- | --- |
-| Parse | `src/lib/sql-orm.ts` | Tables, columns, relations |
-| Render | ORM panel | Schema tree + SQL preview |
-| Export | `/api/export` | DDL for SQLite/DuckDB |
+| Stage  | Tool                 | Output                     |
+|--------|----------------------|----------------------------|
+| Parse  | `src/lib/sql-orm.ts` | Tables, columns, relations |
+| Render | ORM panel            | Schema tree + SQL preview  |
+| Export | `/api/export`        | DDL for SQLite/DuckDB      |
 
 ```mermaid
 flowchart LR

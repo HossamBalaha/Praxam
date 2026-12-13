@@ -47,6 +47,12 @@ async function hoverCenter(page: Page, item: Locator): Promise<void> {
 
 test("a DISABLED Run item shows its styled tooltip naming the file types", async ({page}) => {
     test.setTimeout(120_000);
+    // The styled menu tooltips are OFF by default (Settings ▸ Nav) —
+    // seed the setting ON before the app boots so the Tip bridge
+    // actually renders (these specs pin the tooltip surface itself).
+    await page.addInitScript(() => {
+        window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
+    });
     await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
@@ -79,6 +85,9 @@ test("a DISABLED Run item shows its styled tooltip naming the file types", async
 
 test("an ENABLED menu item shows its styled tooltip too", async ({page}) => {
     test.setTimeout(120_000);
+    await page.addInitScript(() => {
+        window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
+    });
     await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
@@ -96,6 +105,9 @@ test("an ENABLED menu item shows its styled tooltip too", async ({page}) => {
 
 test("the menubar's own top-level triggers show styled tooltips", async ({page}) => {
     test.setTimeout(120_000);
+    await page.addInitScript(() => {
+        window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
+    });
     await page.goto("/ide/?project=default");
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);

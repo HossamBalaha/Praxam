@@ -18,7 +18,7 @@ import fs from "node:fs/promises";
 import {lspLanguageForFile} from "@/lib/lsp-server-registry";
 import path from "node:path";
 import {pathToFileURL} from "node:url";
-import {getScriptsRoot, resolveScriptPath, slugify} from "@/lib/scripts";
+import {deslugify, getScriptsRoot, resolveScriptPath, slugify} from "@/lib/scripts";
 
 /** A resolved document reference (what the routes hand the manager). */
 export interface LspDocumentRef {
@@ -79,8 +79,13 @@ export async function resolveLspDocument(body: unknown): Promise<{ error: string
     // keeps its strict .py guard; the generic sidecar languages
     // (go/typescript/rust) resolve anyKind and are gated by the
     // language test below (unknown kinds still land in the error).
-    const fileName = typeof b.file === "string" ? b.file : "";
-    const isGeneric = lspLanguageForFile(deslugifyish(fileName)) !== null && !/\.pyw?$/i.test(fileName);
+    // deslugify (base64url) — the old dash-based mirror decoded a
+    // base64 slug to garbage, the language test returned null, the
+    // route lost its anyKind opt-in and the .py guard rejected the
+    // file ("File not found inside python_scripts/" for a file that
+    // exists) — every generic-sidecar route was dead on arrival.
+    const fileName = typeof b.file === "string" ? deslugify(b.file) : "";
+    const isGeneric = lspLanguageForFile(fileName) !== null && !/\.pyw?$/i.test(fileName);
     const resolved = await resolveScriptPath(b.folder, b.file, isGeneric ? {anyKind: true} : undefined);
     // Unknown / unsupported-language / escaping paths all land here.
     if (!resolved) {
@@ -127,9 +132,3 @@ export function joinScriptPath(folderName: string, fileName: string): string {
 
 /** Re-export so the routes can build response slugs without extra imports. */
 export {slugify};
-
-/** deslugify without importing the whole scripts module into this
- *  shared helper (a tiny local mirror of the same function). */
-function deslugifyish(slug: string): string {
-    return slug.replace(/-+/g, " ").trim();
-}

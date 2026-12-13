@@ -3566,7 +3566,7 @@ Rapid clicking coalesces into one tree update too. */
     // When the last watcher-driven (silent) refresh completed — used to
     // coalesce mutation-echo refreshes. See refreshFolders.
     const lastRefreshCompletedAtRef = React.useRef(0);
-
+    const deferredSilentRefreshRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     // ─── "Editor blank" state ────────────────────────────
     // Set by Close-all-tabs: the user explicitly wants NO file open, so
     // the editor shows the blank placeholder instead of silently
@@ -3855,14 +3855,14 @@ Rapid clicking coalesces into one tree update too. */
 
 
     const refreshFolders = React.useCallback(async (opts?: { silent?: boolean; showHidden?: boolean }): Promise<Folder[] | null> => {
-        // Coalesce bursts
-        // calls of folder refreshing is made"). Every mutation handler
-        // calls onRefresh explicitly, and the /api/watch-dir SSE then
-        // fires for the SAME fs change ~800ms later — both hit this
-        // function. A watcher-driven (silent) refresh that arrives right
-        // after a completed one is skipped: one fetch, one toast.
-        // Explicit refreshes always run (user intent / project switch).
         if (opts?.silent && Date.now() - lastRefreshCompletedAtRef.current < 1500) {
+            if (!deferredSilentRefreshRef.current) {
+                deferredSilentRefreshRef.current = setTimeout(() => {
+                    deferredSilentRefreshRef.current = null;
+                    lastRefreshCompletedAtRef.current = 0;
+                    void refreshFolders({silent: true});
+                }, 1600);
+            }
             return null;
         }
         // Silent (watcher-driven) refreshes don't flash the skeleton —

@@ -34,12 +34,19 @@ test("Run All In Folder shows live progress and reopens when re-triggered", asyn
         await page.waitForTimeout(600);
     }
 
-    // Expand the Getting Started folder (7 direct .py files) and open a file.
+    // Expand the Getting Started folder and open a file. The .py count
+    // is READ from the tree — the folder grew past the hard-coded 7 the
+    // spec was written against (14 today), so the batch summary read
+    // "14 done · 14 passed" and the exact-text "7 passed" assertion
+    // could never appear (a 120 s timeout on the runner).
     const folderRow = page.locator("[data-vrow]").filter({hasText: "Getting Started"}).first();
     await folderRow.click();
     await page.waitForTimeout(700);
-    const firstFile = page.locator("[data-vrow]").filter({hasText: ".py"}).first();
-    await firstFile.click();
+    const pyRows = page.locator("[data-vrow]").filter({hasText: ".py"});
+    await expect(pyRows.first()).toBeVisible({timeout: 10_000});
+    const runnableCount = await pyRows.count();
+    expect(runnableCount).toBeGreaterThan(0);
+    await pyRows.first().click();
     await page.waitForTimeout(1_500);
 
     // Open Run & Go menu via the menubar and click Run All In Folder.
@@ -85,6 +92,6 @@ test("Run All In Folder shows live progress and reopens when re-triggered", asyn
     // exact: true — the summary line reads "7 done · 7 passed", so the
     // loose getByText("7 passed") matched BOTH spans (a strict-mode
     // violation even though the batch itself succeeded).
-    await expect(dialog.getByText("7 passed", {exact: true})).toBeVisible({timeout: 120_000});
-    expect(await dialog.locator("ul li").count()).toBe(7);
+    await expect(dialog.getByText(`${runnableCount} passed`, {exact: true})).toBeVisible({timeout: 120_000});
+    expect(await dialog.locator("ul li").count()).toBe(runnableCount);
 });

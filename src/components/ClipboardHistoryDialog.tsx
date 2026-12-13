@@ -509,7 +509,7 @@ export function ClipboardHistoryDialog({
                                     copyEntry(entry);
                                 }}
                                 title="Copy this entry back to the clipboard"
-                                aria-label="Copy this entry to the clipboard"
+                                aria-label="Copy this entry back to the clipboard"
                             >
                                 <Copy className="size-3"/>
                             </Button>

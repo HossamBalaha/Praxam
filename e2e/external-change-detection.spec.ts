@@ -58,14 +58,30 @@ async function expectRow(page: Page, text: string, timeout = 20_000): Promise<vo
     await expect(row).toBeVisible({timeout});
 }
 
+/** A fresh context boots with every folder COLLAPSED (no persisted
+ *  praxam.tree-expanded set) — the probe file's row can never render
+ *  inside a folder the tree never unfolded. Click the folder row once
+ *  (the same expansion scripts-verify.spec.ts drives) before probing. */
+async function expandFolder(page: Page, folderName: string): Promise<void> {
+    const folderRow = page.locator("[data-vrow]").filter({hasText: folderName}).first();
+    await folderRow.click();
+    await page.waitForTimeout(700);
+}
+
 test.describe("external change detection (watch-dir SSE)", () => {
   test("externally created / deleted files and folders reach the explorer without a manual refresh", async ({page}) => {
     test.setTimeout(180_000);
-    await page.goto("/");
+    // "/" is the marketing landing page since the public site shipped —
+    // the explorer tree these specs drive lives on the IDE route (on
+    // the landing page [data-vrow] never renders and every wait here
+    // times out).
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
 
     // Wait until the workspace is loaded and the tree has rows.
     await expect(page.locator("[data-vrow]").first()).toBeVisible({timeout: 60_000});
+    // Expand the probe folder — see expandFolder() for why.
+    await expandFolder(page, "Getting Started");
 
     const root = await scriptsRoot(page);
     const probeDir = path.join(root, "Getting Started");
@@ -102,9 +118,12 @@ test.describe("external change detection (watch-dir SSE)", () => {
 
   test("the external-change toast names the observed path when the watcher reports one", async ({page}) => {
     test.setTimeout(150_000);
-    await page.goto("/");
+    // The IDE route, not the marketing landing page (see the first test).
+    await page.goto("/ide/?project=default");
     await skipTutorial(page);
     await expect(page.locator("[data-vrow]").first()).toBeVisible({timeout: 60_000});
+    // Expand the probe folder — see expandFolder() for why.
+    await expandFolder(page, "Getting Started");
 
     const root = await scriptsRoot(page);
     const extFile = path.join(root, "Getting Started", "external_probe_toast.md");

@@ -43,7 +43,14 @@ export async function POST(request: Request) {
     // HIDDEN FOLDER GUARD (the folder-delete twin): a slug decoding to
     // `.git`/`.praxam` passed containment and could unlink files inside
     // the project's VCS history / settings through this route.
-    if (folderName.startsWith(".")) {
+    // THE ROOT PSEUDO-FOLDER ("." — the folder the Save As picker and
+    // /api/folders use for files at the project root) is EXEMPT:
+    // /api/file-create ACCEPTS it (path.join(root, ".") === root), so
+    // rejecting it here made every root-level file undeletable through
+    // this route — the Save As flow could create at the root but never
+    // clean up after itself (a 400 on the spec's self-heal delete, then
+    // a 409 "already exists" on the next save of the same name).
+    if (folderName.startsWith(".") && folderName !== ".") {
         return NextResponse.json({error: "Hidden folders cannot be targeted through this route."}, {status: 400});
     }
     // fileName may be a RELATIVE PATH inside the folder

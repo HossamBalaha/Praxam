@@ -38,6 +38,19 @@
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
 
+; electron-builder compiles this include TWICE — once for the installer
+; (customInit expands, NSD_OnClick's GetFunctionAddress references both
+; functions) and once for the UNINSTALLER pass (electron-builder passes
+; -DBUILD_UNINSTALLER and the template's .onInit takes the Write-
+; Uninstaller branch — customInit is NEVER expanded there, so anything
+; only the installer uses — the functions below AND their state vars —
+; has zero references and makensis fires warning 6010 (functions) /
+; 6001 (vars), FATAL under -WX / warningsAsErrors). BUILD_UNINSTALLER is
+; a command-line define, visible to this file in the uninstaller pass:
+; the dialogs exist only in the installer, so the vars and the function
+; bodies compile there and only there.
+!ifndef BUILD_UNINSTALLER
+
 ; ── shared state for the advanced-mode ask ─────────────────────────
 Var PraxamPort
 Var PraxamDialog
@@ -90,6 +103,8 @@ Function PraxamValidatePort
     ${EndIf}
   ${EndIf}
 FunctionEnd
+
+!endif ; !BUILD_UNINSTALLER — the installer-only function bodies end here
 
 !macro customInit
   ; Detect an existing installation (per-user first, then per-machine)
