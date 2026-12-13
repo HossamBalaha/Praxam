@@ -102,6 +102,22 @@ export default defineConfig({
     // nothing on fast machines and only ever helps slow/cold ones.
     timeout: 120_000,
     fullyParallel: false,
+    // #98 — WORKERS PINNED TO ONE. The suite is serial BY DESIGN (one
+    // server, shared server-side state — project pointer, run registry,
+    // term sessions), but "fullyParallel: false" alone does NOT promise
+    // a single worker: it only serializes the TESTS WITHIN each file,
+    // and Playwright still spreads FILES across as many workers as the
+    // machine reports. GitHub's ubuntu-latest reports 2 — the 0.4.0
+    // release CI ran "128 tests using 2 workers", so files ran
+    // CONCURRENTLY against the one server and every spec's tree fetch
+    // raced every other spec's project switches ("Running 128 tests
+    // using 2 workers" in the job log; two release runs flaked different
+    // tests with the same signature — a [data-vrow] locator losing its
+    // row after a foreign spec's POST /api/projects switch — and each
+    // flaked test passed on a single worker). Pinning workers: 1 makes
+    // the runner match the serial contract the config documents above;
+    // the CLI --workers flag can still override when a lane is needed.
+    workers: 1,
     retries: 0,
     use: {
         baseURL: `http://localhost:${e2ePort}`,

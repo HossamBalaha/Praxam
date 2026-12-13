@@ -1111,9 +1111,9 @@ Pages deploy (a platform timeout). Every failure was reproduced locally, root-ca
   macroline 7): the `praxam-desktop.json` payload escaped its JSON quotes asymmetrically — the OPENING quotes were the
   `$\"` escape, the CLOSING ones a bare `\"`, and NSIS treats a bare quote as the string TERMINATOR (backslash is not an
   escape there), tearing one argument into four tokens; the stray backslash would also have corrupted the JSON itself.
-  Every literal quote in the payload is now `$\"` on BOTH sides, and the write uses `FileWriteANSI` — a Unicode NSIS
-  build's plain `FileWrite` emits UTF-16LE, which electron-main.js's `readFileSync(..., "utf-8")` + `JSON.parse` could
-  never read, so the ADVANCED-mode port pick would have silently no-op'd on every launch even with the quoting fixed.
+  Every literal quote in the payload is now `$\"` on BOTH sides. (The interim fix then swapped the write onto a
+  `FileWriteANSI` instruction — a misread of the manual: no such instruction exists in ANY NSIS release, and the
+  next build died at `Invalid command: "FileWriteANSI"`; see the second-round section below for the real rule.)
 - **Two failing e2e specs were a spec-contract bug plus shipped test residue**: the css-view spec's self-heal delete
   passed the probe file's raw NAME to `/api/file-delete` — the API takes base64url SLUGs (every sibling spec does this
   correctly), so `deslugify("CssCacheProbe.css")` decoded to mojibake, the delete 404'd, the create then 409'd on the
@@ -1156,6 +1156,36 @@ Pages deploy (a platform timeout). Every failure was reproduced locally, root-ca
   `__statcomp_run_registry__` global stay BY DESIGN: they are on-disk/runtime contracts (the docker-compose volume
   mounts `/tmp/statcomp-runs`; the registry key survives dev reloads), documented accurately in `.env.example`,
   `docs/security.md` and the API reference — renaming them is a migration with no user-facing gain.
+
+#### Fixed — the second 0.4.0 release round (E2E #32, desktop build win #20)
+
+The re-run failed two lanes again, each with a distinct root cause — reproduced locally, root-caused and fixed:
+
+- **The Windows installer build aborted at `Invalid command: "FileWriteANSI"`** (makensis, `customInstall`
+  macroline 19): the previous round's quoting fix had swapped the payload onto a `FileWriteANSI` instruction off a
+  misread of the manual — no such instruction exists in ANY NSIS release. The real rule (NSIS manual, 4.9.5.8
+  FileWrite): on a Unicode build, plain `FileWrite` CONVERTS the string to ANSI/MBCS through the system default
+  codepage — UTF-16LE is the separate `FileWriteUTF16LE` instruction, deliberately not used next to
+  electron-main.js's `readFileSync(..., "utf-8")` reader. The write is plain `FileWrite` again — the payload is pure
+  ASCII so the codepage conversion is a byte-identical no-op — and the macro's comment block now states the real
+  encoding rule so the UTF-16LE myth does not come back a third time.
+- **Two new e2e failures were the CI runner running the SERIAL suite on TWO workers**: the suite is documented as
+  a serial smoke pass over ONE server's shared state (project pointer, run registry, term sessions), but
+  `fullyParallel: false` only serializes the tests WITHIN a file — Playwright still spreads FILES across as many
+  workers as the machine reports, and the GitHub runner reported two ("Running 128 tests using 2 workers" in the
+  job log). Two spec files then raced the same server: "Refresh restores the open project" reloaded and adopted
+  whichever project the OTHER file's `POST /api/projects` switch had made server-active — the probe folder was
+  never in that tree; "Say hello" raced the same event stream around its Close All Projects. Reproduced locally:
+  both pass on one worker, and forcing the pair onto two workers fails a spec with the same signature (a
+  `[data-vrow]` locator losing its row mid-test). `workers: 1` is now pinned in playwright.config.ts — the serial
+  contract the config always documented (the CLI `--workers` flag still overrides for a one-off lane).
+- **The watcher's silent refresh could resurrect the closed workspace** (hardening found while root-causing the
+  above): after File ▸ Close All Projects, `/api/folders` lists the server pointer's root — the DEFAULT project
+  while the workspace is unloaded — and `refreshFolders`' completion path unconditionally repopulated the tree
+  and flipped `projectLoaded` back on. The `praxam:refresh-folders` window event and the watch-dir SSE
+  subscription already gate on the loaded state; the refresh itself now carries the same guard at entry AND as a
+  post-await re-check (covering a fetch already in flight when the close lands), so no watched-path event — a CI
+  shard's concurrent writes, a second Praxam window on the same machine — can repaint the start screen.
 
 #### Verification
 

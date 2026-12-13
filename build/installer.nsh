@@ -201,15 +201,22 @@ FunctionEnd
   ; it, so the JSON key "port" written as opening $\" + closing bare
   ; quote tore one argument into four tokens (the stray backslash also
   ; corrupted the JSON). Every literal quote in the payload is now the
-  ; $\" escape — BOTH sides of each JSON key. FileWriteANSI (not
-  ; FileWrite) emits plain ASCII on a Unicode NSIS build, which is what
-  ; electron-main.js's readFileSync(..., "utf-8") + JSON.parse reads;
-  ; plain FileWrite would emit UTF-16LE and the pick would silently
-  ; fail to parse on every launch.
+  ; $\" escape — BOTH sides of each JSON key.
+  ;
+  ; ENCODING — WHY plain FileWrite (NOT a "FileWriteANSI" variant): that
+  ; instruction does not exist in ANY NSIS release (the 0.4.0 build died at
+  ; "Invalid command: FileWriteANSI", makensis 3.0.4.1). Per the NSIS
+  ; manual (4.9.5.8 FileWrite), on a Unicode installer build plain
+  ; FileWrite CONVERTS the string to ANSI/MBCS via the system default
+  ; codepage — the UTF-16LE writer is the SEPARATE FileWriteUTF16LE
+  ; instruction, which we deliberately do NOT want here. The payload is
+  ; pure ASCII (digits, letters, $\" quotes), so the ACP conversion is a
+  ; byte-identical no-op and electron-main.js's readFileSync(...,
+  ; "utf-8") + JSON.parse reads it exactly.
   ${If} $PraxamPort != ""
     FileOpen $0 "$INSTDIR\praxam-desktop.json" w
     ${If} $0 != 0
-      FileWriteANSI $0 "{$\"port$\": $PraxamPort, $\"defaultPort$\": 3333}$\r$\n"
+      FileWrite $0 "{$\"port$\": $PraxamPort, $\"defaultPort$\": 3333}$\r$\n"
       FileClose $0
     ${EndIf}
   ${EndIf}
