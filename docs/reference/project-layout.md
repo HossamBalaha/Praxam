@@ -5,9 +5,7 @@
 The repository tree with measured counts — what lives where, what each directory owns, and what is deliberately absent — plus the bundled `python_scripts/` sample workspace that doubles as the fixture corpus. It is for contributors orienting themselves in the codebase before their first change.
 ```
 
-The repository tree with counts (what lives where, and what is allowed to live there — the rules are in
-the [architecture contract](../developer/architecture.md) §1). The catalogs of what each file does: {doc}
-`components-reference` · {doc}`lib-reference`.
+The repository tree with counts (what lives where, and what is allowed to live there — the rules are in the [architecture contract](../developer/architecture.md) §1). The catalogs of what each file does: {doc}`components-reference` · {doc}`lib-reference`.
 
 ```{image} /_static/repo-layers.png
 :alt: A horizontal bar chart of the repository by layer — 236 lib modules, 193 components, 185 unit test files, 150 API route files, 38 e2e specs, 32 UI primitives, 15 app pages.
@@ -121,26 +119,13 @@ praxam/
 
 ## `python_scripts/` — the default sample workspace
 
-The bundled sample project that ships with the repo (and the default scripts root until you open another project):
-`Data & Docs` (data files, documents, long files), `Getting Started`, `Languages` (MATLAB/R/web/language labs), `Media`
-(a media gallery + playback), `Python Projects`, `Structure & Edge Cases` (nested folders, archives, unsupported types —
-the binary fixtures are `SystemLibrary.dll` and friends; the `Installer.exe` sample was removed), plus `README.md` and
-`ProjectOverview.md`. It doubles as the fixture corpus for the folder-tree edge cases (nested paths, names with spaces,
-deep structures).
+The bundled sample project that ships with the repo (and the default scripts root until you open another project): `Data & Docs` (data files, documents, long files), `Getting Started`, `Languages` (MATLAB/R/web/language labs), `Media` (a media gallery + playback), `Python Projects`, `Structure & Edge Cases` (nested folders, archives, unsupported types — the binary fixtures are `SystemLibrary.dll` and friends; the `Installer.exe` sample was removed), plus `README.md` and `ProjectOverview.md`. It doubles as the fixture corpus for the folder-tree edge cases (nested paths, names with spaces, deep structures).
 
-`Data & Docs/Long Files/` is the long-file rendering stress corpus — `LongModule.py`, `LongReport.md`,
-`MarathonNotebook.ipynb`, `BigSchema.sql`, `WideSensor.csv` and `LongReadme.md`, a 4 500-line Markdown document (deep
-heading nests, wide tables, fenced code in many languages, Mermaid diagrams, KaTeX math, task lists, collapsible
-details, footnotes and GitHub alerts). To verify the Markdown viewer against it: open the file (the first paint should
-be quick and the tab must never freeze), jump between sections from the outline, scroll to the very bottom and back to
-the top, switch Edit ↔ View, and run the in-file Find (`Ctrl+F`) over the whole document.
+`Data & Docs/Long Files/` is the long-file rendering stress corpus — `LongModule.py`, `LongReport.md`, `MarathonNotebook.ipynb`, `BigSchema.sql`, `WideSensor.csv` and `LongReadme.md`, a 4 500-line Markdown document (deep heading nests, wide tables, fenced code in many languages, Mermaid diagrams, KaTeX math, task lists, collapsible details, footnotes and GitHub alerts). To verify the Markdown viewer against it: open the file (the first paint should be quick and the tab must never freeze), jump between sections from the outline, scroll to the very bottom and back to the top, switch Edit ↔ View, and run the in-file Find (`Ctrl+F`) over the whole document.
 
 ## The `.praxam` folder — a project's own memory
 
-Every project folder carries a hidden `.praxam/` where the project's own state lives (the bundled `python_scripts/`
-ships one containing `settings.json`, `appearance.json`, `notes.json`, `spell-ignore.json`, `project-id` and
-`active-project.json`). The rule is "anything related to the project stays in the project" — move the folder to another
-machine, or re-open it after a browser wipe, and its settings, notes, outputs and identity travel with it:
+Every project folder carries a hidden `.praxam/` where the project's own state lives (the bundled `python_scripts/` ships one containing `settings.json`, `appearance.json`, `notes.json`, `spell-ignore.json`, `project-id` and `active-project.json`). The rule is "anything related to the project stays in the project" — move the folder to another machine, or re-open it after a browser wipe, and its settings, notes, outputs and identity travel with it:
 
 ```text
 <project-root>/.praxam/
@@ -155,33 +140,20 @@ machine, or re-open it after a browser wipe, and its settings, notes, outputs an
 └── outputs/            # the per-run archive — one JSON per finished run (200-run FIFO cap), bodies load on demand.
 ```
 
-| Artifact            | Written by                                                                   | Read by                                                |
-|---------------------|------------------------------------------------------------------------------|--------------------------------------------------------|
-| `project-id`        | `POST /api/project-identity` (a `crypto.randomUUID()`)                       | `GET /api/workspace-info`; the workspace-trust dialog  |
-| `settings.json`     | the settings dialog's project profile; `POST /api/project-settings` seeds it | the settings load merge; `GET /api/project-settings`   |
-| `appearance.json`   | the explorer's customization picker (debounced)                              | the folder tree's appearance overrides; project backup |
-| `notes.json`        | `POST /api/notes` (atomic temp-rename writes)                                | `GET /api/notes`; the notes mirror in localStorage     |
-| `spell-ignore.json` | the project dictionary dialog                                                | the spell-checker; the dictionary dialog               |
-| `interpreter.json`  | the env-sync pin action                                                      | interpreter selection (the pinned-interpreter pill)    |
-| `source.json`       | `/api/github-import` at import time                                          | github-import refresh; the source sidecar menu         |
-| `outputs.json`      | `POST /api/project-outputs` at run completion (fire-and-forget)              | the restore-on-reopen path; run history                |
-| `outputs/`          | `POST /api/project-outputs` with `archive: true`                             | run history's archive view (a body loads via `?load=`) |
+| Artifact | Written by | Read by |
+|---|---|---|
+| `project-id` | `POST /api/project-identity` (a `crypto.randomUUID()`) | `GET /api/workspace-info`; the workspace-trust dialog |
+| `settings.json` | the settings dialog's project profile; `POST /api/project-settings` seeds it | the settings load merge; `GET /api/project-settings` |
+| `appearance.json` | the explorer's customization picker (debounced) | the folder tree's appearance overrides; project backup |
+| `notes.json` | `POST /api/notes` (atomic temp-rename writes) | `GET /api/notes`; the notes mirror in localStorage |
+| `spell-ignore.json` | the project dictionary dialog | the spell-checker; the dictionary dialog |
+| `interpreter.json` | the env-sync pin action | interpreter selection (the pinned-interpreter pill) |
+| `source.json` | `/api/github-import` at import time | github-import refresh; the source sidecar menu |
+| `outputs.json` | `POST /api/project-outputs` at run completion (fire-and-forget) | the restore-on-reopen path; run history |
+| `outputs/` | `POST /api/project-outputs` with `archive: true` | run history's archive view (a body loads via `?load=`) |
 
-Two registry files live only in the DEFAULT scripts root's `.praxam/` (that is why the sample `python_scripts/.praxam/`
-also carries `active-project.json`): `active-project.json` — the active-project pointer the server restores at startup —
-and `projects.json` — the created-projects registry that keeps freshly created (still empty) projects listed and
-switchable. The USER-level stores sit outside every project: `~/.praxam/ai-keys.json` (the server-side AI keyring, 0600)
-and `~/.praxam/snapshots/` (the short-link snapshot store, LRU-capped at 500), while local-history snapshots go to the
-OS temp dir — `praxam-local-history/<12-char project hash>/<folder slug>/<file slug>/<ms>.txt`, newest 50 per file, with
-`.label` sidecars on labeled ones. The Settings → Backup tab exports the active project's `.praxam/` as one zip and
-imports it back on any machine.
+Two registry files live only in the DEFAULT scripts root's `.praxam/` (that is why the sample `python_scripts/.praxam/` also carries `active-project.json`): `active-project.json` — the active-project pointer the server restores at startup — and `projects.json` — the created-projects registry that keeps freshly created (still empty) projects listed and switchable. The USER-level stores sit outside every project: `~/.praxam/ai-keys.json` (the server-side AI keyring, 0600) and `~/.praxam/snapshots/` (the short-link snapshot store, LRU-capped at 500), while local-history snapshots go to the OS temp dir — `praxam-local-history/<12-char project hash>/<folder slug>/<file slug>/<ms>.txt`, newest 50 per file, with `.label` sidecars on labeled ones. The Settings → Backup tab exports the active project's `.praxam/` as one zip and imports it back on any machine.
 
 ## Where things are NOT
 
-There is no `middleware.ts` (Next 16 uses `src/proxy.ts`), no `READMEs/` folder (the reference set's single home is
-`docs/reference/`), no `prisma/` or database (the echo scripts in package.json confirm), and no `tests/` folder (unit
-tests live beside their modules in `src/lib/__tests__/` and `src/layout/__tests__/`; e2e lives in `e2e/`). The CI
-workflows live in `.github/workflows/` (`ci.yml` runs `bun run check` on every push and pull request;
-`release-desktop.yml` builds and publishes the desktop artifacts on `v*` tags). The unit suite runs green under BOTH
-runners — `bun run test:unit` (vitest, the check gate) and `bun test` — thanks to the runner-compat shim in
-`__tests__/helpers/`.
+There is no `middleware.ts` (Next 16 uses `src/proxy.ts`), no `READMEs/` folder (the reference set's single home is `docs/reference/`), no `prisma/` or database (the echo scripts in package.json confirm), and no `tests/` folder (unit tests live beside their modules in `src/lib/__tests__/` and `src/layout/__tests__/`; e2e lives in `e2e/`). The CI workflows live in `.github/workflows/` (`ci.yml` runs `bun run check` on every push and pull request; `release-desktop.yml` builds and publishes the desktop artifacts on `v*` tags). The unit suite runs green under BOTH runners — `bun run test:unit` (vitest, the check gate) and `bun test` — thanks to the runner-compat shim in `__tests__/helpers/`.

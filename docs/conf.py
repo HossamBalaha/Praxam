@@ -22,13 +22,13 @@ import json
 import pathlib
 
 try:
-  _package = json.loads(
-    (pathlib.Path(__file__).resolve().parent.parent / "package.json")
-    .read_text(encoding="utf-8")
-  )
-  _package_version = str(_package.get("version", "")).strip()
+    _package = json.loads(
+        (pathlib.Path(__file__).resolve().parent.parent / "package.json")
+        .read_text(encoding="utf-8")
+    )
+    _package_version = str(_package.get("version", "")).strip()
 except Exception:
-  _package_version = ""
+    _package_version = ""
 
 # The short X.Y version and the full version, including alpha/beta/rc tags.
 version = _package_version or "0.3.0"
@@ -37,8 +37,8 @@ release = _package_version or "0.3.0"
 # -- General configuration ---------------------------------------------------
 
 extensions = [
-  "myst_parser",
-  "sphinxcontrib.mermaid",
+    "myst_parser",
+    "sphinxcontrib.mermaid",
 ]
 
 # -- MyST (Markdown) options -------------------------------------------------
@@ -74,7 +74,7 @@ mermaid_version = "11"
 # Single source of truth: package.json — the same file `release`
 # above reads.
 myst_substitutions = {
-  "praxamVersion": _package_version or "0.3.0",
+    "praxamVersion": _package_version or "0.3.0",
 }
 
 # -- Options for HTML output ---------------------------------------------------
@@ -97,8 +97,8 @@ html_css_files = ["extra.css"]
 
 # Furo's view/edit-on-GitHub buttons for every page.
 html_theme_options = {
-  "source_repository"  : "https://github.com/HossamBalaha/Praxam",
-  "source_branch"      : "main",
-  "source_directory"   : "docs/",
-  "top_of_page_buttons": ["view", "edit"],
+    "source_repository": "https://github.com/HossamBalaha/Praxam",
+    "source_branch": "main",
+    "source_directory": "docs/",
+    "top_of_page_buttons": ["view", "edit"],
 }
