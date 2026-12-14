@@ -105,8 +105,9 @@ jobs:
       # The release body: what the binaries are, why the "unknown source"
       # warning appears, how to verify against the checksums, how to
       # bypass the OS prompt on each platform, and what happens to older
-      # installed versions when you run a newer Setup (v0.2.0 round 2 —
-      # the installer-replacement contract, mirrored from the README's
+      # installed versions when you run a newer Setup (the v0.2.0
+      # installer-contract pass —
+      # mirrored from the README's
       # Desktop installation & upgrades section). Written to a file so every
       # matrix job submits byte-identical body content (idempotent updates).
       - name: Write release body
@@ -170,6 +171,33 @@ jobs:
             ${{ matrix.setup_pattern }}
             dist-desktop/checksums-${{ matrix.platform }}.txt
           if-no-files-found: error
+
+      # If release.yml's draft step failed, NO release exists for this
+      # tag — and attaching would make the action CREATE one itself, as
+      # a PUBLISHED release (the draft input defaults to false),
+      # silently breaking the "publishing is a human action" contract
+      # (#94). That is the exact situation the first v0.4.0 tag run
+      # created: its draft step died at node spawn ("Argument list too
+      # long") while the desktop builds kept going. So wait for the
+      # tag's release to exist first (the draft job normally finishes
+      # ~10 m into the tag run; these builds take ~12 m, and 10 × 30 s
+      # of extra polling covers any tail) and fail with a pointed
+      # message instead of auto-publishing.
+      - name: Wait for the tag's release to exist (never auto-publish)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 10); do
+            if gh api "repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}" >/dev/null 2>&1; then
+              echo "Release for ${{ github.ref_name }} found (poll $i) — attaching into it."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::No release exists for ${{ github.ref_name }} after ~5 minutes — the release.yml draft job has not created it (failed or still queued). Re-run that job first, then re-run this one; attaching must never auto-create a published release."
+          exit 1
 
       - name: Attach binaries + checksums to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')

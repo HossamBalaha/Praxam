@@ -5,8 +5,13 @@ name: Release (tag → checked draft)
 #   1. the full verification gate (lint + typecheck + unit tests + the
 #      citation-sync + bundle-guard checks),
 #   2. the production web build,
-#   3. a DRAFT GitHub release with generated notes + the version's
-#      changelog section attached,
+#   3. a DRAFT GitHub release — the body is the version's at-a-glance
+#      digest plus a pointer (the runner injects action inputs as env
+#      strings when it spawns the action's node process, and Linux caps
+#      ONE env string at 131,072 bytes; the GitHub API also caps a
+#      release body at 125,000 characters — the consolidated [0.4.0]
+#      section, ~132.5 KB, exceeds both), and the byte-complete section
+#      is attached to the draft as the changelog-<version>.md asset,
 #   4. the desktop artifacts attach through the existing
 #      release-desktop.yml workflow (it triggers on the same v* tags and
 #      publishes into the release this workflow drafts).
@@ -66,24 +71,60 @@ jobs:
     needs: build
     steps:
       - uses: actions/checkout@v7
-      - name: Read the version + its changelog section
+      # The release notes are built as FILES, never as a step output. The
+      # run #14 failure was this job's own transport: `body: ${{
+      # steps.rel.outputs.notes }}` put the version's whole changelog
+      # section into one input string, the runner injects action inputs
+      # as INPUT_* environment strings when it SPAWNS the action's node
+      # process, and Linux caps a single env string at 131,072 bytes
+      # (MAX_ARG_STRLEN) — the consolidated [0.4.0] section measures
+      # 132,456 bytes, so node died at process start with "Argument
+      # list too long" and no draft was ever created. GitHub's API ALSO
+      # rejects release bodies over 125,000 characters, so the full
+      # section can never be one release body anyway. The two files:
+      #   - release-notes.md  → the body: the per-release file's
+      #     "release at a glance" digest + a pointer (small, always
+      #     under both ceilings; the whole section when it fits);
+      #   - changelog-<v>.md  → the byte-complete [<v>] section,
+      #     attached to the draft as an ASSET.
+      - name: Read the version + build the release notes files
         id: rel
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          NOTES="release-notes.md"
+          FULL="changelog-$VERSION.md"
           # The per-release changelog file (split per release, #86).
           if [ -f "docs/changelog/$VERSION.md" ]; then
-            echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-            # Skip the file's own 5-line header; the section starts at "## [".
-            sed -n '/^## \[/,$p' "docs/changelog/$VERSION.md" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            # Skip the file's own header; the section starts at "## [".
+            sed -n '/^## \[/,$p' "docs/changelog/$VERSION.md" > "$FULL"
+            if [ "$(wc -c < "$FULL")" -le 120000 ]; then
+              # The whole section fits a release body — use it verbatim.
+              cp "$FULL" "$NOTES"
+            else
+              # Over the ceiling: the body becomes the file's digest
+              # ("## The release at a glance") plus a pointer to the
+              # attached asset and the repository files.
+              awk '/^## The release at a glance/{flag=1} /^## \[/{flag=0} flag' \
+                "docs/changelog/$VERSION.md" > "$NOTES"
+              if [ "$(wc -c < "$NOTES")" -lt 64 ]; then
+                echo "::error::docs/changelog/$VERSION.md carries no '## The release at a glance' digest while its section exceeds the 125,000-character release-body limit — add the digest section (see docs/changelog/0.4.0.md for the shape)."
+                exit 1
+              fi
+              printf '\n## The full changelog\n\n' >> "$NOTES"
+              printf 'The complete %s section — every batch with every item — is attached to this release as `changelog-%s.md` and lives in the repository at [docs/changelog/%s.md](../tree/%s/docs/changelog/%s.md), mirrored in the root [CHANGELOG.md](../blob/%s/CHANGELOG.md). This page carries the at-a-glance digest because GitHub caps one release body at 125,000 characters and the consolidated section is larger.\n' \
+                "$GITHUB_REF_NAME" "$VERSION" "$VERSION" "$GITHUB_REF_NAME" "$VERSION" "$GITHUB_REF_NAME" \
+                >> "$NOTES"
+            fi
           else
-            echo "notes=See CHANGELOG.md for v$VERSION." >> "$GITHUB_OUTPUT"
+            printf 'See CHANGELOG.md for v%s.\n' "$VERSION" > "$NOTES"
+            printf 'See CHANGELOG.md for v%s.\n' "$VERSION" > "$FULL"
           fi
       - name: Create the draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           name: "Praxam v${{ steps.rel.outputs.version }}"
           tag_name: ${{ github.ref_name }}
-          body: ${{ steps.rel.outputs.notes }}
+          body_path: release-notes.md
+          files: changelog-${{ steps.rel.outputs.version }}.md

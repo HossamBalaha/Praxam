@@ -1023,8 +1023,6 @@ file-by-file), and every item below was verified by re-running the full gate sui
   carries), so the citation, the changelog heading and the archived `docs/changelog/0.4.0.md` page agree on one date for
   v0.4.0.
 
-[0.4.0]: https://github.com/HossamBalaha/Praxam/compare/v0.3.0...v0.4.0
-
 #### Fixed — run-journal trim cost and sidecar pipe teardown
 
 Two suite-stability defects surfaced by the delivered tree's own gates on Windows, both traced to mechanism and both
@@ -1264,8 +1262,8 @@ locally, `tsc --noEmit` clean, lint 0/0 against the zero budget, bundle-guard on
 The release re-run went red on a single e2e test — 126 passed / 1 skipped — at `final-fixes.spec.ts`'s "session
 auto-restores on reload by default; Ask mode keeps the launch clean and restores on demand": every assertion up
 to the ask-mode launch passed (a file was opened, the auto-restore brought the tab back, the ask-mode launch
-stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared
-(element not found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
+stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared (element not
+found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
 armed flag AT FIRE TIME while writing the `openTabs` snapshot captured at SCHEDULE time — and a session
 RESTORE flips `sessionArmedRef.current = true` synchronously inside its own handler, BEFORE the `openTabs`
 commit re-runs the effect and cancels the pending timer. When a restore completes just inside the 500 ms
@@ -1285,10 +1283,10 @@ the settings migration preserves `sessionRestore: "ask"`, the prune guard requir
 contains the open file, and no unload handler touches the tab session). Verified live: the spec passes five consecutive
 prod-mode runs post-fix,
 `tsc --noEmit` clean, lint 0/0 against the zero budget with the ide/page.tsx cap ratcheted 21723 → 21739 for
-the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync
-(v0.4.0 — the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
-its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case
-(worst main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
+the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync (v0.4.0 —
+the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
+its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case (worst
+main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
 wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this fix closes.
 
 #### Fixed — the Pages-deploy asset-URL fixes (the footer coffee QR, the head icon links, the join footer link)
@@ -1327,6 +1325,34 @@ the REAL export build — and the same-class audit it triggered (all verified ag
   every local reference resolving under the deployed root; the changelog's numbered-batch headings were
   retitled to describe the batch in the same pass (the 0.4.0 section stays ONE section under the single
   `## [0.4.0] - 2026-12-13` heading).
+
+#### Fixed — the release-draft transport fix (the first v0.4.0 tag run's "Argument list too long")
+
+The tag workflow's "Draft the release" job died at process start — `An error occurred trying to start process
+'…/node24/bin/node' … Argument list too long` — root-caused against the workflow's own mechanics, not the log's
+surface, and closed in both directions the consolidated section pushed against:
+
+- **The transport was the crash**: the job piped the version's whole changelog section through a step output into
+  the release action's `body:` input — but the runner injects action inputs as `INPUT_*` environment strings
+  when it SPAWNS the action's node process, and Linux caps a single env string at 131,072 bytes (MAX_ARG_STRLEN). The
+  consolidated `## [0.4.0]` section measures 132,456 bytes — over the cap, so node never
+  started and no draft was created. The notes are now built as files and handed over via `body_path` (the input
+  is a short path; the action reads the file inside the process) — the transport the desktop workflow already
+  used for its own body.
+- **The API ceiling is real too**: even past the spawn, GitHub rejects release bodies over 125,000 characters ("body is
+  too long (maximum is 125000 characters)" — the documented API cap; the section is 131,597
+  characters), so the full section can never be one release body anyway. The body now carries the per-release
+  file's "release at a glance" digest plus a pointer, while the byte-complete section is ATTACHED to the draft
+  as the `changelog-<version>.md` asset — the digest shipped with the split-file pass is exactly the shape this
+  needs. A section over 120,000 bytes switches to the digest automatically; a per-release file with no digest
+  fails the job with a pointed message instead of shipping a truncated body.
+- **The desktop attach hazard closed**: release-desktop.yml attaches its binaries into the draft this job
+  creates — but when the draft step fails (the first v0.4.0 tag run's exact situation), the attach action would
+  CREATE a published release itself, silently breaking the "publishing is a human action" contract. The attach
+  now waits for the tag's release to exist (10 × 30 s polls) and fails with a pointed message instead of
+  auto-publishing.
+- **The action major unified**: the draft step moved from softprops/action-gh-release@v2 (2.6.2 — the final,
+  unmaintained v2) to @v3, the major the desktop workflow already pins.
 
 #### Verification
 
@@ -1367,6 +1393,13 @@ against the production standalone server: final-fixes.spec.ts 12/12 (the session
 website-surface.spec.ts 4/4 — plus the site export built and gated end to end (17 pages, 889 local references,
 zero escapes) with the gate's before/after fixture proof of the closed blind spot.
 
+The release-transport pass re-ran the gates the amendment can touch — `check:changelog` holds on the amended
+section, both amended workflows parse as valid YAML, and the rewritten draft step was executed verbatim in a
+sandbox against the real `docs/changelog/0.4.0.md`: the digest body lands at ≈11.4 K characters (under both the
+131,072-byte env cap and the 125,000-character API cap), the asset is the byte-complete ≈135.6 KB section, and
+every branch behaves — the small-section copy (v0.3.0/v0.1.0), the digest (v0.4.0), the missing-file fallback,
+and the digest-less over-size fixture failing with the pointed message instead of a truncated body.
+
 ### Deferred
 
 Every item intentionally NOT shipped in 0.4.0, one bullet per deferral with its standing replacement (the list below is
@@ -1380,6 +1413,8 @@ what `scripts/check-changelog.mjs` cross-checks at release time):
   surface (EN/AR chrome is translated; the long tail is content-scale work on the guarded pattern).
 - Deferred: server-side SPA rendering for the reader view and exact screen-engine cursor geometry under non-standard
   window chrome — platform-locked, disclosed live in-product instead.
+
+[0.4.0]: https://github.com/HossamBalaha/Praxam/compare/v0.3.0...v0.4.0
 
 ## Previous releases
 
