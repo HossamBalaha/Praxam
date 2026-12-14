@@ -1,6 +1,6 @@
 services:
   praxam:
-    # SINGLE-INSTANCE ONLY (#89): the API rate limiter lives IN-PROCESS
+    # SINGLE-INSTANCE ONLY: the API rate limiter lives IN-PROCESS
     # (src/proxy.ts) — do not scale this service beyond 1 replica
     # (`docker compose --scale praxam=2`, `replicas:`, …). Each replica
     # would carry its own limiter budget (N replicas = N× the per-client

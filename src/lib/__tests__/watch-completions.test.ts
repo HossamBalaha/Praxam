@@ -1,6 +1,6 @@
 /**
  * watch-completions.test.ts — unit tests for the Debug panel's
- * watch-expression completion core (src/lib/watch-completions.ts, #20):
+ * watch-expression completion core (src/lib/watch-completions.ts):
  * the trailing-token filter over the current stop's LOCALS plus the
  * previously-added watch expressions, with member access (a "." in the
  * token) explicitly out of scope.

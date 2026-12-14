@@ -13,7 +13,7 @@
  * wrapper is what this registry spawns; it needs tsserver (ships with
  * any typescript install) behind it.
  *
- * ── Per-server toggles (#31 / #32) ────────────────────────────────
+ * ── Per-server toggles ────────────────────────────────
  * Settings are browser-local (localStorage + the project file the
  * client merges in), so the server cannot read them on its own: the
  * client forwards the RESOLVED toggles with every /api/lsp request
@@ -28,7 +28,7 @@
 export type LspLanguageId = "python" | "go" | "typescript" | "rust" | null;
 
 /**
- * The per-server enable toggles (#31/#32). Every field defaults to
+ * The per-server enable toggles. Every field defaults to
  * TRUE; `false` means the user switched that server group off. Kept
  * boolean-only so it survives a JSON round-trip through query params
  * unchanged.
@@ -42,7 +42,7 @@ export interface LspServerToggles {
     typescript?: boolean;
     /** The Rust group (rust-analyzer). */
     rust?: boolean;
-    /** #31: .js/.jsx/.mjs/.cjs ride the TypeScript server (default
+    /** .js/.jsx/.mjs/.cjs ride the TypeScript server (default
      *  true — tsserver handles JS too). False = plain-JS files get NO
      *  language server (the built-in regex features stay). */
     javascriptTypescript?: boolean;
@@ -52,7 +52,7 @@ export interface LspServerToggles {
  *
  *  `toggles` (optional, default-all-on) narrows the answer the same
  *  way the routes do: a disabled server's files map to null, and with
- *  javascriptTypescript off the .js family maps to null too (#31). */
+ *  javascriptTypescript off the .js family maps to null too. */
 export function lspLanguageForFile(fileName: string, toggles?: LspServerToggles): LspLanguageId {
     const ext = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
     switch (ext) {
@@ -71,7 +71,7 @@ export function lspLanguageForFile(fileName: string, toggles?: LspServerToggles)
         case "mjs":
         case "cjs":
             // tsserver handles JS too — but only while the user keeps
-            // that pairing on (#31: ".js always mapped to typescript
+            // that pairing on (".js always mapped to typescript
             // with no opt-out").
             if (toggles?.typescript === false) return null;
             return toggles?.javascriptTypescript === false ? null : "typescript";
@@ -117,7 +117,7 @@ export const GENERIC_LSP_SERVERS: LspServerSpec[] = [
 export const PYRIGHT_SERVER_ID = "pyright";
 
 /** One row of the /api/lsp/status `servers` array + the diagnostics
- *  panel's "Language servers" block (#24). */
+ *  panel's "Language servers" block. */
 export interface LspServerStatusRow {
     id: string;
     /** The registry's human label for the row. */
@@ -136,11 +136,11 @@ export const LSP_SERVER_LABELS: Record<string, string> = {
 };
 
 /** What owns a file under the toggles — the decision every /api/lsp
- *  route shares (#22/#29: exactly ONE server per document). */
+ *  route shares (exactly ONE server per document). */
 export type LspDispatch =
     | {kind: "pyright"; language: "python"}
     | {kind: "sidecar"; language: "go" | "typescript" | "rust"; spec: LspServerSpec}
-    /** The file's language is known but its server group is OFF (#31/#32). */
+    /** The file's language is known but its server group is OFF. */
     | {kind: "off"; language: LspLanguageId}
     /** Not an LSP language at all (markdown, plain text, …). */
     | {kind: "none"};

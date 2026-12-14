@@ -38,7 +38,7 @@ describe("i18n dictionary wiring (drift guard)", () => {
         expect(ar).toEqual(en);
     });
 
-    it("no source builds a t() key DYNAMICALLY (template literals or concatenation) — dynamically-built keys evade this guard and the type system (#72).", () => {
+    it("no source builds a t() key DYNAMICALLY (template literals or concatenation) — dynamically-built keys evade this guard and the type system.", () => {
         const srcDir = resolve(__dirname, "../..");
         const sources = collectSources(srcDir).filter((p) => !p.includes("__tests__"));
         const offenders: string[] = [];

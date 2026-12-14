@@ -48,13 +48,13 @@ import {
     saveWorkspaceSession,
     TERMINAL_SPLIT_RATIO_DEFAULT,
 } from "@/lib/workspace-session";
-// #69 — the restricted-mode gate: the terminal is an execution
+// the restricted-mode gate: the terminal is an execution
 // surface (arbitrary shell commands), so the panel re-uses the trust
 // hook (its praxam:trust-changed listener re-renders this panel on
 // every decision) and opens the page-mounted trust dialog through
 // the window-event bridge instead of its own (unrendered) open().
 import {OPEN_TRUST_DIALOG_EVENT, useWorkspaceTrust} from "@/components/workspace-trust-dialog";
-// #87-residual — token mode: EventSource cannot send the
+// residual — token mode: EventSource cannot send the
 // Authorization header, so stream URLs are decorated with a
 // single-use ticket first (fail-soft: falls back to the plain URL).
 import {withStreamTicket} from "@/lib/api-auth";
@@ -147,14 +147,14 @@ function saveHistory(h: string[]): void {
  * • copy-scrollback button (strips ANSI codes), restart button when
  * a session exits, per-session close (×) chips, scroll-to-bottom
  * floating button when the view is scrolled up
- * • split pane (#60/#61/#62/#64/#65) — a DRAGGABLE 20–80% divider
+ * • split pane  — a DRAGGABLE 20–80% divider
  * between the panes (persisted as terminalSplitRatio), the side pane
  * sharing the main pane's link-splitting scrollback, ↑/↓ history and
  * Ctrl+F find bar, a Split DROPDOWN (new shell / move an existing
  * session in / close), an explicit dead-session state with restart,
  * and full split restore across reloads (terminalSplitId, validated
  * against the live session list)
- * • restricted mode (#69) — a restricted/undecided workspace replaces
+ * • restricted mode — a restricted/undecided workspace replaces
  * the whole panel with a gate notice (existing sessions keep their
  * server-side state; nothing is killed) and no session is spawned
  *
@@ -165,7 +165,7 @@ function saveHistory(h: string[]): void {
 export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     // Count THIS render into the Perf HUD's per-panel registry.
     reportPanelRender("Terminal");
-    // #69 — the trust gate: the hook's praxam:trust-changed listener
+    // the trust gate: the hook's praxam:trust-changed listener
     // re-renders this panel on every decision; UNDECIDED counts as
     // restricted (the dialog is still pending). "loading" does NOT
     // gate the display, but the auto-start waits for it to resolve.
@@ -180,7 +180,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      * both panes stream independently; the split state survives a
      * reload through the workspace snapshot (terminalSplitId). */
     const [splitId, setSplitId] = React.useState<string | null>(null);
-    /* #60 — the split's MAIN-pane width share (0.2–0.8), draggable via
+    /* the split's MAIN-pane width share (0.2–0.8), draggable via
      * the separator below and persisted as terminalSplitRatio so a
      * reload lands on the same layout. */
     const [splitRatio, setSplitRatio] = React.useState<number>(TERMINAL_SPLIT_RATIO_DEFAULT);
@@ -198,7 +198,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         if (restoredRef.current) return;
         restoredRef.current = true;
         const snap = loadWorkspaceSession();
-        // #60 — the split ratio round-trips independently of the session
+        // the split ratio round-trips independently of the session
         // list (it applies the moment a split opens, restored or new).
         const storedRatio = snap?.terminalSplitRatio;
         if (typeof storedRatio === "number") setSplitRatio(storedRatio);
@@ -227,7 +227,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 setSessions(stillLive.map((s) => ({id: s.id, kind: s.kind, cwd: s.cwd, shell: s.shell})));
                 setActiveId(stillLive[0].id);
                 activeIdRef.current = stillLive[0].id;
-                // #62 — restore the split pane when its stored session is
+                // restore the split pane when its stored session is
                 // still alive; a DEAD stored id is simply not restored (the
                 // persist effect below writes the cleared null back on the
                 // next session change, so the stale id can never resurrect).
@@ -249,7 +249,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             }),
             terminalSessions: sessions.map((s) => ({id: s.id, kind: s.kind, cwd: s.cwd, shell: s.shell})),
             terminalSplitId: splitId,
-            // #60 — the dragged ratio round-trips (sanitized on write so a
+            // the dragged ratio round-trips (sanitized on write so a
             // corrupt value can never reach localStorage).
             terminalSplitRatio: sanitizeTerminalSplitRatio(splitRatio) ?? TERMINAL_SPLIT_RATIO_DEFAULT,
         });
@@ -345,7 +345,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     }, []);
 
     // ─── Auto-start a shell session the first time the panel shows.
-    //    #69 — never auto-start while restricted, and WAIT for the trust
+    //    never auto-start while restricted, and WAIT for the trust
     //    status to resolve ("loading") so an undecided workspace can't
     //    race a shell into existence before its gate lands.
     React.useEffect(() => {
@@ -374,7 +374,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         bufRef.current = pendingHeaderRef.current;
         pendingHeaderRef.current = "";
         setLines(bufRef.current);
-        // #87-residual — the URL may need a one-shot ticket minted
+        // residual — the URL may need a one-shot ticket minted
         // first (token mode), so construction is async; a cleanup
         // before the mint lands just never connects.
         let es: EventSource | null = null;
@@ -455,7 +455,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      *  praxam:term-cd listener below). */
     const startSession = React.useCallback(
         async (kind: "shell" | "python", cwdOverride?: string, opts?: {asSplit?: boolean}) => {
-            // #69 — belt-and-braces: NO session is ever spawned while the
+            // belt-and-braces: NO session is ever spawned while the
             // workspace is restricted/undecided (the ref skips the dep-array
             // churn; every caller — toolbar, dropdown, menus, term-cd —
             // funnels through here).
@@ -520,7 +520,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({action: "kill", id}),
         }).catch(() => undefined);
-        // #65 — closing the SPLIT session closes the pane with it (the
+        // closing the SPLIT session closes the pane with it (the
         // pane used to keep rendering the dead session id forever).
         if (splitIdRef.current === id) setSplitId(null);
         const rest = sessionsRef.current.filter((s) => s.id !== id);
@@ -577,7 +577,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
 
     const activeSession = sessions.find((s) => s.id === activeId) ?? null;
 
-    /* #64 — the Split dropdown's move-in candidates: every session that
+    /* the Split dropdown's move-in candidates: every session that
      * could move into the split pane (NOT the split session itself, and
      * NOT the active session — the tab-hover picker's guard, so the
      * same session can never appear in both panes at once), capped at
@@ -928,7 +928,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             // cleared exactly like the line discipline would.
             //
             // (5) The guard used to skip the signal whenever the input was
-            // EMPTY on a shell session — but the #1 Ctrl+C use is
+            // EMPTY on a shell session — but the most common Ctrl+C use is
             // interrupting the RUNNING foreground command, exactly when the
             // input line IS empty. Now the client-side tracker decides: fire
             // the SIGINT whenever it believes a command is running. The
@@ -1013,7 +1013,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         }
     };
 
-    // #69 — restricted mode replaces the WHOLE panel body with the gate
+    // restricted mode replaces the WHOLE panel body with the gate
     // notice (all hooks above keep running: existing sessions keep their
     // server-side state — nothing is killed — and re-render the moment
     // a trust decision lands via praxam:trust-changed).
@@ -1160,7 +1160,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     {starting ? <Loader2 className="size-3 animate-spin"/> : <Plus className="size-3"/>}
                     Python
                 </Button>
-                {/* #64 — Split is a DROPDOWN now, not a toggle: a brand-new
+                {/* — Split is a DROPDOWN now, not a toggle: a brand-new
                     shell, any existing session moved into the side pane
                     (the tab-hover picker's move, surfaced), and — when a
                     split is open — the close action (the session stays
@@ -1271,7 +1271,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             </div>
 
             {/* Split row: the main scrollback + (open) the resize handle
-                (#60) + the side pane. The panes' widths are RATIO-DRIVEN
+                + the side pane. The panes' widths are RATIO-DRIVEN
                 (splitRatio = the main pane's share, 20–80%), so the drag
                 and the keyboard resize share one source of truth. */}
             <div className="flex-1 min-h-0 flex">
@@ -1314,7 +1314,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     </button>
                 )}
             </div>
-            {/* #60 — the split RESIZE handle (the page's panel-gutter
+            {/* — the split RESIZE handle (the page's panel-gutter
                 pattern): a vertical separator with pointer-drag (pointer
                 capture + window listeners, rAF-coalesced), keyboard
                 arrows (±5%) and double-click-to-reset (50%). The ratio
@@ -1382,7 +1382,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             {/* Scrollback find bar (Ctrl+Shift+F / the Find button) — sits
           between the scrollback and the input line. Enter = next,
           Shift+Enter = prev, Esc closes and returns focus to the input.
-          (#61 — the markup lives in the shared TerminalFindBar below so
+          (— the markup lives in the shared TerminalFindBar below so
           the SPLIT pane fields the identical affordance.) */}
             {find.on && (
                 <TerminalFindBar
@@ -1561,7 +1561,7 @@ function TerminalScrollback({
 }
 
 /* ------------------------------------------------------------------ */
-/*  Find bar — the shared scrollback-search chrome (#61)              */
+/*  Find bar — the shared scrollback-search chrome              */
 
 /* ------------------------------------------------------------------ */
 
@@ -1665,7 +1665,7 @@ function TerminalFindBar({
  * independently), its own scrollback buffer and input line. Closing
  * the pane keeps the session alive as a tab.
  *
- * #61 — the pane now shares the MAIN pane's machinery instead of a
+ * the pane now shares the MAIN pane's machinery instead of a
  * bare <Ansi> render: the same URL-splitting TerminalScrollback
  * (clickable http(s)/www. links open exactly like the main pane's),
  * ↑/↓ history over the SAME persisted command store (deduplicated,
@@ -1673,12 +1673,12 @@ function TerminalFindBar({
  * pane's input is focused — Ctrl+Shift+F also matches the main
  * pane's combo) with the identical <mark> hit highlight.
  *
- * #65 — a dead stream (the session's exit event OR the SSE onerror
+ * a dead stream (the session's exit event OR the SSE onerror
  * conn-lost sentinel −1) renders an EXPLICIT ended banner with
  * "Close pane" / "Restart shell here" instead of a silent blank
  * pane; the input disables while dead. A pane rendered without a
  * session record shows an explicit empty state instead. The pane's
- * WIDTH comes from the parent's resize handle (#60, widthPercent). */
+ * WIDTH comes from the parent's resize handle (widthPercent). */
 function TerminalSidePane({
     sessionId,
     sessions,
@@ -1730,7 +1730,7 @@ function TerminalSidePane({
         setText("");
         setExited(null);
         stickBottomRef.current = true;
-        // #87-residual — token mode mints a one-shot ticket first
+        // residual — token mode mints a one-shot ticket first
         // (fail-soft to the plain URL); a cleanup before the mint
         // lands just never connects.
         let es: EventSource | null = null;
@@ -1971,7 +1971,7 @@ function TerminalSidePane({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => {
-                        // #61 — the main pane's line discipline, trimmed to
+                        // the main pane's line discipline, trimmed to
                         // what a lean side pane needs: find toggle, Enter
                         // submit (persisted, deduplicated history) and ↑/↓
                         // navigation with draft preservation.

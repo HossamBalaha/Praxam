@@ -89,7 +89,7 @@ praxam/
 │   │       ├── ai-chat, ai-completion, ai-generate-tests, ai-keys, ai-test, agent-plan  # AI.
 │   │       ├── media-trim, screenshot-save, pdf-info, bytes, convert, validate-config, audit
 │   │       ├── collab, stats, health  # platform.
-│   │       └── local-history/list/route-helpers.ts  # non-route helper #1 of 2 (the other is lsp/lsp-dispatch.ts above).
+│   │       └── local-history/list/route-helpers.ts  # non-route helper 1 of 2 (the other is lsp/lsp-dispatch.ts above).
 │   ├── components/  # 169 app components at the top level + toolbox/ (15) + settings/ (3) + site/ (6) + the shared 32 ui/ primitives.
 │   │   ├── code-viewer*.tsx  # the Python editor family (monolith + 9 extracted siblings).
 │   │   ├── file-viewer.tsx  # the every-other-language viewer (9,246 lines — every grammar-kind source view renders through the worker pipeline; CodeViewSurface.tsx extracted).

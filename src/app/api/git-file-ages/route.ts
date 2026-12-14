@@ -36,7 +36,7 @@ export interface FileAge {
 
 export async function GET() {
     const root = getScriptsRoot();
-    // #90 — server-side trust gate (fail-open mirror): this route
+    // server-side trust gate (fail-open mirror): this route
     // spawns git; an explicitly declined workspace gets a 403.
     const trustGate = workspaceTrustGate(root);
     if (trustGate) return trustGate;

@@ -46,7 +46,7 @@ export function admitWithPriority<T extends {id: string; variant?: string | null
     if (victimIndex < 0) {
         // No one out-rankable. If the OLDEST member strictly out-ranks the
         // newcomer, the newcomer is the one dropped — "high-priority toasts
-        // survive bursts" (#96): a "Saved" success toast arriving during an
+        // survive bursts": a "Saved" success toast arriving during an
         // active destructive error burst must never knock the error off
         // screen. Equal ranks keep the documented oldest-first displacement.
         const tailRank = toastPriority(current[current.length - 1]);
@@ -134,7 +134,7 @@ export const reducer = (state: State, action: Action): State => {
         case "ADD_TOAST":
             return {
                 ...state,
-                // PRIORITY QUEUEING (#63) — a toast burst (the watcher
+                // PRIORITY QUEUEING — a toast burst (the watcher
                 // echoing a run that wrote 20 files) used to flood the
                 // three slots with the newest default toasts while a
                 // destructive warning scrolled away unseen. At the limit,

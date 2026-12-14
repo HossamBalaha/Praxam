@@ -4,7 +4,7 @@ import {type LspRequestBody, resolveLspDocument} from "@/lib/lsp-request";
 import {mapDocumentSymbols} from "@/lib/lsp-mapping";
 
 /**
- * /api/lsp/symbols (#27) — the document's flat symbol outline.
+ * /api/lsp/symbols — the document's flat symbol outline.
  *
  * POST body: { folder, file, content?, lspOff? }
  * GET params: folder, file, lspOff (comma-separated ids)
@@ -73,9 +73,9 @@ async function serve(
     content: string | undefined,
     toggles: Parameters<typeof lspManagerFor>[1]
 ): Promise<NextResponse> {
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(doc.fileName, toggles);
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, symbols: []});
     }
@@ -84,7 +84,7 @@ async function serve(
         return NextResponse.json({ok: false, error: "File type has no language server."}, {status: 400});
     }
     // ── The generic sidecar branch (gopls / tsserver / rust-analyzer):
-    //    a tracked doc keeps its synced buffer (#23); an untracked one
+    //    a tracked doc keeps its synced buffer; an untracked one
     //    without content falls back to the DISK text.
     if (dispatch.kind === "sidecar") {
         let text = content;

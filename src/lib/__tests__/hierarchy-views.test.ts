@@ -2,8 +2,8 @@
  * hierarchy-views.test.ts — unit tests for the pure tree builders
  * (src/lib/hierarchy-views.ts): callers/callees and
  * ancestors/descendants from the flat walker rows, plus the v0.4.0
- * hardening round — name-resolution disambiguation (#34) and the
- * recursive call trees with cycle guard + node cap (#38).
+ * hardening round — name-resolution disambiguation and the
+ * recursive call trees with cycle guard + node cap.
  */
 import {describe, expect, it} from "vitest";
 import {
@@ -83,7 +83,7 @@ describe("buildCallView", () => {
     });
 });
 
-describe("buildCallView name resolution (#34)", () => {
+describe("buildCallView name resolution", () => {
     // beta: same-file candidate (m1.py) + a foreign duplicate (m2.py).
     // gamma: the unique global. delta: two defs in different files and
     // no same-file match anywhere. alpha: duplicated TARGET name.
@@ -147,7 +147,7 @@ describe("buildCallView name resolution (#34)", () => {
     });
 });
 
-describe("buildCallView recursion (#38)", () => {
+describe("buildCallView recursion", () => {
     const ddefs: HierarchyDefRow[] = [
         {kind: "def", name: "leaf", cls: null, file: "f.py", line: 1, bases: []},
         {kind: "def", name: "mid", cls: null, file: "f.py", line: 4, bases: []},
@@ -270,7 +270,7 @@ describe("buildTypeView", () => {
     });
 });
 
-describe("buildTypeView name resolution (#34)", () => {
+describe("buildTypeView name resolution", () => {
     const tdefs: HierarchyDefRow[] = [
         {kind: "class", name: "Base", cls: null, file: "c1.py", line: 1, bases: []},
         {kind: "class", name: "Base", cls: null, file: "c2.py", line: 1, bases: []},

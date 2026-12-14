@@ -18,15 +18,15 @@
  *     only when the per-file version changes, and each fresh batch is
  *     also dispatched as a `praxam:lsp-diagnostics` window event for
  *     the Problems panel (the app's cross-component bus). A GENERATION
- *     jump in the poll answer (#30) means the server restarted under
+ *     jump in the poll answer means the server restarted under
  *     us — the hook re-syncs the current buffer and forces the rows
  *     past the version gate (the restarted server lost every buffer).
  *   - FEATURES (F12 / ⇧F12 / F2): immediate, user-initiated calls —
  *     never debounced.
- *   - SYMBOLS (#27): documentSymbols state fetched once per document
+ *   - SYMBOLS: documentSymbols state fetched once per document
  *     (the extension point for the goto-symbol palette — the palette
  *     itself still reads its regex outline).
- *   - SERVER TOGGLES (#31/#32): the per-language-server switches live
+ *   - SERVER TOGGLES: the per-language-server switches live
  *     in settings (browser-local), so the hook gates CLIENT-side (a
  *     disabled language never posts) AND forwards the disabled ids
  *     (`lspOff`) with every request — the routes enforce the same
@@ -97,7 +97,7 @@ function fileNameFromFileSlug(fileSlug: string): string {
     }
 }
 
-/** The #31/#32 gate: which language owns the current file under the
+/** The server-toggle gate: which language owns the current file under the
  *  user's server toggles, plus the wire form of the disabled ids. */
 function computeServerGate(fileSlug: string): {
     language: LspLanguageId;
@@ -139,7 +139,7 @@ export interface PyrightLspSession {
     hover: { line: number; title: string; body: string | undefined } | null;
     /** The latest server diagnostics for this file (already merged by the caller). */
     diagnostics: LspDiagnosticRow[];
-    /** The document's flat LSP symbol outline (#27) — fetched once per
+    /** The document's flat LSP symbol outline — fetched once per
      *  document; the goto-symbol palette's extension point. */
     documentSymbols: LspDocumentSymbolRow[];
     /** Debounced hover request at a 1-based (line, col). */
@@ -166,10 +166,10 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
     const [hover, setHover] = React.useState<{ line: number; title: string; body: string | undefined } | null>(null);
     // The latest diagnostics rows.
     const [diagnostics, setDiagnostics] = React.useState<LspDiagnosticRow[]>([]);
-    // The document's flat symbol outline (#27).
+    // The document's flat symbol outline.
     const [documentSymbols, setDocumentSymbols] = React.useState<LspDocumentSymbolRow[]>([]);
 
-    // ── The server-toggle gate (#31/#32) ─────────────────────────────
+    // ── The server-toggle gate ─────────────────────────────
     // Recomputed every render (loadSettings is a cached read) so a
     // settings flip applies on the next render; the async paths read
     // the ref, so they never see a stale gate.
@@ -189,9 +189,9 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
     const hoverSeqRef = React.useRef(0);
     // The last diagnostics version seen (re-render only on change).
     const diagVersionRef = React.useRef(-1);
-    // The last server generation seen (#30 — restart detection).
+    // The last server generation seen (— restart detection).
     const generationRef = React.useRef(-1);
-    // Consecutive sync failures — see the debouncer's streak latch (#100).
+    // Consecutive sync failures — see the debouncer's streak latch.
     const unavailableStreakRef = React.useRef(0);
     // The previous (folder, file) — the close-on-switch source.
     const prevDocRef = React.useRef<{ folder: string; file: string } | null>(null);
@@ -209,7 +209,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
                 maxWaitMs: DOCUMENT_SYNC_MAX_WAIT_MS,
                 onFlush: (payload) => {
                     // The post (fire-and-forget; the response updates the latch).
-                    // TRANSIENT-FAILURE STREAK (#100): postLspDocument answers
+                    // TRANSIENT-FAILURE STREAK: postLspDocument answers
                     // false BOTH for "server not installed" AND for a transport
                     // failure — one network blip (dev-server restart, offline
                     // moment) used to latch the fallback "unavailable" FOREVER
@@ -277,12 +277,12 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
         [folderSlug, fileSlug]
     );
 
-    // ── WARM BACKGROUND START (#42) - the server used to spawn the
+    // ── WARM BACKGROUND START - the server used to spawn the
     // sidecar only when the first document synced (didOpen), so the
     // FIRST diagnostics/hover of a session paid the full spawn + index
     // cost. One fire-and-forget POST at hook mount warms the server;
     // the on-demand path is unchanged (a cold/failed warm is just a
-    // no-op for it). The disabled server groups (#31/#32) ride along —
+    // no-op for it). The disabled server groups ride along —
     // the warm skips them.
     React.useEffect(() => {
         if (!enabled) return;
@@ -301,7 +301,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
 
     // ── Document lifecycle: open / change / close ────────────────────
     React.useEffect(() => {
-        // Not an LSP file — or its server group is OFF (#31/#32) —
+        // Not an LSP file — or its server group is OFF —
         // everything off (no posts: the server never spawns).
         if (!enabled || !folderSlug || !fileSlug || gate.dark) {
             // Normalize the status.
@@ -351,7 +351,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
         };
     }, [enabled, folderSlug, fileSlug, gate.dark, interpreter, docSyncDebouncer, hoverDebouncer]);
 
-    // ── CONTENT SYNC (#93) — the keystroke half, deliberately its own
+    // ── CONTENT SYNC — the keystroke half, deliberately its own
     // effect. `content` used to ride the identity effect's dependency
     // array: every keystroke re-ran that effect, whose CLEANUP cancelled
     // the pending sync before the body re-pushed — the cancel-then-push
@@ -392,14 +392,14 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
     // (offline route, an old deployment, the JSON "off" answer), the
     // effect degrades to the ORIGINAL poll loop unchanged.
     React.useEffect(() => {
-        // Only stream/poll while usable (and the server group is on, #31/#32).
+        // Only stream/poll while usable (and the server group is on).
         if (!enabled || !folderSlug || !fileSlug || gate.dark || status !== "ready") return;
         // The batch applicator — shared by the stream events and the
         // fallback poll (identical semantics to the old poll handler).
         const applyResult = (result: {diagnostics: LspDiagnosticRow[]; version: number; generation: number} | null) => {
             // No answer — keep the previous rows.
             if (!result) return;
-            // A GENERATION jump (#30): the server restarted under us.
+            // A GENERATION jump: the server restarted under us.
             // Re-sync the current buffer (the new child lost it) and
             // force the rows past the version gate below — the old
             // server's cached rows must not linger.
@@ -460,7 +460,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
                     message: r.message,
                 });
             }
-            // The answer (generation: the server's restart counter, #30).
+            // The answer (generation: the server's restart counter).
             return {diagnostics, version: Number(data.version) || 0, generation: Number(data.generation) || 0};
         };
         // The fallback poll timer (null until the stream gives up).
@@ -502,7 +502,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
             let quickFailures = 0;
             while (!cancelled) {
                 try {
-                    // The disabled server ids ride along, #31/#32.
+                    // The disabled server ids ride along.
                     const off = gateRef.current.lspOff?.length ? `&lspOff=${encodeURIComponent(gateRef.current.lspOff.join(","))}` : "";
                     // One stream attempt.
                     const res = await fetch(`/api/lsp/diagnostics/stream?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}${off}`, {signal: controller.signal});
@@ -565,7 +565,7 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
             if (pollTimer !== null) clearInterval(pollTimer);
         };
     }, [enabled, folderSlug, fileSlug, gate.dark, status]);
-    // ── Document symbols (#27) — fetched once per document ───────────
+    // ── Document symbols — fetched once per document ───────────
     // The goto-symbol palette still reads its regex outline; this state
     // is the ready-made LSP-grade replacement (wiring the palette is a
     // deliberate extension point — see /api/lsp/symbols). One fetch per

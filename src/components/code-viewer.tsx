@@ -173,7 +173,7 @@ import {parseCells} from "@/lib/notebook-cells";
 import {scanRainbowMarks} from "@/lib/rainbow-brackets";
 import {whitespaceMarksForLine} from "@/lib/whitespace-marks";
 import {breakpointListKey, sanitizeBreakpointList, VIEW_GUTTER_BREAKPOINT_PX} from "@/lib/breakpoint-list";
-// The debugger-breakpoint persistence store (#16) — the gutter's dots
+// The debugger-breakpoint persistence store — the gutter's dots
 // seed from it on every file switch and write to it on every toggle,
 // the same document the Diagnostics panel's Debug tab reads/writes, so
 // a reload (or a remount) restores both surfaces.
@@ -631,7 +631,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     const [showReplace, setShowReplace] = React.useState(false);
     const [replaceText, setReplaceText] = React.useState("");
     const [findText, setFindText] = React.useState("");
-    // OVERTYPE MODE (#31) - Insert toggles; while on, a typed character
+    // OVERTYPE MODE - Insert toggles; while on, a typed character
     // REPLACES the next character (VS Code overtype semantics: never
     // past the line end) instead of inserting. The textarea has no
     // native overtype, so the keydown pre-selects the next character
@@ -1489,7 +1489,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     // ─── debugger gutter breakpoints ──────────────────────────────────
     // Clicking the gutter's reserved left strip toggles a red-dot
     // breakpoint (Python files only; see the gutter JSX for the x-offset
-    // hit-test). The set is PER FILE now (#16): every file switch seeds
+    // hit-test). The set is PER FILE now: every file switch seeds
     // the dots from the shared persistence store (the same document the
     // Diagnostics panel's Debug tab reads/writes), and every toggle
     // writes back — a reload restores the gutter AND the panel's list.
@@ -1518,7 +1518,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     React.useEffect(() => {
         onBreakpointsChangeRef.current = onBreakpointsChange;
     }, [onBreakpointsChange]);
-    // ── Store seeding (#16): on mount + every file switch, adopt the
+    // ── Store seeding: on mount + every file switch, adopt the
     // persisted specs for THIS file (the panel seeds its own list from
     // the same doc, so both surfaces agree without any wiring).
     React.useEffect(() => {
@@ -1577,7 +1577,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         window.addEventListener("praxam:breakpoints-request", onBreakpointsRequest);
         return () => window.removeEventListener("praxam:breakpoints-request", onBreakpointsRequest);
     }, [folderSlug, fileSlug]);
-    // ── Panel-initiated pushes (#16): the Diagnostics panel's Add /
+    // ── Panel-initiated pushes: the Diagnostics panel's Add /
     //     Remove / Import dispatch the SAME breakpoints-changed event the
     //     gutter itself emits — adopt lists for THIS file so panel edits
     //     reflect in the gutter live (contents-equal events are no-ops,
@@ -1635,7 +1635,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         typeof debugStoppedLine === "number" && debugStoppedLine >= 1
             ? debugStoppedLine
             : stoppedLineEvent;
-    // ─── the logpoint flash highlight (#15) ─────────────────────────
+    // ─── the logpoint flash highlight ─────────────────────────
     // A logpoint HIT never stops the program (the route prints the
     // message and auto-continues), so the stopped-line band above can't
     // mark it. The Diagnostics panel dispatches
@@ -2158,7 +2158,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         /** Semantic (LSP) hits — when set, the popup shows these verbatim
          *  and skips its full-text-search fetch. */
         hitsOverride?: ReferenceHit[];
-        /** PEEK DEFINITION (#45) — "definition" re-titles the popup (the
+        /** PEEK DEFINITION — "definition" re-titles the popup (the
          *  Alt+F12 gesture); "references" keeps the ⇧F12 behavior. */
         mode?: "references" | "definition";
     }>({open: false, symbol: "", anchor: {top: 0, left: 0}});
@@ -3671,7 +3671,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
      *  the fallback. Declared AFTER probeCharWidth (it calls it, and a
      *  useCallback body may only reference bindings already
      *  initialized above it in the component body). */
-    /** The popup anchor at the caret / last click (#45 — shared by both
+    /** The popup anchor at the caret / last click (— shared by both
      *  peek modes; mirrors the math the references opener used inline). */
     const peekAnchorForCaret = (): { top: number; left: number } => {
         let top: number;
@@ -3700,7 +3700,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     const openPeekReferences = React.useCallback(async (mode: "references" | "definition" = "references") => {
         const symbol = resolveCaretSymbol();
         if (!symbol) return;
-        // PEEK DEFINITION (#45) — Alt+F12 asks the LSP for the DEFINITION
+        // PEEK DEFINITION — Alt+F12 asks the LSP for the DEFINITION
         // targets first; when the sidecar answers, the popup lists them
         // under a "Definition" title. Without the sidecar (or without an
         // answer) the gesture falls back to the references popup so the
@@ -4867,14 +4867,14 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
                     redo: timeline.redo.slice(-40),
                 };
                 // The mirror's 40-entry cap dropped the oldest entries
-                // (they remain in memory only) — notice it (#80).
+                // (they remain in memory only) — notice it.
                 if (timeline.undo.length > 40 || timeline.redo.length > 40) {
                     NotifyUndoEvicted("persist-drop", 40);
                 }
                 const payload = JSON.stringify({code, timeline: bounded});
                 if (payload.length > 1_500_000) {
                     // Too big to be worth persisting — the whole payload
-                    // drops; notice it (#80) instead of silently returning.
+                    // drops; notice it instead of silently returning.
                     NotifyUndoEvicted("bytes", 1_500_000);
                     return;
                 }
@@ -4885,7 +4885,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         }, 900);
         return () => window.clearTimeout(t);
     }, [editContent, editMode, folderSlug, fileSlug, code]);
-    /* UNDO-EVICTION NOTICE (#80) — the engine + the persistence mirror
+    /* UNDO-EVICTION NOTICE — the engine + the persistence mirror
      * above dispatch praxam:undo-evicted (throttled, detail.reason)
      * when undo states fall off a cap; surface it ONCE per session per
      * reason so the trim is never silent (the Undo History modal shows
@@ -8078,7 +8078,7 @@ wavy underline spans the FULL token width. */}
                     void openPeekReferences();
                     return;
                 }
-                // ─── Alt+F12 — PEEK DEFINITION (#45) ────────────────────
+                // ─── Alt+F12 — PEEK DEFINITION ────────────────────
                 //     The compact definition popup at the caret (VS Code
                 //     parity); LSP-first, the references popup as fallback.
                 if (
@@ -8477,7 +8477,7 @@ and Ctrl+Home/End jump to the file's top/bottom. */}
             in-flow loader at the bottom of the mounted chunks only
             helps at the tail; this one is visible from the moment
             "Show full code" starts rendering a long file. */}
-                        {/* LARGE-FILE DEGRADATION NOTICE (#43) - giant files
+                        {/* LARGE-FILE DEGRADATION NOTICE - giant files
             progressively shed features (syntax colors past the edit
             plain-cap, the minimap past its line cap); the chip SAYS
             what is disabled instead of degrading silently. */}
@@ -9220,7 +9220,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             //     actions on dead keys). Bail out and let the IME own
                                             //     the keystroke — the composed text lands via onChange.
                                             if (e.nativeEvent.isComposing) return;
-                                            // ─── OVERTYPE (#31) — Insert toggles the mode; a
+                                            // ─── OVERTYPE — Insert toggles the mode; a
                                             //     printable keystroke with a collapsed caret
                                             //     pre-selects the NEXT character (never past the
                                             //     line end) so the default insertion replaces it.

@@ -14,7 +14,7 @@
  * and `splitWidths` (horizontal + vertical split ratios and the
  * right-rail width). The terminal panel's split state
  * (`terminalSplitId` / `terminalSplitRatio`) is likewise optional and
- * owner-written by the terminal panel (#62).
+ * owner-written by the terminal panel.
  *
  * Storage: localStorage "praxam.session" — small, JSON;
  * entries with a stale version are dropped wholesale.
@@ -148,7 +148,7 @@ const RIGHT_RAIL_MIN_PX = 160;
 const RIGHT_RAIL_MAX_PX = 800;
 const RIGHT_RAIL_DEFAULT_PX = 400;
 
-// ── terminal split ratio (the main/side pane drag, #60/#62) ──
+// ── terminal split ratio (the main/side pane drag) ──
 /** The main pane's width share of the terminal split row: clamped
  *  bounds so neither pane can be squeezed out of existence. */
 export const TERMINAL_SPLIT_RATIO_MIN = 0.2;
@@ -311,12 +311,12 @@ export function loadWorkspaceSession(): WorkspaceSession | null {
                     (t) => t && typeof t.id === "string" && (t.kind === "shell" || t.kind === "python")
                 )
                 : [],
-            // #62 — the terminal split's session id round-trips (a string
+            // the terminal split's session id round-trips (a string
             // survives; anything else → null = closed). The panel validates
             // it against the live session list before re-attaching.
             terminalSplitId:
                 typeof parsed.terminalSplitId === "string" ? parsed.terminalSplitId : null,
-            // #60 — the split's main-pane share, clamped on read.
+            // the split's main-pane share, clamped on read.
             terminalSplitRatio: sanitizeTerminalSplitRatio(parsed.terminalSplitRatio),
             consoleSessionId:
                 typeof parsed.consoleSessionId === "string" ? parsed.consoleSessionId : null,

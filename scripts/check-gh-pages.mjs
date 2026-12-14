@@ -91,7 +91,7 @@ function ResolvesInBundle(sourceFile, reference) {
 
     // Determine the directory path for index.html resolution.
     const directoryPath = targetPath.endsWith("/") ? targetPath : `${targetPath}/`;
-    // #72 — resolve the directory-style reference against the EXPORTED
+    // resolve the directory-style reference against the EXPORTED
     // site (siteDir): joining the WEB path directly tested the launcher's
     // CWD / the filesystem root instead of the bundle.
     return existsSync(path.join(siteDir, `.${directoryPath}`, "index.html"));

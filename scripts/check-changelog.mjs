@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * check-changelog.mjs — the release-time CHANGELOG cross-check (#100).
+ * check-changelog.mjs — the release-time CHANGELOG cross-check.
  *
  * Validates the canonical Keep-a-Changelog structure this repo now follows:
  *   1. exactly ONE `## [version]` heading per version (no duplicate version
  *      sections — the bug this script pins was 0.4.0 carrying two separate
- *      "### Added" blocks across eleven round-sections);
+ *      "### Added" blocks across eleven sub-sections);
  *   2. within every version section, at most one `### Added`, `### Changed`,
- *      `### Fixed` and `### Deferred` umbrella (rounds live one level down as
+ *      `### Fixed` and `### Deferred` umbrella (batches live one level down as
  *      `####` sub-sections);
  *   3. every `### Deferred` bullet follows the machine-checkable shape:
  *      starts with `- Deferred: ` and carries a parenthesized standing
@@ -81,7 +81,7 @@ for (const section of sections) {
     }
     for (const [kind, count] of umbrellaCounts) {
         if (UMBRELLAS.includes(kind) && count > 1) {
-            problems.push(`version [${section.version}]: ${count} "### ${kind}" umbrellas — merge into one (rounds belong under "####" sub-sections)`);
+            problems.push(`version [${section.version}]: ${count} "### ${kind}" umbrellas — merge into one (batches belong under "####" sub-sections)`);
         }
     }
 

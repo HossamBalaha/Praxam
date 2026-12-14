@@ -39,8 +39,8 @@ import {
  * client renders its own prompt line — which keeps the feature
  * dependency-free and working under both the Node and Bun standalone
  * servers. Localhost IDE: same local trust level as /api/run.
- * Workspace trust (#69): the client gates its Terminal surfaces on
- * useWorkspaceTrust; since #90 the server ALSO enforces an explicit
+ * Workspace trust: the client gates its Terminal surfaces on
+ * useWorkspaceTrust; the server ALSO enforces an explicit
  * "Keep restricted" decision on the spawn-capable actions below
  * (start / exec / write / signal) via the fail-open trust mirror in
  * lib/server-trust.ts — list, clear, kill and the SSE stream GET
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         return NextResponse.json({error: "Unknown action."}, {status: 400});
     }
 
-    // ── #90 — server-side workspace-trust gate (fail-open mirror) ─
+    // ── — server-side workspace-trust gate (fail-open mirror) ─
     // The spawn-capable actions only: start/exec spawn children,
     // write/signal drive an existing one. list/clear/kill (and the
     // stream GET, a separate route) stay open so the panel keeps

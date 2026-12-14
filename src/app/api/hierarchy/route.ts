@@ -83,7 +83,7 @@ print(json.dumps({"ok": True, "defs": defs, "calls": calls}))
 `;
 
 /**
- * WALK CACHE (#36): the walk spawns Python on EVERY GET, so two dialog
+ * WALK CACHE: the walk spawns Python on EVERY GET, so two dialog
  * opens walked the project twice. The payload {defs, calls} is cached
  * per scripts root for WALK_TTL_MS; a `?refresh=1` request (the dialog's
  * Refresh button) BYPASSES a live entry and replaces it. The response
@@ -101,11 +101,11 @@ export async function GET(request: Request) {
         return NextResponse.json({ok: false, error: "Missing or invalid 'name'."}, {status: 400});
     }
     const root = getScriptsRoot();
-    // #90 — server-side trust gate (fail-open mirror): this route
+    // server-side trust gate (fail-open mirror): this route
     // spawns Python; an explicitly declined workspace gets a 403.
     const trustGate = workspaceTrustGate(root);
     if (trustGate) return trustGate;
-    // #36 — serve a cached walk when one is live; refresh=1 forces a
+    // serve a cached walk when one is live; refresh=1 forces a
     // fresh walk (and becomes the new cached entry).
     const forceRefresh = searchParams.get("refresh") === "1";
     const live = forceRefresh ? undefined : walkCache.get(root);

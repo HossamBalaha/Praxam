@@ -601,8 +601,7 @@ export function RemoteDisplayGuest({
      * treats audio ops like droppable frames under congestion) is
      * bridged by a flush + re-anchor, not a dead track. The same
      * meta-only ops drive the amber "Cursor approximate" badge when
-     * the host flags non-standard window chrome (docked DevTools —
-     * issue #37). */
+     * the host flags non-standard window chrome (docked DevTools). */
     const [audioActive, setAudioActive] = React.useState(false);
     const [audioUnsupported, setAudioUnsupported] = React.useState(false);
     const [audioMuted, setAudioMuted] = React.useState(false);
@@ -667,7 +666,7 @@ export function RemoteDisplayGuest({
                 /* not abortable — remove() below still runs */
             }
             try {
-                // PACKET-LOSS CONCEALMENT (#13) - a gap used to drop the
+                // PACKET-LOSS CONCEALMENT - a gap used to drop the
                 // WHOLE buffer (every un-played second went silent with
                 // the lost chunk). Only the un-decodable TAIL seam is
                 // trimmed now; the buffered prefix keeps playing and the
@@ -1442,7 +1441,7 @@ export function RemoteDisplayGuest({
                         Simplified mirror
                     </span>
                 )}
-                {/* CURSOR-APPROXIMATE BADGE (issue #37 residual) — the
+                {/* CURSOR-APPROXIMATE BADGE (residual) — the
                     host flagged non-standard window chrome (a docked
                     DevTools / side panel insets the viewport, which no
                     web API can compensate for): the screen engine's
@@ -1734,7 +1733,7 @@ export function RemoteDisplayGuest({
                                 </div>
                             </PopoverContent>
                         </Popover>
-                        {/* SYSTEM AUDIO (screen engine, issue #33) — the
+                        {/* SYSTEM AUDIO (screen engine) — the
                             share grant included audio and chunks are
                             flowing: a compact mute + volume control
                             (36 px hit targets, tucked next to the

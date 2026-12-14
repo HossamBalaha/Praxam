@@ -106,7 +106,7 @@ export interface CodeViewerContextMenuProps {
     menuSelection: { start: number; end: number } | null;
     /** File-type-aware Insert ▸ block templates. */
     insertBlocks: CodeBlockTemplate[];
-    /** #28 — the quick-fix file identity (folder + file slugs) for the
+    /** the quick-fix file identity (folder + file slugs) for the
      *  /api/lsp/code-actions fetch. OPTIONAL + DORMANT: the viewer's
      *  call site (code-viewer.tsx) does not pass it yet — the Quick
      *  fixes group only renders once a host wires it (one line:
@@ -196,7 +196,7 @@ function offsetToLineCol(text: string, offset: number): { line: number; col: num
 }
 
 /**
- * The "Quick fixes" group (#28): the LSP code actions for the caret
+ * The "Quick fixes" group: the LSP code actions for the caret
  * position, rendered at the TOP of the edit-mode context menu.
  *
  * FETCH ON MENU OPEN: this component is a child of ContextMenuContent,
@@ -232,7 +232,7 @@ function QuickFixesGroup(props: {
         const stash = props.savedSelectionRef.current ?? props.menuSelection;
         const offset = stash ? stash.end : (props.textareaRef.current?.selectionEnd ?? 0);
         const pos = offsetToLineCol(text, offset);
-        // The language gate (#31/#32) — no fetch for files with no
+        // The language gate — no fetch for files with no
         // server (disabled group / the js→typescript pairing off).
         const {lspOff} = lspOffFromSettings(loadSettings());
         if (lspLanguageForFile(props.fileName, togglesFromLspOff(lspOff)) === null) return;
@@ -350,7 +350,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
         viewAutoIndentFn,
         docOpBusy,
     } = props;
-    // ── The quick-fix apply path (#28) ──
+    // ── The quick-fix apply path ──
     // TWO channels, ONE apply: the app-wide `praxam:apply-text-edits`
     // event NOTIFIES any other surface (a split editor, a future
     // viewer) that exact edits exist; THIS menu applies them through
@@ -408,7 +408,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
           clipboard, insertblock) with the standardized fileName
           header — the Python VIEW mode layout is the master. */}
                     <MenuHeader name={fileName} title={fileName}/>
-                    {/* #28 — the Quick fixes group sits at the TOP of the
+                    {/* — the Quick fixes group sits at the TOP of the
           edit menu (only when the host wired the file identity and the
           server offered actions for the caret; otherwise hidden). */}
                     {quickFixFile && (

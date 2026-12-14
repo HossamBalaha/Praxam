@@ -64,7 +64,7 @@ export interface UseTabLifecycleDeps {
     /** Folder tree refresher (called after the Save As write). Returns
      *  the FRESH listing (or null when a silent refresh was coalesced) —
      *  the Save As flow reads the just-created folder's name from it
-     *  instead of the stale `folders` render closure (#99). */
+     *  instead of the stale `folders` render closure. */
     refreshFolders: () => Promise<Array<{slug: string; name: string}> | null>;
     /** The page toaster. */
     toast: (toast: LifecycleToast) => void;
@@ -311,7 +311,7 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
                         content,
                     }),
                 });
-                // #98: a non-JSON error body (502 HTML from a proxy, a plain
+                // a non-JSON error body (502 HTML from a proxy, a plain
                 // 500 text page) used to throw a cryptic "Unexpected token"
                 // from res.json(); parse defensively so the real HTTP status
                 // surfaces in the toast instead.
@@ -382,11 +382,11 @@ export function useTabLifecycle(deps: UseTabLifecycleDeps): UseTabLifecycleResul
                     ...(untitledSaveSub ? {sub: untitledSaveSub} : {}),
                 }),
             });
-            // #98: defensive parse — see the absolute-destination branch.
+            // defensive parse — see the absolute-destination branch.
             const data = await res.json().catch(() => ({})) as { ok?: boolean; slug?: string; error?: string };
             if (!res.ok || !data.ok || !data.slug) throw new Error(data.error ?? `HTTP ${res.status}`);
             // Refresh the tree so the new file is visible and selectable.
-            // #99: read the FRESH listing — the `folders` closure predates the
+            // read the FRESH listing — the `folders` closure predates the
             // refresh, so a folder created moments ago (via Locate…) resolved
             // to "" and the success toast said `written to ""`.
             const freshListing = await refreshFolders();

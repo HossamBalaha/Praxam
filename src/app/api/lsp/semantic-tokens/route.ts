@@ -4,7 +4,7 @@ import {type LspRequestBody, resolveLspDocument} from "@/lib/lsp-request";
 import {mapSemanticTokens, SEMANTIC_TOKENS_LEGEND} from "@/lib/lsp-mapping";
 
 /**
- * /api/lsp/semantic-tokens (#27) — the raw semantic-tokens array.
+ * /api/lsp/semantic-tokens — the raw semantic-tokens array.
  *
  * POST body: { folder, file, content?, lspOff? }
  * GET params: folder, file, lspOff (comma-separated ids)
@@ -64,9 +64,9 @@ async function serve(
     content: string | undefined,
     toggles: Parameters<typeof lspManagerFor>[1]
 ): Promise<NextResponse> {
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(doc.fileName, toggles);
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, tokens: null, legend: SEMANTIC_TOKENS_LEGEND});
     }
@@ -76,7 +76,7 @@ async function serve(
     }
     // ── The generic sidecar branch (gopls / tsserver / rust-analyzer).
     if (dispatch.kind === "sidecar") {
-        // Buffer freshness (#23): a tracked doc keeps its synced buffer;
+        // Buffer freshness: a tracked doc keeps its synced buffer;
         // an untracked one without content falls back to the DISK text.
         let text = content;
         if (text === undefined && !dispatch.manager.hasDocument(doc.uri)) {

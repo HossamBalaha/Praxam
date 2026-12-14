@@ -1,7 +1,7 @@
 /**
  * POST /api/lsp/warm
  *
- * WARM BACKGROUND START (#42): the server used to spawn pyright-langserver
+ * WARM BACKGROUND START: the server used to spawn pyright-langserver
  * only when the first document synced (didOpen), so the FIRST
  * diagnostics/hover of a session paid the full spawn + index cost. The
  * editor fires this once at app load (Settings → Editor → language
@@ -9,7 +9,7 @@
  * any document — the first real file then syncs against an already-warm
  * server.
  *
- * Body (optional, #31/#32): { lspOff?: string[] } — the disabled server
+ * Body (optional): { lspOff?: string[] } — the disabled server
  * groups are NOT warmed.
  *
  * Response: { ok, state, generation, servers } — the managers'
@@ -27,7 +27,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-    // The optional disabled-group ids (#31/#32) — skip those servers.
+    // The optional disabled-group ids — skip those servers.
     let toggles: ReturnType<typeof lspTogglesFromBody> = {};
     try {
         toggles = lspTogglesFromBody(await request.json());

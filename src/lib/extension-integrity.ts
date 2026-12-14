@@ -7,13 +7,13 @@
  * user-installed plugins get an "integrity receipt" recorded at
  * install time. The per-plugin RECEIPT HISTORY (every install,
  * uninstall and verification outcome) lives in
- * lib/extension-receipt-log.ts (#55).
+ * lib/extension-receipt-log.ts.
  *
  * Honest scope — what this detects and what it cannot:
  *   ✓ drift between the shipped registry table and the live manifest
  *     (a hand-edited builtin, a corrupted localStorage plugin, an
  *     accidental overwrite in a later release)
- *   ✓ (#93) a REGENERATED table, when the release pipeline signs it:
+ *   ✓ a REGENERATED table, when the release pipeline signs it:
  *     the baked Ed25519 signature must verify against the baked (or
  *     env-overridden) public key, else EVERY builtin reads "modified"
  *     (fail-closed on tamper)
@@ -98,7 +98,7 @@ export const INTEGRITY_BADGE_GLYPH: Record<IntegrityBadgeKind, string> = {
 };
 
 /** The long badge explanation per verdict kind — the panel's title
- * tooltip AND its screen-reader label share this exact string (#56). */
+ * tooltip AND its screen-reader label share this exact string. */
 export const INTEGRITY_BADGE_EXPLANATION: Record<IntegrityBadgeKind, string> = {
     signed: "Signed metadata — the manifest matches the shipped registry table (SHA-256).",
     modified: "MODIFIED — this manifest no longer matches its recorded digest (SHA-256 drift).",
@@ -109,7 +109,7 @@ export const INTEGRITY_BADGE_EXPLANATION: Record<IntegrityBadgeKind, string> = {
 /** Verify ONE manifest against the shipped builtin table / its own
  *  recorded receipt. Pure async — no storage reads here.
  *
- *  #93 — the table-signature overlay: when the baked signature FAILS
+ *  the table-signature overlay: when the baked signature FAILS
  *  to verify (a regenerated/forged table), EVERY builtin is reported
  *  as modified (fail-closed on tamper). "unconfigured" (no signature
  *  shipped — the default build) and "ok" keep the exact per-entry
@@ -140,7 +140,7 @@ export async function verifyExtensionIntegrity(
         : {kind: "unsigned"};
 }
 
-/* ─── Optional Ed25519 table signature (#93) ────────────────────── */
+/* ─── Optional Ed25519 table signature ────────────────────── */
 
 /** The table-signature verdict. "unconfigured" = no signature and/or
  *  public key shipped (the default build) — behavior is exactly as
@@ -168,7 +168,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 /**
  * Verify the baked Ed25519 signature over the canonical JSON of the
- * builtin table (#93). All three inputs are injectable so the unit
+ * builtin table. All three inputs are injectable so the unit
  * tests can exercise the ok / failed / unconfigured paths without env
  * fiddling; production defaults:
  *   table    — BUILTIN_INTEGRITY_TABLE
@@ -226,7 +226,7 @@ function builtinTableSignatureStatus(): Promise<BuiltinTableSignatureStatus> {
 /** How one live verdict maps onto the receipt-history vocabulary
  *  (lib/extension-receipt-log.ts): the verdict to log, the digest to
  *  pin and a short human note. Pure — the panel calls this for every
- *  extension it verifies (#55). */
+ *  extension it verifies. */
 export interface VerificationReceiptOutcome {
     verdict: "verified" | "modified" | "unsigned";
     digest: string;

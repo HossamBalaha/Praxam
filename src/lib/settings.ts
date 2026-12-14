@@ -567,17 +567,17 @@ export interface Settings {
      *  enabled (some users read the per-line hover as noise). */
     hoverSymbolTooltips: boolean;
     // ─── Language servers (LSP) ─────────────────────────────────
-    /** #32: the Python group (pyright) — off disables every pyright
+    /** the Python group (pyright) — off disables every pyright
      *  LSP feature (hovers, F12, live type diagnostics); the ruff
      *  live-lint and the regex fallbacks stay. */
     lspPythonServerEnabled: boolean;
-    /** #32: the Go group (gopls). */
+    /** the Go group (gopls). */
     lspGoServerEnabled: boolean;
-    /** #32: the TypeScript group (typescript-language-server/tsserver). */
+    /** the TypeScript group (typescript-language-server/tsserver). */
     lspTypescriptServerEnabled: boolean;
-    /** #32: the Rust group (rust-analyzer). */
+    /** the Rust group (rust-analyzer). */
     lspRustServerEnabled: boolean;
-    /** #31: .js/.jsx/.mjs/.cjs ride the TypeScript server (tsserver
+    /** .js/.jsx/.mjs/.cjs ride the TypeScript server (tsserver
      *  handles JS too — the historical always-on mapping). OFF = plain
      *  JavaScript files get NO language server (the built-in regex
      *  features stay); .ts/.tsx keep tsserver. */
@@ -1137,10 +1137,10 @@ export const DEFAULT_SETTINGS: Settings = {
     confirmCloseUnsavedTab: true,
     highlightCurrentLine: true,
     hoverSymbolTooltips: false,
-    // ─── Language servers (LSP) defaults (#31/#32) ────────────────
+    // ─── Language servers (LSP) defaults ────────────────
     // Every server group ON by default — the historical behavior.
     // .js/.jsx ride the TypeScript server unless explicitly turned off
-    // (the #31 opt-out).
+    // (the js opt-out).
     lspPythonServerEnabled: true,
     lspGoServerEnabled: true,
     lspTypescriptServerEnabled: true,

@@ -49,7 +49,7 @@ export function MinimapColumn({
     /** The live buffer (drives the density rows). */
     text: string;
     dark: boolean;
-    /** The ACTIVE find-bar query (#44) - matching lines paint as amber
+    /** The ACTIVE find-bar query - matching lines paint as amber
      *  ticks so search hits are visible in the overview, VS Code style.
      *  Empty/undefined = no highlight pass. */
     searchQuery?: string;
@@ -65,7 +65,7 @@ export function MinimapColumn({
     // per-line density inputs — memoized so a render-per-keystroke
     // (the parent passes fresh `text`) only recomputes on real change.
     const stats = React.useMemo(() => minimapLineStats(text), [text]);
-    // SEARCH-HIT ROWS (#44) - recomputed only when the query or the
+    // SEARCH-HIT ROWS - recomputed only when the query or the
     // buffer changes; the paint pass colors these rows' bars amber.
     const matchRowSet = React.useMemo(() => {
         if (!searchQuery || searchQuery.length === 0) return new Set<number>();
@@ -159,7 +159,7 @@ export function MinimapColumn({
             if (s.length === 0) continue;
             const y = minimapLineY(i, lineCount, h);
             const barW = Math.max(1, Math.min(maxBar, Math.round(s.length * 0.5)));
-            // SEARCH HITS (#44) - a matching line's bar paints amber
+            // SEARCH HITS - a matching line's bar paints amber
             // (VS Code's minimap find-marker look) instead of its
             // indent tone, so hits are glanceable in the overview.
             ctx.fillStyle = matchRowSet.has(i) ? (dark ? "#f59e0b" : "#d97706") : tones[s.bucket];

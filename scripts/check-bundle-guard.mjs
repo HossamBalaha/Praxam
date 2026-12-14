@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * check-bundle-guard.mjs — #85: the code-splitting guard. The IDE page
+ * check-bundle-guard.mjs — the code-splitting guard. The IDE page
  * compiles to one giant client chunk (the 16k-line page + its
  * statically-imported components); the dev-server compile peaked at
  * ~2 GB RSS. This guard FAILS the build when a source file crosses
@@ -45,7 +45,7 @@ function collect(dir, out = []) {
 
 const sources = collect(join(rootDir, "src")).concat(collect(join(rootDir, "e2e")));
 const sizes = sources
-    // #64 — Windows joins paths with "\" (path.win32.sep) while the
+    // Windows joins paths with "\" (path.win32.sep) while the
     // KNOWN_MONSTERS keys are "/"-style: normalize to forward slashes
     // so the set matches on every platform (relative() also drops the
     // rootDir prefix without string surgery on separators).

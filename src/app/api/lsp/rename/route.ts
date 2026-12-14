@@ -11,7 +11,7 @@ import {getScriptsRoot} from "@/lib/scripts";
  *   { folder, file, content, line, col, interpreter?, lspOff? }       — phase 1
  *   { ..., mode: "apply", newName: "valid_identifier" }               — phase 2
  *
- * The language gate (#22/#29) picks the ONE manager that owns the file
+ * The language gate picks the ONE manager that owns the file
  * (python → pyright; go/ts/rust → the generic sidecar); both phases
  * route through it and the response shapes are identical.
  *
@@ -58,9 +58,9 @@ export async function POST(request: Request) {
     if (typeof body.content !== "string") {
         return NextResponse.json({ok: false, error: "Body must include 'content'."}, {status: 400});
     }
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, supported: false});
     }

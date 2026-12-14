@@ -392,18 +392,19 @@ The path from a green local gate to a published release, traced from the four wo
 flowchart TD
     Gate["bun run check<br/>(highlight worker + lint budget + tsc + vitest)"] --> Align["Align the release metadata<br/>package.json + CHANGELOG.md + CITATION.cff<br/>(same version, same date)"]
     Align --> Commit["git add + git commit"] --> Tag["git tag -a vX.Y.Z"] --> Push["git push origin main vX.Y.Z"]
-    Push -->|"push to main"| Pages["gh-pages.yml<br/>static export + link gate<br/>→ GitHub Pages"]
+    Push -->|"push to main (site paths)"| Pages["gh-pages.yml<br/>static export + link gate<br/>→ GitHub Pages"]
     Push -->|"push of the v* tag"| Release["release.yml<br/>re-run the gate + production build<br/>→ DRAFT release with generated notes"]
     Release --> Desktop["release-desktop.yml<br/>3-OS matrix: win · linux · mac<br/>electron-builder + SHA-256 checksums"]
     Desktop --> Draft["Binaries + checksums attached to the draft"]
     Draft --> Publish["Maintainer publishes the draft<br/>(the one human step)"]
+    Publish --> Pages["gh-pages.yml redeploys the site<br/>(release published) — the download hub<br/>picks up the new version + digests"]
     Publish --> Docs["ReadTheDocs builds the docs<br/>from the pushed branch/tag"]
 ```
 
 | Workflow              | Trigger                                | What it does                                                                                                                                  |
 |-----------------------|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
 | `ci.yml`              | push / PR to `main`                    | `Lint, Typecheck & Test` + `Production build` — the gate every commit must pass.                                                              |
-| `gh-pages.yml`        | push to `main` (+ manual dispatch)     | Static-exports the marketing site (`build-site-export.mjs`), validates it (`check-gh-pages.mjs`), publishes GitHub Pages.                     |
+| `gh-pages.yml`        | push to `main` that touches the site, a published release, or manual dispatch | Static-exports the marketing site (`build-site-export.mjs`), validates it (`check-gh-pages.mjs`), publishes GitHub Pages. Pull-request checks and tag pushes never show a Pages run. |
 | `release.yml`         | push of a `v*` tag                     | Re-runs the full gate, builds production, drafts the GitHub release with generated notes.                                                     |
 | `release-desktop.yml` | push of a `v*` tag (+ manual dispatch) | Builds the desktop artifacts on all three OSes with electron-builder, writes the SHA-256 checksum sidecars, attaches everything to the draft. |
 

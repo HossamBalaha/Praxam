@@ -10,7 +10,7 @@
  * flags drift between it and the live registry (see
  * lib/extension-integrity.ts).
  *
- * ── OPTIONAL Ed25519 TABLE SIGNING (#93) ──────────────────────────
+ * ── OPTIONAL Ed25519 TABLE SIGNING ──────────────────────────
  * The bare table is self-referential: an attacker who rebuilds the
  * whole bundle regenerates it too. When PRAXAM_INTEGRITY_SIGNING_KEY
  * is set, this script additionally signs the table's CANONICAL JSON
@@ -137,7 +137,7 @@ const out = [
     " * Generated at: " + new Date().toISOString(),
     " * Builtins covered: " + Object.keys(table).length,
     " *",
-    " * OPTIONAL Ed25519 table signature (#93). When the generator ran",
+    " * OPTIONAL Ed25519 table signature. When the generator ran",
     " * with PRAXAM_INTEGRITY_SIGNING_KEY set, BUILTIN_INTEGRITY_SIGNATURE",
     " * carries the base64 Ed25519 signature over the table's canonical",
     " * JSON (key-sorted, JSON.stringify — see canonicalTableJson in the",

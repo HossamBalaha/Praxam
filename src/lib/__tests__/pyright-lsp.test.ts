@@ -11,7 +11,7 @@
  *   - launch resolution ladder + the unavailable fallback (no crash)
  *   - spawn → initialize handshake → ready, with serverVersion read
  *   - hover/definition/references/rename roundtrips after document sync
- *   - documentSymbol / semanticTokens / codeAction roundtrips (#27/#28)
+ *   - documentSymbol / semanticTokens / codeAction roundtrips
  *   - didChange COALESCING (a burst of syncs → ONE notification)
  *   - immediate sync before a request (ordering guarantee)
  *   - publishDiagnostics → the cached, versioned diagnostics
@@ -255,7 +255,7 @@ describe("PyrightLspManager — start / handshake / features", () => {
         expect(Object.keys(ren!.changes!)).toContain(DOC_URI);
     });
 
-    it("answers documentSymbols, semanticTokens and codeActions (#27/#28)", async () => {
+    it("answers documentSymbols, semanticTokens and codeActions", async () => {
         // The manager under test.
         const manager = newManager();
         // Register for teardown.

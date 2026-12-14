@@ -2,7 +2,7 @@ import type {NextConfig} from "next";
 import pkg from "./package.json";
 
 /**
- * Security headers ( / audit hardening).
+ * Security headers — audit hardening.
  *
  * Praxam renders untrusted local content by design (markdown files,
  * HTML sandboxes, CSVs), and exposes powerful APIs (/api/run, /api/term).
@@ -56,7 +56,7 @@ const securityHeaders = [
             "object-src 'none'",
         ].join("; "),
     },
-    /* CSP REPORT-ONLY MONITOR (#99) — the enforced CSP above still
+    /* CSP REPORT-ONLY MONITOR — the enforced CSP above still
      * carries 'unsafe-inline'/'unsafe-eval' (Next.js's inline bootstrap
      * and the in-page run console need them), so violations of the
      * STRICTER policy were invisible: nothing reported, nothing could be

@@ -3,7 +3,7 @@ import {recordServerTrust} from "@/lib/server-trust";
 
 /**
  * POST /api/trust — mirror one workspace-trust decision to the server
- * (#90). Body: {root: string, trusted: boolean}.
+ *. Body: {root: string, trusted: boolean}.
  *
  * The client fires this fire-and-forget whenever the user records a
  * decision in the trust dialog (lib/workspace-trust.ts) and once per

@@ -844,14 +844,14 @@ R3  only these subsections, in this order: Added, Changed,
 R4  every entry line starts with "- " and ends without a
     trailing period.
 
-R5  entries reference an issue or PR: "(#123)" at end of line.
+R5  entries reference an issue or PR: "" at end of line.
 
 R6  versions sort newest-first.
 
 R7  no blank lines inside a section's entry block.
 
 A failing PR is told exactly which rule and line, e.g.
-    CHANGELOG.md:42  R5: entry missing "(#123)"
+    CHANGELOG.md:42  R5: entry missing ""
 `),
     ex("ot2-043", "import order conventions", "the module-import ordering this repo settles on, with a worked example.", "Linting & formatting", "import_order",
         `Import order conventions

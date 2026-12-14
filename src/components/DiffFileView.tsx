@@ -3,7 +3,7 @@
 /**
  * DiffFileView — the git-style PATCH visualization for .diff / .patch
  * files ("the diff files should be visualized in a better way
- * (like what happens with git files)" round).
+ * (like what happens with git files)").
  *
  * A raw unified-diff FILE used to open as plain (grammar-colored) text:
  * every `+`/`-`/`@@` line colored, but nothing else. This surface

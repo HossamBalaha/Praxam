@@ -3,7 +3,7 @@
  * (sanitizer, absolutizer, SSRF host guard, NDJSON line builders, the
  * streamed sanitizer, the ETag math).
  *
- * #98 (SSRF surface): these helpers used to live in
+ * (SSRF surface): these helpers used to live in
  * /api/reader-view/route.ts - an endpoint that fetched ARBITRARY URLs
  * server-side and had NO client consumer left (the Help menu's modal
  * embeds sites directly and probes embeddability itself). The HTTP

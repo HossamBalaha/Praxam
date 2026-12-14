@@ -1,5 +1,5 @@
 /**
- * Praxam — LSP sidecar distribution spec (#94).
+ * Praxam — LSP sidecar distribution spec.
  *
  * The language-server fleet is distributed as SIDECARS
  * (src/lib/lsp-server-registry.ts): pyright owns Python, the generic
@@ -8,7 +8,7 @@
  * (Rust). A server that is NOT on the machine must degrade visibly,
  * never crash: /api/lsp/status reports a per-server row
  * ({id, state, reason, serverVersion}) and the Diagnostics panel
- * renders one row per server with a state chip (#24).
+ * renders one row per server with a state chip.
  *
  *   1. "Language servers" block — opens a Python file (the Diagnostics
  *      tab is Python-only), opens the bottom panel's Diagnostics tab
@@ -158,7 +158,7 @@ const SERVER_STATE_RE = /(running|ready|stopped|starting|unavailable|failed|off)
 /* 1. The Diagnostics panel's Language servers block                  */
 /* ────────────────────────────────────────────────────────────────── */
 
-test.describe("LSP sidecar status surface (#94)", () => {
+test.describe("LSP sidecar status surface", () => {
     test("the Diagnostics panel renders a Language servers row per known server", async ({page, request}) => {
         test.setTimeout(150_000);
 

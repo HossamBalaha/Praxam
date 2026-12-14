@@ -1,6 +1,6 @@
 /**
  * watch-completions — the pure filtering core of the Debug panel's
- * watch-expression input (diagnostics-panel.tsx #20).
+ * watch-expression input (diagnostics-panel.tsx).
  *
  * While typing, the input offers the current stop's LOCAL VARIABLE
  * names plus previously-added watch expressions, filtered by the

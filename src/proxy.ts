@@ -27,7 +27,7 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * kept in localStorage on the CLIENT only for the session; the server
  * never stores it). Unset / empty → auth is off (localhost default).
  *
- * SSE EXCEPTION — the one-shot stream ticket (#87 residual):
+ * SSE EXCEPTION — the one-shot stream ticket (residual):
  * EventSource cannot send headers, so the two SSE stream GETs
  * (/api/term/stream, /api/preview-stream) would always 401 under
  * token mode. For those GETs ONLY, a `?ticket=…` param minted by
@@ -55,7 +55,7 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * Limitation (documented): the counters live in the proxy runtime's
  * memory. A single self-hosted instance is one process, so this is
  * accurate for the supported deployment; it is NOT a distributed
- * rate limiter. DEPLOYMENT GUIDANCE (#89): do NOT scale this service
+ * rate limiter. DEPLOYMENT GUIDANCE: do NOT scale this service
  * beyond 1 replica (`docker compose --scale`, `replicas:`, …) — each
  * replica carries its own limiter budget, so N replicas multiply the
  * effective limits per client. A shared store (e.g. Redis) is
@@ -65,7 +65,7 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * or PRAXAM_WARN_SCALE is set.
  */
 
-/* ── #89 startup scale guard ─────────────────────────────────────
+/* ── startup scale guard ─────────────────────────────────────
  * Warn ONCE per process when the operator signals a multi-replica
  * deployment: the in-process rate limiter (and every other
  * module-level registry — terminal sessions, stream tickets, the
@@ -87,7 +87,7 @@ const EXEMPT_PATHS = new Set<string>([
 ]);
 
 /** The ONLY paths where a one-shot `?ticket=` may substitute for the
- *  Authorization header (#87 residual): the two SSE stream GETs an
+ *  Authorization header (residual): the two SSE stream GETs an
  *  EventSource cannot attach headers to. Keep this list minimal — a
  *  ticket on any other path (or method) is ignored. */
 const STREAM_TICKET_PATHS = new Set<string>(["/api/term/stream", "/api/preview-stream"]);
@@ -362,7 +362,7 @@ export function proxy(request: NextRequest) {
         const header = request.headers.get("authorization") ?? "";
         const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
         let authenticated = presented !== "" && tokensMatch(presented, required);
-        // SSE STREAM TICKET (#87 residual): EventSource cannot send
+        // SSE STREAM TICKET (residual): EventSource cannot send
         // headers, so the two stream GETs accept a single-use ticket
         // minted by POST /api/stream-ticket (which DID carry the
         // header). consumeStreamTicket deletes it on sight — a replay

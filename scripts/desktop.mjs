@@ -179,7 +179,7 @@ async function main() {
       server.kill("SIGTERM");
     } catch { /* already gone */
     }
-    // #71 — SIGTERM alone never stops a STUCK child: the old code exited
+    // SIGTERM alone never stops a STUCK child: the old code exited
     // 120 ms later regardless, leaving an orphaned server holding the
     // port. Now the child's own exit listener (below) finishes this
     // process; if it is still alive after 5 s, escalate to SIGKILL —

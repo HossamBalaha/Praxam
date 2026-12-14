@@ -240,7 +240,7 @@ test("undo after a long session (the 4 s dirty-buffer capture tick) stays exact"
     await page.waitForTimeout(400);
     await expect(editor).toHaveValue(CONTENT);
 
-    // Keep editing afterwards — the next undo round is equally exact.
+    // Keep editing afterwards — the next undo is equally exact.
     await editor.pressSequentially("delta = 4", {delay: 25});
     await page.waitForTimeout(300);
     await editor.press("Control+z");

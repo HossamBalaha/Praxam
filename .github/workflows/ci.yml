@@ -87,7 +87,7 @@ jobs:
         env:
           PRAXAM_E2E_SERVER: prod
 
-  # #94 — the LSP spec's semantic check (tsserver references for a .ts
+  # the LSP spec's semantic check (tsserver references for a .ts
   # file) is gated on typescript-language-server being on PATH: the
   # default e2e job runs it SKIPPED (the machine has no server), this
   # dedicated job installs the wrapper + tsserver FIRST so the gated
@@ -128,7 +128,7 @@ jobs:
         env:
           PRAXAM_E2E_SERVER: prod
 
-  # #97 — the standalone live-verify scripts (the collab relay probe +
+  # the standalone live-verify scripts (the collab relay probe +
   # the real-refresh/menus browser check) were never referenced by any
   # gate. This job builds the production server, boots it, waits for
   # readiness and runs BOTH scripts against it (bun run verify:live

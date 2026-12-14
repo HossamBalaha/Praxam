@@ -88,7 +88,7 @@ _HISTORY_CAP = 200
 # The wire "id" (_rid) is the route's REQUEST sequence, which also
 # counts inspect/tasks/griddata polls, so stamping Out[N] with _rid
 # made the numbering jump erratically and disagree with the client's
-# per-submission In[N] labels (issue #93).
+# per-submission In[N] labels.
 _SUBMISSIONS = 0
 
 _MAGIC_TOKENS = {
@@ -441,7 +441,7 @@ def _inspect_children(value, limit=20):
                 try:
                     # _safe_getattr skips descriptor-backed names: a
                     # @property on a plain object must never execute
-                    # from a panel drill-down (issue #61).
+                    # from a panel drill-down.
                     out.append(_inspect_var(a, _safe_getattr(value, a)))
                 except Exception:
                     pass
@@ -450,7 +450,7 @@ def _inspect_children(value, limit=20):
     return out
 
 def _safe_getattr(obj, name):
-    """getattr() that cannot EXECUTE code (audit issue #61).
+    """getattr() that cannot EXECUTE code (audit surface).
 
     A plain getattr() on a descriptor-backed name — a @property, a
     method, even a C-level getset — RUNS code during inspection, and a
@@ -494,7 +494,7 @@ def _safe_node(node, ns):
         raise ValueError("name '%s' is not defined in the console" % node.id)
     if isinstance(node, ast.Attribute):
         # Never a plain getattr: a @property behind the name would RUN
-        # during inspection (issue #61) — see _safe_getattr.
+        # during inspection — see _safe_getattr.
         return _safe_getattr(_safe_node(node.value, ns), node.attr)
     if isinstance(node, ast.Subscript):
         base = _safe_node(node.value, ns)
@@ -962,7 +962,7 @@ while True:
     if len(_HISTORY) > _HISTORY_CAP:
         del _HISTORY[:-_HISTORY_CAP]
     # One code submission = one In[N]/Out[N] slot, the same trigger the
-    # client's In[N] numbering counts (issue #93).
+    # client's In[N] numbering counts.
     _SUBMISSIONS += 1
 
     # Magic dispatch: %time / %timeit-lite wrap the code with
@@ -1091,7 +1091,7 @@ while True:
                             # per-submission numbering the client gives its
                             # In[N] labels — NOT the wire _rid: the route's
                             # request id also counts inspect/tasks polls, so
-                            # Out used to jump erratically (issue #93).
+                            # Out used to jump erratically.
                             print("Out[%d]: %s" % (_SUBMISSIONS, repr(_result)))
                     except SyntaxError:
                         exec(_compile_meta(_exec_code, _src_filename, _src_offset), _NS)

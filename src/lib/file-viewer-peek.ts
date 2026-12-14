@@ -41,7 +41,7 @@ export interface ViewerReferenceArgs {
     line: number;
     /** 1-based column of the symbol under the caret. */
     col: number;
-    /** The disabled server-group ids (#31/#32) — forwarded so the
+    /** The disabled server-group ids — forwarded so the
      *  route's language gate agrees with the client's. */
     lspOff?: string[];
     /** Abort signal (a reopened popup cancels the superseded ask). */

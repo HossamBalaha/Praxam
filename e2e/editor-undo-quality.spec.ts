@@ -158,7 +158,7 @@ test("one Ctrl+Z reverts one edit group and the caret returns to the earlier loc
     await page.waitForTimeout(400);
     await expect(editor).toHaveValue("alpha\nbeta\ngamma\ndelta");
 
-    // Ctrl+Z #1 — removes ONLY the typed "delta" (its own undo group; the
+    // Ctrl+Z — removes ONLY the typed "delta" (its own undo group; the
     // old 30-keystroke pacing jumped straight back past the Enter).
     await editor.press("Control+z");
     await page.waitForTimeout(400);
@@ -167,7 +167,7 @@ test("one Ctrl+Z reverts one edit group and the caret returns to the earlier loc
     // line 4 (offset 17), not scrambled elsewhere.
     expect(await caretOf(editor)).toBe(17);
 
-    // Ctrl+Z #2 — removes the Enter itself. The caret returns to where
+    // Ctrl+Z — removes the Enter itself. The caret returns to where
     // Enter was PRESSED (right after "gamma", offset 16) — the "earlier
     // location", NOT the next line's beginning (17).
     await editor.press("Control+z");
@@ -175,7 +175,7 @@ test("one Ctrl+Z reverts one edit group and the caret returns to the earlier loc
     await expect(editor).toHaveValue("alpha\nbeta\ngamma");
     expect(await caretOf(editor)).toBe(16);
 
-    // Ctrl+Z #3 — removes the "gamma" burst; caret back at the burst's
+    // Ctrl+Z — removes the "gamma" burst; caret back at the burst's
     // start (end of the pristine buffer, offset 11).
     await editor.press("Control+z");
     await page.waitForTimeout(400);

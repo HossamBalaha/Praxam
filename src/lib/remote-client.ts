@@ -232,7 +232,7 @@ export class RemoteDisplayClient {
             guest: "1",
         });
         this.gotHello = false;
-        /* PROBE-FIRST GUEST CONNECT (#17) - opening the EventSource on a
+        /* PROBE-FIRST GUEST CONNECT - opening the EventSource on a
          * not-yet-open room made the relay answer 404 {error:"not-open"}
          * on every retry during a join (each one logged a console error
          * the guest could not act on). The guest PROBES first - a plain
@@ -242,7 +242,7 @@ export class RemoteDisplayClient {
         void this.probeBeforeConnect(params);
     }
 
-    /** Probe the room BEFORE opening the guest stream (#17): the probe
+    /** Probe the room BEFORE opening the guest stream: the probe
      *  answers 200 JSON for every door state (no 404 console noise);
      *  only an existing, non-full room proceeds to the EventSource. */
     private async probeBeforeConnect(params: URLSearchParams): Promise<void> {

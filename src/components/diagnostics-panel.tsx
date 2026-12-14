@@ -42,8 +42,8 @@ import {useToast} from "@/hooks/use-toast";
 // (derived) call tree, mounted beside the pstats table below.
 import {FlameGraph} from "@/components/flame-graph";
 // ── Debug-panel helpers ── breakpoint specs (shared with the route),
-// the persistence store (#16), the watch-input completion core (#20)
-// and the sanitized ANSI renderer the console uses (#15) — the debug
+// the persistence store, the watch-input completion core
+// and the sanitized ANSI renderer the console uses — the debug
 // output pane renders pdb/script text through the SAME pipeline so
 // escape sequences never reach the DOM raw.
 import {
@@ -817,10 +817,10 @@ interface DebugState {
     watchValues: DebugWatchValue[] | null;
     /** The current stop's bounded locals map (the stopped/frame events'
      *  `localsMap`) — the watch input's completion candidates read its
-     *  names (#20). Null when no stop has landed yet. */
+     *  names. Null when no stop has landed yet. */
     stopLocals: Array<{name: string; value: string}> | null;
     /** Per-line breakpoint-SET failures from the route's `bp-error`
-     *  events (#13) — the message pdb echoed for that line's `b`
+     *  events — the message pdb echoed for that line's `b`
      *  command. Cleared on every new run. */
     bpErrors: Record<number, string>;
 }
@@ -877,7 +877,7 @@ export function DiagnosticsPanel({
      * `b file:line, cond` and logpoint auto-continue both work. Pruned
      * when the gutter removes a line.
      *
-     * ── PERSISTENCE (#16) ── the lines + extras ride the shared
+     * ── PERSISTENCE ── the lines + extras ride the shared
      * localStorage store (lib/debug-breakpoints-store) keyed per file,
      * so a reload restores BOTH the panel's enriched list and the
      * editor's gutter dots (the viewer reads/writes the same doc). */
@@ -949,14 +949,14 @@ export function DiagnosticsPanel({
         latestSlugsRef.current = {folderSlug, fileSlug};
     }, [folderSlug, fileSlug]);
 
-    /* ── Language servers status (#24) ──
+    /* ── Language servers status ──
      * A compact one-row-per-server snapshot of the LSP sidecars
      * (pyright + gopls + tsserver + rust-analyzer) so an uninstalled
      * server is VISIBLE — the reason carries its install hint. The
      * fetch piggybacks this panel's lifecycle: once on mount, refreshed
      * on a slow cadence (the /api/lsp/status route is a pure snapshot —
      * never spawns, so polling is free). The disabled server groups
-     * ride along (#32 — settings are browser-local, so the client
+     * ride along (— settings are browser-local, so the client
      * tells the server what is off). */
     const [lspServers, setLspServers] = React.useState<LspServerStatusRow[] | null>(null);
     React.useEffect(() => {
@@ -1025,7 +1025,7 @@ export function DiagnosticsPanel({
     }, [debug.running]);
 
     // Reset when the script changes — both the tool state and any in-flight
-    // debug session. The breakpoint list is now PER FILE (#16): it re-seeds
+    // debug session. The breakpoint list is now PER FILE: it re-seeds
     // from the shared localStorage store (the same doc the editor gutter
     // reads/writes), so switching back to a file restores ITS breakpoints
     // instead of carrying the previous file's lines over.
@@ -1039,7 +1039,7 @@ export function DiagnosticsPanel({
         setFixingAll(false);
         setSeverityFilters({error: true, warning: true, info: true});
         stopDebug();
-        // ── Seed the breakpoint list + extras from the store (#16). ──
+        // ── Seed the breakpoint list + extras from the store. ──
         const stored = readDebugBreakpointsForFile(debugBreakpointsFileKey(folderSlug, fileSlug));
         const storedLines = storedSpecsToLines(stored);
         const storedExtras = storedSpecsToExtras(stored);
@@ -1637,7 +1637,7 @@ export function DiagnosticsPanel({
                             currentFrame: currentFrame ?? (stack ? stack.length - 1 : d.currentFrame),
                             watchValues: watchValues ?? d.watchValues,
                             // The locals' NAMES feed the watch input's
-                            // completion candidates (#20).
+                            // completion candidates.
                             stopLocals: debugLocals ?? d.stopLocals,
                             output:
                                 d.output +
@@ -1715,7 +1715,7 @@ export function DiagnosticsPanel({
                         );
                         break;
                     case "bp-error": {
-                        // A `b` command FAILED (#13) — pdb's own error echo,
+                        // A `b` command FAILED — pdb's own error echo,
                         // attributed to the exact spec. Toast it AND mark the
                         // spec in the list (red dot + error text).
                         const bpFile = typeof evt.file === "string" ? evt.file : fileName;
@@ -1911,7 +1911,7 @@ export function DiagnosticsPanel({
     // The code viewer's gutter-click breakpoints dispatch
     // `praxam:breakpoints-changed` (with the file identity); when it's for
     // THIS file, adopt the list (and persist it through the shared store,
-    // #16 — the panel and the gutter write the same document, so a reload
+    // the panel and the gutter write the same document, so a reload
     // restores both). On mount we also REQUEST the current set
     // (`praxam:breakpoints-request`) so gutter breakpoints set before the
     // panel mounted (or set in another tab of the same file) are picked
@@ -1959,7 +1959,7 @@ export function DiagnosticsPanel({
             window.removeEventListener("praxam:breakpoints-changed", onBreakpointsChanged);
     }, [folderSlug, fileSlug]);
 
-    // ── Panel-side breakpoint mutations (#16 + #18) ─────────────────
+    // ── Panel-side breakpoint mutations  ─────────────────
     // Every mutation updates the state, persists through the shared
     // store, and (for add/remove) tells the editor gutter via the same
     // breakpoints-changed event the viewer listens for — the two
@@ -1988,7 +1988,7 @@ export function DiagnosticsPanel({
     const currentBreakpointSpecs = (): DebugBreakpointSpec[] =>
         debugBreakpointSpecs(debug.breakpoints, bpExtras);
 
-    /** Copy (#18): the human-readable block plus the JSON payload. */
+    /** Copy: the human-readable block plus the JSON payload. */
     const copyBreakpoints = async () => {
         const specs = currentBreakpointSpecs();
         const payload = `${formatBreakpointsText(fileName, specs)}\n\n${JSON.stringify(
@@ -2010,7 +2010,7 @@ export function DiagnosticsPanel({
         }
     };
 
-    /** Export (#18): praxam-breakpoints.json via the shared download helper. */
+    /** Export: praxam-breakpoints.json via the shared download helper. */
     const exportBreakpoints = () => {
         const specs = currentBreakpointSpecs();
         downloadTextFile(
@@ -2023,7 +2023,7 @@ export function DiagnosticsPanel({
         });
     };
 
-    /** Import (#18): parse + validate the picked file's text, merge the
+    /** Import: parse + validate the picked file's text, merge the
      *  entries that belong to THIS file, persist and toast the count. */
     const importBreakpoints = (text: string) => {
         const entries = parseBreakpointImportText(text);
@@ -2125,7 +2125,7 @@ export function DiagnosticsPanel({
                         className="overflow-hidden"
                     >
                         <div className="border-t px-4 py-3">
-                            {/* ── Language servers status block (#24) ──
+                            {/* ── Language servers status block ──
                      * One row per LSP sidecar (pyright + the generic
                      * servers) with a state chip; an unavailable server
                      * shows its reason incl. the install hint. Kept in
@@ -3082,12 +3082,12 @@ function SeverityFilterChips({
 // current file:line indicator — the route PAUSES at every stop and
 // these buttons POST { sessionId, command } to advance it), the
 // WATCH EXPRESSIONS block (add/remove input — with local-variable
-// completion while a stop is live, #20 — + values evaluated at every
+// completion while a stop is live, — + values evaluated at every
 // stop), the CALL STACK list (innermost on top; the current frame
 // highlighted; clicking a frame POSTs { sessionId, frame } and the
 // route drives pdb up/down), stdin for the script's input() calls,
 // the locals-at-stop variables pane and the pdb output pane (rendered
-// through the sanitized ANSI renderer, #15).
+// through the sanitized ANSI renderer).
 
 /** Memoized sanitized ANSI renderer for the debug output pane — the
  *  SAME pipeline the console panel uses (sanitizeTerminalText strips
@@ -3128,11 +3128,11 @@ function DebugPanel({
     /** Per-line extras (condition / logpoint) — the editor's source of truth. */
     bpExtras: Record<number, {condition?: string; logMessage?: string}>;
     onSetBreakpointExtras: (line: number, extras: {condition?: string; logMessage?: string}) => void;
-    /** Copy the whole list (human-readable + JSON) to the clipboard (#18). */
+    /** Copy the whole list (human-readable + JSON) to the clipboard. */
     onCopyBreakpoints: () => void;
-    /** Download the list as praxam-breakpoints.json (#18). */
+    /** Download the list as praxam-breakpoints.json. */
     onExportBreakpoints: () => void;
-    /** Import + merge a picked file's breakpoint JSON (#18). */
+    /** Import + merge a picked file's breakpoint JSON. */
     onImportBreakpoints: (text: string) => void;
     onRun: () => void;
     onStop: () => void;
@@ -3148,10 +3148,10 @@ function DebugPanel({
 }) {
     const [bpInput, setBpInput] = React.useState("");
     const [watchInput, setWatchInput] = React.useState("");
-    /** The hidden file input behind the Import button (#18). */
+    /** The hidden file input behind the Import button. */
     const importInputRef = React.useRef<HTMLInputElement | null>(null);
 
-    /* ── Watch-input completion (#20) ── while typing, a suggestion
+    /* ── Watch-input completion ── while typing, a suggestion
      * popup offers the current stop's local variable names plus the
      * previously-added watch expressions, filtered by the trailing
      * token (a "." in the token means member completion — out of
@@ -3264,7 +3264,7 @@ function DebugPanel({
                     <p className="text-[11px] font-medium text-muted-foreground flex-1">
                         Breakpoints
                     </p>
-                    {/* ── Copy / Export / Import (#18) — compact utilities on
+                    {/* ── Copy / Export / Import — compact utilities on
                         the breakpoints header, in the area's button style. */}
                     <Button
                         size="sm"
@@ -3378,7 +3378,7 @@ function DebugPanel({
                 {/* ── Per-breakpoint condition / logpoint editors (DAP
                     parity). Compact rows under the badges; blanks mean a
                     plain breakpoint. The log field uses {expr} templates.
-                    A failed `b` command (#13) shows its pdb error under
+                    A failed `b` command shows its pdb error under
                     the row. */}
                 {debug.breakpoints.length > 0 && (
                     <div className="mt-2 space-y-1">
@@ -3522,7 +3522,7 @@ function DebugPanel({
           value renders next to the expression, errors render as the
           error text, and every row has a remove button. The input
           offers local-variable / previous-watch completion while a stop
-          is live (#20) — the same combobox pattern the console's magic
+          is live — the same combobox pattern the console's magic
           popup uses, anchored to the input and opening UPWARD (the
           panel is docked to the window bottom). */}
             <div>
@@ -3740,7 +3740,7 @@ function DebugPanel({
             </div>
 
             {/* Output (read-only pdb terminal) — rendered through the SAME
-          sanitized ANSI pipeline the console uses (#15): pdb and the
+          sanitized ANSI pipeline the console uses: pdb and the
           script print SGR-colored text (and, from a hostile script,
           arbitrary escape payloads) — only printable characters and
           SGR codes ever reach the renderer. */}

@@ -424,7 +424,7 @@ describe("EditorUndoHistory — the Undo History modal contracts", () => {
     });
 });
 
-describe("EditorUndoHistory — the undo-eviction notice (#80)", () => {
+describe("EditorUndoHistory — the undo-eviction notice", () => {
     // The dispatched events captured through a stubbed window.
     let dispatched: Array<{type: string; detail: unknown}>;
 

@@ -11,21 +11,21 @@
  * of the raw path key, every decision is ALSO recorded under a stable
  * project identity (`project:<id>` — the `.praxam/project-id` file that
  * travels with the folder): moving or cloning the folder keeps the
- * decision, brand-new folders still prompt (#68).
+ * decision, brand-new folders still prompt.
  *
  * Doc shape (v2): { v: 2, entries: {root → decision}, dismissals:
  * {root → epoch ms} }. Docs written by older builds (a flat root →
- * decision map, no wrapper) parse fine — they migrate on read (#67).
+ * decision map, no wrapper) parse fine — they migrate on read.
  *
  * A "later" dismissal (Esc / the X) is PERSISTED per root and arms a
  * cooldown: the dialog's auto-open stays quiet while the last
  * dismissal is younger than TRUST_DISMISSAL_COOLDOWN_MS (24h). An
  * explicit decision clears the dismissal; a manual open (a gate
- * failure, Settings ▸ Review) is never blocked (#67).
+ * failure, Settings ▸ Review) is never blocked.
  *
  * Every decision, dismissal and adoption is appended to a capped audit
  * log (100 entries, oldest dropped) under
- * `praxam.workspace-trust-log` (#71).
+ * `praxam.workspace-trust-log`.
  *
  * Pure localStorage I/O — unit-testable with a jsdom-less mock by
  * injecting the storage (the tests use the real localStorage shim).
@@ -48,7 +48,7 @@ export const WORKSPACE_TRUST_KEY = "praxam.workspace-trust";
 export const WORKSPACE_TRUST_LOG_KEY = "praxam.workspace-trust-log";
 
 /**
- * How long a "later" dismissal silences the dialog's AUTO-open (#67).
+ * How long a "later" dismissal silences the dialog's AUTO-open.
  * 24 hours — long enough that a deliberate "not now" isn't nagged on
  * every session, short enough that an undecided workspace resurfaces
  * the next day. Manual opens (execution gates, Settings ▸ Review) are
@@ -56,7 +56,7 @@ export const WORKSPACE_TRUST_LOG_KEY = "praxam.workspace-trust-log";
  */
 export const TRUST_DISMISSAL_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
-/** The audit log's cap — beyond this the OLDEST entries drop (#71). */
+/** The audit log's cap — beyond this the OLDEST entries drop. */
 export const TRUST_LOG_CAP = 100;
 
 /** How many recent log entries the dialog's "Recent decisions" shows. */
@@ -66,7 +66,7 @@ export const TRUST_LOG_DIALOG_ROWS = 6;
  * A project identity's shape: 1–64 chars of [A-Za-z0-9_-] — what a
  * crypto.randomUUID() (and any hand-authored id) must fit to be
  * accepted as a trust key. Pure, shared by the API routes and the
- * client (#68).
+ * client.
  */
 export const PROJECT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -81,7 +81,7 @@ export function projectTrustKey(projectId: string): string {
 }
 
 /**
- * Pure cooldown math (#67): is a dismissal recorded at `dismissedAt`
+ * Pure cooldown math: is a dismissal recorded at `dismissedAt`
  * still suppressing the auto-open at `now`? Absent/invalid timestamps
  * never suppress; a future timestamp (clock skew) counts as cooling —
  * the conservative side.
@@ -96,7 +96,7 @@ export function isDismissalInCooldown(
     return now - dismissedAt < TRUST_DISMISSAL_COOLDOWN_MS;
 }
 
-/** One audit-log row (#71). */
+/** One audit-log row. */
 export interface TrustLogEntry {
     root: string;
     projectId?: string;
@@ -121,7 +121,7 @@ export interface StoredTrustDoc {
 const EMPTY_DOC: StoredTrustDoc = {v: 2, entries: {}, dismissals: {}};
 
 /**
- * Parse a stored doc. Backward compatible (#67/#68): a v1 payload (the
+ * Parse a stored doc. Backward compatible: a v1 payload (the
  * old flat `{root: {trusted, decidedAt, root}}` map — no wrapper) loads
  * as entries with no dismissals; a v2 wrapper loads as written;
  * anything corrupt loads empty. Pure.
@@ -183,7 +183,7 @@ function persist(): void {
     window.dispatchEvent(new CustomEvent("praxam:trust-changed"));
 }
 
-/* ─── Audit log (#71) ──────────────────────────────────────────── */
+/* ─── Audit log ──────────────────────────────────────────── */
 
 function readLogRaw(): TrustLogEntry[] {
     if (typeof window === "undefined") return [];
@@ -244,17 +244,17 @@ export function getWorkspaceTrustStatus(root: string): WorkspaceTrustStatus {
 
 /**
  * Record a decision for one root. Idempotent; fires trust-changed.
- * The optional `projectId` (the `.praxam/project-id` identity, #68)
+ * The optional `projectId` (the `.praxam/project-id` identity)
  * double-keys the decision under `project:<id>` so it survives a
- * move/clone, and the decision clears any pending dismissal (#67).
- * Every call appends to the audit log (#71).
+ * move/clone, and the decision clears any pending dismissal.
+ * Every call appends to the audit log.
  */
 export function setWorkspaceTrust(root: string, trusted: boolean, projectId?: string): void {
     const doc = ensureCache();
     const decidedAt = Date.now();
     const entry: WorkspaceTrustEntry = {trusted, decidedAt, root};
     doc.entries[root] = entry;
-    // An explicit decision supersedes the "later" dismissal (#67).
+    // An explicit decision supersedes the "later" dismissal.
     delete doc.dismissals[root];
     const identity = projectId !== undefined && isValidProjectId(projectId) ? projectId : null;
     if (identity) {
@@ -268,7 +268,7 @@ export function setWorkspaceTrust(root: string, trusted: boolean, projectId?: st
         at: new Date(decidedAt).toISOString(),
         source: "decision",
     });
-    // #90 — mirror the decision to the server (fire-and-forget; never
+    // mirror the decision to the server (fire-and-forget; never
     // throws) so the spawn-capable routes enforce it too.
     syncWorkspaceTrustToServer(root, trusted);
 }
@@ -305,11 +305,11 @@ export function listWorkspaceTrust(): Array<{ root: string } & WorkspaceTrustEnt
         .map(([root, e]) => ({...e, root}));
 }
 
-/* ─── Dismissals (#67) ─────────────────────────────────────────── */
+/* ─── Dismissals ─────────────────────────────────────────── */
 
 /** Record a "later" dismissal (Esc / the X) for one root. The dialog's
  *  AUTO-open stays quiet for TRUST_DISMISSAL_COOLDOWN_MS; a decision
- *  clears it. Appends to the audit log (#71). */
+ *  clears it. Appends to the audit log. */
 export function recordTrustDismissal(root: string): void {
     const doc = ensureCache();
     doc.dismissals[root] = Date.now();
@@ -328,7 +328,7 @@ export function getTrustDismissal(root: string): number | undefined {
     return typeof at === "number" && Number.isFinite(at) ? at : undefined;
 }
 
-/* ─── Project identity (#68) ───────────────────────────────────── */
+/* ─── Project identity ───────────────────────────────────── */
 
 /**
  * Adoption: the folder moved/renamed/cloned (new path, same
@@ -410,7 +410,7 @@ export function resetWorkspaceTrustForTests(): void {
     }
 }
 
-/* ─── Server-side mirror sync (#90) ───────────────────────────── */
+/* ─── Server-side mirror sync ───────────────────────────── */
 
 /**
  * Best-effort POST of one decision to /api/trust so the spawn-capable

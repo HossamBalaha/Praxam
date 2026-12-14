@@ -95,7 +95,7 @@ export function loadRunConfigs(
             )
             : [];
         // Cap FIRST, then validate defaultId against the capped list (a
-        // default pointing at config #21+ used to survive the cap — found
+        // default pointing past the capped list used to survive the cap — found
         // by the vitest review).
         const capped = configs.slice(0, MAX_CONFIGS);
         return {

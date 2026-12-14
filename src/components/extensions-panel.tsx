@@ -103,9 +103,9 @@ export interface ExtensionsPanelProps {
  */
 const SCOPED_PERMISSIONS = new Set<string>(["clipboard", "editor.insertText", "storage"]);
 
-/** #58 — the command that regenerates the shipped integrity table. */
+/** the command that regenerates the shipped integrity table. */
 const REGEN_INTEGRITY_COMMAND = "node scripts/gen-extension-integrity.mjs";
-/** #58 — why that command cannot run from inside the installed app. */
+/** why that command cannot run from inside the installed app. */
 const REGEN_INTEGRITY_NOTE = "The integrity table ships inside the app bundle, so it can only be regenerated at build time from the source checkout.";
 
 /** A minimal, WORKING plugin manifest used to prefill the paste box —
@@ -174,7 +174,7 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
      * pinned against the shipped table; user plugins against their
      * install-time receipt. See lib/extension-integrity.ts. */
     const [integrityMap, setIntegrityMap] = React.useState<Record<string, "signed" | "modified" | "receipt" | "unsigned">>({});
-    /* ── RECEIPT HISTORY (#55): the per-plugin log of install /
+    /* ── RECEIPT HISTORY: the per-plugin log of install /
      * uninstall / verification outcomes, grouped per id for the cards. */
     const [receiptsByExt, setReceiptsByExt] = React.useState<Map<string, ExtensionReceiptEntry[]>>(() => groupReceiptsById());
     React.useEffect(() => {
@@ -185,7 +185,7 @@ export function ExtensionsPanel({open, onOpenChange, initialTab}: ExtensionsPane
                 const isBuiltin = builtins.some((b) => b.id === ext.id);
                 const v = await verifyExtensionIntegrity(ext, isBuiltin);
                 out[ext.id] = v.kind === "receipt" && v.digest !== ext.integrity ? "modified" : v.kind;
-                // #55 — record the outcome in the receipt history (consecutive identical outcomes are deduped inside).
+                // record the outcome in the receipt history (consecutive identical outcomes are deduped inside).
                 recordVerificationOutcome(ext.id, verificationReceiptOutcome(v, ext.integrity));
             }
             if (!cancelled) {
@@ -1721,9 +1721,9 @@ function TestTab({catalog, runningIds}: TestTabProps) {
 interface ExtensionCardProps {
     /** Registry-integrity verdict for this card (signed metadata). */
     integrity?: "signed" | "modified" | "receipt" | "unsigned";
-    /** #58 — builtins only: a "modified" verdict also shows the regen hint. */
+    /** builtins only: a "modified" verdict also shows the regen hint. */
     isBuiltin?: boolean;
-    /** #55 — this extension's receipt-history entries (oldest → newest). */
+    /** this extension's receipt-history entries (oldest → newest). */
     receipts?: ExtensionReceiptEntry[];
     ext: ExtensionManifest;
     enabled: boolean;
@@ -1788,7 +1788,7 @@ function ExtensionCard({
                                 title={INTEGRITY_BADGE_EXPLANATION[integrity]}
                                 aria-label={INTEGRITY_BADGE_EXPLANATION[integrity]}
                             >
-                                {/* #56 — the glyph is decorative; the explanation is the accessible name. */}
+                                {/* — the glyph is decorative; the explanation is the accessible name. */}
                                 <span aria-hidden="true">{INTEGRITY_BADGE_GLYPH[integrity]}</span>{" "}
                                 {integrity}
                             </span>
@@ -1813,7 +1813,7 @@ function ExtensionCard({
                 />
             </div>
 
-            {/* #58 — a modified BUILTIN points at the regen command (the
+            {/* — a modified BUILTIN points at the regen command (the
                 table ships in the bundle — only a dev checkout can rebuild it). */}
             {isBuiltin && integrity === "modified" ? (
                 <div
@@ -1936,7 +1936,7 @@ function ExtensionCard({
                 </div>
             ) : null}
 
-            {/* #55 — receipt history: this extension's recorded receipts, newest last. */}
+            {/* — receipt history: this extension's recorded receipts, newest last. */}
             <Collapsible className="border-t pt-2.5">
                 <CollapsibleTrigger
                     className="flex cursor-pointer items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground"

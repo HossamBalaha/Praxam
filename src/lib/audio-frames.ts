@@ -1,6 +1,6 @@
 /**
  * audio-frames.ts — the pure sequencing logic of the screen-share AUDIO
- * channel (issue #33: "No audio channel in screen sharing — video
+ * channel (issue "No audio channel in screen sharing — video
  * only").
  *
  * The host records the getDisplayMedia grant's audio track with

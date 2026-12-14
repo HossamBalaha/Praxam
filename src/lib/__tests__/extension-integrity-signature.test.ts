@@ -1,6 +1,6 @@
 /**
  * extension-integrity-signature.test.ts — unit tests for the OPTIONAL
- * Ed25519 table signature (#93): canonicalTableJson (the canonical,
+ * Ed25519 table signature: canonicalTableJson (the canonical,
  * key-sorted projection that gets signed) and
  * verifyBuiltinTableSignature (the ok / failed / unconfigured
  * verdicts), plus the fail-closed overlay inside
@@ -110,7 +110,7 @@ describe("verifyBuiltinTableSignature (injectable fields)", () => {
     });
 });
 
-describe("verifyExtensionIntegrity's table-signature overlay (#93)", () => {
+describe("verifyExtensionIntegrity's table-signature overlay", () => {
     it("a failed table signature marks EVERY builtin modified (fail-closed)", async () => {
         const builtin = listBuiltinExtensions()[0]!;
         const verdict = await verifyExtensionIntegrity(builtin, true, {tableStatus: "failed"});

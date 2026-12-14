@@ -1,6 +1,6 @@
 /**
  * server-trust.test.ts — unit tests for the server-side workspace
- * trust mirror (#90): src/lib/server-trust.ts (the fail-open store +
+ * trust mirror: src/lib/server-trust.ts (the fail-open store +
  * the shared 403 gate), POST /api/trust (the mirror route) and one
  * gated route integration (/api/git-file-ages) proving the gate fires
  * ONLY on an explicit trusted:false decision.

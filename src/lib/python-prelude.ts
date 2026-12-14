@@ -243,7 +243,7 @@ if _TRACE_COVERAGE:
     # the only user-code root the prelude is told about) are recorded:
     # the old fn.endswith(".py") test also matched every stdlib and
     # site-packages file, so the coverage map grew unbounded and
-    # bloated the run metadata (issue #33). The "<user script>"
+    # bloated the run metadata. The "<user script>"
     # placeholder has no directory, so raw-code runs record nothing.
     _WORKSPACE_ROOT = os.path.dirname(_USER_FILE)
     # Second guard: cap the distinct file count even inside the
@@ -294,7 +294,7 @@ if _TRACE_COVERAGE:
 # ------------------------------------------------------------------
 def _make_metadata_dumper():
     # Capture every binding the dump needs NOW, at prelude import time
-    # (user report issue #31): the wrapScript footer copies the user's
+    # (a user report): the wrapScript footer copies the user's
     # top-level names into module globals() after exec(), so a user
     # variable literally named "json" or "os" shadowed the prelude's
     # module and the atexit metadata writes failed silently. Closure
@@ -352,7 +352,7 @@ def _make_metadata_dumper():
             # open() encoding is the ANSI code page (GBK on Chinese
             # Windows), so non-ASCII content (Chinese DataFrame column
             # names inside serialized reprs) raised UnicodeEncodeError
-            # (issue #32).
+            #.
             try:
                 with _m_open(_m_os.path.join(_m_tmp_dir, "variables.json"), "w", encoding="utf-8") as f:
                     _m_json.dump(variables, f)
@@ -399,7 +399,7 @@ def _make_metadata_dumper():
         except Exception as _e:
             # Never raise into user code (an atexit traceback spews over
             # interpreter shutdown for best-effort telemetry) — record
-            # the failure instead so it is not silent (issue #31).
+            # the failure instead so it is not silent.
             _praxam_meta_error = "%s: %s" % (type(_e).__name__, _e)
             try:
                 _m_sys.stderr.write("[praxam] metadata dump failed: %s\\n" % _praxam_meta_error)
@@ -445,7 +445,7 @@ export function wrapScript(
     // _user_ns is handed to the prelude's closure-captured metadata
     // dumper via _praxam_set_user_ns — BEFORE user names are copied
     // into globals(), where they could shadow the prelude's modules
-    // (issue #31).
+    //.
     return `${prelude}
 # The user's REAL script path — everything below (tracebacks, __file__,
 # sys.argv[0]) reports it exactly like a local 'python file.py' run.
@@ -462,7 +462,7 @@ for _n in list(_user_ns.keys()):
     if _n.startswith("test_") and callable(_user_ns[_n]):
         _record_test(_n)
 # Hand the user namespace to the metadata dumper BEFORE the globals()
-# copy below: the dumper holds its references in a closure (issue #31)
+# copy below: the dumper holds its references in a closure
 # and reads the namespace through the updater, so user names copied
 # over the prelude's globals cannot break the atexit writes.
 _praxam_set_user_ns(_user_ns)

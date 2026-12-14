@@ -325,7 +325,7 @@ async function runCommand(
         // Drain stderr or the child deadlocks: stderr is piped but was
         // never read, so a chatty command (conda warnings, uv notes)
         // fills the OS pipe buffer, blocks the child, and the timeout
-        // keeps burning with nothing progressing (issue #83). Mirrors
+        // keeps burning with nothing progressing. Mirrors
         // probeInterpreter; the buffer is kept for diagnostics — only
         // stdout is parsed.
         child.stderr.on("data", (c: Buffer) => (stderr += c.toString("utf-8")));

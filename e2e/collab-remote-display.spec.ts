@@ -67,7 +67,7 @@ test("a guest watches the owner's live screen in their own popup and their click
     // injector dispatches real click events into the host DOM, and
     // this counter is the ground truth that a guest's popup click
     // executed on the OWNER's machine. The probe also records the
-    // TARGET of every click (#80): counting injections alone proved
+    // TARGET of every click: counting injections alone proved
     // "a click happened" — the target list proves the click landed on
     // the element it pointed at (the injector's elementFromPoint +
     // coordinate mapping), which is the actual contract.
@@ -131,7 +131,7 @@ test("a guest watches the owner's live screen in their own popup and their click
     await host.waitForTimeout(2_500);
     const injected = await host.evaluate(() => (window as unknown as {__injectedClicks?: number}).__injectedClicks ?? 0);
     expect(injected).toBeGreaterThanOrEqual(1);
-    // #80 — TARGET ACCURACY: every injected click resolved to a real
+    // TARGET ACCURACY: every injected click resolved to a real
     // element (the mapping never landed on "none"), and the recorded
     // targets exist in the host DOM (the click landed ON something).
     const targets = await host.evaluate(() => (window as unknown as {__injectedTargets?: string[]}).__injectedTargets ?? []);

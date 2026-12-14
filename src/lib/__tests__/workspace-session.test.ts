@@ -251,7 +251,7 @@ describe("splitWidths — clamp + persistence", () => {
     });
 });
 
-describe("terminal split state — terminalSplitId + terminalSplitRatio (#60/#62)", () => {
+describe("terminal split state — terminalSplitId + terminalSplitRatio", () => {
     /** A snapshot shaped like the terminal panel's own persist effect. */
     const withTerminalSplit = (
         snap: WorkspaceSession,
@@ -378,7 +378,7 @@ describe("terminal split state — terminalSplitId + terminalSplitRatio (#60/#62
         expect(sanitizeTerminalSplitRatio({ratio: 0.5})).toBeNull();
     });
 
-    it("a page-level merge save cannot clobber the split fields (the #62 regression)", () => {
+    it("a page-level merge save cannot clobber the split fields (the split-fields regression)", () => {
         // The terminal panel owns the split fields and writes them
         // directly; a PAGE-level save (the page's wsRef cache never
         // carries them) must re-read them from the live store — exactly

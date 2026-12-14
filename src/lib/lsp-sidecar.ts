@@ -95,7 +95,7 @@ const MAX_AUTO_RESTARTS = 3;
 
 /** Probe result cache. In-memory L1 below; successes ALSO persist to a
  *  JSON file (L2) so a cold process start does not re-spawn every
- *  `--version` probe (#26). Failures stay memory-only with a short TTL
+ *  `--version` probe. Failures stay memory-only with a short TTL
  *  so a just-installed server is picked up quickly. */
 const PROBE_TTL_MS = 30_000;
 /** A successful probe is trusted for 24h (and persisted across starts). */
@@ -198,7 +198,7 @@ export class GenericSidecarManager {
     private restartTimer: ReturnType<typeof setTimeout> | null = null;
     private starting: Promise<boolean> | null = null;
     private exitHooked = false;
-    /** Monotonic: bumped on every child exit and successful restart (#30). */
+    /** Monotonic: bumped on every child exit and successful restart. */
     private generation = 0;
     /** Per-uri publish counter (monotonic for the whole manager life —
      *  NOT reset on child exit; the generation component of
@@ -235,7 +235,7 @@ export class GenericSidecarManager {
         const now = Date.now();
         const cached = GenericSidecarManager.probeCache.get(key);
         if (cached && now - cached.at < (cached.ok ? PROBE_OK_TTL_MS : PROBE_TTL_MS)) return cached.ok;
-        // L1 miss → the persisted L2 file (cold-start recovery, #26).
+        // L1 miss → the persisted L2 file (cold-start recovery).
         if (GenericSidecarManager.persistedProbeCache === null) {
             GenericSidecarManager.persistedProbeCache = await readPersistedProbeCache(
                 GenericSidecarManager.probeCacheFile ?? defaultProbeCacheFile()
@@ -293,7 +293,7 @@ export class GenericSidecarManager {
     }
 
     /** A monotonic per-uri diagnostics version that ALSO jumps whenever
-     *  the server restarts (#30): `generation * 1e6 + perUriPublishCount`.
+     *  the server restarts: `generation * 1e6 + perUriPublishCount`.
      *  A client that only compares versions re-renders both on fresh
      *  publishes AND on restarts (whose fresh publish may be identical
      *  rows — or the post-crash empty batch). */
@@ -385,7 +385,7 @@ export class GenericSidecarManager {
                     this.state = "running";
                     this.stateReason = null;
                     this.restarts = 0;
-                    // A fresh child is a new server generation (#30) —
+                    // A fresh child is a new server generation —
                     // clients re-sync their documents when they see it.
                     this.generation += 1;
                     resolve(true);
@@ -426,7 +426,7 @@ export class GenericSidecarManager {
         this.child = null;
         this.diagnostics.clear();
         this.docs.clear();
-        // Every child death is a new generation (#30): the old server's
+        // Every child death is a new generation: the old server's
         // cached diagnostics died with it, and clients must re-render +
         // re-sync even when the restarted server republishes identical rows.
         this.generation += 1;
@@ -511,7 +511,7 @@ export class GenericSidecarManager {
     }
 
     /** Force-sync a document to `text` (didOpen + coalesced didChange).
-     *  PUBLIC since #22/#29: /api/lsp/document routes every open/change
+     *  PUBLIC since /api/lsp/document routes every open/change
      *  for this server's languages straight here (the route-level
      *  language gate guarantees only THIS server's files arrive). */
     public async syncDocument(uri: string, text: string): Promise<void> {
@@ -548,13 +548,13 @@ export class GenericSidecarManager {
 
     /** True when the sidecar currently tracks `uri` (an open buffer).
      *  The diagnostics route consults this to avoid overwriting a live
-     *  client buffer with the DISK text (#23). */
+     *  client buffer with the DISK text. */
     public hasDocument(uri: string): boolean {
         return this.docs.has(uri);
     }
 
     /** Close a document: textDocument/didClose + forget local state
-     *  (#22) — the mirror of pyright-lsp's closeDocument. Unknown uris
+     *  — the mirror of pyright-lsp's closeDocument. Unknown uris
      *  are a no-op (nothing was ever opened here). */
     public closeDocument(uri: string): void {
         // Drop any coalesced change pending for it.
@@ -601,7 +601,7 @@ export class GenericSidecarManager {
         });
     }
 
-    /** Latest publishDiagnostics for a uri. `text` is OPTIONAL (#23):
+    /** Latest publishDiagnostics for a uri. `text` is OPTIONAL:
      *  when omitted (or when the sidecar already tracks the uri), the
      *  cached buffer stands — the diagnostics poll must never overwrite
      *  a client-synced buffer with DISK content. A never-synced uri

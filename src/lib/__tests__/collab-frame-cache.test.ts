@@ -163,7 +163,7 @@ describe("relay at-rest frame storage", () => {
     });
 });
 
-describe("presence validation at the POST door (#78 + telemetry kinds)", () => {
+describe("presence validation at the POST door (plus telemetry kinds)", () => {
     const presence = (kind: string, payload: Record<string, unknown>) =>
         POST(fakePost({
             room: "presence-vld",
@@ -219,7 +219,7 @@ function openSidecarStream(room: string, uid: string): Promise<Response> {
     return GET(fakeGet(url)) as unknown as Promise<Response>;
 }
 
-describe("the screen-share audio op channel (issue #33)", () => {
+describe("the screen-share audio op channel", () => {
     it("reaches the audio sidecars only, never the main connections, and never the at-rest cache", async () => {
         const room = "atrest-audio01";
         const hostRes = (await openStream(room, "host-a", false)) as unknown as Response;
@@ -229,7 +229,7 @@ describe("the screen-share audio op channel (issue #33)", () => {
         // Start DRAINING the two live streams BEFORE the POSTs — the
         // relay's droppable-op policy skips payloads for a backed-up
         // pipe, and a stream nobody reads yet is maximally backed up
-        // (audio ops are droppable BY DESIGN — issue #33's contract).
+        // (audio ops are droppable BY DESIGN — the op contract).
         const sidecarPump = pumpUntil(sidecarRes, (ev) =>
             ev.some((e) => e.kind === "op" && (e.payload as Record<string, unknown>).Kind === "audio"));
         const guestPump = pumpUntil(guestRes, (ev) =>

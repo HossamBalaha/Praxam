@@ -262,8 +262,8 @@ export function TutorView({active, folderSlug, fileSlug, fileName, code, onGoToL
         [trace, srcLines]
     );
 
-    /** Export the recorded run in one of the six formats (round
-     *  3: + styled HTML "good view", PNG image and a real PDF — and the
+    /** Export the recorded run in one of the six formats (the
+     *  three latest — + styled HTML "good view", PNG image and a real PDF — and the
      *  expanded large-area view can reach every one of them; the menu
      *  now layers ABOVE the z-[81] expanded panel).
      *

@@ -1,5 +1,5 @@
 /**
- * extension-receipt-log.ts — the per-plugin RECEIPT HISTORY (#55).
+ * extension-receipt-log.ts — the per-plugin RECEIPT HISTORY.
  *
  * The integrity receipt itself lives inside each installed plugin's
  * manifest (a single `integrity` digest, overwritten on every
@@ -140,7 +140,7 @@ export function appendReceiptEntry(input: ExtensionReceiptInput): void {
     }
 }
 
-/** Record a panel-verification outcome (#55): appends UNLESS the
+/** Record a panel-verification outcome: appends UNLESS the
  * extension's newest entry already says exactly the same thing (same
  * verdict AND digest) — re-opening the panel must not flood the log
  * with one "verified" per builtin per open. Installs/uninstalls

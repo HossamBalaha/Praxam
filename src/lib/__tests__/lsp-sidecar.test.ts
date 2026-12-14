@@ -10,20 +10,20 @@
  *   - hover / definition / references / prepareRename / rename answers
  *   - didOpen + coalesced didChange sync (asserted via MOCK_LOG)
  *   - publishDiagnostics → getDiagnostics returns them
- *   - closeDocument (#22): didClose reaches the server, the doc is
+ *   - closeDocument: didClose reaches the server, the doc is
  *     forgotten, a second close is a no-op, and getDiagnostics WITHOUT
- *     text never re-syncs a tracked buffer (#23)
- *   - documentSymbols / semanticTokens / codeActions roundtrips (#27/#28)
- *   - the generation counter (#30): 1 after the first start, bumped on
+ *     text never re-syncs a tracked buffer
+ *   - documentSymbols / semanticTokens / codeActions roundtrips
+ *   - the generation counter: 1 after the first start, bumped on
  *     crash + auto-restart, and folded into diagnosticsVersion()
  *   - crash (KILL_SERVER marker) → auto-restart → service recovers
  *   - a spec whose command cannot spawn → unavailable (no crash loop)
  *   - shutdown() stops the child
- *   - the PERSISTED probe cache (#26): keys are id+command+PATH, a
+ *   - the PERSISTED probe cache: keys are id+command+PATH, a
  *     success survives a cold start, failures are never persisted,
  *     expired entries re-probe, the file stays capped, a corrupt file
  *     reads as empty
- *   - the registry's language mapping + toggles (#31/#32): the js
+ *   - the registry's language mapping + toggles: the js
  *     opt-out, the per-server disables, and lspDispatchFor's branches
  */
 import {afterEach, beforeEach, describe, expect, it} from "vitest";
@@ -166,7 +166,7 @@ describe("GenericSidecarManager lifecycle", () => {
         mgr.shutdown();
     }, 20_000);
 
-    it("closeDocument sends didClose, forgets the doc, and a second close is a no-op (#22)", async () => {
+    it("closeDocument sends didClose, forgets the doc, and a second close is a no-op", async () => {
         const {mgr, logPath} = makeManager();
         await mgr.ensure();
         // Open the doc through a feature request.
@@ -194,7 +194,7 @@ describe("GenericSidecarManager lifecycle", () => {
         mgr.shutdown();
     }, 20_000);
 
-    it("getDiagnostics WITHOUT text never re-syncs a tracked buffer (#23)", async () => {
+    it("getDiagnostics WITHOUT text never re-syncs a tracked buffer", async () => {
         const {mgr, logPath} = makeManager();
         await mgr.ensure();
         // Open the doc once (the client's buffer sync).
@@ -209,7 +209,7 @@ describe("GenericSidecarManager lifecycle", () => {
         mgr.shutdown();
     }, 20_000);
 
-    it("answers documentSymbols, semanticTokens and codeActions (#27/#28)", async () => {
+    it("answers documentSymbols, semanticTokens and codeActions", async () => {
         const {mgr} = makeManager();
         await mgr.ensure();
         // documentSymbols — the RAW nested tree; mapDocumentSymbols (its
@@ -249,7 +249,7 @@ describe("GenericSidecarManager lifecycle", () => {
         mgr.shutdown();
     }, 20_000);
 
-    it("the generation counter bumps on crash + restart and folds into diagnosticsVersion (#30)", async () => {
+    it("the generation counter bumps on crash + restart and folds into diagnosticsVersion", async () => {
         const {mgr} = makeManager();
         await mgr.ensure();
         // The first successful start = generation 1.
@@ -293,7 +293,7 @@ describe("GenericSidecarManager lifecycle", () => {
     }, 20_000);
 });
 
-describe("lspLanguageForFile (with the #31/#32 toggles)", () => {
+describe("lspLanguageForFile (with the per-server toggles)", () => {
     it("maps every server language and nulls the rest", () => {
         expect(lspLanguageForFile("main.py")).toBe("python");
         expect(lspLanguageForFile("main.go")).toBe("go");
@@ -304,7 +304,7 @@ describe("lspLanguageForFile (with the #31/#32 toggles)", () => {
         expect(lspLanguageForFile("Makefile")).toBeNull();
     });
 
-    it("the #31 opt-out: .js maps to null while .ts keeps typescript", () => {
+    it("the js opt-out: .js maps to null while .ts keeps typescript", () => {
         // The historical pairing, on by default.
         expect(lspLanguageForFile("index.js")).toBe("typescript");
         expect(lspLanguageForFile("App.jsx")).toBe("typescript");
@@ -319,7 +319,7 @@ describe("lspLanguageForFile (with the #31/#32 toggles)", () => {
         expect(lspLanguageForFile("app.tsx", off)).toBe("typescript");
     });
 
-    it("the #32 per-server disables null their languages", () => {
+    it("per-server disables null their languages", () => {
         expect(lspLanguageForFile("main.py", {python: false})).toBeNull();
         expect(lspLanguageForFile("main.go", {go: false})).toBeNull();
         expect(lspLanguageForFile("app.ts", {typescript: false})).toBeNull();
@@ -332,7 +332,7 @@ describe("lspLanguageForFile (with the #31/#32 toggles)", () => {
     });
 });
 
-describe("lspDispatchFor (the #22/#29 route gate)", () => {
+describe("lspDispatchFor (the route gate)", () => {
     it("routes each language to exactly ONE manager", () => {
         // Python → pyright (never the sidecar).
         expect(lspDispatchFor("main.py")).toEqual({kind: "pyright", language: "python"});
@@ -358,7 +358,7 @@ describe("lspDispatchFor (the #22/#29 route gate)", () => {
         expect(lspDispatchFor("main.go", {go: false}).kind).toBe("off");
         expect(lspDispatchFor("app.ts", {typescript: false}).kind).toBe("off");
         expect(lspDispatchFor("index.js", {typescript: false}).kind).toBe("off");
-        // The #31 js opt-out is ALSO an off (a known LSP file, no server).
+        // The js opt-out is ALSO an off (a known LSP file, no server).
         expect(lspDispatchFor("index.js", {javascriptTypescript: false}).kind).toBe("off");
         expect(lspDispatchFor("lib.rs", {rust: false}).kind).toBe("off");
         // Everything else keeps its owner.
@@ -366,7 +366,7 @@ describe("lspDispatchFor (the #22/#29 route gate)", () => {
     });
 });
 
-describe("the persisted probe cache (#26)", () => {
+describe("the persisted probe cache", () => {
     it("keys entries by server id + command + PATH", () => {
         // Same inputs → the same key.
         expect(probeCacheKey("gopls", ["gopls"], "/usr/bin")).toBe(probeCacheKey("gopls", ["gopls"], "/usr/bin"));

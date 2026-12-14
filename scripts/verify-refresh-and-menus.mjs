@@ -1,5 +1,5 @@
 /**
- * Live browser verification for the "major issues" round — run against
+ * Live browser verification for the "major issues" pass — run against
  * a Praxam server instance. Both this script and its sibling
  * verify-collab-relay.mjs honor the SAME base-URL override:
  *

@@ -1,5 +1,5 @@
 /**
- * collab-live-pointer.spec.ts — #79: the LIVE-POINTER op contract.
+ * collab-live-pointer.spec.ts — the LIVE-POINTER op contract.
  *
  * The host's pointer presence ({kind:"pointer"} ops, ~50 ms cadence)
  * moves the guests' owner-arrow WITHOUT any frame shipping (the DOM
@@ -104,7 +104,7 @@ async function pumpUntil(
     return events;
 }
 
-test("the host's live-pointer presence op reaches guests with no frame op (#79)", async ({page}) => {
+test("the host's live-pointer presence op reaches guests with no frame op", async ({page}) => {
     test.setTimeout(60_000);
     await page.goto(`${BASE}/ide/?project=default`);
     // A unique room per run keeps parallel CI lanes from colliding.

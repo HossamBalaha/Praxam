@@ -39,7 +39,7 @@ const trustedWorkspaceState = "test-results/.trusted-workspace-state.json";
  *     exercises the exact artifact users run, and the build itself
  *     becomes part of the gate. CI uses prod for these reasons.
  */
-// #63 — read the shard lane's port ONCE with a single default (3333)
+// read the shard lane's port ONCE with a single default (3333)
 // and thread it through EVERY port mention below (baseURL, the webServer
 // url probe, the webServer port hint, the server pin) so
 // PRAXAM_E2E_PORT actually moves the whole suite, not just the hint.
@@ -47,7 +47,7 @@ const trustedWorkspaceState = "test-results/.trusted-workspace-state.json";
 // probes 3333 itself (scripts/dev.mjs) — both are PINNED to e2ePort.
 const e2ePort = Number(process.env.PRAXAM_E2E_PORT) || 3333;
 
-// #69 — the old `PORT=3333 bun run start` prefix assignment only
+// the old `PORT=3333 bun run start` prefix assignment only
 // works in POSIX shells (cmd.exe on Windows cannot parse it). cross-env
 // is not a dependency here, so the pin rides webServer.env instead — an
 // env object Playwright applies with no shell parsing at all. That env
@@ -60,7 +60,7 @@ const serverEnv = {...process.env} as Record<string, string>;
 if (prodServer) serverEnv.PORT = String(e2ePort);
 else serverEnv.PRAXAM_DEV_PORT = String(e2ePort);
 
-/* PARALLEL-SAFE SHARDING (#76) — the suite is SERIAL by default (one
+/* PARALLEL-SAFE SHARDING — the suite is SERIAL by default (one
  * worker: specs share server-side state — run registry, term sessions,
  * the collab relay). CI can still split WALL TIME by sharding the
  * STATELESS specs across processes: PRAXAM_E2E_SHARD="0/2" and "1/2"
@@ -71,7 +71,7 @@ else serverEnv.PRAXAM_DEV_PORT = String(e2ePort);
  * runs exactly them, so a sharded CI grid is
  *   shard serial + shard 0/2 + shard 1/2
  * with no shared state between the halves.
- * BROWSER PINNING (#82): the Playwright browsers are installed by
+ * BROWSER PINNING: the Playwright browsers are installed by
  * `bunx playwright install` from the PINNED @playwright/test version
  * (no ^ range — see package.json), and PLAYWRIGHT_BROWSERS_PATH is
  * honored for the CI cache; device emulation cannot drift mid-run. */
@@ -102,7 +102,7 @@ export default defineConfig({
     // nothing on fast machines and only ever helps slow/cold ones.
     timeout: 120_000,
     fullyParallel: false,
-    // #98 — WORKERS PINNED TO ONE. The suite is serial BY DESIGN (one
+    // WORKERS PINNED TO ONE. The suite is serial BY DESIGN (one
     // server, shared server-side state — project pointer, run registry,
     // term sessions), but "fullyParallel: false" alone does NOT promise
     // a single worker: it only serializes the TESTS WITHIN each file,
@@ -129,13 +129,13 @@ export default defineConfig({
     },
     webServer: {
         command: serverCommand,
-        // #69 — the port pin reaches the spawned server through this env
+        // the port pin reaches the spawned server through this env
         // object (no `PORT=…` shell prefix, which cmd.exe cannot parse);
-        // #63 — both server modes then listen on the same e2ePort every
+        // both server modes then listen on the same e2ePort every
         // other mention above uses (start.mjs reads PORT, dev.mjs reads
         // PRAXAM_DEV_PORT).
         env: serverEnv,
-        // #63/#76 — the readiness probe (and shard-lane isolation) rides
+        // the readiness probe (and shard-lane isolation) rides
         // this url. Playwright forbids setting BOTH url and port ("Either
         // 'port' or 'url'"), so url alone carries the port — the old
         // conditional port field crashed the config whenever

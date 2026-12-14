@@ -127,7 +127,7 @@ describe("SHORTCUT_GROUPS", () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
-    it("documents the clipboard-ring paste chord (#85)", () => {
+    it("documents the clipboard-ring paste chord", () => {
         const item = SHORTCUT_GROUPS
             .flatMap((g) => g.items)
             .find((i) => i.id === "edit.pasteRingSlot");

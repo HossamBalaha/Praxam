@@ -154,7 +154,7 @@ export interface RemoteFrameWire {
     chromeSkew?: boolean;
 }
 
-/** One chunk of the SCREEN engine's AUDIO path (issue #33: the screen
+/** One chunk of the SCREEN engine's AUDIO path (issue the screen
  *  share used to be video-only). The host records the getDisplayMedia
  *  grant's audio track with MediaRecorder (Opus-in-WebM at a ~500 ms
  *  timeslice, 24 kbps) and posts each chunk through the same op relay
@@ -336,7 +336,7 @@ export const REMOTE_QUALITY_TIERS: Record<RemoteStreamQuality, {
 /** The quality ranking used when merging requests (sharpest wins). */
 const QUALITY_ORDER: Record<RemoteStreamQuality, number> = {fast: 0, balanced: 1, sharp: 2};
 
-/* TIER ESCALATION POLICY (#11) — the tier is the EXPENSIVE axis of a
+/* TIER ESCALATION POLICY — the tier is the EXPENSIVE axis of a
  * merged stream: "sharp" embeds webfonts into every DOM frame and
  * raises JPEG quality, so ONE guest picking Sharp inflated EVERYONE'S
  * frames through the shared uplink. The cheap axes (fps cap, raster

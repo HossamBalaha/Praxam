@@ -8,7 +8,7 @@
 import * as React from "react";
 
 /** A centered icon + title + description card for empty surfaces.
- *  An optional ACTION slot (#64) turns the "both explorer and editor
+ *  An optional ACTION slot turns the "both explorer and editor
  *  hidden" dead end into guidance — the card can offer the one click
  *  that restores a working surface (e.g. "Show the explorer"). */
 export function EmptyState({

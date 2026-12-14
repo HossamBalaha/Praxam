@@ -275,7 +275,7 @@ export function subscribeRecording(room: string, localActor: string): ReplayReco
             },
         },
         {
-            // THE AUDIO TRACK (#14) — every screen-share chunk the host
+            // THE AUDIO TRACK — every screen-share chunk the host
             // engine ships rides a window event with its pre-seal base64
             // body. Capped: the newest MAX_REPLAY_AUDIO chunks are kept
             // (a long session keeps its tail, matching the frame cap's
@@ -304,7 +304,7 @@ export function subscribeRecording(room: string, localActor: string): ReplayReco
             },
         },
         {
-            // THE POINTER TRACK (#14) — the host's live cursor between
+            // THE POINTER TRACK — the host's live cursor between
             // frames (sampled at the spacing below; the newest position
             // inside a window replaces the previous one).
             type: "praxam:collab-pointer-sent",

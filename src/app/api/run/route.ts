@@ -17,7 +17,7 @@ import {resolveLanguageRun} from "@/lib/language-runtimes";
 // ~28 KB must run from a temp file there
 // uv_spawn). Linux keeps the 100 KB MAX_ARG_STRLEN guard.
 import {MAX_INLINE_SCRIPT_BYTES} from "@/lib/spawn-limits";
-// the real per-run isolation layer (issue #69) — an opt-in Linux
+// the real per-run isolation layer — an opt-in Linux
 // bubblewrap profile that wraps the interpreter spawn, plus the
 // cached availability probe the fail-safe gate below uses.
 import {DetectBwrapAvailability, WrapSandboxSpawn} from "@/lib/run-sandbox";
@@ -388,7 +388,7 @@ function genericRunStream(cfg: {
 }
 
 export async function POST(request: NextRequest) {
-    // #90 — server-side workspace-trust gate (fail-open mirror): this
+    // server-side workspace-trust gate (fail-open mirror): this
     // route executes code; an explicitly declined workspace gets a 403
     // (no entry / trusted → unchanged, exactly as before).
     const trustGate = workspaceTrustGate(getScriptsRoot());

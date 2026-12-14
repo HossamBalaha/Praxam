@@ -47,7 +47,7 @@ export function indentBucketOf(line: string, tabWidth = 4): 0 | 1 | 2 {
     return 2;
 }
 
-/** SEARCH-HIT HIGHLIGHTS (#44) - the 0-based indices of lines matching
+/** SEARCH-HIT HIGHLIGHTS - the 0-based indices of lines matching
  *  a (non-empty) query, capped at 2,000 rows so a pathological
  *  single-char query on a huge file stays cheap. Case-insensitive by
  *  default. Pure + unit-tested. */

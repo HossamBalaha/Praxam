@@ -83,7 +83,7 @@ export async function GET(request: Request) {
             };
         }
         // The SIDECAR branch — the synced buffer stands; never read the
-        // disk over it (the pull route's #23 contract).
+        // disk over it (the pull route's contract).
         if (dispatch.kind === "sidecar") {
             const diagsGen = await dispatch.manager.getDiagnostics({uri});
             return {

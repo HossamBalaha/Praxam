@@ -13,7 +13,7 @@
  *      on Linux without recursive fs.watch the reconcile pass adopts
  *      it; on Windows the recursive watcher covers it directly).
  *   4. The "Workspace changed on disk" toast names the observed path
- *      when the watcher reports one (the #39 disclosure).
+ *      when the watcher reports one (the watcher disclosure).
  *
  * The writes go through Node's fs directly (never the app's HTTP
  * mutation routes), which is exactly what an OS file operation looks
@@ -129,7 +129,7 @@ test.describe("external change detection (watch-dir SSE)", () => {
     const extFile = path.join(root, "Getting Started", "external_probe_toast.md");
     await fs.rm(extFile, {force: true}).catch(() => null);
 
-    // The #39 disclosure only fires when the watcher observed a PATH
+    // The disclosure only fires when the watcher observed a PATH
     // (platform-dependent: recursive watchers usually report the
     // filename; some flat-mode installs do not). The toast is asserted
     // SOFTLY: when it appears it must name the file; when the platform

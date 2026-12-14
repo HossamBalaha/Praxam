@@ -1,6 +1,6 @@
 /**
  * POST /api/project-identity — mint the stable project identity that
- * workspace-trust decisions are double-keyed under (#68).
+ * workspace-trust decisions are double-keyed under.
  *
  * Reads `<scriptsRoot>/.praxam/project-id`; when the file exists and
  * holds a valid identity (1–64 chars of [A-Za-z0-9_-]) it is returned

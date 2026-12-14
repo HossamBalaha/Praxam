@@ -184,7 +184,7 @@ const onKeyDown = (): void => {
     keydownInFlight = true;
     const startedAt = performance.now();
     const epoch = keydownEpoch;
-    // rAF #1 fires BEFORE the paint this keystroke schedules; rAF #2
+    // the FIRST rAF fires BEFORE the paint this keystroke schedules; the second
     // fires right AFTER it — so startedAt → now is keystroke → paint.
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {

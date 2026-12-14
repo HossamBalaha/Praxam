@@ -5,7 +5,7 @@ import {type LspRequestBody, resolveLspDocument} from "@/lib/lsp-request";
 /**
  * POST /api/lsp/document
  *
- * The document-sync entry point — LANGUAGE-GATED since #22/#29: the
+ * The document-sync entry point — LANGUAGE-GATED since the
  * registry's lspDispatchFor picks the ONE manager that owns the file
  * (python → pyright; go/typescript/rust → the generic sidecar), so a
  * document is never synced into two servers and didClose now reaches
@@ -20,7 +20,7 @@ import {type LspRequestBody, resolveLspDocument} from "@/lib/lsp-request";
  * - `interpreter` keys the PYRIGHT server instance: a CHANGED path
  *   restarts the sidecar against the new environment (ignored by the
  *   generic sidecar — no interpreter binding).
- * - `lspOff` carries the user's disabled server groups (#31/#32);
+ * - `lspOff` carries the user's disabled server groups;
  *   a disabled language answers available:false without spawning.
  *
  * The FIRST call lazily starts the sidecar; when the server is not
@@ -47,9 +47,9 @@ export async function POST(request: Request) {
     if ("error" in resolved) {
         return NextResponse.json({ok: false, error: resolved.error}, {status: 400});
     }
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
-    // A disabled server group (#31/#32) — the documented fallback, no spawn.
+    // A disabled server group — the documented fallback, no spawn.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, state: "off", reason: null, generation: 0, serverVersion: null});
     }
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
                 serverVersion: status.serverVersion
             });
         }
-        // A close request → didClose (#22; the mirror of pyright's path).
+        // A close request → didClose (the mirror of pyright's path).
         if (body.close === true) {
             dispatch.manager.closeDocument(resolved.doc.uri);
         } else {

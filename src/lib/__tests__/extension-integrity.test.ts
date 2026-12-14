@@ -89,7 +89,7 @@ describe("shipped table vs live registry", () => {
     });
 });
 
-describe("verificationReceiptOutcome (receipt-history mapping, #55)", () => {
+describe("verificationReceiptOutcome (receipt-history mapping)", () => {
     it("maps a signed builtin to verified with the live digest", async () => {
         const builtin = listBuiltinExtensions()[0]!;
         const verdict = await verifyExtensionIntegrity(builtin, true);
@@ -128,7 +128,7 @@ describe("verificationReceiptOutcome (receipt-history mapping, #55)", () => {
     });
 });
 
-describe("integrity badge records (#56)", () => {
+describe("integrity badge records", () => {
     it("explains every badge kind with distinct, non-empty strings", () => {
         const kinds: IntegrityBadgeKind[] = ["signed", "modified", "receipt", "unsigned"];
         for (const kind of kinds) {

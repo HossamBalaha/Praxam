@@ -78,7 +78,7 @@ export async function POST(_request: NextRequest) {
             // events (e.g., from a git checkout) from causing many
             // consecutive refresh requests.
             let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-            // EXTERNAL-CHANGE PATHS (#39) - the client refreshed silently
+            // EXTERNAL-CHANGE PATHS - the client refreshed silently
             // with no indication of WHAT changed; the observed paths
             // (bounded, deduped) ride the changed event so the client can
             // say "changed: <paths>" instead of just refreshing the tree.
@@ -130,7 +130,7 @@ export async function POST(_request: NextRequest) {
                 try {
                     const w = fs.watch(dir, {recursive}, (_event, filename) => {
                         // The observed relative path (when the platform
-                        // reports one) rides the debounced event (#39).
+                        // reports one) rides the debounced event.
                         const relRoot = getScriptsRoot();
                         const observed = typeof filename === "string" ? `${dir.replace(relRoot, "") || "."}/${filename}` : dir.replace(relRoot, "") || ".";
                         fireChange(observed);
@@ -214,7 +214,7 @@ export async function POST(_request: NextRequest) {
                         // the listing's walk cap" while the code stopped at 4,
                         // so flat-mode changes below depth 5 emitted no events
                         // and surfaced only via the 30 s reconcile.
-                        // DEPTH CAP (#37) - the flat-mode walk stopped at depth 8, so folders
+                        // DEPTH CAP - the flat-mode walk stopped at depth 8, so folders
                         // nested deeper were silently unwatched; 12 covers realistic
                         // deeply-nested trees while keeping the walk bounded.
                         if (depth >= 12) continue;

@@ -1,6 +1,6 @@
 /**
  * extension-receipt-log.test.ts — unit tests for the per-plugin
- * RECEIPT HISTORY (#55) in src/lib/extension-receipt-log.ts: append
+ * RECEIPT HISTORY in src/lib/extension-receipt-log.ts: append
  * semantics (auto-`at`, cap dropping the oldest), corruption
  * tolerance (corrupt JSON / non-array docs / malformed entries),
  * per-plugin filtering + limits, the verification-outcome dedupe, and
@@ -95,7 +95,7 @@ describe("appendReceiptEntry / readReceiptLog", () => {
         expect(readReceiptLog()[1]!.at).toBe("2024-01-02T00:00:00.000Z");
     });
 
-    it("records reinstalls even when identical to the last entry (#55)", () => {
+    it("records reinstalls even when identical to the last entry", () => {
         const entry: ExtensionReceiptInput = {id: "p", digest: "d1", verdict: "install"};
         appendReceiptEntry(entry);
         appendReceiptEntry(entry);
@@ -250,9 +250,9 @@ describe("recordVerificationOutcome", () => {
     });
 });
 
-/* ─── Registry hooks (#55): install / uninstall write the log ─────── */
+/* ─── Registry hooks: install / uninstall write the log ─────── */
 
-describe("registry hooks (#55): installPlugin / uninstallPlugin", () => {
+describe("registry hooks: installPlugin / uninstallPlugin", () => {
     const INSTALLED_KEY = `${STORAGE_PREFIX}.extensions.installed`;
 
     /** A minimal manifest that passes validatePluginManifest. */

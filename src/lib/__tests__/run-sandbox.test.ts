@@ -1,6 +1,6 @@
 /**
  * run-sandbox — unit tests for the Linux bubblewrap profile behind
- * the per-run sandbox (issue #69):
+ * the per-run sandbox:
  *   ▸ BuildBwrapArgv — the pure argv builder: read-only system binds
  *     BEFORE the writable project bind, the `--` terminator followed
  *     by the exact command + argv, the env pass-through filter, and

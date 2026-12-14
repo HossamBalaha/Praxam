@@ -26,11 +26,11 @@
  *     occurrence rows (exact, line/col-scoped — no word matching)
  *   - applyExactRenames: the dialog's APPLY side — splice exact edits
  *     into a buffer, right-to-left, with overlap rejection
- *   - mapDocumentSymbols (#27): DocumentSymbol[] (nested) or the flat
+ *   - mapDocumentSymbols: DocumentSymbol[] (nested) or the flat
  *     SymbolInformation[] → ONE flat 1-based outline list
- *   - mapSemanticTokens (#27): semanticTokens/full → the raw {data}
+ *   - mapSemanticTokens: semanticTokens/full → the raw {data}
  *     array + the client legend constant
- *   - mapCodeActions (#28): CodeAction[] → quick-fix rows with exact
+ *   - mapCodeActions: CodeAction[] → quick-fix rows with exact
  *     edits for the CURRENT document; applyRangeEdits splices them in
  */
 
@@ -465,7 +465,7 @@ export function mapDiagnostics(
     return out;
 }
 
-// ── Document symbols (#27) ────────────────────────────────────────
+// ── Document symbols ────────────────────────────────────────
 
 /** One FLAT outline row (the route's wire shape): a symbol with its
  *  name position (selection*) and full extent (line/character), all
@@ -547,7 +547,7 @@ export function mapDocumentSymbols(raw: unknown): MappedDocumentSymbol[] {
     return out;
 }
 
-// ── Semantic tokens (#27) ──────────────────────────────────
+// ── Semantic tokens ──────────────────────────────────
 
 /** The legend this client pairs with every textDocument/semanticTokens
  *  result. The server is free to emit FEWER types; the indices in the
@@ -575,7 +575,7 @@ export function mapSemanticTokens(raw: unknown): { data: number[] } | null {
     return {data};
 }
 
-// ── Code actions (#28) ──────────────────────────────────
+// ── Code actions ──────────────────────────────────
 
 /** One exact edit of a quick fix (1-based range, end exclusive by the
  *  app's line/col convention). */

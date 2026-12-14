@@ -1,5 +1,5 @@
 /**
- * Real per-run sandbox profile — Linux bubblewrap (issue #69).
+ * Real per-run sandbox profile — Linux bubblewrap.
  *
  * The old "Run in sandbox" UI option was removed because the server
  * never implemented isolation behind it; this module IS that isolation

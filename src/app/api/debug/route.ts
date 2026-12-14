@@ -490,7 +490,7 @@ interface PdbSession {
 const sessions = new Map<string, PdbSession>();
 
 export async function POST(request: NextRequest) {
-    // #90 — server-side workspace-trust gate (fail-open mirror): both
+    // server-side workspace-trust gate (fail-open mirror): both
     // POST shapes are gated — START spawns pdb and the advance/inspect
     // commands can drive arbitrary Python through it; an explicitly
     // declined workspace gets a 403.
@@ -1022,7 +1022,7 @@ export async function POST(request: NextRequest) {
                     // condition) — those surface as a structured
                     // `bp-error` event so the client can attribute the
                     // failure to the exact spec instead of leaving it
-                    // buried in the raw stdout stream (#13).
+                    // buried in the raw stdout stream.
                     for (const spec of bps) {
                         try {
                             const resp = await sendCommand(

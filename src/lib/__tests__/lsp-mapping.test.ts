@@ -17,10 +17,10 @@
  *     caret defSite flag, external files skipped
  *   - applyExactRenames: single + multiple edits, same-line edits,
  *     overlap REJECTION, out-of-range rejection, identity on []
- *   - mapDocumentSymbols (#27): nested DocumentSymbol[] and the flat
+ *   - mapDocumentSymbols: nested DocumentSymbol[] and the flat
  *     SymbolInformation[] → ONE flat 1-based list; corrupt rows drop
- *   - mapSemanticTokens (#27): the raw {data} passthrough + the legend
- *   - mapCodeActions (#28): in-document quick fixes with exact edits;
+ *   - mapSemanticTokens: the raw {data} passthrough + the legend
+ *   - mapCodeActions: in-document quick fixes with exact edits;
  *     cross-file actions drop; applyRangeEdits splices them in with
  *     overlap / range rejection (the multi-line apply twin)
  */
@@ -398,9 +398,9 @@ describe("applyExactRenames", () => {
     });
 });
 
-// ── #27: document symbols ────────────────────────────────────────────
+// ── document symbols ────────────────────────────────────────────
 
-describe("mapDocumentSymbols (#27)", () => {
+describe("mapDocumentSymbols", () => {
     it("flattens a nested DocumentSymbol tree depth-first to 1-based rows", () => {
         // A class with one method plus a module-level variable.
         const rows = mapDocumentSymbols([
@@ -464,9 +464,9 @@ describe("mapDocumentSymbols (#27)", () => {
     });
 });
 
-// ── #27: semantic tokens ─────────────────────────────────────────────
+// ── semantic tokens ─────────────────────────────────────────────
 
-describe("mapSemanticTokens (#27)", () => {
+describe("mapSemanticTokens", () => {
     it("passes the raw data array through and filters corrupt values", () => {
         // A valid delta-encoded array with one corrupt entry.
         const mapped = mapSemanticTokens({data: [0, 0, 4, 16, 0, 1, 2, 5, 2, 0, "x"]});
@@ -492,9 +492,9 @@ describe("mapSemanticTokens (#27)", () => {
     });
 });
 
-// ── #28: code actions ────────────────────────────────────────────────
+// ── code actions ────────────────────────────────────────────────
 
-describe("mapCodeActions (#28)", () => {
+describe("mapCodeActions", () => {
     const URI = "file:///p/app.py";
 
     it("maps actions with edits for the CURRENT document (1-based, end-exclusive)", () => {
@@ -542,7 +542,7 @@ describe("mapCodeActions (#28)", () => {
     });
 });
 
-describe("applyRangeEdits (#28 — the quick-fix apply side)", () => {
+describe("applyRangeEdits (— the quick-fix apply side)", () => {
     it("splices a single-line replacement", () => {
         const out = applyRangeEdits("value = mock_symbol(1)\n", [
             {startLine: 1, startCharacter: 9, endLine: 1, endCharacter: 20, newText: "renamed_symbol"},

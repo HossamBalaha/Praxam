@@ -4,7 +4,7 @@ import {type LspRequestBody, resolveLspDocument} from "@/lib/lsp-request";
 import {mapCodeActions} from "@/lib/lsp-mapping";
 
 /**
- * POST /api/lsp/code-actions (#28) — the quick fixes for a range.
+ * POST /api/lsp/code-actions — the quick fixes for a range.
  *
  * Body:
  *   { folder, file, content, line, col, endLine?, endCol?,
@@ -61,9 +61,9 @@ export async function POST(request: Request) {
     const contextDiagnostics = Array.isArray((body as Record<string, unknown>).diagnostics)
         ? ((body as Record<string, unknown>).diagnostics as unknown[])
         : undefined;
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, actions: []});
     }

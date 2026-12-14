@@ -1266,11 +1266,11 @@ Rapid clicking coalesces into one tree update too. */
     }, [gitStatusEntries]);
     /* ── File-AGE lens (Git timeline): per-file last-commit info for
      * the explorer's tint. Fetched on toggle-on, re-fetched with every
-     * project refresh while ON (#43), and re-fetched after a successful
-     * commit while ON. The ON/OFF state persists to localStorage (#48). */
+     * project refresh while ON, and re-fetched after a successful
+     * commit while ON. The ON/OFF state persists to localStorage. */
     const [gitFileAges, setGitFileAges] = React.useState<Record<string, {ts: number; author: string; subject: string}> | null>(null);
     const [ageLensOn, setAgeLensOn] = React.useState(false);
-    // #49 — true while the (up to 15 s) git-log walk runs: the tree's
+    // true while the (up to 15 s) git-log walk runs: the tree's
     // dots render a neutral "Scanning git history…" state instead of a
     // misleading "Never committed" while gitFileAges is still null.
     const [ageLensLoading, setAgeLensLoading] = React.useState(false);
@@ -1293,7 +1293,7 @@ Rapid clicking coalesces into one tree update too. */
             lastAgeFetchAtRef.current = Date.now();
         }
     }, []);
-    /* #48 — the lens survives reloads: persisted to a praxam-prefixed
+    /* the lens survives reloads: persisted to a praxam-prefixed
      * localStorage doc like history/sortMode/favorites, hydrated once on
      * mount (the hydration effect below also fires the initial fetch). */
     const AGE_LENS_KEY = `${STORAGE_PREFIX}.ageLensOn`;
@@ -2140,8 +2140,8 @@ Rapid clicking coalesces into one tree update too. */
     // store's save is last-writer-wins, so every page-level save must
     // re-read those volatile fields or it clobbers a live session id
     // (the Variables/Async tabs then lose their kernel attachment).
-    // The terminal SPLIT fields (terminalSplitId / terminalSplitRatio,
-    // #62) are likewise owned by the terminal panel — merge them too
+    // The terminal SPLIT fields (terminalSplitId / terminalSplitRatio)
+    // are likewise owned by the terminal panel — merge them too
     // or a page-level save resurrects a closed split / loses the drag.
     const mergeVolatileSessionFields = (
         snap: WorkspaceSession
@@ -2487,7 +2487,7 @@ Rapid clicking coalesces into one tree update too. */
             if (raw) setFavorites(new Set(JSON.parse(raw) as string[]));
         } catch { /* ignore */
         }
-        // File-AGE lens (#48): restore the persisted ON/OFF. A restored
+        // File-AGE lens: restore the persisted ON/OFF. A restored
         // ON immediately re-pulls the ages — with the loading state, so
         // the dots read "Scanning git history…" instead of a false
         // "never committed" while the git-log walk runs. Fire-and-forget
@@ -3089,7 +3089,7 @@ Rapid clicking coalesces into one tree update too. */
         }
     }, [settings.highContrastMode]);
 
-    // OS HIGH-CONTRAST DETECTION (#70) — forced-colors (Windows High
+    // OS HIGH-CONTRAST DETECTION — forced-colors (Windows High
     // Contrast) and prefers-contrast: more are the OPERATING SYSTEM's
     // accessibility signals; the in-app toggle above used to ignore
     // them entirely, so an OS-level high-contrast user got the app's
@@ -3242,13 +3242,13 @@ Rapid clicking coalesces into one tree update too. */
         void fetchGitStatus();
     }, [fetchGitStatus, folders, foldersLoading, activeProject, settings.showGitStatus]);
 
-    // #43 — re-fetch the file-AGE lens data with every project/folder
+    // re-fetch the file-AGE lens data with every project/folder
     // refresh while the lens is ON (new/deleted/committed files change
     // the per-path ages). The SAME coalescing pattern as the git-status
     // effect above: a result younger than 10 s is fresh enough for the
     // routine watcher-driven refreshes, while the initial load (stamp
     // 0) and a PROJECT SWITCH (the recorded project no longer matches)
-    // always fetch. Fire-and-forget — the loading state (#49) keeps the
+    // always fetch. Fire-and-forget — the loading state keeps the
     // dots honest while it runs.
     React.useEffect(() => {
         if (foldersLoading) return;
@@ -3871,7 +3871,7 @@ Rapid clicking coalesces into one tree update too. */
 
 
     const refreshFolders = React.useCallback(async (opts?: { silent?: boolean; showHidden?: boolean }): Promise<Folder[] | null> => {
-        // UNLOADED-WORKSPACE GUARD (#98) — a watcher-driven (silent)
+        // UNLOADED-WORKSPACE GUARD — a watcher-driven (silent)
         // refresh while NO project is loaded client-side is a no-op:
         // after File ▸ Close All Projects blanked the tree, /api/folders
         // lists the server's pointer root (the DEFAULT project while
@@ -4747,7 +4747,7 @@ Rapid clicking coalesces into one tree update too. */
         window.dispatchEvent(new CustomEvent("praxam:collab-action", {detail: {label}}));
     }, []);
 
-    // CROSS-TAB PRESENCE (#40) - this tab's stable identity + the
+    // CROSS-TAB PRESENCE - this tab's stable identity + the
     // localStorage presence edge (see lib/file-open-presence). The
     // heartbeat refreshes the open file's record while the tab lives;
     // unmount clears it so a closed tab stops "holding" files.
@@ -4815,7 +4815,7 @@ Rapid clicking coalesces into one tree update too. */
                 // sees the activity line.
                 collabMirror({kind: "openFile", folderSlug, fileSlug});
             }
-            // CROSS-TAB SAME-FILE GUARD (#40) - two browser tabs editing
+            // CROSS-TAB SAME-FILE GUARD - two browser tabs editing
             // one file shared the server-side buffer silently (separate
             // undo pools, last-save-wins). Announce THIS tab's hold and
             // warn once when ANOTHER live tab already holds the file.
@@ -4842,7 +4842,7 @@ Rapid clicking coalesces into one tree update too. */
     );
 
 
-    // CROSS-TAB PRESENCE HEARTBEAT (#40) - refresh the held record every
+    // CROSS-TAB PRESENCE HEARTBEAT - refresh the held record every
     // ANNOUNCE_MS while a file is open; clear it when the file changes
     // or the tab goes away (dead records are swept by TTL anyway, the
     // explicit close just makes handoffs instant).
@@ -5580,7 +5580,7 @@ Rapid clicking coalesces into one tree update too. */
         workspaceTrust.open();
         return false;
     }, [workspaceTrust]);
-    /* #69 — the Terminal tab is an EXECUTION surface (arbitrary shell
+    /* the Terminal tab is an EXECUTION surface (arbitrary shell
      * commands), so it joins the Run/Debug/console gates: a restricted
      * workspace disables the tab (an UNDECIDED workspace counts as
      * restricted — the dialog is still pending). The panel body carries
@@ -5972,7 +5972,7 @@ Rapid clicking coalesces into one tree update too. */
                         };
                         notifyRunFinished(runAlertInfo);
                         playRunChime(runAlertInfo);
-                        // ARIA-LIVE RUN COMPLETION (#68) — the run's end
+                        // ARIA-LIVE RUN COMPLETION — the run's end
                         // goes through the SAME screen-reader live region
                         // every other action announcement uses (the visual
                         // toast alone was invisible to assistive tech; a
@@ -12478,7 +12478,7 @@ Rapid clicking coalesces into one tree update too. */
                                         pendingWatchRefreshRef.current = true;
                                     } else {
                                         void refreshFolders({silent: true});
-                                        // EXTERNAL-CHANGE DISCLOSURE (#39) - the silent
+                                        // EXTERNAL-CHANGE DISCLOSURE - the silent
                                         // refresh used to give NO indication of which path
                                         // changed; when the watcher reports the observed
                                         // paths, a quiet toast names them (own-mutation
@@ -15234,7 +15234,7 @@ Rapid clicking coalesces into one tree update too. */
             return;
         }
         if (outcome.updateAvailable) {
-            // RELEASE-NOTES PANEL (#57) — the toast is a summary with an
+            // RELEASE-NOTES PANEL — the toast is a summary with an
             // inline "What's new" action (the in-app /release-notes page,
             // filtered to the incoming version) instead of a bare notice;
             // "Open download" keeps the direct release-page path.
@@ -18272,7 +18272,7 @@ kind (java / c / js / ts / shell / ruby …). */}
                     </span>
                                                 </TabsTrigger>
                                             )}
-                                            {/* #69 — restricted/undecided workspaces
+                                            {/* — restricted/undecided workspaces
                       DISABLE the Terminal tab (an execution surface —
                       arbitrary shell commands). The disabled trigger keeps
                       its tooltip so the re-enable path (trust the
@@ -18672,9 +18672,9 @@ sending would just 409, so the row stays hidden. */
                                                         // request (this used to trigger a second
                                                         // fetch inside the panel as well).
                                                         void fetchGitStatus();
-                                                        // #43 — a commit rewrites every staged file's
+                                                        // a commit rewrites every staged file's
                                                         // last-commit age: re-pull the lens data while
-                                                        // it is on (fire-and-forget, loading state #49).
+                                                        // it is on (fire-and-forget, loading state).
                                                         if (ageLensOn) void fetchFileAges();
                                                     }}
                                                 />
@@ -18997,7 +18997,7 @@ bring the panel back. */}
                                 showHidden={settings.explorerShowHidden}
                                 onToggleSort={() => setSortMode((m) => (m === "alpha" ? "mtime" : "alpha"))}
                                 gitStatusMap={gitStatusMap}
-                                // #50 — the mobile Sheet tree gets the SAME age-lens
+                                // the mobile Sheet tree gets the SAME age-lens
                                 // props as the desktop mount (they were absent below lg,
                                 // so the lens was unusable on small screens).
                                 gitFileAges={ageLensOn ? gitFileAges : null}
@@ -20363,9 +20363,9 @@ bring the panel back. */}
                 gitStatusMap={gitStatusMap}
                 onCommitted={() => {
                     void fetchGitStatus();
-                    // #43 — a commit rewrites every staged file's
+                    // a commit rewrites every staged file's
                     // last-commit age: re-pull the lens data while it is
-                    // on (fire-and-forget, loading state #49).
+                    // on (fire-and-forget, loading state).
                     if (ageLensOn) void fetchFileAges();
                 }}
             />

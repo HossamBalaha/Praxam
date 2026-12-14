@@ -429,7 +429,7 @@ function snapshotCanvases(root: Element, clone: HTMLElement): void {
             staged.push({node: copyCanvases[i], replacement: placeholderBox(rect.width, rect.height, "Live canvas — snapshot unavailable")});
         }
     }
-    // Beyond the cap: the honest BADGED box (#8) — a page with 100
+    // Beyond the cap: the honest BADGED box — a page with 100
     // canvases keeps the first 48 live; the rest degrade visibly and
     // SAY so (the bare gray box told the guest nothing about WHAT was
     // paused or why).
@@ -951,7 +951,7 @@ export class ScreenFrameCapturer {
     private video: HTMLVideoElement | null = null;
     private canvas: HTMLCanvasElement | null = null;
     private lastDataUrl = "";
-    // The share grant's AUDIO side (issue #33: the screen share used to
+    // The share grant's AUDIO side (issue the screen share used to
     // be video-only) — null until start() finds an audio track in the
     // grant and a MediaRecorder for it.
     private audioTrack: MediaStreamTrack | null = null;
@@ -963,7 +963,7 @@ export class ScreenFrameCapturer {
 
     /** Ask for the app window/region. Resolves false when the user
      *  cancelled the picker or the API is unavailable. The ask includes
-     *  SYSTEM AUDIO (issue #33) — withSystemAudio (the host's toggle)
+     *  SYSTEM AUDIO — withSystemAudio (the host's toggle)
      *  controls whether the grant even REQUESTS an audio track: the
      *  picker offers a "share audio" checkbox only when asked, and a
      *  grant without an audio track simply keeps the video-only

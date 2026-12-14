@@ -2540,7 +2540,7 @@ dialog.modal {
 .tabular     { font-variant-numeric: tabular-nums; }
 
 /* Color (semantic tokens only). */
-.text-muted    { color: var(--ink-soft, #555); }
+.text-muted    { color: var(--ink-soft); }
 .text-accent   { color: var(--accent, #2c6e5b); }
 .bg-surface    { background: var(--surface, #fff); }
 .bg-accent-soft{ background: var(--accent-soft, #e3f2e8); }

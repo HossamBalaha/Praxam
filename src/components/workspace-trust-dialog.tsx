@@ -18,11 +18,11 @@
  *
  * The dialog auto-opens once per undecided workspace per session —
  * unless the user dismissed it ("later"/Esc) within the last 24h
- * (TRUST_DISMISSAL_COOLDOWN_MS, #67): dismissals are PERSISTED per
+ * (TRUST_DISMISSAL_COOLDOWN_MS): dismissals are PERSISTED per
  * root, a fresh decision clears them, and a manual open (a gate
  * failure, Settings ▸ Review) is never blocked by the cooldown.
  *
- * Project identity (#68): /api/workspace-info also reports the
+ * Project identity: /api/workspace-info also reports the
  * `.praxam/project-id` file's content. Decisions are recorded under
  * BOTH keys (path + project identity) so a moved/cloned folder keeps
  * its trust; a folder that arrives undecided at a NEW path with a
@@ -31,11 +31,11 @@
  * decision time; nothing identity-related ever gates the decision.
  *
  * Every decision, dismissal and adoption lands in the capped audit
- * log (readTrustLog, #71); the dialog surfaces the last few entries
+ * log (readTrustLog); the dialog surfaces the last few entries
  * as a muted "Recent decisions" list. All chrome strings come from
- * the i18n dictionary (EN + AR, #92).
+ * the i18n dictionary (EN + AR).
  *
- * Cross-component OPEN BRIDGE (#69): only the page.tsx-mounted
+ * Cross-component OPEN BRIDGE: only the page.tsx-mounted
  * <WorkspaceTrustDialog/> actually renders a dialog — every other
  * surface (the restricted-mode terminal notice, future gates) opens
  * it by dispatching the window CustomEvent "praxam:open-trust-dialog"
@@ -74,7 +74,7 @@ import {
 /** Window event that opens the (page-mounted) trust dialog from ANY
  *  component — `window.dispatchEvent(new CustomEvent(OPEN_TRUST_DIALOG_EVENT))`,
  *  no detail needed. The rendered WorkspaceTrustDialog listens for it
- *  (#69's restricted-mode terminal notice uses it; the hook's own
+ *  (the restricted-mode terminal notice uses it; the hook's own
  *  open() only reaches ITS instance's state, which renders nothing
  *  outside the page). */
 export const OPEN_TRUST_DIALOG_EVENT = "praxam:open-trust-dialog";
@@ -84,7 +84,7 @@ export interface WorkspaceTrustView {
     root: string | null;
     /**
      * The stable project identity (`.praxam/project-id`), null when the
-     * folder has none yet (#68).
+     * folder has none yet.
      */
     projectId: string | null;
     status: WorkspaceTrustStatus | "loading";
@@ -92,7 +92,7 @@ export interface WorkspaceTrustView {
     allowExecution: () => boolean;
     /** Open the dialog (a gate failure, or Settings ▸ Review). */
     open: () => void;
-    /** Close without deciding (a "later" dismissal — persisted, #67). */
+    /** Close without deciding (a "later" dismissal — persisted). */
     dismiss: () => void;
     /** The dialog's open flag. */
     dialogOpen: boolean;
@@ -136,7 +136,7 @@ export function useWorkspaceTrust(options: UseWorkspaceTrustOptions = {}): Works
                 if (cancelled) return;
                 if (typeof data.root === "string" && data.root) {
                     setRoot(data.root);
-                    // #90 — re-sync the standing decision to the server
+                    // re-sync the standing decision to the server
                     // once per boot (the in-memory mirror is volatile; a
                     // restart would otherwise forget a "Keep restricted").
                     const standing = getWorkspaceTrustStatus(data.root);
@@ -165,7 +165,7 @@ export function useWorkspaceTrust(options: UseWorkspaceTrustOptions = {}): Works
         return () => window.removeEventListener("praxam:trust-changed", sync);
     }, [root]);
 
-    // #68 — the folder moved/renamed/cloned (new path, same
+    // the folder moved/renamed/cloned (new path, same
     // `.praxam/project-id`): when the path key is undecided but the
     // identity carries a decision, adopt it once and toast. Runs once
     // per identity; the storage-level check inside adoptProjectTrust
@@ -184,7 +184,7 @@ export function useWorkspaceTrust(options: UseWorkspaceTrustOptions = {}): Works
     }, [root, projectId, toast, t]);
 
     // Auto-open exactly once per undecided workspace per session —
-    // unless a dismissal younger than 24h is cooling down (#67).
+    // unless a dismissal younger than 24h is cooling down.
     // Manual opens (gates, Settings ▸ Review) bypass the cooldown.
     // TOUR-FIRST SEQUENCING: while the first-launch tour is on screen
     // (the page's tourActive option) the auto-open DEFERS — the tour
@@ -222,7 +222,7 @@ export function useWorkspaceTrust(options: UseWorkspaceTrustOptions = {}): Works
             setDialogOpen(false);
             window.dispatchEvent(new CustomEvent("praxam:trust-decided", {detail: {trusted}}));
             // Brand-new folder (no identity yet): mint one now so this
-            // decision ALSO travels with the folder from here on (#68).
+            // decision ALSO travels with the folder from here on.
             if (!projectId) {
                 void (async () => {
                     try {
@@ -242,7 +242,7 @@ export function useWorkspaceTrust(options: UseWorkspaceTrustOptions = {}): Works
     );
 
     const dismiss = React.useCallback(() => {
-        // Persist the "later" per root (#67) — the auto-open stays
+        // Persist the "later" per root — the auto-open stays
         // quiet for the cooldown window; a decision clears it. Only an
         // UNDECIDED prompt can be dismissed: the footer buttons run
         // decide() first (Radix order: onClick, then onOpenChange), so
@@ -319,7 +319,7 @@ export function WorkspaceTrustDialog({view}: {view: WorkspaceTrustView}) {
     const {t, lang} = useChromeLanguage();
     const [recent, setRecent] = React.useState<TrustLogEntry[]>([]);
 
-    // #69 bridge — the page-mounted instance also opens on the window
+    // Trust bridge — the page-mounted instance also opens on the window
     // event (see OPEN_TRUST_DIALOG_EVENT). A ref keeps the listener
     // registered ONCE per mount instead of per parent render, and the
     // cleanup guards StrictMode's double-effect against a double
@@ -333,7 +333,7 @@ export function WorkspaceTrustDialog({view}: {view: WorkspaceTrustView}) {
     }, []);
 
     // Refresh the muted "Recent decisions" audit rows whenever the
-    // dialog opens (#71) — compact, never dominating the dialog.
+    // dialog opens — compact, never dominating the dialog.
     React.useEffect(() => {
         if (!view.dialogOpen) return;
         try {

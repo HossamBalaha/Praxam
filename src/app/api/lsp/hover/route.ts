@@ -45,10 +45,10 @@ export async function POST(request: Request) {
     if (typeof body.content !== "string") {
         return NextResponse.json({ok: false, error: "Body must include 'content'."}, {status: 400});
     }
-    // ── The language gate (#22/#29): exactly ONE manager per document
+    // ── The language gate: exactly ONE manager per document
     //    (python → pyright below; go/ts/rust → the generic sidecar).
     const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromBody(body));
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, hover: null});
     }

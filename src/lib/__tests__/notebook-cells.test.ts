@@ -48,7 +48,7 @@ describe("parseCells", () => {
         const cells = parseCells(src);
         // TWO cells: the leading block and the marker's own cell — the
         // phantom zero-width cell the first-marker re-scan used to emit
-        // between them is gone (issue #85).
+        // between them is gone.
         expect(cells).toHaveLength(2);
         expect(cells[0]).toMatchObject({startLine: 1, endLine: 2, type: "code"});
         expect(cells[0].source).toBe("import os\nx = 1");
@@ -60,7 +60,7 @@ describe("parseCells", () => {
         const src = "\n\n# %%\nx = 1\n";
         const cells = parseCells(src);
         // Just the real marker cell — the degenerate zero-width cell the
-        // first-marker re-scan used to emit is gone (issue #85).
+        // first-marker re-scan used to emit is gone.
         expect(cells).toHaveLength(1);
         expect(cells[0]).toMatchObject({startLine: 3, endLine: 5});
         expect(cells[0].source).toBe("x = 1\n");

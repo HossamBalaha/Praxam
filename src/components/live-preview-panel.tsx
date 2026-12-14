@@ -18,7 +18,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/
 import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
-// #87-residual — token mode: EventSource cannot send the
+// residual — token mode: EventSource cannot send the
 // Authorization header, so stream URLs are decorated with a
 // single-use ticket first (fail-soft: falls back to the plain URL).
 import {withStreamTicket} from "@/lib/api-auth";
@@ -315,7 +315,7 @@ export function LivePreviewPanel({
             setWatchState("off");
             return;
         }
-        // #87-residual — token mode: EventSource cannot send the
+        // residual — token mode: EventSource cannot send the
         // Authorization header, so a one-shot ticket is minted first
         // (fail-soft: any failure falls back to today's plain URL).
         let source: EventSource | null = null;

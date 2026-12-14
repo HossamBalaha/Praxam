@@ -1,6 +1,6 @@
 /**
  * lsp-dispatch.ts — the ONE language-gated dispatcher behind every
- * /api/lsp/* route (#22/#29/#31/#32).
+ * /api/lsp/* route .
  *
  * The split-brain bug this module kills: /api/lsp/document used to
  * forward EVERY open/change/close to the PYRIGHT manager (which opens
@@ -18,7 +18,7 @@
  *                         resolver only lets LSP languages through,
  *                         so this is a defensive branch)
  *
- * The per-server toggles (#31/#32) arrive on the WIRE because settings
+ * The per-server toggles arrive on the WIRE because settings
  * are browser-local: the client sends `lspOff` (the disabled server
  * ids) as a body field on POST routes and a query param on GET routes
  * — parseLspToggles below accepts both shapes.
@@ -82,13 +82,13 @@ function togglesFrom(off: string[]): LspServerToggles {
 export type LspManagerFor =
     | {kind: "pyright"; manager: PyrightLspManager}
     | {kind: "sidecar"; manager: GenericSidecarManager}
-    /** The language's server group is OFF (#31/#32) — answer
+    /** The language's server group is OFF — answer
      *  available:false, spawn nothing. */
     | {kind: "off"}
     /** Not an LSP language — the caller rejects the request. */
     | {kind: "none"};
 
-/** Resolve which manager owns `fileName` under `toggles` (#22/#29).
+/** Resolve which manager owns `fileName` under `toggles`.
  *  Pure wiring around the registry's lspDispatchFor — no spawning. */
 export function lspManagerFor(fileName: string, toggles?: LspServerToggles): LspManagerFor {
     // The single source of truth decides.

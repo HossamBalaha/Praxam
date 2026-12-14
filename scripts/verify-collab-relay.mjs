@@ -30,7 +30,7 @@
 const BASE = process.env.PROBE_BASE ?? "http://localhost:3999";
 
 /**
- * #73 — parse a JSON body defensively: an error page or an empty body
+ * parse a JSON body defensively: an error page or an empty body
  * must not crash the verifier. The parsed marker makes the caller's
  * checks FAIL on the missing fields — the correct verdict for an
  * endpoint that did not answer with JSON.
@@ -60,7 +60,7 @@ async function sseReader(res, onFrame, deadlineMs) {
                         const frame = buf.slice(0, idx);
                         buf = buf.slice(idx + 2);
                         const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
-                        // #73 — a keepalive/comment frame or a non-JSON
+                        // a keepalive/comment frame or a non-JSON
                         // payload must not kill the whole verifier: skip
                         // the frame and keep reading (throwing here would
                         // abort the rest of the pipeTo loop).

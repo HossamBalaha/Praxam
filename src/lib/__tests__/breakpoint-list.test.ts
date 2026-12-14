@@ -122,7 +122,7 @@ describe("gutter strip widths", () => {
     });
 });
 
-/* ── Breakpoint-set error attribution (#13) ─────────────────────── */
+/* ── Breakpoint-set error attribution ─────────────────────── */
 describe("parsePdbBreakpointError", () => {
     it("a successful `b` response has no error", () => {
         expect(parsePdbBreakpointError("Breakpoint 1 at /abs/path/script.py:5")).toBeNull();
@@ -161,7 +161,7 @@ describe("parsePdbBreakpointError", () => {
     });
 });
 
-/* ── Copy / export / import of breakpoint lists (#18) ───────────── */
+/* ── Copy / export / import of breakpoint lists ───────────── */
 describe("buildBreakpointsExport / formatBreakpointsText", () => {
     const specs = [
         {line: 12, logMessage: "hit {x} times"},

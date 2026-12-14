@@ -3,7 +3,7 @@ import {mintStreamTicket} from "@/lib/stream-tickets";
 
 /**
  * POST /api/stream-ticket — mint one short-lived, single-use stream
- * ticket (#87 residual).
+ * ticket (residual).
  *
  * EventSource cannot send an Authorization header, so the SSE stream
  * GETs (/api/term/stream, /api/preview-stream) always 401 under token

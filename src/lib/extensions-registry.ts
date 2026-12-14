@@ -23,7 +23,7 @@
  *
  * The receipt HISTORY doc (`${STORAGE_PREFIX}.extension-receipt-log`)
  * lives in ./extension-receipt-log.ts — install/uninstall write to it
- * from here (#55).
+ * from here.
  */
 
 import {STORAGE_PREFIX} from "./config";
@@ -395,7 +395,7 @@ export async function installPlugin(candidate: unknown): Promise<PluginInstallRe
     if (!saved.ok) {
         return {ok: false, error: saved.error};
     }
-    // Receipt history (#55): every install is recorded — a reinstall
+    // Receipt history: every install is recorded — a reinstall
     // that silently replaces the previous receipt stays visible here.
     appendReceiptEntry({
         id: manifest.id,
@@ -429,7 +429,7 @@ export function uninstallPlugin(id: string): void {
     const current = loadInstalledPlugins();
     const known = current.find((p) => p.id === id);
     const remaining = current.filter((p) => p.id !== id);
-    // Receipt history (#55): the uninstall is recorded with the
+    // Receipt history: the uninstall is recorded with the
     // last-known digest (the stored receipt, else the last logged one).
     if (known) {
         appendReceiptEntry({

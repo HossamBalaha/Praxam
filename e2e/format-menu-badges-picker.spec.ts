@@ -155,7 +155,7 @@ test("dynamic folder Format menu", async ({page, request}) => {
     // ── 4) Folder-picker empty state fills the viewport height (issue 4).
     await page.keyboard.press("Escape");
     // The File ▸ Open Project drill-down CLICKS the sub-trigger open —
-    // the hover path rode ONE pointerenter (0.4.0 CI #34: on a loaded
+    // the hover path rode ONE pointerenter (on a loaded
     // single-worker runner the File menu content could still be settling
     // when the pointer arrived, the enter never fired, and "Open Folder…"
     // stayed unfound the full 8s). The click-open pattern is the one

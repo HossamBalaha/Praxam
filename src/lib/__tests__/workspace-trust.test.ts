@@ -14,14 +14,14 @@
  * - clearWorkspaceTrust returns the root to "undecided"
  * - corrupt JSON in storage → treated as empty (never throws)
  * - praxam:trust-changed fires on every mutation, never on reads
- * - dismissal cooldown math (#67): the pure isDismissalInCooldown
+ * - dismissal cooldown math: the pure isDismissalInCooldown
  *   helper (absent/fresh/aged/boundary/invalid timestamps)
- * - dismissal persistence (#67): recordTrustDismissal survives a
+ * - dismissal persistence: recordTrustDismissal survives a
  *   fresh session, a decision clears it
- * - project identity (#68): isValidProjectId shape, double-keyed
+ * - project identity: isValidProjectId shape, double-keyed
  *   decisions, adoption at a new path (the moved/clone flow), the
  *   lazy-mint backfill link, path decision precedence
- * - audit log (#71): append with the right source, newest-first read,
+ * - audit log: append with the right source, newest-first read,
  *   100-entry cap with the oldest dropped, clearTrustLog
  * - backward-compat: v1 flat docs (older builds) parse; corrupt log
  *   docs are ignored
@@ -176,7 +176,7 @@ describe("workspace trust store", () => {
     });
 });
 
-describe("dismissal cooldown math (#67) — isDismissalInCooldown", () => {
+describe("dismissal cooldown math — isDismissalInCooldown", () => {
     const NOW = 1_700_000_000_000;
 
     it("no dismissal recorded → no cooldown (the auto-open may fire)", () => {
@@ -209,7 +209,7 @@ describe("dismissal cooldown math (#67) — isDismissalInCooldown", () => {
     });
 });
 
-describe("dismissal persistence (#67)", () => {
+describe("dismissal persistence", () => {
     it("recordTrustDismissal persists a timestamp the next session sees", () => {
         recordTrustDismissal("/repo/a");
         const at = getTrustDismissal("/repo/a");
@@ -249,7 +249,7 @@ describe("dismissal persistence (#67)", () => {
     });
 });
 
-describe("project identity (#68)", () => {
+describe("project identity", () => {
     it("isValidProjectId: 1–64 chars of [A-Za-z0-9_-] pass, the rest fail", () => {
         expect(isValidProjectId("a")).toBe(true);
         expect(isValidProjectId("A-b_9")).toBe(true);
@@ -355,7 +355,7 @@ describe("project identity (#68)", () => {
     });
 });
 
-describe("trust audit log (#71)", () => {
+describe("trust audit log", () => {
     it("decisions, dismissals and adoptions append with the right source", () => {
         setWorkspaceTrust("/repo/a", true, "pid-1");
         recordTrustDismissal("/repo/b");
@@ -407,7 +407,7 @@ describe("trust audit log (#71)", () => {
     });
 });
 
-describe("backward-compatible stored docs (#67/#68)", () => {
+describe("backward-compatible stored docs", () => {
     it("a v1 flat doc (older build) parses: entries load, no dismissals", () => {
         const v1 = {
             "/repo/a": {trusted: true, decidedAt: 12345, root: "/repo/a"},

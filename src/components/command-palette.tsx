@@ -82,7 +82,7 @@ interface CommandPaletteProps {
 
 const RECENT_COMMANDS_KEY = `${STORAGE_PREFIX}.recent-commands`;
 const MAX_RECENT = 5;
-/* MANUAL PINS (#59) — pinned commands ride ABOVE "Recently used"
+/* MANUAL PINS — pinned commands ride ABOVE "Recently used"
  * (their own group, always present while pinned); the pin state is
  * per-browser like the recents. */
 const PINNED_COMMANDS_KEY = `${STORAGE_PREFIX}.pinned-commands`;
@@ -201,7 +201,7 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
         if (!open) return;
         void Promise.resolve().then(() => setRecentIds(loadRecentCommands()));
     }, [open]);
-    // Load the pinned commands alongside the recents (#59).
+    // Load the pinned commands alongside the recents.
     React.useEffect(() => {
         if (!open) return;
         const t = window.setTimeout(() => setPinnedIds(loadPinnedCommands()), 0);
@@ -209,7 +209,7 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
     }, [open]);
 
     // Group actions by their `group` field. The built-in Emmet action
-    // (#81) joins the page-supplied list unless the caller already
+    // joins the page-supplied list unless the caller already
     // shipped one with the same id.
     const allActions = React.useMemo(
         () => (actions.some((a) => a.id === EMMET_EXPAND_ACTION.id) ? actions : [...actions, EMMET_EXPAND_ACTION]),
@@ -235,7 +235,7 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
             .filter((a): a is CommandAction => Boolean(a));
     }, [recentIds, allActions]);
 
-    /* The pinned actions (#59) — resolved against the live action list
+    /* The pinned actions — resolved against the live action list
      * exactly like the recents (vanished actions simply skip). */
     const pinnedActions = React.useMemo(() => {
         if (pinnedIds.length === 0) return [];
@@ -368,7 +368,7 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
             ) : (
                 <CommandList className="max-h-[60vh]">
                     <CommandEmpty>No matching commands.</CommandEmpty>
-                    {/* Pinned (#59) — manual pins sit above everything. */}
+                    {/* Pinned — manual pins sit above everything. */}
                     {pinnedActions.length > 0 && (
                     <>
                         <CommandGroup heading="Pinned">

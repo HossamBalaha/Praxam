@@ -203,11 +203,11 @@ type PresencePayload =
      *  flag + the praxam:collab-cssmiss nudge). */
     | { kind: "cssmiss"; user: CollabUser; hash: string }
     | { kind: "quality"; user: CollabUser; fps: number; resolution: number; quality: "sharp" | "balanced" | "fast" }
-    /* LIVE LINK TELEMETRY (#20) - a guest's ping (its own clock) and
+    /* LIVE LINK TELEMETRY - a guest's ping (its own clock) and
      *  the host's pong echo; the guest derives rtt + jitter from them. */
     | { kind: "ping"; user: CollabUser; t: number }
     | { kind: "pong"; user: CollabUser; t: number }
-    /* A guest's DOM-mirror scope request (#19) - the host consumes it. */
+    /* A guest's DOM-mirror scope request - the host consumes it. */
     | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" };
 
 type OpPayload =
@@ -372,7 +372,7 @@ export function CollabSession({
     React.useEffect(() => {
         shareSystemAudioRef.current = shareSystemAudio;
     }, [shareSystemAudio]);
-    // HOST PAUSE STREAM (#15) — a host-side "pause stream" toggle that
+    // HOST PAUSE STREAM — a host-side "pause stream" toggle that
     // stops the capture loops mid-session (screen sharing paused, the
     // DOM capture loop idles) without ending the session or dropping
     // guests; the last shipped frame stays on every popup. Resuming
@@ -387,7 +387,7 @@ export function CollabSession({
             /* detached — the loops re-read the ref anyway */
         }
     }, [streamPaused]);
-    // DESTRUCTIVE-CLICK APPROVALS (#2) — the NON-BLOCKING gate's queue:
+    // DESTRUCTIVE-CLICK APPROVALS — the NON-BLOCKING gate's queue:
     // the card renders every parked guest click; Allow re-injects it,
     // Deny drops it, 15 s times out to Deny. window.confirm() used to
     // freeze the whole host loop while the dialog sat open.
@@ -396,7 +396,7 @@ export function CollabSession({
         if (!open || !isHost) return;
         return subscribeDestructiveApprovals(setPendingApprovals);
     }, [open, isHost]);
-    // UNDO GUEST INPUT (#25) — one click restores the most recent guest
+    // UNDO GUEST INPUT — one click restores the most recent guest
     // text injection (the journal lives in remote-input; the button
     // re-renders on a poll while the card is open).
     const [guestUndoCount, setGuestUndoCount] = React.useState(0);
@@ -453,7 +453,7 @@ export function CollabSession({
     // stylesheet) or reported a missed css frame (cssmiss) — the next
     // DOM capture re-sends the stylesheet alongside the frame stub.
     const cssReshipRef = React.useRef(false);
-    // Whether the DOCKED-DEVTOOLS disclosure toast (issue #37 residual)
+    // Whether the DOCKED-DEVTOOLS disclosure toast (residual)
     // already fired this session — the honest one-time warning that the
     // screen engine's cursor math is skewed while a panel insets the
     // window. A ref (not state): only the toast path reads it.
@@ -465,7 +465,7 @@ export function CollabSession({
      *  "praxam:collab-stream" event nudges a fresh capture so the tier
      *  change (fonts / JPEG quality) lands in the next frame. */
     const recomputeStreamTargets = useStableEvent(() => {
-        // TIER POLICY (#11) — guests' tier asks only escalate beyond the
+        // TIER POLICY — guests' tier asks only escalate beyond the
         // host's own default when the host opted in; the cheap axes
         // (fps, resolution) always merge by max.
         const allowTier = loadCollabSettings().guestTierEscalation === true;
@@ -697,14 +697,14 @@ export function CollabSession({
                                 recomputeStreamTargets();
                             }
                         } else if (payload.kind === "ping") {
-                            // LIVE LINK TELEMETRY (#20) — the HOST echoes
+                            // LIVE LINK TELEMETRY — the HOST echoes
                             // the guest's own timestamp back as a pong so
                             // the guest measures rtt + jitter in-app.
                             if (isHost && typeof payload.t === "number") {
                                 post("presence", {kind: "pong", t: payload.t});
                             }
                         } else if (payload.kind === "scopereq") {
-                            // GUEST SCOPE REQUEST (#19) — a guest asks for
+                            // GUEST SCOPE REQUEST — a guest asks for
                             // the OTHER mirror scope; the host applies it
                             // when its settings allow guest scope requests
                             // (the mirror scope used to be host-global with
@@ -860,7 +860,7 @@ export function CollabSession({
                 `&max=${Math.max(2, Math.min(16, Math.round(maxUsers ?? 8)))}` +
                 `&perm=${guestPermission === "read" ? "read" : "edit"}` +
                 `&mode=${sessionModeRef.current === "individual" ? "individual" : "mirror"}`;
-            // NOTE (#96): the server-wide API token used to ride this
+            // NOTE: the server-wide API token used to ride this
             // URL as &token=... — a query param leaks into server logs
             // and browser history. The /api/collab subtree is exempt
             // from the token wall in src/proxy.ts (the room's own door
@@ -976,7 +976,7 @@ export function CollabSession({
         // portal overlay (open dialogs, menus, popovers, toasts, the
         // host's theme) — the full remote-desktop mirror.
         let mirrorScope: "content" | "app" = settings.domScope === "app" ? "app" : "content";
-        // GUEST SCOPE REQUESTS (#19) — a guest's scopereq presence (the
+        // GUEST SCOPE REQUESTS — a guest's scopereq presence (the
         // popup's View menu) flips the LIVE capture root when the host's
         // settings allow it; the change lands on the very next capture
         // (the capturer callback + every scope consumer read the local).
@@ -1005,7 +1005,7 @@ export function CollabSession({
         });
         const screenCapturer = new ScreenFrameCapturer();
         let seq = 0;
-        // The rolling ship-time window behind the fps moving average (#12).
+        // The rolling ship-time window behind the fps moving average.
         const shipTimes: number[] = [];
         let inFlight = 0;
         let dirtyAfterFlight = false;
@@ -1219,7 +1219,7 @@ export function CollabSession({
                     // mirror" when the serialization walk hit its cap).
                     ...(fromEngine === "dom" ? {scope: mirrorScope} : {}),
                     ...(fromEngine === "dom" && lastFrameCapped ? {capped: true} : {}),
-                    // NON-STANDARD WINDOW CHROME (issue #37 residual) — a
+                    // NON-STANDARD WINDOW CHROME (residual) — a
                     // docked DevTools/side panel insets the viewport and
                     // skews the screen engine's cursor math; the flag rides
                     // the frame meta so the guest badges "Cursor
@@ -1253,7 +1253,7 @@ export function CollabSession({
                 // Promise.resolve wrap keeps the union return honest.
                 await Promise.resolve().then(() => notePostRtt(performance.now() - postStartedAt));
                 const now = Date.now();
-                // TRUE MOVING AVERAGE (#12) — the old 1000/max(80, delta)
+                // TRUE MOVING AVERAGE — the old 1000/max(80, delta)
                 // read one inter-frame gap as the whole cadence and
                 // over-reported after every pause (2 s idle + one frame
                 // showed 12 fps). The rolling 5 s window counts frames
@@ -1275,7 +1275,7 @@ export function CollabSession({
             }
         };
 
-        /** Ship one MediaRecorder chunk of the screen share's AUDIO (issue #33) as its own DISTINCT droppable op kind — never in the at-rest frame cache, never a praxam:collab-frame-sent event (session replay records pictures only), never on the frame pipeline's in-flight gates. The chunk's base64 body is AES-GCM sealed like every op; the fire-and-forget POST is deliberate. */
+        /** Ship one MediaRecorder chunk of the screen share's AUDIO as its own DISTINCT droppable op kind — never in the at-rest frame cache, never a praxam:collab-frame-sent event (session replay records pictures only), never on the frame pipeline's in-flight gates. The chunk's base64 body is AES-GCM sealed like every op; the fire-and-forget POST is deliberate. */
         const shipAudioChunk = async (blob: Blob, mime: string) => {
             if (stopped) return;
             if (blob.size === 0) return;
@@ -1299,7 +1299,7 @@ export function CollabSession({
             if (!wrapped) return;
             audioSeq += 1;
             void post("op", {Kind: "audio", Mime: mime, Seq: audioSeq, Data: wrapped} satisfies RemoteAudioChunk);
-            // SESSION-REPLAY AUDIO TRACK (#14) — every shipped chunk is
+            // SESSION-REPLAY AUDIO TRACK — every shipped chunk is
             // announced on the window (never the network) with its
             // PRE-SEAL base64 payload; the Session Replay Studio's
             // recorder (when armed) samples these into the recording's
@@ -1322,7 +1322,7 @@ export function CollabSession({
          *  first frame). */
         const runDomCapture = async () => {
             if (stopped || engineRef.current !== "dom") return;
-            if (streamPausedRef.current) return; // host paused the stream (#15)
+            if (streamPausedRef.current) return; // host paused the stream
             if (peersRef.current.length === 0) return; // no audience
             const result = await domCapturer.capture({
                 inlineFonts: REMOTE_QUALITY_TIERS[effectiveQuality()].inlineFonts,
@@ -1402,7 +1402,7 @@ export function CollabSession({
         const heartbeatTimer = window.setInterval(() => {
             if (engineRef.current === "dom") scheduleCapture(0);
         }, DOM_FRAME_HEARTBEAT_MS);
-        // ANIMATION-AWARE TRIGGER (#9) — CSS-only changes (spinners,
+        // ANIMATION-AWARE TRIGGER — CSS-only changes (spinners,
         // progress bars, pulsing toasts) mutate NOTHING the
         // MutationObserver sees; they used to wait for the 2.5 s idle
         // heartbeat ("CSS-animation-only changes wait for the
@@ -1454,7 +1454,7 @@ export function CollabSession({
         // the owner's hand in real time even on an idle screen. The screen
         // engine skips it (its pixels carry the owner's real cursor).
         const lastPointerPostAt = {at: 0};
-        /* POINTER SELF-HEAL (#5) — pointer ops ride the DROPPABLE relay
+        /* POINTER SELF-HEAL — pointer ops ride the DROPPABLE relay
          * lane exactly like frames; a dropped op left the guests' arrow
          * stale until the next frame (a quiet screen ships none). A slow
          * 800 ms re-echo of the LAST position heals any single loss
@@ -1481,7 +1481,7 @@ export function CollabSession({
             lastPointerPos.y = y;
             lastPointerPos.inside = inside && inRegion;
             void post("presence", {kind: "pointer", x: inside ? Math.round(Math.max(0, x - dims.ox)) : 0, y: inside ? Math.round(Math.max(0, y - dims.oy)) : 0, inside: inside && inRegion});
-            // SESSION-REPLAY POINTER TRACK (#14) — the host's live hand
+            // SESSION-REPLAY POINTER TRACK — the host's live hand
             // positions ride the window event bus so an armed recorder
             // captures the owner's cursor trail between frames.
             try {
@@ -1519,7 +1519,7 @@ export function CollabSession({
         // without restarting anything.
         const screenTick = () => {
             if (stopped || engineRef.current !== "screen") return;
-            if (streamPausedRef.current) return; // host paused the stream (#15)
+            if (streamPausedRef.current) return; // host paused the stream
             if (peersRef.current.length === 0) return;
             if (screenCapturer.ended) {
                 // The user hit the browser's "stop sharing" bar — fall
@@ -1568,7 +1568,7 @@ export function CollabSession({
                     }
                     engineRef.current = "screen";
                     setEngine("screen");
-                    // SYSTEM AUDIO (issue #33) — when the share grant
+                    // SYSTEM AUDIO — when the share grant
                     // included an audio track the capturer has ALREADY
                     // started its MediaRecorder (500 ms timeslices);
                     // wire each slice to the relay op path. The host
@@ -1581,7 +1581,7 @@ export function CollabSession({
                             void shipAudioChunk(ev.data, audio.recorder.mimeType);
                         };
                     }
-                    // DOCKED-DEVTOOLS DISCLOSURE (issue #37 residual) —
+                    // DOCKED-DEVTOOLS DISCLOSURE (residual) —
                     // a side/bottom-docked panel insets the viewport and
                     // silently skews the screen engine's cursor math; a
                     // one-time honest warning per session (the guest
@@ -1766,7 +1766,7 @@ export function CollabSession({
         const id = window.setInterval(() => {
             setGuestCursors((prev) => {
                 const now = Date.now();
-                // GHOST-CURSOR IDENTITY (#18) — a guest who stops acting
+                // GHOST-CURSOR IDENTITY — a guest who stops acting
                 // keeps a DIMMED ghost (not deleted): the overlay's hover
                 // tooltip names WHO was pointing there ("ghost-cursor
                 // flags are TTL-dropped; no hover-for-identity"). Only
@@ -2001,7 +2001,7 @@ export function CollabSession({
                  host still sees who is acting in the session card's
                  roster + activity feed. */}
             {open && isHost && showGuestCursors && engine !== "screen" && guestCursors.length > 0 && (
-                /* GHOST-CURSOR IDENTITY (#18) — hover-for-identity: the
+                /* GHOST-CURSOR IDENTITY — hover-for-identity: the
                  * arrow carries the guest's name as its tooltip, and a
                  * guest who stopped acting keeps a DIMMED marker (the
                  * flags used to be TTL-deleted with no way to tell WHO
@@ -2236,7 +2236,7 @@ export function CollabSession({
                                     Screen video
                                 </Button>
                             </div>
-                            {/* PAUSE STREAM (#15) — the host-side pause: the
+                            {/* PAUSE STREAM — the host-side pause: the
                                 capture loops idle (the last shipped frame
                                 stays on every popup), guests stay connected,
                                 and resuming schedules a fresh capture at
@@ -2254,7 +2254,7 @@ export function CollabSession({
                                 >
                                     {streamPaused ? "Resume stream" : "Pause stream"}
                                 </Button>
-                                {/* UNDO GUEST INPUT (#25) — restores the most
+                                {/* UNDO GUEST INPUT — restores the most
                                     recent guest text injection (per-file
                                     Ctrl+Z only covered editor buffers). */}
                                 <Button
@@ -2282,7 +2282,7 @@ export function CollabSession({
                                     <span className="tabular-nums"> {streamStats.frames} frames sent · last {Math.round(streamStats.lastBytes / 1024)} KB.</span>
                                 )}
                             </p>
-                            {/* DESTRUCTIVE-CLICK APPROVALS (#2) — the non-blocking
+                            {/* DESTRUCTIVE-CLICK APPROVALS — the non-blocking
                                 gate's queue: every parked guest click renders
                                 here; Allow re-injects, Deny drops, 15 s times
                                 out to Deny. The old window.confirm() froze the

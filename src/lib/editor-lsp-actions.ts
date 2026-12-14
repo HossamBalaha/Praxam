@@ -76,7 +76,7 @@ export async function gotoDefinitionViaLsp(
 }
 
 /**
- * Alt+F12 PEEK DEFINITION (#45), LSP-first. Returns the definition
+ * Alt+F12 PEEK DEFINITION, LSP-first. Returns the definition
  * targets as ReferenceHit-shaped rows (the SAME popup renders them;
  * the title says "definition" instead of "references"), or null when
  * the caller should fall back to the references/occurrences popup.

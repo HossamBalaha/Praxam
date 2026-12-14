@@ -89,7 +89,7 @@ Every item below was traced against the actual code (md files were never trusted
   (the doc comment promised it); the ended card no longer promises a remembered door that Leave actually clears.
 - **External-change detection e2e**: new `e2e/external-change-detection.spec.ts` — files/folders created and deleted
   through plain `fs` (the OS channel) must appear/disappear in the explorer with NO manual refresh, through the
-  watch-dir SSE; the #39 toast's path naming asserted softly (platform-dependent).
+  watch-dir SSE; the watcher toast's path naming asserted softly (platform-dependent).
 
 #### Added — diagnostics, runs and integrations
 
@@ -178,7 +178,7 @@ in code and unit-tested, never taken from md files):
   clipboard ring 0-9, encrypted Gist sync now covering custom keybindings, and the numbered clipboard ring hotkeys.
 
 Also fixed alongside them (traced, unit-tested): the keybinding-recorder import corruption, the Emmet gutter wiring
-(`language` scope), the `lint-with-budget` script's broken batched mode (#77 finally actually runnable),
+(`language` scope), the `lint-with-budget` script's broken batched mode (finally actually runnable),
 `verify-format-idempotency` (bun alias import), four settings rows missing from the search index, and the max-lines
 ratchets re-based to the real counts.
 
@@ -1023,6 +1023,8 @@ file-by-file), and every item below was verified by re-running the full gate sui
   carries), so the citation, the changelog heading and the archived `docs/changelog/0.4.0.md` page agree on one date for
   v0.4.0.
 
+[0.4.0]: https://github.com/HossamBalaha/Praxam/compare/v0.3.0...v0.4.0
+
 #### Fixed — run-journal trim cost and sidecar pipe teardown
 
 Two suite-stability defects surfaced by the delivered tree's own gates on Windows, both traced to mechanism and both
@@ -1069,7 +1071,7 @@ own edits and re-verified:
   the one-line-per-bullet shape pass, and a note that is genuinely absent still fails. The checker also accepts an
   optional path argument so the rules can be exercised against fixtures directly.
 
-#### Fixed — the real-runner CI debut (run #29 / build #17: four failing jobs, twelve e2e specs)
+#### Fixed — the real-runner CI debut (four failing jobs, twelve e2e specs)
 
 The workflow-parse fixes let the CI jobs actually EXECUTE for the first time — and that first real run surfaced a new
 batch: the Windows installer build (NSIS warning 6010 treated as fatal), the e2e suite (12 specs), the LSP sidecar job
@@ -1119,7 +1121,7 @@ runner's own vendored NSIS 3.0.4.1 binary:
   their probe folder EXPANDED first — a fresh context boots with every folder collapsed, so the probe file's row
   could never render; the specs now expand it like every other tree-driving spec.)
 
-#### Fixed — the 0.4.0 release run (CI #31, desktop build #19, pages deploy #7)
+#### Fixed — the 0.4.0 release run
 
 The release tag's own CI run failed three lanes: the e2e suite (4 specs), the Windows desktop build (NSIS) and the
 Pages deploy (a platform timeout). Every failure was reproduced locally, root-caused and fixed:
@@ -1174,7 +1176,7 @@ Pages deploy (a platform timeout). Every failure was reproduced locally, root-ca
   mounts `/tmp/statcomp-runs`; the registry key survives dev reloads), documented accurately in `.env.example`,
   `docs/security.md` and the API reference — renaming them is a migration with no user-facing gain.
 
-#### Fixed — the release re-run failures (E2E #32, desktop build win #20)
+#### Fixed — the release re-run failures
 
 The re-run failed two lanes again, each with a distinct root cause — reproduced locally, root-caused and fixed:
 
@@ -1232,7 +1234,7 @@ Four user-reported items from the shipped 0.4.0 installer, each reproduced and r
   long `C:\Users\…\deep-project` pushed the paragraph past the dialog edge. The `{root}` placeholder is now split
   out of the i18n template into its own `break-all` mono chip that wraps at ANY character (title keeps the full path
   for hover/copy); verified with a 300+ character synthetic path staying inside the dialog box.
-- **CI went red on a contaminated `src/app/page.tsx`** (Verify #8 / CI #33: bundle-guard FAIL + lint max-lines): the
+- **CI went red on a contaminated `src/app/page.tsx`** (bundle-guard FAIL + lint max-lines): the
   earlier fix archive accidentally carried a 21,584-line `src/app/page.tsx` (a stale IDE-page copy) in its
   `files/` payload — copying the payload over the tree replaced the 324-line marketing landing page with a monster
   that crossed the 9,000-line NEW-monster threshold and the 2,000-line default lint cap. The landing page is restored
@@ -1241,7 +1243,7 @@ Four user-reported items from the shipped 0.4.0 installer, each reproduced and r
   `.part` file carries no embedded icon) — the Praxam icon appears the moment the download completes, exactly as
   observed, because electron-builder embeds the converted icon in both the app exe and the NSIS installer.
 
-#### Fixed — the CI #34 e2e picker-spec flake
+#### Fixed — the e2e picker-spec flake
 
 The re-run went red on a single e2e test — 126 of 128 green — at `format-menu-badges-picker.spec.ts`'s last
 case (the folder-picker empty state): the spec HOVERED the File ▸ "Open Project" sub-trigger and then never
@@ -1257,13 +1259,13 @@ hover-opened drill-down without a retry is gone. Verified: five consecutive prod
 locally, `tsc --noEmit` clean, lint 0/0 against the zero budget, bundle-guard on the five known monsters,
 `check:changelog` holding.
 
-#### Fixed — the E2E #35 session-restore reopen-offer flake
+#### Fixed — the session-restore reopen-offer flake
 
 The release re-run went red on a single e2e test — 126 passed / 1 skipped — at `final-fixes.spec.ts`'s "session
 auto-restores on reload by default; Ask mode keeps the launch clean and restores on demand": every assertion up
 to the ask-mode launch passed (a file was opened, the auto-restore brought the tab back, the ask-mode launch
-stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared (element not
-found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
+stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared
+(element not found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
 armed flag AT FIRE TIME while writing the `openTabs` snapshot captured at SCHEDULE time — and a session
 RESTORE flips `sessionArmedRef.current = true` synchronously inside its own handler, BEFORE the `openTabs`
 commit re-runs the effect and cancels the pending timer. When a restore completes just inside the 500 ms
@@ -1283,10 +1285,10 @@ the settings migration preserves `sessionRestore: "ask"`, the prune guard requir
 contains the open file, and no unload handler touches the tab session). Verified live: the spec passes five consecutive
 prod-mode runs post-fix,
 `tsc --noEmit` clean, lint 0/0 against the zero budget with the ide/page.tsx cap ratcheted 21723 → 21739 for
-the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync (v0.4.0 —
-the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
-its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case (worst
-main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
+the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync
+(v0.4.0 — the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
+its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case
+(worst main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
 wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this fix closes.
 
 #### Fixed — the Pages-deploy asset-URL fixes (the footer coffee QR, the head icon links, the join footer link)
@@ -1334,13 +1336,13 @@ surface, and closed in both directions the consolidated section pushed against:
 
 - **The transport was the crash**: the job piped the version's whole changelog section through a step output into
   the release action's `body:` input — but the runner injects action inputs as `INPUT_*` environment strings
-  when it SPAWNS the action's node process, and Linux caps a single env string at 131,072 bytes (MAX_ARG_STRLEN). The
-  consolidated `## [0.4.0]` section measures 132,456 bytes — over the cap, so node never
+  when it SPAWNS the action's node process, and Linux caps a single env string at 131,072 bytes
+  (MAX_ARG_STRLEN). The consolidated `## [0.4.0]` section measures 132,456 bytes — over the cap, so node never
   started and no draft was created. The notes are now built as files and handed over via `body_path` (the input
   is a short path; the action reads the file inside the process) — the transport the desktop workflow already
   used for its own body.
-- **The API ceiling is real too**: even past the spawn, GitHub rejects release bodies over 125,000 characters ("body is
-  too long (maximum is 125000 characters)" — the documented API cap; the section is 131,597
+- **The API ceiling is real too**: even past the spawn, GitHub rejects release bodies over 125,000 characters
+  ("body is too long (maximum is 125000 characters)" — the documented API cap; the section is 131,597
   characters), so the full section can never be one release body anyway. The body now carries the per-release
   file's "release at a glance" digest plus a pointer, while the byte-complete section is ATTACHED to the draft
   as the `changelog-<version>.md` asset — the digest shipped with the split-file pass is exactly the shape this
@@ -1413,8 +1415,6 @@ what `scripts/check-changelog.mjs` cross-checks at release time):
   surface (EN/AR chrome is translated; the long tail is content-scale work on the guarded pattern).
 - Deferred: server-side SPA rendering for the reader view and exact screen-engine cursor geometry under non-standard
   window chrome — platform-locked, disclosed live in-product instead.
-
-[0.4.0]: https://github.com/HossamBalaha/Praxam/compare/v0.3.0...v0.4.0
 
 ## Previous releases
 

@@ -181,7 +181,7 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
                 return; // the next digit keydown completes the chord
             }
             if (ringChordArmed && e.shiftKey && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
-                // MOD GUARD (#97): the digit must be pressed while the FULL
+                // MOD GUARD: the digit must be pressed while the FULL
                 // chord (Ctrl/Cmd + Shift) is still held — the check below used
                 // to pass with Shift ALONE, so a plain Shift+5 typed after
                 // arming fired a phantom clipboard-ring paste.

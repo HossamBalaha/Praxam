@@ -89,7 +89,7 @@ async function ResolveAvailablePort(basePort) {
   throw new Error(`No free port found between ${basePort} and ${basePort + MAX_PORT_ATTEMPTS - 1} — pick one in Settings → Advanced → Desktop server port after the app starts, or free a port and relaunch.`);
 }
 
-/* ── GPU / ANGLE FALLBACK SWITCHES (#53) — broken-driver machines
+/* ── GPU / ANGLE FALLBACK SWITCHES — broken-driver machines
  * (older Intel iGPUs, some VMs) render a blank or crashing window with
  * the default ANGLE backend. praxam-desktop.json may carry
  * "gpuDisabled": true (software rasterization — the most compatible
@@ -154,7 +154,7 @@ let portNumber = DEFAULT_PORT_NUMBER;
 let mainWindowInstance = null;
 // Declare the variable for the splash browser window instance.
 let splashWindowInstance = null;
-// The last splash stage-report timestamp (#54) — throttles the wait label.
+// The last splash stage-report timestamp — throttles the wait label.
 let splashWaitStageAt = null;
 // True once the user CONFIRMED exiting (the close interceptor asks
 // "are you sure?" — see the window close handler below).
@@ -163,7 +163,7 @@ let isExitConfirmed = false;
 // Determine if the app is running in a packaged state or development environment.
 const isPackaged = app.isPackaged;
 
-/* ── PORTABLE-DATA ISOLATION (#51) — the Windows "portable" target used
+/* ── PORTABLE-DATA ISOLATION — the Windows "portable" target used
  * to write settings, logs and markers to %APPDATA% exactly like the
  * installed build (a "portable" app that leaves data on the host).
  * electron-builder sets PORTABLE_EXECUTABLE_DIR for the portable exe;
@@ -283,7 +283,7 @@ function ParsePraxamDeepLink(rawUrl) {
   }
 }
 
-/* ── DEEP-LINK CONFIRMATION GATE (#48) — praxam:// links carry no
+/* ── DEEP-LINK CONFIRMATION GATE — praxam:// links carry no
  * origin or nonce, so ANY local web page could invoke them (open an
  * arbitrary project folder / file inside the IDE). The standard
  * defense is an ALLOW/DENY confirmation per link; the deny path drops
@@ -316,8 +316,8 @@ async function ConfirmDeepLink(link) {
 // Forward a parsed deep link to the IDE. The app ships no preload/IPC
 // bridge, so the link rides a NAVIGATION: the IDE page already resolves
 // ?folder=&file= query params, and &line= jumps to the line after the
-// file opens (the deep-link line support the page gained this round).
-// EVERY link passes the #48 confirmation gate first (see above).
+// file opens (the deep-link line support the page gained this pass).
+// EVERY link passes the confirmation gate first (see above).
 async function DeliverDeepLink(link) {
   if (!link) return;
   const targets = BrowserWindow.getAllWindows();
@@ -327,7 +327,7 @@ async function DeliverDeepLink(link) {
     return;
   }
   if (!(await ConfirmDeepLink(link))) {
-    LogMessage("Deep link denied by the user (#48 gate).");
+    LogMessage("Deep link denied by the user (gate).");
     return;
   }
   const win = targets[0];
@@ -487,7 +487,7 @@ function CreateSplashWindow() {
     // OUT over 300 ms), so splash → boot screen → shell plays as ONE
     // continuous crossfade. prefers-reduced-motion turns the animation
     // off (the logo then appears instantly).
-    // The BOOT-PROGRESS STAGE LINE (#54) — a small label under the logo
+    // The BOOT-PROGRESS STAGE LINE — a small label under the logo
     // names what the boot is doing right now ("Preparing the server…",
     // "Waiting for the local server…", "Ready"); a spinner-only splash
     // gave no feedback on slow disks. UpdateSplashStage() below drives it.
@@ -523,7 +523,7 @@ function CreateSplashWindow() {
   }
 }
 
-// Update the splash's BOOT-PROGRESS stage line (#54) — best-effort:
+// Update the splash's BOOT-PROGRESS stage line — best-effort:
 // a missing/destroyed splash simply swallows the update. Stages are
 // short, human labels; the transitions fade in the label itself.
 function UpdateSplashStage(stageLabel) {
@@ -577,7 +577,7 @@ function CloseSplashWindow() {
 function PrepareAndStartServer() {
   // Log the initiation of the server preparation function.
   LogMessage("Starting PrepareAndStartServer function.");
-  // BOOT-PROGRESS (#54) — the heavy steps each name their stage.
+  // BOOT-PROGRESS — the heavy steps each name their stage.
   UpdateSplashStage("Preparing the local server…");
   // Use process.resourcesPath to get the resources directory, then point to the unpacked asar directory.
   const standaloneDir = PathModule.join(process.resourcesPath, "app.asar.unpacked", ".next", "standalone");
@@ -629,7 +629,7 @@ function PrepareAndStartServer() {
 
   // Configure the environment variable for the server port.
   process.env.PORT = String(portNumber);
-  // BOOT-PROGRESS (#54) — assets staged, the server boots next.
+  // BOOT-PROGRESS — assets staged, the server boots next.
   UpdateSplashStage("Starting the local server…");
   // Configure the environment variable for the server hostname.
   process.env.HOSTNAME = "127.0.0.1";
@@ -638,7 +638,7 @@ function PrepareAndStartServer() {
   // Advanced) writes praxam-desktop.json THERE (next-to-the-exe needs
   // elevation under Program Files).
   process.env.PRAXAM_USER_DATA = app.getPath("userData");
-  // CONFIG-SOURCE RECONCILIATION (#46) — the in-app port/channel/GPU
+  // CONFIG-SOURCE RECONCILIATION — the in-app port/channel/GPU
   // settings write the USER-DATA config; the /api/desktop-port route
   // ALSO mirrors the pick next to the exe when that directory is
   // writable (portable installs), so the two sources never disagree.
@@ -688,7 +688,7 @@ function WaitForServer(callback, startedAt = Date.now()) {
   });
   // Handle connection errors by retrying after a short delay.
   client.on("error", () => {
-    // BOOT-PROGRESS (#54) — the wait loop reports at most once a second
+    // BOOT-PROGRESS — the wait loop reports at most once a second
     // (the loop polls every 250 ms; the label must not flicker).
     const waitStage = `Waiting for the local server… (port ${portNumber})`;
     if (splashWaitStageAt === null || Date.now() - splashWaitStageAt > 1000) {
@@ -715,7 +715,7 @@ function WaitForServer(callback, startedAt = Date.now()) {
   });
 }
 
-// The persisted window-state file (#55) — bounds + maximized flag die
+// The persisted window-state file — bounds + maximized flag die
 // with the window unless saved; the file lives in userData next to the
 // other desktop state.
 function ReadWindowState() {
@@ -755,7 +755,7 @@ function CreateMainWindow() {
   // Log the initiation of the main browser window creation.
   LogMessage("Creating main browser window.");
   try {
-    // RESTORED GEOMETRY (#55) — the last session's bounds come back
+    // RESTORED GEOMETRY — the last session's bounds come back
     // when they exist (clamped to a visible display); a first launch
     // keeps the 1280×800 default + maximize.
     const restoredState = ReadWindowState();
@@ -784,7 +784,7 @@ function CreateMainWindow() {
       mainWindowInstance.maximize();
     }
     // PERSIST the geometry while the user works (debounced) and at the
-    // end (#55) — resize/move writes are coalesced to one per 800 ms.
+    // end — resize/move writes are coalesced to one per 800 ms.
     let stateSaveTimer = null;
     const scheduleStateSave = () => {
       if (stateSaveTimer !== null) return;
@@ -1050,7 +1050,7 @@ async function MaybeShowFirstRunPortPrompt() {
     }
     // The pick persists for the NEXT launch (this launch already
     // serves on the default — the server booted before the prompt fired).
-    // INLINE VALIDATION (#47) — the saved value is the first port that
+    // INLINE VALIDATION — the saved value is the first port that
     // is actually FREE (probed synchronously), so a machine where the
     // requested port is taken never persists a dead port; the log says
     // which port was written.
@@ -1315,7 +1315,7 @@ app.whenReady().then(async () => {
     if (isPackaged) {
       const {autoUpdater} = require("electron-updater");
       autoUpdater.autoDownload = false;
-      // UPDATE CHANNEL (#49) — Settings → Advanced → Update channel
+      // UPDATE CHANNEL — Settings → Advanced → Update channel
       // writes "updateChannel": "stable"|"beta" into praxam-desktop.json;
       // beta turns on pre-release feeds (electron-updater honors the
       // channel through latest-beta.yml + allowPrerelease).

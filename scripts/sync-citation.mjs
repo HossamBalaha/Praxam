@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * sync-citation.mjs — #93: the CITATION.cff version must stay in lock
+ * sync-citation.mjs — the CITATION.cff version must stay in lock
  * step with package.json; hand-syncing drifted the moment a release
  * slipped. This script reads package.json's version + date and
  * rewrites CITATION.cff's `version:` and `date-released:` fields; run

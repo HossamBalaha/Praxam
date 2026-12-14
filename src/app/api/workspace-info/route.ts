@@ -4,7 +4,7 @@
  * client keys its workspace-trust decisions by this root, so two
  * checkouts on one machine decide independently.
  *
- * `projectId` (#68): the content of `<root>/.praxam/project-id` when
+ * `projectId`: the content of `<root>/.praxam/project-id` when
  * that file exists and holds a valid identity (1–64 chars of
  * [A-Za-z0-9_-]) — null otherwise. Read-only here; POST
  * /api/project-identity mints the file. The client double-keys trust

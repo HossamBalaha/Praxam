@@ -89,7 +89,7 @@ function ExtensionStatusChip() {
  *  The port is read in an EFFECT, never in the state initializer: the
  *  SSR'd first render has no `window` (port ""), while the client's
  *  first render has one (port "3333") — a `typeof window` branch in
- *  the initializer is the textbook hydration mismatch (#418), which
+ *  the initializer is the textbook hydration mismatch, which
  *  regenerates the whole root on the client. The chip mounts empty
  *  and fills in one effect tick later. */
 function ServerPortChip() {
@@ -99,7 +99,7 @@ function ServerPortChip() {
     }, []);
     const [copied, setCopied] = React.useState(false);
     if (!port) return null;
-    // CLICK-TO-COPY (#58) — the chip copies the full serving URL (host +
+    // CLICK-TO-COPY — the chip copies the full serving URL (host +
     // port + /ide) so sharing the local instance is one click instead of
     // reconstructing the address by hand.
     const copyUrl = async () => {

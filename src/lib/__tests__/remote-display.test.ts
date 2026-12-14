@@ -94,13 +94,13 @@ describe("parseRemoteInput (the injection gate)", () => {
         expect(parseRemoteInput({type: "text", text: "x".repeat(2_049)})).toBeNull();
     });
 
-    it("carries chunk sequencing fields for ordered pastes (#26).", () => {
+    it("carries chunk sequencing fields for ordered pastes.", () => {
         expect(parseRemoteInput({type: "text", text: "a", seq: 3, part: true})).toEqual({type: "text", text: "a", seq: 3, part: true});
         expect(parseRemoteInput({type: "text", text: "a", seq: -1})).toEqual({type: "text", text: "a"});
         expect(parseRemoteInput({type: "text", text: "a", seq: "3" as unknown as number})).toEqual({type: "text", text: "a"});
     });
 
-    it("validates the drag gesture kinds (#1).", () => {
+    it("validates the drag gesture kinds.", () => {
         expect(parseRemoteInput({type: "dragstart", x: 5, y: 6, button: 0})).toEqual({type: "dragstart", x: 5, y: 6, button: 0});
         expect(parseRemoteInput({type: "dragmove", x: 5, y: 6, button: 0})).toEqual({type: "dragmove", x: 5, y: 6, button: 0});
         expect(parseRemoteInput({type: "dragend", x: 5, y: 6, button: 0})).toEqual({type: "dragend", x: 5, y: 6, button: 0});
@@ -108,14 +108,14 @@ describe("parseRemoteInput (the injection gate)", () => {
         expect(parseRemoteInput({type: "dragmove"})).toBeNull();
     });
 
-    it("clamps wheel deltas to the per-op APPLY budget (#23).", () => {
+    it("clamps wheel deltas to the per-op APPLY budget.", () => {
         expect(clampWheelDelta(5_000)).toBe(400);
         expect(clampWheelDelta(-5_000)).toBe(-400);
         expect(clampWheelDelta(-120)).toBe(-120);
         expect(clampWheelDelta(Number.NaN)).toBe(0);
     });
 
-    it("computes a true fps moving average, not a per-frame reciprocal (#12).", () => {
+    it("computes a true fps moving average, not a per-frame reciprocal.", () => {
         const now = 10_000;
         // 10 frames over 5 s = 2 fps - a 2 s idle gap before them must
         // not inflate the reading (the old 1000/max(80, delta) showed
@@ -276,7 +276,7 @@ describe("mergeStreamTargets (the host's effective knobs)", () => {
         expect(mergeStreamTargets(defaults, [])).toEqual(defaults);
     });
 
-    it("does NOT escalate the tier past the host default unless the host allows it (#11).", () => {
+    it("does NOT escalate the tier past the host default unless the host allows it.", () => {
         // One guest asking "sharp" must not inflate everyone's frames:
         // the tier stays at the host's own baseline by default; the
         // cheap axes (fps, resolution) still raise to the max ask.

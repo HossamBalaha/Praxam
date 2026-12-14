@@ -16,14 +16,14 @@ import {mapDiagnostics} from "@/lib/lsp-mapping";
  * `version` is a per-file monotonic counter; the client re-renders
  * only when it changes (poll responses are cheap by construction).
  * The generic branch composes the sidecar's RESTART generation into
- * the version (#30) — a crashed-and-restarted server always produces
+ * the version — a crashed-and-restarted server always produces
  * a new version even when it republishes identical (or empty) rows,
  * so the client's gate can never sit on stale rows from the dead
  * child. `generation` also travels as its own field (the hook detects
  * a jump and re-syncs the buffer).
  *
- * Buffer freshness (#23): since the client's document syncs reach the
- * generic sidecar (#22/#29), a uri the sidecar already tracks is read
+ * Buffer freshness: since the client's document syncs reach the
+ * generic sidecar, a uri the sidecar already tracks is read
  * from its synced BUFFER — never overwritten with the DISK text. Only
  * a never-synced uri (a fresh server process / a cold route hit)
  * falls back to the disk read + didOpen sync.
@@ -44,9 +44,9 @@ export async function GET(request: Request) {
     if ("error" in resolved) {
         return NextResponse.json({ok: false, error: resolved.error}, {status: 400});
     }
-    // ── The language gate (#22/#29): exactly ONE manager per document.
+    // ── The language gate: exactly ONE manager per document.
     const dispatch = lspManagerFor(resolved.doc.fileName, lspTogglesFromParams(searchParams));
-    // A disabled server group (#31/#32) — the documented fallback.
+    // A disabled server group — the documented fallback.
     if (dispatch.kind === "off") {
         return NextResponse.json({ok: true, available: false, diagnostics: [], version: 0, generation: 0});
     }
@@ -57,11 +57,11 @@ export async function GET(request: Request) {
     // ── The GENERIC sidecar branch (gopls / tsserver / rust-analyzer).
     if (dispatch.kind === "sidecar") {
         // A doc the sidecar already tracks: the client's buffer syncs
-        // are the truth (#23) — do NOT read the disk over them.
+        // are the truth — do NOT read the disk over them.
         let text: string | undefined;
         if (!dispatch.manager.hasDocument(resolved.doc.uri)) {
             // Never synced (a fresh server / cold route hit): fall back
-            // to the DISK text — the pre-#22 behavior.
+            // to the DISK text — the previous behavior.
             text = await import("node:fs/promises").then((fs) => fs.readFile(resolved.doc.absPath, "utf8")).catch(() => "");
         }
         // Start (or reuse) the sidecar.
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
         // Read what published (no text → the synced buffer stands).
         const diagsGen = await dispatch.manager.getDiagnostics({uri: resolved.doc.uri, ...(text !== undefined ? {text} : {})});
         // The composed version: generation dominates the per-uri
-        // publish counter (#30).
+        // publish counter.
         return NextResponse.json({
             ok: true,
             available: true,

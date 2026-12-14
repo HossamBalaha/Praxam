@@ -16,9 +16,9 @@ import {getPyrightLspManager} from "@/lib/pyright-lsp";
  * never spawns anything, so polling it is free. The client uses it to
  * decide whether LSP features (hover, F12, F2, live diagnostics) are
  * offered or the regex/AST-lite fallbacks stay in charge; the
- * diagnostics panel renders the per-server rows (#24).
+ * diagnostics panel renders the per-server rows.
  *
- * `off` (comma-separated disabled server-group ids, #31/#32) marks the
+ * `off` (comma-separated disabled server-group ids) marks the
  * disabled groups as state "off" — the settings live browser-side, so
  * the CLIENT forwards them (a plain GET without the param shows every
  * server's real state).
@@ -34,7 +34,7 @@ import {getPyrightLspManager} from "@/lib/pyright-lsp";
  *     generation: number,             // bumped per (re)start
  *     restarts: number, startedAt: number | null,
  *     processAlive: boolean,
- *     servers: [                      // #24: one row per server
+ *     servers: [                      // one row per server
  *       {id, label, state, reason, serverVersion}
  *     ]
  *   }
@@ -43,18 +43,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-    // The optional disabled-group ids from the client's settings (#32).
+    // The optional disabled-group ids from the client's settings.
     const toggles = lspTogglesFromParams(new URL(request.url).searchParams);
     // The process-wide sidecar manager.
     const manager = getPyrightLspManager();
     // The pyright status (pure snapshot).
     const pyright = manager.getStatus();
-    // The per-server rows (#24): pyright first, then the generic sidecars.
+    // The per-server rows: pyright first, then the generic sidecars.
     const servers: LspServerStatusRow[] = [
         {
             id: PYRIGHT_SERVER_ID,
             label: LSP_SERVER_LABELS[PYRIGHT_SERVER_ID] ?? PYRIGHT_SERVER_ID,
-            // A disabled group reports "off" — never spawned (#32).
+            // A disabled group reports "off" — never spawned.
             state: toggles.python === false ? "off" : pyright.state,
             reason: toggles.python === false ? "Disabled in Settings → Editor → Language servers" : pyright.reason,
             serverVersion: toggles.python === false ? null : pyright.serverVersion,

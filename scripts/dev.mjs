@@ -63,7 +63,7 @@ const child = spawn("bunx", ["next", "dev", "-p", String(port)], {
     stdio: "inherit",
     env: process.env,
 });
-// #70 — a spawn failure (ENOENT: bunx missing from PATH) surfaces as an
+// a spawn failure (ENOENT: bunx missing from PATH) surfaces as an
 // async "error" event, not a sync throw and not an "exit" code; without
 // a listener it is silent and this launcher just hangs doing nothing.
 child.on("error", (err) => {

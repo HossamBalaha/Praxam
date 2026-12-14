@@ -105,13 +105,13 @@ const eslintConfig = [
   // lint-debt cleanup: completing the exhaustive-deps arrays (the
   // menu accelerator table's full dependency list) added the missing
   // entries — raise reflects the honest dep lists, not padding.
-  // editing round: 17252 — the settings-live fix (the
+  // editing pass: 17252 — the settings-live fix (the
   // projectOverridesRef mirror + the mirrorProjectSettings landLive
   // settle path that lands the FINAL merged settings and re-broadcasts
   // after the .praxam/settings.json write, so a saved toggle actually
   // reaches open files). Real wiring for the settings merge race, not
   // padding.
-  // 0.3.0 round: 17277 — the page gained the update-check reminder effect
+  // 0.3.0 pass: 17277 — the page gained the update-check reminder effect
   // (scheduled cadence + skip-version toast) and the workbench initialTable
   // threading for the .db viewer's Browse-data buttons.
   // 17447 — the no-project example DRAFTS (DraftFilePane mount +
@@ -174,28 +174,28 @@ const eslintConfig = [
   // fallback, sidebar, rightPanel, distractionFree, theme) and the
   // loading-fallback wiring on every dynamic() dialog — real mirror
   // + skeleton glue the user reported, not padding.
-  // 20277 — the owner-device round: the join-time workspaceState
+  // 20277 — the owner-device pass: the join-time workspaceState
   // snapshot (the apply case that opens the owner's tabs/selection in
   // a freshly joined guest + the host-side roster-grow emit), the
   // presentableOrigin short-link minting and the memoized menus'
   // sessionReplayRecording dep (the REC pill staleness fix) — the
   // guest-sees-the-owner's-explorer contract the user reported.
-  // 20319 — the same round's tree-load race fix: a workspaceState that
+  // 20319 — the same pass's tree-load race fix: a workspaceState that
   // arrives before the guest's /api/folders lands is HELD and applied
   // the moment the tree does (the pending-projection ref + effect) —
   // a fast join must never lose the owner's projection.
-  // 20381 — the socket-mirroring round: the snapshot restore's
+  // 20381 — the socket-mirroring pass: the snapshot restore's
   // correct folder-create contract ({name} body + the returned slug +
   // the idempotent 409 re-restore + nested paths riding file-write's
   // relative form) and the tree-race hold extended to openFile/runFile
   // (a peer's live browsing is held too, not just the join snapshot) —
   // both reported by the user, both real wiring.
-  // 20611 — the state-sync round: the SPLASH gates (configDone +
+  // 20611 — the state-sync pass: the SPLASH gates (configDone +
   // projectsBootDone + the folders re-check, replacing the skeleton
   // phase), the menuClick + editMode + scroll mirror actions (emit
   // listeners + apply cases) and the python edit-mode peer-buffer twin
   // (setCode only fed the read-only view before).
-  // 20628 — the same round's menuClick render-race retry (setTimeout,
+  // 20628 — the same pass's menuClick render-race retry (setTimeout,
   // rAF-free — background tabs freeze animation frames).
   // 20721 — the remodeled collaboration surface: the guest popup
   // window shell wrap (CollabGuestWindow around the app shell root),
@@ -203,36 +203,36 @@ const eslintConfig = [
   // CollabSession mount, the session-mode-aware apply policy + the
   // individual-mode auto-follow gate, and the popup-view return
   // button. Real feature wiring — documented, not padded.
-  // 20788 — the two bugfix rounds: the git-status staleness window
+  // 20788 — the two bugfix passes: the git-status staleness window
   // (lastGitStatusFetchAtRef/lastGitStatusProjectRef — the effect no
   // longer refetches /api/git-status on every folders identity
   // change) and the drop preview's binary set moved onto the SHARED
   // extension constants (BINARY_PREVIEW_EXTS from
   // lib/file-capabilities, which carries the classifier's ".avif").
-  // 20815 — the top-tier parity round: the command palette's #-mode
+  // 20815 — the top-tier parity pass: the command palette's #-mode
   // quick-open entries (paletteFiles — every project file flattened
   // from the live folders state) + the @/# mode wiring passed to the
   // palette below.
-  // 21285 — the debugger round: the "Debug With Node (experimental)"
+  // 21285 — the debugger pass: the "Debug With Node (experimental)"
   // launcher (the handleDebugWithNode POST + the NodeDebugDialog mount)
   // and the parallel workspace agents' in-flight editor additions.
-  // 21356 — the git age-lens round (#43/#45/#46/#47/#48/#49/#50/#51):
+  // 21356 — the git age-lens pass:
   // the ageLensLoading state + the loading-aware fetchFileAges, the
   // persisted ageLensOn flag (localStorage hydration + refetch on
   // restore), the coalesced folders-refresh refetch effect, the
   // commit-success refetches (commit dialog + git-diff panel), and the
   // age-lens props threaded to BOTH FolderTree mounts (the mobile Sheet
   // tree got the lens for the first time).
-  // 21378 — the terminal trust round (#69/#62): the Terminal tab's
+  // 21378 — the terminal trust pass: the Terminal tab's
   // restricted-mode gating (terminalRestricted + the disabled trigger
   // with its re-enable tooltip) and mergeVolatileSessionFields now
   // also preserving the terminal split fields (terminalSplitId /
   // terminalSplitRatio) so page-level saves stop clobbering them.
-  // 21561 — the 0.4.0 publication round: the delivered tree carried
+  // 21561 — the 0.4.0 publication pass: the delivered tree carried
   // 49 lines of post-audit feature wiring above the last recorded cap;
   // ratcheted to the shipped count so the gate measures real growth
   // from today's baseline (verified tsc-clean + 3,039 unit tests).
-  // 21722 — the release-fix round: the first-run desktop PORT PROMPT
+  // 21722 — the release-fix pass: the first-run desktop PORT PROMPT
   // re-homed from the NSIS advanced page (which could not legally run
   // at .onInit) into the IDE-styled AlertDialog — state + refs +
   // field/error state, the renderer bridge effect, and the modal JSX
@@ -240,11 +240,11 @@ const eslintConfig = [
   rules: {"max-lines": ["error", {max: 21739}]},
 }, {
   files: ["src/components/code-viewer.tsx"],
-  // 9553 — the state-sync round: the view/edit MODE mirror (emit + the
+  // 9553 — the state-sync pass: the view/edit MODE mirror (emit + the
   // remote apply with the dirty-buffer guard) and the inbound
   // peer-buffer listener (edit-mode peers see live edits land in the
   // textarea, not only the read-only view) + the scroll container tag.
-  // 9614 — the same round's stream-stable clean gate: the LOCAL-edit
+  // 9614 — the same pass's stream-stable clean gate: the LOCAL-edit
   // flag (the code prop trails the incoming peer stream by a render,
   // so the old editContent≠code comparison rejected every buffer after
   // the first — "lands once, then never again") + the remote-apply
@@ -254,7 +254,7 @@ const eslintConfig = [
   // container AND the edit branch (a host sitting in edit mode —
   // mirroring a guest's edit flip — still sees every peer's caret,
   // flag and selection band instead of the layer vanishing).
-  // 9795 — the pre-publication fixes round: the configurable
+  // 9795 — the pre-publication fixes pass: the configurable
   // multi-cursor modifier (Alt/Ctrl) guard, the line-level
   // Ctrl+X/C/V clipboard lane, the view-mode Ctrl+A handler, the
   // edit-mode char-width probe (ruler/inlay/squiggle zoom accuracy),
@@ -263,28 +263,28 @@ const eslintConfig = [
   // blank-line structure inheritance (Enter on a blank line keeps
   // the enclosing block's level) joined both the single-caret and
   // the multi-caret Enter paths.
-  // 9927 — the 0.4.0 verification round: the Sublime multi-cursor
+  // 9927 — the 0.4.0 verification pass: the Sublime multi-cursor
   // semantics (toggle-off on the same point, plain-click dismissal,
   // completion suppression in both popup schedulers), the
   // scope-aware Enter decision (lib enterScopeAdjustment wiring), the
   // multiCursorModifier prop and the autoIndent imperative handle.
-  // 10123 — the remaining-issues round: the multi-caret trio — the
+  // 10123 — the remaining-issues pass: the multi-caret trio — the
   // native-caret overlay + caretColor parity (the FIRST cursor looks
   // like the others), the native-dup guard ("select the first cursor
   // twice"), and the BATCH UNDO group (applyToAllCarets pushes one
   // pushGroup; undoFn/redoFn restore the pre/post caret SETS — one
   // Ctrl+Z reverts every caret, no more line-jumping).
-  // 10623 — the audit round: the FIRST-CARET MIRROR SEED (modifier-click
+  // 10623 — the audit pass: the FIRST-CARET MIRROR SEED (modifier-click
   // + Ctrl+D no longer leave the native caret invisible), the Tab guard
   // under multi-caret, the replace-clears-extras guard, spoken caret
   // positions and the coverage pattern attributes.
-  // 10904 — the unresolved-issues round: COLUMN (box) selection
+  // 10904 — the unresolved-issues pass: COLUMN (box) selection
   // (Shift+Alt+drag — the gesture + the wrap-aware inverse-geometry
   // helper), FIND/REPLACE that REMAPS the live multi-caret set through
   // the edit (with the multi-caret undo pair), SNIPPET EXPANSION under
   // multi-caret (the merged tabstop tour), the partial-branch gutter
   // strip, and the replay-step inline values.
-  // 11199 — the pre-publication round: PER-CARET UNDO GRANULARITY (the
+  // 11199 — the pre-publication pass: PER-CARET UNDO GRANULARITY (the
   // per-caret pushGroup loop + the mcGroup step choreography in
   // undoFn/redoFn), the MULTI-CARET SMART-PASTE listener (the dialog's
   // conversion inserts at every caret), the WRAP-AWARE modifier-click
@@ -298,22 +298,22 @@ const eslintConfig = [
   // 12105 — the onSelectFolder prop (the
   // interface entry, the destructure and the four click/keyboard call
   // sites) — the page-level current-folder selection the user reported.
-  // 12151 — the pre-publication round added stopPropagation on the
+  // 12151 — the pre-publication pass added stopPropagation on the
   // folder-row drop handlers so a targeted folder import does not
   // double-fire through the page-level drop zone as well.
-  // 12308 — the zip import's per-entry report round (the
+  // 12308 — the zip import's per-entry report pass (the
   // skipped-entry details dialog + the toast's "Show all" action) and
-  // the explorer-selection round: the Shift range now ranges over the
+  // the explorer-selection pass: the Shift range now ranges over the
   // folder's VISIBLE rows (the VisibleRangeSlugs helper + the
   // visibleFileSlugsByFolder memo, so collapsed subfolders can never
   // join a selection) and the range anchor renders a marker dot
   // (multiAnchorSlug state + clearMultiSelect).
-  // 12603 — the workspace-trust round (#70): the four terminal/console
+  // 12603 — the workspace-trust pass: the four terminal/console
   // handlers (open-in-terminal, run-in-terminal, pdb-in-terminal,
   // run-in-console) gate behind the workspace trust check — the shared
   // explorerActionAllowed helper dispatches praxam:open-trust-dialog
   // instead of executing in a restricted/undecided workspace.
-  // 12694 — the 0.4.0 publication round: the delivered tree sat 10
+  // 12694 — the 0.4.0 publication pass: the delivered tree sat 10
   // lines above the last recorded cap, and the fresh-favorite tick
   // cleanup (the anyFreshFav inline computation replacing the
   // cache-buster memo) netted +2 — ratcheted to the shipped count.
@@ -328,19 +328,19 @@ const eslintConfig = [
   // selection mapped through the rendered code body, with the documented
   // end-of-buffer landing as the last resort) instead of appending at
   // the end of the file — the shared math lives in lib/caret-insert.ts.
-  // 8724 — the state-sync round: the view/edit MODE mirror (emit + the
+  // 8724 — the state-sync pass: the view/edit MODE mirror (emit + the
   // remote apply with the dirty-buffer guard) + the scroll container tag.
-  // 8759 — the same round's stream-stable clean gate (the LOCAL-edit
+  // 8759 — the same pass's stream-stable clean gate (the LOCAL-edit
   // flag twin of the CodeViewer fix) in the peer-buffer apply.
-  // 8856 — the audit round: the EXTERNAL-CHANGE REVALIDATION pass
+  // 8856 — the audit pass: the EXTERNAL-CHANGE REVALIDATION pass
   // (contentVersion) + the dirty-buffer CONFLICT banner + the session
   // undo persistence (the code-viewer's twin for non-Python files).
-  // 8905 — the undo-persistence round: the session-undo timeline
+  // 8905 — the undo-persistence pass: the session-undo timeline
   // DUAL-WRITES into IndexedDB (lib/idb-kv — the tab-local sessionStorage
   // copy keeps the fast path; the mirror survives restored sessions and
   // new tabs) and the guarded async IDB restore fallback hydrates when
   // the tab-local copy is gone.
-  // 9232 — the peek-references round (#86): the ⇧F12 popup for go /
+  // 9232 — the peek-references pass: the ⇧F12 popup for go /
   // typescript / rust — the ⇧F12 keydown branch on the card root, the
   // "Peek References" rows in BOTH Refactor submenus, the
   // anchor/jump/open cluster (jumpViewerLine, peekAnchorForCaret,
@@ -352,7 +352,7 @@ const eslintConfig = [
   // 7588 — the Editor tab gained the Undo
   // history section (managed toggle, grouping timeout, max size, the
   // Open-timeline button) and the Clipboard section (enable, size,
-  // clear-now) — real settings rows for the round's two new features,
+  // clear-now) — real settings rows for the pass's two new features,
   // while the removed symbol-path breadcrumbs row gave ~14 back.
   // 7740 — BOTH sections moved out of the
   // long Editor tab into the NEW dedicated History tab (undo behavior +
@@ -361,28 +361,28 @@ const eslintConfig = [
   // size, duplicate policy, row preview length, the record-app-copies
   // switch, the open-panel button); the search index gained the nine
   // History-tab entries so the rows are findable.
-  // 0.3.0 round: 7925 — the last-visited-tab memory (persisted
+  // 0.3.0 pass: 7925 — the last-visited-tab memory (persisted
   // praxam.settings.lastTab), the Advanced tab's update-check rows
   // (cadence select, repository input + Check now + inline verdict)
   // and the Locate-venv wiring joined the dialog.
-  // 8376 — the pre-publication round: the run auto-save, multi-cursor
+  // 8376 — the pre-publication pass: the run auto-save, multi-cursor
   // modifier, comment spacing, blank-lines-after-imports and inlay-
   // hints toggle rows joined Settings, and the search's stale-draft
   // re-sync listener landed with the de-dup key fix. 8384 — the
   // search-results list went DRAFT-FIRST (the in-dialog ruler change
   // now shows in the results, not the stale saved value).
-  // 8394 — the 0.4.0 verification round: the search's draft-aware
+  // 8394 — the 0.4.0 verification pass: the search's draft-aware
   // valueFrom readers (the Ruler alias renders On/Off from the DRAFT
   // — the live value always wins over the parked key) and the domScope
   // collaboration entry.
-  // 8886 — the pre-publication round: the MULTI-CURSOR UNDO GRANULARITY
+  // 8886 — the pre-publication pass: the MULTI-CURSOR UNDO GRANULARITY
   // row (grouped vs per-caret) and the LINUX-BUBBLEWRAP RUN-SANDBOX row
   // (the real isolation layer replacing the "removed" note).
-  // 8893 — the FINAL remainder round: the dialog chrome moved onto the
+  // 8893 — the FINAL remainder pass: the dialog chrome moved onto the
   // i18n dictionary (all seventeen tab names, the search placeholder,
   // the clear/reset/export/import/revert/cancel/save actions) and the
   // interface-language row's hint reflects the expanded coverage.
-  // 9160 — the cloud-sync round: the Backup tab's encrypted GitHub
+  // 9160 — the cloud-sync pass: the Backup tab's encrypted GitHub
   // Gist section (token/passphrase/gist-id inputs, push/pull handlers
   // on the shared profile serializer + the extracted import-apply
   // flow both the file import and the gist pull call).
@@ -395,10 +395,10 @@ const eslintConfig = [
   // 4546 — the Focus menu's session controls went
   // DYNAMIC (live mode labels, mm:ss clocks, pulsing running dot,
   // disabled-while-idle states fed by lib/focus-state.ts).
-  // undo round: 4570 — Edit ▸ Undo/Redo now serve BOTH editors
+  // undo pass: 4570 — Edit ▸ Undo/Redo now serve BOTH editors
   // (routed by kind) and the "Praxam-Managed Undo History" checkbox
   // joined the menu (the IDE's own sequenced history as an option).
-  // undo/clipboard round: 4601 — the "Undo History…" and
+  // undo/clipboard pass: 4601 — the "Undo History…" and
   // "Clipboard History…" entries joined the Edit menu and the Data ▸
   // context gates gained their explanatory tooltips; the dead
   // dataFileOpen prop was removed (the precise csvTableOpen/
@@ -409,18 +409,18 @@ const eslintConfig = [
   // 4734 — the Collaborate menu's Create Session… /
   // Join Session… pair, the File ▸ Recent Projects submenu (its own
   // component file) and the document-level portaled-title parking.
-  // v0.3.1 ecosystem round: 4818 — the seven new feature menu items
+  // v0.3.1 ecosystem pass: 4818 — the seven new feature menu items
   // (Regex Lab, Dependency Graph, Notebook Refinery under Tools; the
   // static gallery publish under File; Workspace Sessions under Window;
   // the Data Profiler under Data) + the CollaborateMenu passthrough
   // props (voice channel + session replay) — the items ARE the feature.
-  // v0.3.2 round: 4859 — the Tools menu restructured into seven submenus
+  // v0.3.2 pass: 4859 — the Tools menu restructured into seven submenus
   // (nothing removed, comments condensed) + the Git ▸ Graph View, Smart
   // Paste, Project Health and Run Diff Timeline menu items.
-  // v0.3.3 round: 4883 — the Git menu's repository-availability gating
+  // v0.3.3 pass: 4883 — the Git menu's repository-availability gating
   // (gitIsRepo prop + the amber no-repository explainer + per-item
   // "when it is enabled" hints on all eight repository actions).
-  // Live-menu-mirror round: 4902 — the controlled menubar value (the
+  // Live-menu-mirror pass: 4902 — the controlled menubar value (the
   // useMenubarMirror wiring + a stable `value` id on every MenubarMenu
   // incl. the Extensions/Collaborate sub-menus) so mirror mode
   // reflects the open dropdowns LIVE (the "menus are not reflecting"
@@ -430,27 +430,27 @@ const eslintConfig = [
   // 20k-line IDE page (so the drift never surfaced). The growth is the
   // existing menus' hint copy + the quick-action opt-in entries. Raised
   // to the honest current size; the drift is documented, not padded.
-  // 4939 — the owner-device round's catch-up: the Session Replay
+  // 4939 — the owner-device pass's catch-up: the Session Replay
   // recording pill (the in-menu REC hint) and the CollaborateMenu's
   // sessionReplayRecording passthrough landed at 4931 without a bump
   // (the gate was red from the same drift). Documented, not padded.
-  // 5035 — the pre-publication round: the modal/browser link chooser
+  // 5035 — the pre-publication pass: the modal/browser link chooser
   // dialog (View on GitHub · Read the Docs · Support the project)
   // and the author-email swap joined the Help surfaces.
-  // 5139 — the 0.4.0 verification round: the modal preview's
+  // 5139 — the 0.4.0 verification pass: the modal preview's
   // lifecycle states (skeleton loading + the embed-refusal card with
   // the one-click external open — the blank-white-page fix).
-  // 5247 — the remaining-issues round: the refused-embed READER VIEW
+  // 5247 — the remaining-issues pass: the refused-embed READER VIEW
   // (/api/reader-view — the server fetches, sanitizes and absolutizes
   // the page; the modal renders it in an inert frame with a notice
   // bar, a loading skeleton and an honest failed fallback).
-  // 5428 — the audit round: the modal-session READER HISTORY stack, the
+  // 5428 — the audit pass: the modal-session READER HISTORY stack, the
   // probe-gated onLoad promotion and the paper-sheet + landmark reader
   // body.
-  // 5698 — the pre-publication round: the STREAMING reader pipeline
+  // 5698 — the pre-publication pass: the STREAMING reader pipeline
   // (NDJSON meta/html/done consumption with progressive iframe painting
   // and the srcDoc fallback) and the IN-READER LINK RELAY navigation.
-  // 5746 — the FINAL remainder round: the reader's RELAY PAINT pipeline
+  // 5746 — the FINAL remainder pass: the reader's RELAY PAINT pipeline
   // (the frame's own injected relay transcribes the streamed chunks via
   // postMessage — the old contentDocument writes could never cross the
   // opaque-origin sandbox; the relay-ready/relay-done handshake gates
@@ -458,12 +458,12 @@ const eslintConfig = [
   // stale-stream guard stops a superseded fetch's history push) + the
   // PERSISTED reader cache (primes from localStorage on mount) + the
   // reader chrome moved onto the i18n dictionary.
-  // 5776 — the revalidation round: the reader cache's ETAG plumbing
+  // 5776 — the revalidation pass: the reader cache's ETAG plumbing
   // (entries carry the server's strong ETag, an expired entry re-asks
   // with If-None-Match and a 304 reuses the cached snapshot with a
   // refreshed TTL window — the decision lives in lib/reader-cache-store's
   // planner).
-  // 5780 — the menu-body localization round: the remaining hardcoded
+  // 5780 — the menu-body localization pass: the remaining hardcoded
   // menu items, section headers and tooltips (Tools ▸ Analysis onward,
   // Git, Focus, Examples, Help + the navbar dropdown labels) moved onto
   // the i18n dictionary as t() calls, and the ExampleMenuItem leaf row
@@ -478,13 +478,13 @@ const eslintConfig = [
   // the-host note in both role lines (the "every run runs on the
   // owner?" answer, stated right in the session card). The component
   // was at 1,988 under the global 2,000 cap before the feed wiring.
-  // 2050 — the socket-mirroring round: the room-level guest permission
+  // 2050 — the socket-mirroring pass: the room-level guest permission
   // (the hello carries the HOST's guestPermission; guest SENDS gate on
   // it at flush time through roomGuestPermissionRef — the host's choice
   // is finally enforced, and a guest's own local setting no longer
   // mutes them in everyone else's rooms), the &perm= creation param and
   // the completed transport-effect dep list — real contract wiring.
-  // 2084 — the state-sync round: the read-only-room hint (the session
+  // 2084 — the state-sync pass: the read-only-room hint (the session
   // bar's amber chip + the session card's explanation — a muted guest
   // SEES why their clicks drive nothing, instead of discovering it by
   // silence).
@@ -495,11 +495,11 @@ const eslintConfig = [
   // bar's live mode chip) + the mirror sends' view/data routing class
   // + the onSessionMode/onStatusChange props the guest popup reads.
   // Real contract wiring — documented, not padded.
-  // 2320 — the system-audio round: the host's share-system-audio
+  // 2320 — the system-audio pass: the host's share-system-audio
   // toggle (state + the off-event the setup effect listens for + the
   // checkbox row in the engine section; the capturer's stopAudio
   // kills the live audio path mid-share).
-  // 2633 — the 0.4.0 publication round: the delivered tree sat 13
+  // 2633 — the 0.4.0 publication pass: the delivered tree sat 13
   // lines above the last recorded cap (unratcheted feature wiring);
   // ratcheted to the shipped count.
   rules: {"max-lines": ["error", {max: 2633}]},
@@ -525,7 +525,7 @@ const eslintConfig = [
   // 3743 — the ratchet catch-up: the panel outgrew the 3500 cap while
   // the ratchet script's parser was broken (it matched 0 overrides, so
   // --check always said "holds"; the growth is the Language servers
-  // status block + the debug/audit tooling rounds); raised to the
+  // status block + the debug/audit tooling passes); raised to the
   // honest current size.
   rules: {"max-lines": ["error", {max: 3776}]},
 }, {
@@ -559,14 +559,14 @@ const eslintConfig = [
 }, {
   files: ["src/components/terminal-panel.tsx"],
   // 2002 (from the previous 1485, under the 2000 global cap) — the
-  // terminal hardening round: the restricted-mode trust gate (#69 —
+  // terminal hardening pass: the restricted-mode trust gate (
   // the panel-body notice + the never-spawn guard on startSession),
   // the draggable 20–80% split resize handle with its persisted
-  // terminalSplitRatio (#60), the side pane reaching main-pane parity
-  // (#61 — shared TerminalScrollback link rendering, a shared
+  // terminalSplitRatio, the side pane reaching main-pane parity
+  // (— shared TerminalScrollback link rendering, a shared
   // TerminalFindBar component, ↑/↓ persisted history), the split
-  // restore validation (#62), the Split dropdown with move-in
-  // candidates (#64) and the explicit dead/empty split states (#65,
+  // restore validation, the Split dropdown with move-in
+  // candidates and the explicit dead/empty split states (
   // including the onerror SSE sentinel). Real feature wiring for six
   // confirmed issues, not padding.
   // 2033 — the ratchet catch-up: the panel outgrew the 2002 cap while

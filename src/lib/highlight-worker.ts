@@ -110,8 +110,8 @@ if (typeof (Prism as unknown as { register?: unknown }).register !== "function")
     };
 }
 // The REGISTRY in STRICT DEPENDENCY ORDER (the remaining-issues
-// round). The previous order listed languages roughly by "popularity"
-// (python, bash, json, markdown …, markup way down at #22) — but the
+// pass). The previous order listed languages roughly by "popularity"
+// (python, bash, json, markdown …, markup way down the order) — but the
 // refractor grammar modules are Prism functions that EXTEND / READ
 // their dependencies DURING registration:
 //   ▸ markdown extends 'markup' and reads 'yaml' (front-matter) —

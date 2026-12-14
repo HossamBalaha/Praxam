@@ -176,7 +176,7 @@ jobs:
       # tag — and attaching would make the action CREATE one itself, as
       # a PUBLISHED release (the draft input defaults to false),
       # silently breaking the "publishing is a human action" contract
-      # (#94). That is the exact situation the first v0.4.0 tag run
+      #. That is the exact situation the first v0.4.0 tag run
       # created: its draft step died at node spawn ("Argument list too
       # long") while the desktop builds kept going. So wait for the
       # tag's release to exist first (the draft job normally finishes

@@ -2240,7 +2240,7 @@ kit issue: C bluetooth — flag for repair
         `DAILY LOG — 2026-11-02 (debugging day)
 ========================================
 
-09:05  bug #412: runner hangs on an infinite-loop example
+09:05  bug runner hangs on an infinite-loop example
 09:20  reproduce: 3 of 10 runs hang — a race, lovely
 10:00  hypothesis 1: watchdog thread never starts — false
 10:40  hypothesis 2: stdout pipe fills, nobody drains — TRUE

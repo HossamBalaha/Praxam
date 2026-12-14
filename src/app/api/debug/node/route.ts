@@ -78,7 +78,7 @@ function stopSession(): void {
 }
 
 export async function POST(request: NextRequest) {
-    // #90 — server-side workspace-trust gate (fail-open mirror): the
+    // server-side workspace-trust gate (fail-open mirror): the
     // start action spawns node --inspect-brk; an explicitly declined
     // workspace gets a 403 (status/stop are gated with it — a
     // restricted workspace must not drive a debugger at all).

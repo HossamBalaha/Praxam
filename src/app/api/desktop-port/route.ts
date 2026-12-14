@@ -12,7 +12,7 @@ import path from "node:path";
  * elevation — and electron-main reads it FIRST at the next launch
  * (before the installer's exe-adjacent file).
  *
- * CONFIG-SOURCE RECONCILIATION (#46): the installer's exe-adjacent
+ * CONFIG-SOURCE RECONCILIATION: the installer's exe-adjacent
  * praxam-desktop.json and the in-app userData one used to be two
  * un-merged sources of truth. When the exe directory is writable
  * (portable installs, user-dir installs), the SAME pick is now mirrored
@@ -75,14 +75,14 @@ export async function POST(request: NextRequest) {
         }
         patch.port = port;
     }
-    // The update channel (#49): stable (default) or beta (pre-releases).
+    // The update channel: stable (default) or beta (pre-releases).
     if (body.updateChannel !== undefined) {
         if (body.updateChannel !== "stable" && body.updateChannel !== "beta") {
             return NextResponse.json({ok: false, error: "invalid-channel", message: "The channel is either stable or beta."}, {status: 400});
         }
         patch.updateChannel = body.updateChannel;
     }
-    // The GPU fallback toggles (#53).
+    // The GPU fallback toggles.
     if (body.gpuDisabled !== undefined) {
         if (typeof body.gpuDisabled !== "boolean") {
             return NextResponse.json({ok: false, error: "invalid-gpu", message: "gpuDisabled must be a boolean."}, {status: 400});
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ok: false, error: "write-failed", message: "The user-data config could not be written."}, {status: 500});
     }
     // …and MIRROR the pick next to the exe when that directory is
-    // writable (#46) — the two sources never disagree on portable and
+    // writable — the two sources never disagree on portable and
     // user-dir installs; an elevated Program Files install stays
     // userData-only (the response says so).
     const exeDir = process.env.PRAXAM_EXE_DIR ?? "";
@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
 }
 
 /** GET — the effective desktop config + WHICH source supplied it, so
- *  Settings can show the truth (#46). */
+ *  Settings can show the truth. */
 export async function GET() {
     const userDataDir = process.env.PRAXAM_USER_DATA ?? "";
     if (!userDataDir) {
@@ -179,7 +179,7 @@ export async function GET() {
         config: effective ?? {},
         source: user ? "userData" : exe ? "exe-dir" : "default",
         sources: {userData: user !== null, exeDir: exe !== null},
-        // The crash-report surface (#19): the consent state + the LOCAL
+        // The crash-report surface: the consent state + the LOCAL
         // minidump listing (empty until consent is ON and a native
         // crash happened).
         crashReports: effective?.crashReports === true,

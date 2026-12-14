@@ -1,6 +1,6 @@
 /**
  * server-trust.ts — the SERVER-SIDE mirror of the workspace-trust
- * decision (#90).
+ * decision.
  *
  * THE GAP: workspace trust was client-side only (localStorage in
  * lib/workspace-trust.ts). The UI gates its Run / Debug / Terminal

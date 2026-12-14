@@ -141,7 +141,7 @@ export interface CollabSettings {
     /** Whether a GUEST may ask the host to switch the DOM mirror scope
      *  (content vs app) from their popup — the host applies honored
      *  requests live. Off = guest scope requests are ignored (the
-     *  scope stays host-controlled, the pre-#19 behavior). */
+     *  scope stays host-controlled, the old behavior). */
     allowGuestScopeRequests: boolean;
     /** Whether guests' Stream-menu TIER asks (sharp/balanced/fast) may
      *  raise the session's tier above the HOST's own default. The tier

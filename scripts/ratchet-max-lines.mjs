@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * ratchet-max-lines.mjs — the autofix companion for the max-lines
- * ratchets (#90). The ESLint max-lines rules pin each guarded file's
+ * ratchets. The ESLint max-lines rules pin each guarded file's
  * CURRENT line count so new growth fails the lint gate; every legit
  * growth needed a MANUAL budget edit, which reviewers forgot as often
  * as they remembered.

@@ -89,7 +89,7 @@ async function resolveRunTarget(request: APIRequestContext): Promise<{ folder: A
  * still renders (e.g. the key name changes), skip it via its own button.
  */
 async function loadApp(page: Page): Promise<void> {
-  // PINNED VIEWPORT (#75) — the shell assertion is order-of-load
+  // PINNED VIEWPORT — the shell assertion is order-of-load
   // sensitive at the default 1280x720 only because mid-width layout
   // breakpoints (the menu bar's scroll affordance, the sidebar's
   // collapsed rail) change WHICH chrome mounts first; pinning the
@@ -178,7 +178,7 @@ test.describe("Praxam smoke", () => {
     // Header/brand carries the app name; so does the document title.
     // The heading may render EITHER as the page heading or as the
     // menu bar's inline brand (the showBrandLogo layout) — accept the
-    // FIRST of the two that lands (#75: order-of-load sensitivity).
+    // FIRST of the two that lands (order-of-load sensitivity).
     await expect(page).toHaveTitle(/Praxam/);
     const heading = page.getByRole("heading", { name: "Praxam" });
     const brandInMenubar = page.getByRole("banner").getByText("Praxam", { exact: true });

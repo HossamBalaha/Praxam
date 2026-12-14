@@ -1,7 +1,9 @@
 # The hosted site — every page in the site footer
 
 The public website ([hossambalaha.github.io/Praxam](https://hossambalaha.github.io/Praxam/)) is the introduction: the
-landing page, the guided tour, the feature pages and the download hub, published automatically on every push to `main`.
+landing page, the guided tour, the feature pages and the download hub, published automatically on every push to `main`
+that touches the site, on every published release (the download hub bakes the latest-release data at build time) and on a
+manual dispatch — pull-request checks and tag pushes never show a Pages run.
 The IDE itself is never there — every run, format and LSP feature is a localhost API call, so the hosted site links to
 the installers instead.
 
@@ -62,7 +64,8 @@ fails the deploy before it can reach the public URL:
 
 ```mermaid
 flowchart LR
-    PUSH["Push to main<br/>(site files touched)"] --> BUILD["Static export of the real site<br/>(the IDE is carved out — it needs the local server)"]
+    PUSH["Push to main<br/>(site files touched)"] --> BUILD
+    REL["Release published<br/>(the download hub must<br/>re-bake version + digests)"] --> BUILD["Static export of the real site<br/>(the IDE is carved out — it needs the local server)"]
     BUILD --> FINISH[".nojekyll + robots + sitemap<br/>written for the Pages origin"]
     FINISH --> GATE{"Deploy gate:<br/>every local link and asset must resolve<br/>UNDER the /Praxam/ deployment root"}
     GATE -->|any root-absolute link or missing file| RED["FAIL — nothing is uploaded"]

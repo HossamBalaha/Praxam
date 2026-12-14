@@ -8,13 +8,13 @@
  * ClassDef by NAME (the LAST identifier of dotted bases). Methods
  * carry their enclosing class ("Class.method"). Pure + unit-tested.
  *
- * Duplicate names (#34): every symbol reference goes through
+ * Duplicate names: every symbol reference goes through
  * resolveDef — (1) a def in the referencing file wins, (2) else the
  * unique project-wide def with that name, (3) else the FIRST def,
  * and the node is marked ambiguous (the dialog shows a "?" badge and
  * the file column so the user can double-check).
  *
- * Recursion (#38): call views expand callers-of-callers and
+ * Recursion: call views expand callers-of-callers and
  * callees-of-callees. Each node carries depth + a children array;
  * repeated subtrees are built once (subtrees memo) and the whole
  * view is capped at MAX_NODES (truncated reports the dropped rows —
@@ -55,13 +55,13 @@ export interface HierarchyNode {
     line: number;
     depth: number;
     /** True when this name maps to several defs in different files and
-     *  none of them sits in the referencing file (#34) — the row points
+     *  none of them sits in the referencing file — the row points
      *  at the FIRST def; check the file column. */
     ambiguous: boolean;
     /** How many defs share this name (present on ambiguous rows — the
      *  dialog's badge title). */
     defCount?: number;
-    /** Recursive children (#38): callers-of-callers / callees-of-callees.
+    /** Recursive children: callers-of-callers / callees-of-callees.
      *  Undefined for flat (type-view) rows; empty for leaves. */
     children?: HierarchyNode[];
 }
@@ -87,7 +87,7 @@ export interface TypeHierarchyView {
     descendants: HierarchyNode[];
 }
 
-/** Deepest expansion level for call views (#38): depth 1 is direct
+/** Deepest expansion level for call views: depth 1 is direct
  *  callers/callees, MAX_DEPTH is the last expanded level. */
 export const MAX_DEPTH = 5;
 /** Total node budget per call view (both directions share it). */
@@ -105,7 +105,7 @@ function defsByName(defs: HierarchyDefRow[]): Map<string, HierarchyDefRow[]> {
     return m;
 }
 
-/** One resolved symbol reference (#34). */
+/** One resolved symbol reference. */
 interface ResolvedRef {
     def: HierarchyDefRow | null;
     ambiguous: boolean;
@@ -149,7 +149,7 @@ interface BuildCtx {
     budget: {left: number};
     /** Rows encountered after the cap hit (per section). */
     dropped: {callers: number; callees: number};
-    /** Subtree memo + cycle guard (#38), keyed
+    /** Subtree memo + cycle guard, keyed
      *  `${kind}:${file}:${name}:${depth}`: a built subtree is REUSED
      *  when the same def shows up at the same depth again (diamond
      *  graphs); null marks the subtree currently being built, so a
@@ -320,7 +320,7 @@ export function buildTypeView(
     const target = toNode(targetDef, 0, targetRes);
 
     // Ancestors: walk bases outward (name-based, cycle-guarded). A
-    // base written in `x.py` prefers a def in x.py (#34) — same rules
+    // base written in `x.py` prefers a def in x.py — same rules
     // as every other reference.
     const ancestors: HierarchyNode[] = [];
     const seen = new Set<string>([className]);

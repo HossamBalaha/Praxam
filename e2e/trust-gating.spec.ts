@@ -1,5 +1,5 @@
 /**
- * Praxam — workspace trust gating spec (#95).
+ * Praxam — workspace trust gating spec.
  *
  * The workspace starts RESTRICTED (VS Code Workspace Trust parity,
  * src/lib/workspace-trust.ts): a fresh browser context auto-opens the
@@ -154,7 +154,7 @@ async function runFromToolbar(page: Page): Promise<void> {
     }
 }
 
-test.describe("workspace trust gating (#95)", () => {
+test.describe("workspace trust gating", () => {
     test("fresh context: auto-open, gated Run, then Trust workspace unlocks execution", async ({browser}) => {
         test.setTimeout(180_000);
 

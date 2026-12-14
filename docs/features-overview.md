@@ -644,7 +644,8 @@ Nav) for clean, tooltip-free menus · the **performance HUD is draggable** (view
   `build-site-export.mjs`](https://github.com/HossamBalaha/Praxam/blob/main/scripts/build-site-export.mjs) — a static
   export of the real Next.js marketing pages with the repo name as the basePath — validates the bundle ([
   `check-gh-pages.mjs`](https://github.com/HossamBalaha/Praxam/blob/main/scripts/check-gh-pages.mjs)) and publishes it
-  on every push to `main` (enable once: Settings → Pages → Source: GitHub Actions). The IDE itself cannot run on static
+  on every push to `main` that touches the site, on every published release and on a manual dispatch (enable once:
+Settings → Pages → Source: GitHub Actions). The IDE itself cannot run on static
   hosting (every run is a localhost API call), so `/ide/` on the Pages host is a static signpost pointing at
   the [released IDE](https://github.com/HossamBalaha/Praxam/releases) and the docs; the repository and the Pages site
   coexist, neither replacing the other.

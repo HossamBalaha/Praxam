@@ -20,7 +20,7 @@ import type {ReferenceHit} from "@/lib/peek-references";
 
 // ── Shared types ─────────────────────────────────────────────────────
 
-/** One language-server row of the status snapshot (#24): pyright plus
+/** One language-server row of the status snapshot: pyright plus
  *  the generic sidecars (gopls / tsserver / rust-analyzer). */
 export interface LspServerStatusRow {
     /** The registry id ("pyright", "gopls", …). */
@@ -41,7 +41,7 @@ export interface LspStatusInfo {
     reason: string | null;
     serverVersion: string | null;
     generation: number;
-    /** Per-server rows (pyright + the generic sidecars), #24. */
+    /** Per-server rows (pyright + the generic sidecars). */
     servers: LspServerStatusRow[];
 }
 
@@ -122,7 +122,7 @@ export interface LspFeatureArgs {
     col: number;
     interpreter?: string | null;
     signal?: AbortSignal;
-    /** The disabled server-group ids (#31/#32) — forwarded so the
+    /** The disabled server-group ids — forwarded so the
      *  route's language gate agrees with the client's. */
     lspOff?: string[];
 }
@@ -200,7 +200,7 @@ export function mergeLspDiagnostics(
     return merged;
 }
 
-// ── Server toggles on the wire (#31/#32) ───────────────────────────
+// ── Server toggles on the wire ───────────────────────────
 
 /** The per-request argument carrying the user's language-server
  *  toggles. Absent = every server on (the historical default). */
@@ -253,7 +253,7 @@ export async function fetchLspStatus(
     toggles?: LspToggleArgs
 ): Promise<LspStatusInfo | null> {
     try {
-        // The cheap GET (the disabled-server ids ride along, #32).
+        // The cheap GET (the disabled-server ids ride along).
         const off = toggles?.lspOff?.length ? `?off=${encodeURIComponent(toggles.lspOff.join(","))}` : "";
         const res = await fetch(`/api/lsp/status${off}`, {signal});
         // Failure → null.
@@ -266,7 +266,7 @@ export async function fetchLspStatus(
         if (state !== "stopped" && state !== "starting" && state !== "ready" && state !== "failed" && state !== "unavailable") {
             return null;
         }
-        // The per-server rows (#24) — each validated; absent → [].
+        // The per-server rows — each validated; absent → [].
         const servers: LspServerStatusRow[] = [];
         for (const s of Array.isArray(data.servers) ? data.servers : []) {
             if (!s || typeof s !== "object") continue;
@@ -313,7 +313,7 @@ export async function postLspDocument(
         close?: boolean;
         interpreter?: string | null;
         signal?: AbortSignal;
-        /** The disabled server-group ids (#31/#32). */
+        /** The disabled server-group ids. */
         lspOff?: string[];
     }
 ): Promise<boolean> {
@@ -519,7 +519,7 @@ export async function fetchLspRenameApply(args: LspFeatureArgs, newName: string)
     return {name: newName, files, totalOccurrences: Number(data.totalOccurrences) || 0};
 }
 
-// ── Document symbols / semantic tokens (#27) ─────────────────────
+// ── Document symbols / semantic tokens ─────────────────────
 
 /** One flat outline row (the /api/lsp/symbols wire shape). */
 export interface LspDocumentSymbolRow {
@@ -603,7 +603,7 @@ export async function fetchLspSemanticTokens(args: {
     return {data: tokens.data.filter((n): n is number => typeof n === "number" && Number.isFinite(n)), legend};
 }
 
-// ── Code actions (#28) ──────────────────────────────────────────────
+// ── Code actions ──────────────────────────────────────────────
 
 /** One exact edit of a quick fix (1-based, end-exclusive columns). */
 export interface LspCodeActionEditRow {
@@ -701,7 +701,7 @@ export async function fetchLspDiagnostics(
     lspOff?: string[]
 ): Promise<{ diagnostics: LspDiagnosticRow[]; version: number; generation: number } | null> {
     try {
-        // The GET (the disabled server ids ride along, #31/#32).
+        // The GET (the disabled server ids ride along).
         const off = lspOff?.length ? `&lspOff=${encodeURIComponent(lspOff.join(","))}` : "";
         const res = await fetch(`/api/lsp/diagnostics?folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}${off}`, {signal});
         // Failure → null (keep the previous diagnostics).
@@ -732,7 +732,7 @@ export async function fetchLspDiagnostics(
                 message: r.message
             });
         }
-        // The answer (generation: the server's restart counter, #30).
+        // The answer (generation: the server's restart counter).
         return {diagnostics, version: Number(data.version) || 0, generation: Number(data.generation) || 0};
     } catch {
         // Aborted or offline — keep the previous rows.

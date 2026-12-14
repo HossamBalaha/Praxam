@@ -1,6 +1,6 @@
 /**
  * stream-tickets.test.ts — unit tests for the single-use SSE stream
- * ticket channel (#87 residual): src/lib/stream-tickets.ts (the pure
+ * ticket channel (residual): src/lib/stream-tickets.ts (the pure
  * store), POST /api/stream-ticket (the mint route) and the proxy's
  * acceptance of a ticket on the two SSE stream GETs ONLY.
  *

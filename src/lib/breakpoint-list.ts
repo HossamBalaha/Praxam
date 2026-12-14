@@ -169,7 +169,7 @@ export function logTemplateExpressions(segments: readonly LogTemplateSegment[]):
     return [...seen];
 }
 
-/* ── Breakpoint-set error attribution (#13) ─────────────────────── */
+/* ── Breakpoint-set error attribution ─────────────────────── */
 
 /**
  * Parse a `b <path>:<line>[, <cond>]` command's pdb response for a
@@ -200,7 +200,7 @@ export function parsePdbBreakpointError(response: string): string | null {
     return null;
 }
 
-/* ── Copy / export / import of breakpoint lists (#18) ───────────── */
+/* ── Copy / export / import of breakpoint lists ───────────── */
 
 /** The JSON export/import document for a file's breakpoint list. */
 export interface DebugBreakpointsExport {

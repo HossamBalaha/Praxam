@@ -1,7 +1,6 @@
 /**
  * stream-tickets.ts — short-lived, SINGLE-USE tickets that let an SSE
- * EventSource authenticate one stream GET under token mode (#87
- * residual).
+ * EventSource authenticate one stream GET under token mode.
  *
  * THE PROBLEM: EventSource cannot send an Authorization header (the
  * browser API has no headers option), so /api/term/stream and

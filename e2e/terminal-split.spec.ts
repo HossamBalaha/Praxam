@@ -1,5 +1,5 @@
 /**
- * Praxam — terminal split spec (#96).
+ * Praxam — terminal split spec.
  *
  * The terminal panel's split support (src/components/terminal-panel.tsx):
  * a Split DROPDOWN ("New shell in split" — a fresh shell lands in a
@@ -14,7 +14,7 @@
  *   pane, the sessions stay as tabs.
  *
  * The Terminal tab is an EXECUTION surface gated behind workspace
- * trust (#69) — the suite-wide trust seed (e2e/
+ * trust — the suite-wide trust seed (e2e/
  * trusted-workspace-setup.ts + playwright.config.ts use.storageState)
  * keeps it enabled for this spec.
  *
@@ -25,7 +25,7 @@ import {expect, test, type Page} from "@playwright/test";
 
 /** The terminal panel's stable tutorial hook. */
 const TERMINAL_PANEL = "[data-tutorial=\"terminal-panel\"]";
-/** The split side pane's stable tutorial hook (#64/#65). */
+/** The split side pane's stable tutorial hook. */
 const SPLIT_PANE = "[data-tutorial=\"terminal-split\"]";
 
 async function skipTutorial(page: Page): Promise<void> {
@@ -56,7 +56,7 @@ async function openTerminalTab(page: Page): Promise<void> {
 
 test("terminal split: two panes, per-pane shells, keyboard resize, close back to one pane", async ({page}) => {
     test.setTimeout(240_000);
-    // Pin the viewport (smoke.spec.ts #75): mid-width layout breakpoints
+    // Pin the viewport (smoke.spec.ts): mid-width layout breakpoints
     // change which chrome mounts first.
     await page.setViewportSize({width: 1366, height: 800});
     await page.goto("/ide/?project=default", {timeout: 60_000});
@@ -88,7 +88,7 @@ test("terminal split: two panes, per-pane shells, keyboard resize, close back to
     await expect(page.locator(SPLIT_PANE)).toHaveCount(0);
     await expect(panel.getByRole("separator")).toHaveCount(0);
 
-    // ── Split (a DROPDOWN now, #64): "New shell in split" ──────────
+    // ── Split (a DROPDOWN now): "New shell in split" ──────────
     await panel.getByRole("button", {name: /^Split/}).click();
     const newShellInSplit = page.getByRole("menuitem", {name: "New shell in split"});
     await newShellInSplit.waitFor({state: "visible", timeout: 15_000});
@@ -117,7 +117,7 @@ test("terminal split: two panes, per-pane shells, keyboard resize, close back to
     await expect(splitPane).not.toContainText("praxam-term-main-A1");
     await expect(splitPane).toContainText("praxam-term-side-B2", {timeout: 30_000});
 
-    // ── Keyboard-resize the separator (#60) ────────────────────────
+    // ── Keyboard-resize the separator ────────────────────────
     // The ratio is aria-valuenow (the main pane's share, default 50,
     // clamped 20–80); ArrowLeft shrinks it by 5. Focus first — the
     // handle is tabIndex={0} and listens on its own keydown.

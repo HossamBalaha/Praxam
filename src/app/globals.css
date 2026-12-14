@@ -1063,7 +1063,7 @@ body {
    markdown component map, so no extra rule is needed for them; the
    bubbles' tail corners use rounded-ee/rounded-es likewise.) */
 
-/* EDITOR LTR ISLAND (#67) — code is directional content: under the
+/* EDITOR LTR ISLAND — code is directional content: under the
    RTL app shell the editor's gutter + code body + overlays must stay
    LTR (the gutter/code boundary used to mirror, breaking the column
    math, the line-number alignment and every absolute-positioned

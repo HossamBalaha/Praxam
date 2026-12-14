@@ -33,7 +33,7 @@ import {createHash, randomBytes, randomUUID} from "node:crypto";
  *                                 running application; every guest's
  *                                 popup renders it).
  *            op {Kind:"audio"}   — HOST only, one screen-share audio
- *                                 chunk (issue #33): routed to the
+ *                                 chunk): routed to the
  *                                 audio SIDECAR connections (?audio=1,
  *                                 the guest popups' players) exactly
  *                                 like a droppable frame — but never
@@ -260,7 +260,7 @@ type ValidOp =
     cx?: number;
     cy?: number;
     engine: "dom" | "screen";
-    /* Screen-engine disclosure (issue #37 residual): the host's window
+    /* Screen-engine disclosure (residual): the host's window
      *  carries non-standard chrome (docked DevTools/side panel) — the
      *  guest badges "Cursor approximate" from it. */
     chromeSkew?: boolean;
@@ -270,7 +270,7 @@ type ValidOp =
      *  owner's DOM; the next frames carry the change back). GUEST
      *  only; refused outright in a read-only room. */
     | { kind: "input"; user: CollabUser; data: string }
-    /* One chunk of the SCREEN engine's system audio (issue #33). The
+    /* One chunk of the SCREEN engine's system audio. The
      *  internal member carries the relay's lowercase `kind` tag; the
      *  BROADCAST payload is re-serialized into the RemoteAudioChunk
      *  wire shape (capitalized fields — see deliverOp) that the guest
@@ -831,7 +831,7 @@ function validateOp(
         return {kind: "input", user, data};
     }
     if (kind === "audio") {
-        // One screen-share audio chunk (issue #33) — the RemoteAudioChunk
+        // One screen-share audio chunk — the RemoteAudioChunk
         // wire shape (capitalized fields; see lib/remote-display.ts). The
         // base64 body is AES-GCM sealed ciphertext — opaque to the relay,
         // bounded like every op. Mirrors ParseRemoteAudioChunk in
@@ -901,7 +901,7 @@ function deliverOp(room: CollabRoom, stamped: ValidOp, senderId: string): void {
             room.lastFrame = {payload: frame, at: Date.now()};
             return;
         case "audio": {
-            // The screen share's system audio (issue #33) — HOST only,
+            // The screen share's system audio  — HOST only,
             // and addressed to the AUDIO SIDECAR connections alone (the
             // guest popups' players; the main transports ignore unknown
             // op kinds). DROPPABLE exactly like a frame — a backed-up

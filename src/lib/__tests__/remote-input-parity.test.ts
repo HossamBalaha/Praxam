@@ -2,13 +2,13 @@
  * remote-input-parity.test.ts — unit coverage for the publication-fix
  * branches of the host-side injection engine (lib/remote-input.ts) and
  * the audio concealment math (lib/audio-frames.ts):
- *   • drainTextQueue — ordered reassembly of chunked guest pastes (#26)
+ *   • drainTextQueue — ordered reassembly of chunked guest pastes
  *     under out-of-order arrival and the hold timeout;
- *   • isDestructiveLabel — the destructive-gate's pure decision (#30):
+ *   • isDestructiveLabel — the destructive-gate's pure decision:
  *     verbs on controls gate, count/stat labels never do;
  *   • rateLimited token bucket — a genuine burst passes; a runaway
- *     single-key flood throttles (#27);
- *   • ConcealmentRemoveRange — the packet-loss seam trim (#13).
+ *     single-key flood throttles;
+ *   • ConcealmentRemoveRange — the packet-loss seam trim.
  *
  * Node environment by design (see vitest.config.ts): only the PURE
  * halves are pinned here; the DOM walks (isDestructiveTarget,
@@ -23,7 +23,7 @@ import {
 import {ConcealmentRemoveRange} from "@/lib/audio-frames";
 import type {RemoteInputOp} from "@/lib/remote-display";
 
-describe("drainTextQueue — ordered chunked-paste reassembly (#26)", () => {
+describe("drainTextQueue — ordered chunked-paste reassembly", () => {
     const op = (seq: number, text: string, at = 0): {seq: number; op: RemoteInputOp; at: number} => ({
         seq,
         op: {type: "text", text, seq},
@@ -64,7 +64,7 @@ describe("drainTextQueue — ordered chunked-paste reassembly (#26)", () => {
     });
 });
 
-describe("isDestructiveLabel — interactive-only, stat-label-aware (#30)", () => {
+describe("isDestructiveLabel — interactive-only, stat-label-aware", () => {
     it("gates control labels that carry a destructive verb.", () => {
         expect(isDestructiveLabel("Delete file")).toBe(true);
         expect(isDestructiveLabel("Clear terminal")).toBe(true);
@@ -86,7 +86,7 @@ describe("isDestructiveLabel — interactive-only, stat-label-aware (#30)", () =
     });
 });
 
-describe("rateLimited — burst-capable token bucket (#27)", () => {
+describe("rateLimited — burst-capable token bucket", () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-12-12T00:00:00Z"));
@@ -119,7 +119,7 @@ describe("rateLimited — burst-capable token bucket (#27)", () => {
     });
 });
 
-describe("ConcealmentRemoveRange — the audio seam trim (#13)", () => {
+describe("ConcealmentRemoveRange — the audio seam trim", () => {
     it("trims only the tail seam, keeping the buffered prefix.", () => {
         expect(ConcealmentRemoveRange(0, 10)).toEqual({start: 10 - 0.3, end: 10});
     });

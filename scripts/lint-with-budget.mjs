@@ -77,11 +77,11 @@ console.log(`[lint] warning budget: ${budget} (errors always fail; warnings fail
 
 // Run eslint under the resolved runner with the budget cap; the report
 // on screen stays the familiar eslint output, summary line included.
-// BATCHED MODE (#77): when enabled, each top-level tree runs in its OWN
+// BATCHED MODE: when enabled, each top-level tree runs in its OWN
 // eslint process (N small heaps instead of one giant one — `eslint .`
 // OOM-kills on 2 GB runners); the exit code is the worst batch's, and
 // the batches' announced warnings are SUMMED against the single budget
-// — N batches must never open the gate to N×budget warnings (#68).
+// — N batches must never open the gate to N×budget warnings.
 //
 // The batch set = the repo's TS/TSX trees (`eslint .` covers exactly
 // these; node_modules/public/python_scripts are ignored by the flat
@@ -102,7 +102,7 @@ const runnerPath = resolveRunnerPath();
  *
  * stdout is PIPED (and echoed back to the console below) instead of
  * inherited so the batched mode can COUNT the warnings each report
- * announced (#68); the text on screen is byte-identical either way.
+ * announced; the text on screen is byte-identical either way.
  *
  * maxBuffer is raised from spawnSync's 1 MiB default to 64 MiB so a
  * large report can never kill the runner with ENOBUFS: linting an
@@ -130,7 +130,7 @@ function runEslint(targets) {
  * zero problems eslint prints nothing at all. ANSI color codes are
  * stripped first (a piped eslint can still emit them under FORCE_COLOR),
  * and an unparsable non-empty report yields NaN so the caller FAILS
- * CLOSED — a broken ratchet must never silently pass (#68).
+ * CLOSED — a broken ratchet must never silently pass.
  */
 function countAnnouncedWarnings(stdoutText) {
   if (!stdoutText || stdoutText.trim() === "") return 0;
@@ -141,9 +141,9 @@ function countAnnouncedWarnings(stdoutText) {
 
 let result;
 if (batched) {
-  console.log("[lint] batched mode (PRAXAM_LINT_BATCHED) — one eslint process per tree (#77).");
+  console.log("[lint] batched mode (PRAXAM_LINT_BATCHED) — one eslint process per tree.");
   let worstStatus = 0;
-  // #68 — every batch carried the FULL budget, so N batches together
+  // every batch carried the FULL budget, so N batches together
   // allowed up to N×budget warnings; the documented contract (header)
   // caps the repo TOTAL. Sum the announced counts and compare the total
   // to the same single budget the unbatched gate enforces.

@@ -342,7 +342,7 @@ all validated against the live folder listing. "ask" keeps the clean welcome scr
 session (N tabs)* button; "off" never offers it. The session SAVES on every change (armed by real use — `sessionArmedRef`,
 whose flag the debounced writer captures at SCHEDULE time, never at fire time: a restore arms the saver synchronously
 before the `openTabs` commit re-runs the effect, so a mount-scheduled timer reading the freshly armed ref while holding
-the mount-time empty snapshot could persist `{tabs: []}` over the live session — the E2E #35 reopen-offer flake, closed
+the mount-time empty snapshot could persist `{tabs: []}` over the live session — the session-restore reopen-offer flake, closed
 by the capture — so the transient empty load state can never clobber it), and the LAYOUT-snapshot writer is
 ARMED-BY-CHANGE the same way: its mount/StrictMode run must never clobber the saved panel+console layout before the
 restore reads it (the refresh-state fix; the restore reads the in-memory `wsRef` snapshot). The Console tab's

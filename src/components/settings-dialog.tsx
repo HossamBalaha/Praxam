@@ -1005,7 +1005,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {key: "showSymbolOutline", label: "Show symbol outline (functions/classes)", tab: "editor"},
     {key: "inlineDiagnostics", label: "Inline diagnostics (squiggly underlines from ruff/mypy)", tab: "editor"},
-    // ─── Language servers (#31/#32) — the per-server LSP switches. ──
+    // ─── Language servers — the per-server LSP switches. ──
     {
         key: "lspPythonServerEnabled",
         label: "Python language server (pyright)",
@@ -1867,10 +1867,10 @@ function DesktopServerPortRow() {
 
 /** UPDATE CHANNEL + GPU FALLBACK — the desktop config rows that share
  *  the /api/desktop-port endpoint with the port picker. The channel
- *  (#49) picks stable vs beta feeds; the GPU fallback (#53) disables
+ *  picks stable vs beta feeds; the GPU fallback disables
  *  hardware acceleration or picks an ANGLE backend for broken-driver
  *  machines (both applied at the NEXT app launch — the rows say so);
- *  and the ACTIVE CONFIG SOURCE (#46) is displayed so the two
+ *  and the ACTIVE CONFIG SOURCE is displayed so the two
  *  praxam-desktop.json locations (userData + next-to-the-exe) never
  *  read as a mystery. */
 function DesktopConfigRows() {
@@ -7593,7 +7593,7 @@ comment. */}
                                         </SettingRow>
                                     </section>
 
-                                    {/* ── Language servers (#31/#32) — the per-server
+                                    {/* ── Language servers — the per-server
                      * LSP switches + the js→typescript pairing opt-out.
                      * A disabled group stops every LSP call for its
                      * language (client-side skip + the routes refuse to

@@ -8,20 +8,20 @@
  * the tab-select + jump).
  *
  * v0.4.0 hardening round:
- * - #40: ResizableDialogContent + a pin toggle in the header. Pinned:
+ * - ResizableDialogContent + a pin toggle in the header. Pinned:
  *   clicking a row navigates but keeps this dialog open; unpinned:
  *   navigate + close.
- * - #36: a Refresh button re-fetches with ?refresh=1 (bypasses the
+ * - a Refresh button re-fetches with ?refresh=1 (bypasses the
  *   route's 15s walk cache).
- * - #38: rows render recursively (depth-indented) with chevron
+ * - rows render recursively (depth-indented) with chevron
  *   expand/collapse — depth 1 expanded by default, deeper collapsed —
  *   and a "+N more not shown" footer when the builder hit its cap.
- * - #34: ambiguous name rows carry a "?" badge; the file column is
+ * - ambiguous name rows carry a "?" badge; the file column is
  *   always shown.
- * - #42: every row has a context menu (Go to definition / Find
+ * - every row has a context menu (Go to definition / Find
  *   references — the praxam:find-usages event, the same references
  *   machinery as the editor's Shift+F12 peek popup).
- * - #21: while open, the dialog listens for the debug frame broadcasts
+ * - while open, the dialog listens for the debug frame broadcasts
  *   (praxam:debug-stopped-line — the diagnostics panel re-broadcasts
  *   every stopped/frame SSE event from /api/debug) and highlights the
  *   matching row with a "current frame" badge.
@@ -74,17 +74,17 @@ export function HierarchyViewDialog() {
     const [busy, setBusy] = React.useState(false);
     const [view, setView] = React.useState<CallHierarchyView | TypeHierarchyView | null>(null);
     const [notFound, setNotFound] = React.useState(false);
-    /* #40 — pin state lives in the component (page.tsx mounts this
+    /* pin state lives in the component (page.tsx mounts this
      * dialog unconditionally, so it survives close/reopen). */
     const [pinned, setPinned] = React.useState(false);
-    /* #38 — keys of the rows whose children are shown. Seeded with the
+    /* keys of the rows whose children are shown. Seeded with the
      * depth-1 rows (expanded by default); deeper rows start collapsed. */
     const [expandedKeys, setExpandedKeys] = React.useState<Set<string>>(() => new Set());
-    /* #21 — the debug stream's current frame (function name), or null. */
+    /* the debug stream's current frame (function name), or null. */
     const [debugFrame, setDebugFrame] = React.useState<string | null>(null);
 
     /** Fetch the view for a symbol; `refresh` adds ?refresh=1 so the
-     * route bypasses its walk cache (#36). */
+     * route bypasses its walk cache. */
     const load = React.useCallback((d: OpenDetail, refresh = false) => {
         setBusy(true);
         setNotFound(false);
@@ -119,7 +119,7 @@ export function HierarchyViewDialog() {
         return () => window.removeEventListener("praxam:hierarchy-open", onOpen);
     }, [load]);
 
-    /* #38 — re-seed the expansion state whenever a new view lands:
+    /* re-seed the expansion state whenever a new view lands:
      * depth-1 rows WITH children start expanded, everything deeper
      * starts collapsed. */
     React.useEffect(() => {
@@ -136,7 +136,7 @@ export function HierarchyViewDialog() {
         setExpandedKeys(seed);
     }, [view]);
 
-    /* #21 — debug frame highlight. The /api/debug stream is POST-only
+    /* debug frame highlight. The /api/debug stream is POST-only
      * (an EventSource cannot start a session — it would re-run the
      * script), and the diagnostics panel already re-broadcasts every
      * stopped/frame SSE event as praxam:debug-stopped-line
@@ -160,7 +160,7 @@ export function HierarchyViewDialog() {
     const activate = (row: HierarchyNode) => {
         // Re-dispatch through the EXISTING praxam:open-file-line event
         // (page.tsx resolves the project-relative path + guarded select
-        // + jump) — zero extra page wiring. Pinned (#40): navigate
+        // + jump) — zero extra page wiring. Pinned: navigate
         // only; unpinned: navigate + close, the pre-fix behavior plus
         // the close the spec asks for.
         window.dispatchEvent(
@@ -172,7 +172,7 @@ export function HierarchyViewDialog() {
     };
 
     const findReferences = (row: HierarchyNode) => {
-        // #42 — the editor's Shift+F12 peek popup is caret-anchored (no
+        // the editor's Shift+F12 peek popup is caret-anchored (no
         // window-event entry point); the app's cross-surface references
         // event is praxam:find-usages {symbol} — page.tsx opens the
         // Find Usages dialog on it, backed by the SAME full-text-search
@@ -307,7 +307,7 @@ export function HierarchyViewDialog() {
                             <span className="font-mono text-sm text-muted-foreground">{detail.symbol}</span>
                         )}
                         <span className="ml-auto flex items-center gap-1">
-                            {/* #40 — pin: keep the dialog open while rows navigate. */}
+                            {/* — pin: keep the dialog open while rows navigate. */}
                             <button
                                 type="button"
                                 onClick={() => setPinned((p) => !p)}
@@ -325,7 +325,7 @@ export function HierarchyViewDialog() {
                             >
                                 {pinned ? <Pin className="size-3.5"/> : <PinOff className="size-3.5"/>}
                             </button>
-                            {/* #36 — refresh: bypass the route's 15s walk cache. */}
+                            {/* — refresh: bypass the route's 15s walk cache. */}
                             <button
                                 type="button"
                                 onClick={() => detail && load(detail, true)}
@@ -369,7 +369,7 @@ export function HierarchyViewDialog() {
                                     ) : (
                                         renderRows(pane.rows, pane.prefix)
                                     )}
-                                    {/* #38 — the builder's node cap. */}
+                                    {/* — the builder's node cap. */}
                                     {pane.more > 0 && (
                                         <p className="px-2 py-1 text-[10px] text-muted-foreground">
                                             +{pane.more} more not shown

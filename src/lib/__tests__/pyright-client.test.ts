@@ -13,9 +13,9 @@
  * first, pyright type rows appended, duplicates collapsed by
  * (line, message).
  *
- * v0.4.0 additions: the per-server status rows (#24), the wire
- * toggles (#31/#32), the diagnostics poll's generation (#30), the
- * quick-fix fetch (#28) and the document-symbols fetch (#27).
+ * v0.4.0 additions: the per-server status rows, the wire
+ * toggles, the diagnostics poll's generation, the
+ * quick-fix fetch and the document-symbols fetch.
  */
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {stubGlobal, unstubAllGlobals} from "./helpers/runner-compat";
@@ -338,9 +338,9 @@ describe("fetchLspRenameApply (the F2 preview)", () => {
     });
 });
 
-// ── #24: the per-server status rows ──────────────────────────────────
+// ── the per-server status rows ──────────────────────────────────
 
-describe("fetchLspStatus (the per-server rows, #24)", () => {
+describe("fetchLspStatus (the per-server rows)", () => {
     it("parses and validates the servers array", async () => {
         // One valid row per flavor, plus corrupt rows that must drop.
         stubFetchBody({
@@ -380,7 +380,7 @@ describe("fetchLspStatus (the per-server rows, #24)", () => {
         await expect(fetchLspStatus()).resolves.toBeNull();
     });
 
-    it("forwards the disabled-server ids as the off= query (#32)", async () => {
+    it("forwards the disabled-server ids as the off= query", async () => {
         // A URL-capturing fetch stub.
         const calls: string[] = [];
         stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -396,9 +396,9 @@ describe("fetchLspStatus (the per-server rows, #24)", () => {
     });
 });
 
-// ── #31/#32: the wire toggles ────────────────────────────────────────
+// ── the wire toggles ────────────────────────────────────────
 
-describe("lspOffFromSettings / togglesFromLspOff (the #31/#32 wire form)", () => {
+describe("lspOffFromSettings / togglesFromLspOff (the per-server wire form)", () => {
     it("collects ONLY the disabled groups (absent when all on)", () => {
         // All defaults — nothing travels.
         expect(lspOffFromSettings({
@@ -430,9 +430,9 @@ describe("lspOffFromSettings / togglesFromLspOff (the #31/#32 wire form)", () =>
     });
 });
 
-// ── #30: the diagnostics poll's generation ───────────────────────────
+// ── the diagnostics poll's generation ───────────────────────────
 
-describe("fetchLspDiagnostics (generation + toggles, #30/#31)", () => {
+describe("fetchLspDiagnostics (generation + toggles)", () => {
     it("returns the generation alongside the rows", async () => {
         stubFetchBody({diagnostics: [], version: 4, generation: 2});
         const r = await fetchLspDiagnostics("proj", "app.py");
@@ -455,9 +455,9 @@ describe("fetchLspDiagnostics (generation + toggles, #30/#31)", () => {
     });
 });
 
-// ── #28: the quick-fix fetch ─────────────────────────────────────────
+// ── the quick-fix fetch ─────────────────────────────────────────
 
-describe("fetchLspCodeActions (#28)", () => {
+describe("fetchLspCodeActions", () => {
     const ARGS = {folder: "proj", file: "app.py", content: "x = 1\n", line: 1, col: 1};
 
     it("maps validated actions and drops corrupt edits", async () => {
@@ -497,9 +497,9 @@ describe("fetchLspCodeActions (#28)", () => {
     });
 });
 
-// ── #27: the symbols fetch ───────────────────────────────────────────
+// ── the symbols fetch ───────────────────────────────────────────
 
-describe("fetchLspDocumentSymbols (#27)", () => {
+describe("fetchLspDocumentSymbols", () => {
     it("maps validated rows and defaults the selection position to the extent", async () => {
         stubFetchBody({
             available: true,

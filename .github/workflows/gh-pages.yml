@@ -2,10 +2,19 @@
 #
 # WHAT HAPPENS (the whole flow, end to end):
 #
-#   1. TRIGGER — every push to `main` that touches the site (any app
-#      source under src/, the public assets, the site scripts, the
-#      config), or a manual run (Actions → "Publish the site to GitHub
-#      Pages" → Run workflow).
+#   1. TRIGGER — any of:
+#        • a push to `main` that touches the site (app source, the
+#          public assets, the site scripts, the styling configs, the
+#          build config);
+#        • a published RELEASE — the download hub bakes the latest-
+#          release lookup (version, artifacts, SHA-256 digests) into
+#          the static HTML at build time, so the site must rebuild
+#          whenever a release goes out or it keeps advertising the
+#          previous one;
+#        • a manual run (Actions → "Publish the site to GitHub Pages"
+#          → Run workflow).
+#      Pull-request checks and tag pushes never show a Pages run —
+#      only these three events start it.
 #   2. BUILD — `scripts/build-site-export.mjs` exports the REAL
 #      Next.js site as static HTML (output: "export" via
 #      PRAXAM_SITE_EXPORT): the same landing page, tour, download hub,
@@ -21,10 +30,14 @@
 #      regenerates robots.txt + sitemap.xml for the real Pages origin.
 #   4. VALIDATE — `scripts/check-gh-pages.mjs` gates the upload: the
 #      entrypoint exists, every local href/src resolves to a real file
-#      in the bundle, every external link is https:// (GitHub Pages is
-#      https-only), and the bundle shape (.nojekyll + _next/) is
-#      intact. A broken site fails the deploy loudly instead of
-#      shipping to the public URL.
+#      in the bundle, no root-absolute reference escapes the deployed
+#      base path (the coffee-QR 404 class), every external link is
+#      https:// (GitHub Pages is https-only), and the bundle shape
+#      (.nojekyll + _next/) is intact. The builder runs the gate as
+#      its own last step, AND the workflow re-runs it as the explicit
+#      "ValidateSiteExport" step so the verdict is visible as its own
+#      line in the Actions log. A broken site fails the deploy loudly
+#      instead of shipping to the public URL.
 #   5. PUBLISH — the artifact uploads and deploys through the official
 #      Pages actions; the URL updates in about a minute.
 #
@@ -35,7 +48,9 @@
 
 name: Publish the site to GitHub Pages
 
-# Trigger the workflow on pushes to the main branch or manual dispatch.
+# Trigger on main-branch pushes that touch the site, on every
+# published release (the download hub bakes the latest-release data
+# into the HTML at build time), and on manual dispatch.
 on:
   push:
     branches: [ "main" ]
@@ -47,9 +62,13 @@ on:
       - "scripts/build-site-export.mjs"
       - "scripts/check-gh-pages.mjs"
       - "next.config.ts"
+      - "tailwind.config.ts"
+      - "postcss.config.mjs"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/gh-pages.yml"
+  release:
+    types: [ "published" ]
   workflow_dispatch:
 
 # Grant necessary permissions for Pages deployment.
@@ -100,6 +119,14 @@ jobs:
           bun scripts/build-site-export.mjs \
             --basePath "/${RepoName}" \
             --origin "https://${OwnerLower}.github.io/${RepoName}"
+
+      # The deploy gate as its OWN visible step. The builder already
+      # gated the bundle at the end of its own run (same script, same
+      # arguments); this re-run makes the verdict a named green line
+      # in the Actions log and keeps the gate alive in CI even if the
+      # builder's inline invocation is ever changed.
+      - name: "ValidateSiteExport"
+        run: "node scripts/check-gh-pages.mjs out --basePath /${{ github.event.repository.name }}"
 
       # Upload the generated static files as a GitHub Pages artifact.
       - name: "UploadPagesArtifact"

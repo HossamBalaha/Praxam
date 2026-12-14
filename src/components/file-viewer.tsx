@@ -262,12 +262,12 @@ import {matchesShortcut} from "@/lib/shortcuts";
 // the language-kinds table — drives the viewer's own Run
 // affordance + the runtime status chip for runnable non-Python files.
 import {runLanguageForKind, RUNTIME_LABEL_BY_LANGUAGE} from "@/lib/run-languages";
-// PEEK REFERENCES (⇧F12, #86) — the same popup the Python editor
+// PEEK REFERENCES (⇧F12) — the same popup the Python editor
 // mounts, plus the generic-LSP client half (the /api/lsp/references
 // POST for go / typescript / rust) and the shared jump/event helpers
 // from lib/peek-references (ReferenceHit, hitIsCurrentFile,
 // dispatchOpenReference). The server-toggle helpers mirror the gate
-// use-pyright-lsp applies client-side (#31/#32).
+// use-pyright-lsp applies client-side.
 import {PeekReferencesPopup} from "@/components/peek-references-popup";
 import {fetchViewerReferences, lineColAtOffset} from "@/lib/file-viewer-peek";
 import {
@@ -2494,7 +2494,7 @@ const FileViewerInner = ({
                     redo: timeline.redo.slice(-40),
                 };
                 // The mirror's 40-entry cap dropped the oldest entries
-                // (they remain in memory only) — notice it (#80).
+                // (they remain in memory only) — notice it.
                 if (timeline.undo.length > 40 || timeline.redo.length > 40) {
                     NotifyUndoEvicted("persist-drop", 40);
                 }
@@ -2503,7 +2503,7 @@ const FileViewerInner = ({
                 const payload = JSON.stringify({code: content, timeline: bounded});
                 if (payload.length > 1_500_000) {
                     // Too big to be worth persisting — the whole payload
-                    // drops; notice it (#80) instead of silently returning.
+                    // drops; notice it instead of silently returning.
                     NotifyUndoEvicted("bytes", 1_500_000);
                     return;
                 }
@@ -2847,7 +2847,7 @@ const FileViewerInner = ({
         return () => window.removeEventListener("praxam:emmet-expand", onEmmetExpand);
     }, [editMode, fileKind, fileName, handleEditChange, restoreEditCaret]);
 
-    /* UNDO-EVICTION NOTICE (#80) — the shared engine + the persistence
+    /* UNDO-EVICTION NOTICE — the shared engine + the persistence
      * mirror above dispatch praxam:undo-evicted (throttled,
      * detail.reason) when undo states fall off a cap; surface it ONCE
      * per session per reason so the trim is never silent (the Undo
@@ -4077,7 +4077,7 @@ const FileViewerInner = ({
         return text ? text.split(/\s+/)[0] : "";
     }, [editMode, editContent]);
 
-    /* ── PEEK REFERENCES (⇧F12, #86) — the Go / TypeScript / Rust twin
+    /* ── PEEK REFERENCES (⇧F12) — the Go / TypeScript / Rust twin
      * of the Python editor's popup. The Python ⇧F12 lives in
      * code-viewer.tsx (pyright session); files opened HERE ask the
      * generic sidecars through POST /api/lsp/references
@@ -4205,7 +4205,7 @@ const FileViewerInner = ({
         }
         // The popup anchor at the caret's DOM position.
         const anchor = peekAnchorForCaret(position);
-        // The per-server toggles (#31/#32) gate the LSP ask client-side
+        // The per-server toggles gate the LSP ask client-side
         // (the same gate use-pyright-lsp applies) and name the title.
         const lspOff = lspOffFromSettings(loadSettings()).lspOff;
         const language = lspLanguageForFile(fileName, togglesFromLspOff(lspOff));
@@ -7842,7 +7842,7 @@ editing = discard edits → read-only view. */}
                         return;
                     }
                 }
-                // ─── ⇧F12 — PEEK REFERENCES (#86) ────────────────────
+                // ─── ⇧F12 — PEEK REFERENCES ────────────────────
                 //     The Go / TypeScript / Rust twin of the Python
                 //     editor's binding: the popup at the caret, LSP-first
                 //     (the generic sidecars), the full-text-search fetch
@@ -8363,7 +8363,7 @@ actions + Insert block. */
                                                     <span className="flex-1">Find Usages…</span>
                                                     <span className="text-[10px] text-muted-foreground">⌥F7</span>
                                                 </ContextMenuItem>
-                                                {/* Peek References (#86) — the ⇧F12 popup at the caret:
+                                                {/* Peek References — the ⇧F12 popup at the caret:
                                         language-server references first (gopls / tsserver / rust-analyzer),
                                         the project text search as fallback. */}
                                                 <ContextMenuItem
@@ -8925,7 +8925,7 @@ the top level), plus Reveal + Download. */
                                                     <span className="flex-1">Find Usages…</span>
                                                     <span className="text-[10px] text-muted-foreground">⌥F7</span>
                                                 </ContextMenuItem>
-                                                {/* Peek References (#86) — the ⇧F12 popup at the caret:
+                                                {/* Peek References — the ⇧F12 popup at the caret:
                                         language-server references first (gopls / tsserver / rust-analyzer),
                                         the project text search as fallback. */}
                                                 <ContextMenuItem
@@ -9178,7 +9178,7 @@ scrollable (the component itself decides + hides). */}
                 {editMode && fileKind !== "markdown" && (
                     <MinimapColumn scrollRef={mdBodyScrollRef} text={editContent} dark={isDark} searchQuery={findQuery}/>
                 )}
-                {/* ─── PEEK REFERENCES (⇧F12, #86) — anchored at the caret ──
+                {/* ─── PEEK REFERENCES (⇧F12) — anchored at the caret ──
             The shared popup (the Python editor's component), positioned
             by the anchor computed at open time (peekAnchorForCaret —
             coordinates in this body wrapper's space, hence the

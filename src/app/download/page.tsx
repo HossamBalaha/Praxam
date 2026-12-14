@@ -294,7 +294,7 @@ function buildVerifyCommands(version: string) {
     ];
 }
 
-/** In-browser digest verification (issue #98) — the page is a SERVER
+/** In-browser digest verification — the page is a SERVER
  *  component, so the Verify buttons ride this tiny vanilla script
  *  instead of a client component: one delegated click listener wires
  *  every row (the window flag keeps it single-install under React
@@ -648,7 +648,7 @@ export default async function DownloadHubPage() {
                                                 {digest || "published with each release"}
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-2">
-                                                {/* In-browser digest check (issue #98) — the button is
+                                                {/* In-browser digest check — the button is
                                                     plain HTML; the wiring script below the table owns the
                                                     click. No digest → disabled with the explanatory title. */}
                                                 <span className="inline-flex items-center gap-2">
@@ -678,7 +678,7 @@ export default async function DownloadHubPage() {
                             </tbody>
                         </table>
                     </div>
-                    {/* The verification wiring (issue #98) — a plain script element so
+                    {/* The verification wiring — a plain script element so
                         the page stays a server component; see VERIFY_WIRING_SNIPPET above
                         for what it does. */}
                     <script

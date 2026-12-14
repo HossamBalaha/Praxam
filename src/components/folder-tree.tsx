@@ -212,7 +212,7 @@ import {
 } from "@/components/ui/context-menu";
 import {ToastAction} from "@/components/ui/toast";
 import {useToast} from "@/hooks/use-toast";
-// Workspace trust (#70): the explorer's terminal/console actions are
+// Workspace trust: the explorer's terminal/console actions are
 // EXECUTION entry points — the shared view resolves the project root
 // (/api/workspace-info) and gates them behind the trust decision.
 import {useWorkspaceTrust} from "@/components/workspace-trust-dialog";
@@ -506,7 +506,7 @@ interface FolderTreeProps {
 
 const TREE_EXPANDED_KEY = `${STORAGE_PREFIX}.tree-expanded`;
 
-/** The age-lens legend buckets, in display order (#45) — every bucket
+/** The age-lens legend buckets, in display order — every bucket
  *  gets one "colored dot + label" chip in the legend row under the
  *  toolbar. Module scope so both mounted trees share one array. */
 const AGE_LEGEND_BUCKETS = ["day", "week", "month", "halfyear", "ancient", "never"] as const;
@@ -2167,7 +2167,7 @@ export const FolderTree = React.memo(function FolderTree({
                                                              onFormatFile,
                                                          }: FolderTreeProps) {
     const {toast} = useToast();
-    // Workspace trust (#70) — the root + gate the four terminal/console
+    // Workspace trust — the root + gate the four terminal/console
     // handlers below check before dispatching any execution action.
     const workspaceTrust = useWorkspaceTrust();
     // translated chrome — the sidebar header label (i18n: explore);
@@ -2580,7 +2580,7 @@ export const FolderTree = React.memo(function FolderTree({
         }
     }, [TREE_VIEW_KEY]);
 
-    // ─── age-lens LEGEND visibility (#45) — the "(i)" button next to the
+    // ─── age-lens LEGEND visibility — the "(i)" button next to the
     // History toggle flips this; the legend row renders under the toolbar
     // only while the lens is ON. Not persisted (a per-session affordance).
     const [ageLegendOpen, setAgeLegendOpen] = React.useState(false);
@@ -2617,7 +2617,7 @@ export const FolderTree = React.memo(function FolderTree({
                         return ((a.size ?? 0) - (b.size ?? 0)) * -dir;
                     }
                     if (effectiveSortMode === "commit") {
-                        // Last-commit sort (#51): newest first by default,
+                        // Last-commit sort: newest first by default,
                         // never-committed LAST — the shared comparator in
                         // lib/file-age-lens (stable via the alpha fallback).
                         // With no lens data every ts is null, so this
@@ -2932,7 +2932,7 @@ export const FolderTree = React.memo(function FolderTree({
 
     // ─── "Open in Terminal" / "Run in Console" ──────────────
     /** Workspace-trust gate for the explorer's terminal/console actions
-     *  (#70): a restricted OR undecided workspace must not execute —
+     * : a restricted OR undecided workspace must not execute —
      *  instead of dispatching the action, open the page's trust dialog
      *  (the praxam:open-trust-dialog event) and explain via toast; the
      *  user retries after trusting the workspace. */
@@ -2948,7 +2948,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  session or starts one rooted there. Works from folder, subfolder
      *  and file rows (files pass their containing directory as `sub`). */
     const handleOpenInTerminal = React.useCallback(async (folderSlug: string, sub?: string) => {
-        // Trust gate (#70) — even a bare cd spawns a shell session.
+        // Trust gate — even a bare cd spawns a shell session.
         if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
@@ -2978,7 +2978,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  no-op. Long container builds belong in the cancellable
      *  terminal stream, not a request handler. */
     const handleOpenDevContainer = React.useCallback(async (folderSlug: string, sub?: string) => {
-        // Trust gate (#70) — the action ultimately spawns a terminal.
+        // Trust gate — the action ultimately spawns a terminal.
         if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
@@ -3041,7 +3041,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  executes the code; the STORE makes the FIRST run work too,
      *  before the panel has mounted). Python files only. */
     const handleRunInConsole = React.useCallback(async (folderSlug: string, fileSlug: string, fileName: string) => {
-        // Trust gate (#70) — running a file in the console is execution.
+        // Trust gate — running a file in the console is execution.
         if (!explorerActionAllowed()) return;
         try {
             const res = await fetch(`/api/code?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}`);
@@ -3069,7 +3069,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  pdb session starts inside the integrated terminal (b/n/s/c
      *  commands work because stdin is the live shell). */
     const handleDebugInTerminal = React.useCallback(async (folderSlug: string, sub: string | undefined, fileName: string) => {
-        // Trust gate (#70) — pdb runs the file under the debugger.
+        // Trust gate — pdb runs the file under the debugger.
         if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
@@ -3108,7 +3108,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  hard-code `python3 <file>` for every runnable kind, so a .js /
      *  .R / .sh / .c file dispatched a python3 command. */
     const handleRunInTerminal = React.useCallback(async (folderSlug: string, sub: string | undefined, fileName: string, kind?: string | null) => {
-        // Trust gate (#70) — running a file in the shell is execution.
+        // Trust gate — running a file in the shell is execution.
         if (!explorerActionAllowed()) return;
         try {
             const params = new URLSearchParams({folder: folderSlug});
@@ -6030,8 +6030,7 @@ export const FolderTree = React.memo(function FolderTree({
          *  the scoped list the folder right-click menu counts from
          *  (precomputed in the rows memo, same reason). */
         scopedFiles?: TreeFile[];
-        /** AGE-LENS aggregate for the row (folder header + subfolder rows,
-         *  #46/#47): the MEDIAN last-commit ts of the descendant files
+        /** AGE-LENS aggregate for the row (folder header + subfolder rows): the MEDIAN last-commit ts of the descendant files
          *  that have ages + the population count. null when no file has
          *  an age (or the lens is off) — the row then renders no dot.
          *  Precomputed here so a collapsed ancestor still carries the
@@ -6067,7 +6066,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  renderer at render time and never re-flattens the list. */
     const treeRows = React.useMemo(() => {
         const rows: VirtualTreeRow[] = [];
-        // AGE-LENS aggregate (#46/#47): the median last-commit ts of a
+        // AGE-LENS aggregate: the median last-commit ts of a
         // row's descendant files — computed at flatten time so the dots
         // ride the (already memoized) rows. Null when the lens is off
         // (gitFileAges is nulled by the page) or no file has an age.
@@ -8260,7 +8259,7 @@ inside folders. */}
                                 ] as const).map(({mode, label, icon: IconCmp, hint}) => {
                                     // "Last commit" needs the lens data —
                                     // disabled (with the hint) until the
-                                    // History lens loads it (#51).
+                                    // History lens loads it.
                                     const commitUnavailable = mode === "commit" && !gitFileAges;
                                     return (
                                     <ContextMenuItem
@@ -8644,7 +8643,7 @@ inside folders. */}
                 {gitStatus}
               </span>
                         )}
-                        {/* AGE-LENS dot for the flat / kind rows (#47) — the
+                        {/* AGE-LENS dot for the flat / kind rows — the
               same dot (and keying) the tree's file rows render, loading
               state included. */}
                         {ageLensOn && (() => {
@@ -8997,7 +8996,7 @@ inside folders. */}
                                             <Database className="size-3"/>
                                         </button>
                                     )}
-                                    {/* AGE-LENS aggregate dot (#46/#47): the MEDIAN
+                                    {/* AGE-LENS aggregate dot: the MEDIAN
                       last-commit age of the folder's files — a collapsed
                       folder still carries the summary on its header. */}
                                     {ageLensOn && row.ageMedian && (() => {
@@ -9331,7 +9330,7 @@ inside folders. */}
                     direct + nested files, size totals the whole
                     subtree (both precomputed in the rows memo). */}
                                 <span className="ml-auto shrink-0 flex items-center gap-1 pr-1.5">
-                  {/* AGE-LENS aggregate dot (#46/#47): the MEDIAN
+                  {/* AGE-LENS aggregate dot: the MEDIAN
                       last-commit age of the subfolder's whole subtree
                       (direct + nested files) — a collapsed subfolder
                       still carries the summary. */}
@@ -9664,7 +9663,7 @@ inside folders. */}
                                         // scanned yet", NOT "never committed"
                                         // — render the neutral scanning dot
                                         // instead of the misleading hollow
-                                        // one (#49).
+                                        // one.
                                         if (!info && ageLensLoading) {
                                             return (
                                                 <span
@@ -10171,7 +10170,7 @@ dialog as File → Open project → Browse for folder… */}
                 </Button>
                 {/* ── File-AGE lens (Git timeline): tint each file by its
                     last-commit age; hover a dot for the commit. While the
-                    git-log walk runs the icon spins (#49). */}
+                    git-log walk runs the icon spins. */}
                 {onToggleAgeLens && (
                     <Button
                         variant="ghost"
@@ -10187,7 +10186,7 @@ dialog as File → Open project → Browse for folder… */}
                             : <History className="size-3"/>}
                     </Button>
                 )}
-                {/* (i) — toggle the bucket legend row (#45): one compact
+                {/* (i) — toggle the bucket legend row: one compact
               "dot + label" chip per age bucket, under the toolbar. */}
                 {ageLensOn && (
                     <Button
@@ -10204,7 +10203,7 @@ dialog as File → Open project → Browse for folder… */}
                 )}
             </div>
 
-            {/* Age-lens status strip (#45/#49) — sits between the toolbar
+            {/* Age-lens status strip — sits between the toolbar
                 and the tree: the "Scanning git history…" chip while the
                 fetch runs, and the bucket legend when the "(i)" button
                 opened it. */}

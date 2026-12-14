@@ -1,6 +1,6 @@
 /**
  * capture-path-perf.test.ts — the REGRESSION GATE for the
- * mutation→ship path's PURE halves (#83): the fps moving average, the
+ * mutation→ship path's PURE halves: the fps moving average, the
  * CSS-stitch splice, the wheel clamp and the fzy scorer all run
  * INSIDE the host's frame/input hot paths; a complexity regression in
  * any of them shows up as capture-loop cost on every keystroke. The
@@ -14,7 +14,7 @@ import {computeFpsEma, stitchFrameCss} from "@/lib/remote-display";
 import {clampWheelDelta} from "@/lib/remote-display";
 import {fzyScore} from "@/lib/fzy-score";
 
-describe("capture-path performance ceilings (regression gate, #83)", () => {
+describe("capture-path performance ceilings (regression gate)", () => {
     it("computeFpsEma stays linear on a large window.", () => {
         const now = 100_000;
         const arrivals = Array.from({length: 20_000}, (_, i) => now - i * 10);

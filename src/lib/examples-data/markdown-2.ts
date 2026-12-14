@@ -1687,7 +1687,7 @@ image — fonts must not be resized after the fact.
 
 Default palette is Okabe–Ito, safe for the common color-vision
 deficiencies: #0072B2, #E69F00, #009E73, #D55E00, #CC79A7, #56B4E9,
-#F0E442, #000000.
+#F0E442.
 
 - Encode a second channel (shape, linestyle) whenever color carries
   meaning.

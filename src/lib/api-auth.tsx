@@ -40,7 +40,7 @@ export const API_TOKEN_REQUIRED_EVENT = "praxam:api-token-required";
 
 /**
  * Decorate one SSE stream URL with a single-use ticket under token
- * mode (#87 residual). EventSource cannot send the Authorization
+ * mode (residual). EventSource cannot send the Authorization
  * header, so the terminal / preview streams 401 when a token is set;
  * this mints a one-shot ticket from POST /api/stream-ticket (a normal
  * fetch that CAN carry the header) and appends `?ticket=…`.

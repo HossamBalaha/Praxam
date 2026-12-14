@@ -43,12 +43,12 @@ export interface LspRequestBody {
     mode?: unknown;
     interpreter?: unknown;
     close?: unknown;
-    /** #28: the code-action range end (1-based; defaults to line/col). */
+    /** the code-action range end (1-based; defaults to line/col). */
     endLine?: unknown;
     endCol?: unknown;
-    /** #31/#32: the disabled server-group ids (string[] or CSV). */
+    /** the disabled server-group ids (string[] or CSV). */
     lspOff?: unknown;
-    /** #28: the context diagnostics (already-rendered rows). */
+    /** the context diagnostics (already-rendered rows). */
     diagnostics?: unknown;
 }
 

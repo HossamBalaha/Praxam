@@ -2,7 +2,7 @@
  * debug-breakpoints-store.test.ts — unit tests for the F5-survival
  * breakpoint persistence doc (src/lib/debug-breakpoints-store.ts), the
  * shared store BOTH debugger surfaces (the editor gutter and the
- * Diagnostics panel's Debug tab) read from and write to (#16):
+ * Diagnostics panel's Debug tab) read from and write to:
  *
  *   ▸ round-trip — a file's specs (lines + condition / logpoint
  *     extras) survive a write→read cycle exactly, and the per-file

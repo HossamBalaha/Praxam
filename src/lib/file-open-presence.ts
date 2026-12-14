@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * file-open-presence.ts — the cross-tab same-file guard (#40).
+ * file-open-presence.ts — the cross-tab same-file guard.
  *
  * Two browser tabs editing the SAME file share one server-side buffer
  * but nothing on the client told them about each other: both wrote,
