@@ -133,7 +133,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
-          name: "Praxam v${{ steps.rel.outputs.version }}"
+          name: "v${{ steps.rel.outputs.version }}"
           tag_name: ${{ github.ref_name }}
           body_path: release-notes.md
           files: changelog-${{ steps.rel.outputs.version }}.md

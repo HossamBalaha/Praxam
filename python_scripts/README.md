@@ -18,10 +18,13 @@ file:
 | `Structure & Edge Cases` | `Nested Folders` · `Archives` · `Unsupported Types` · `Extensionless Names`                                        | Names with spaces, mixed types, deep nesting · real compressed fixtures in every format (zip / tar / gz / bz2 / xz / tgz / tbz2 / txz / 7z) · files the viewer must mark **unsupported** (exe, dll, bin, dat, pem, foobar) · **well-known extensionless text names (LICENSE, Makefile, Dockerfile) — opened as editable text, never the hex viewer**                                                                                                                 |
 
 > Convention used across every script: **PascalCase** file, class and function names; **camelCase** variables — the
-> app's default style. The workspace carries a sample for EVERY extension the IDE classifies — the nine registry languages
-> that previously had no fixture (Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift), unified diffs (`.diff` — viewable
+> app's default style. The workspace carries a sample for EVERY extension the IDE classifies — the nine registry
+> languages
+> that previously had no fixture (Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift), unified diffs (`.diff` —
+> viewable
 > as a git-style PATCH surface with per-file cards, colored +/− rows and word-level highlights — plus the Source/grammar
-> view, editable, and parsed by `Python Projects/CLI Toolbox/DiffParser.py`), the log viewer's `ServerTrace.log`, XML and
+> view, editable, and parsed by `Python Projects/CLI Toolbox/DiffParser.py`), the log viewer's `ServerTrace.log`, XML
+> and
 > CFF documents, the `.http` REST workbench file, the SCSS / TSX / JSX grammar fixtures, and the extensionless LICENSE /
 > Makefile / Dockerfile trio.
 
