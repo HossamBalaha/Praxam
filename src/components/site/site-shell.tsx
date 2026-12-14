@@ -88,7 +88,7 @@ function SupportQrModal({open, onClose}: {open: boolean; onClose: () => void}) {
                 <div className="mt-4 flex flex-col items-center gap-3">
                     {/* The enlarged QR — the same asset the footer chip and the IDE's Help ▸ Support dialog show. */}
                     <img
-                        src="/support/qr-code.png"
+                        src="/public/support/qr-code.png"
                         alt="A QR code that opens the Buy Me A Coffee support page — scan it with a phone camera"
                         width={288}
                         height={288}
@@ -530,7 +530,7 @@ export function SiteShell({
                                 title="Click to enlarge — scan with a phone camera"
                             >
                                 <img
-                                    src="/support/qr-code.png"
+                                    src="/public/support/qr-code.png"
                                     alt="A QR code that opens the Buy Me A Coffee support page — click to enlarge"
                                     width={40}
                                     height={40}

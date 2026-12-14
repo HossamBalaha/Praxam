@@ -467,7 +467,7 @@ version line always matches the release (docs/conf.py and the app's APP_VERSION 
 
 <div align="center">
   <a href="https://www.buymeacoffee.com/hossammbalaha" title="Support the project — an optional coffee on Buy Me A Coffee">
-    <img src="./public/support/qr-code.png" alt="The Praxam support QR — scan it with a phone camera to open the Buy Me A Coffee page" width="140" height="140"/>
+    <img src="/public/support/qr-code.png" alt="The Praxam support QR — scan it with a phone camera to open the Buy Me A Coffee page" width="140" height="140"/>
   </a>
 </div>
 

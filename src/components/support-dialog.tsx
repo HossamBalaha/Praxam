@@ -51,7 +51,7 @@ export function SupportDialog() {
                 <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-muted/20 p-3">
                     {/* The author-supplied coffee QR — scan it with a phone camera. */}
                     <img
-                        src="/support/qr-code.png"
+                        src="/public/support/qr-code.png"
                         alt="A QR code that opens the Buy Me A Coffee page for the author"
                         width={112}
                         height={112}
