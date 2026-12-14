@@ -225,6 +225,25 @@ were missing are now applied:
   "idle" (never a false downgrade), a manually picked tier is never touched, and the Stream menu discloses the
   adaptation in amber while it is active.
 
+#### Added — documentation clarity pass (tables, diagrams and the two questions users actually ask)
+
+The user-facing guides gained the tables and diagrams that make the two recurring questions answerable at a glance —
+every addition is factual content traced against the shipped code, not prose polish:
+
+- **The download guide answers "where is the Praxam icon while it downloads?" with a phase table**: what the browser
+  shows while the file is in flight (its own generic placeholder — the in-progress download is an incomplete temp
+  file with no embedded icon to read), the moment it completes (the real icon electron-builder embedded in the app
+  exe, the NSIS installer, the macOS app bundle and the AppImage), and what it means when a machine paints the
+  finished file generically (an association quirk — the checksum, never the icon, is the proof). The section sits
+  beside the existing install mermaid and carries a tip admonition naming the expectation explicitly.
+- **The site guide documents the Pages pipeline it describes**: a mermaid of the deploy flow (push → the static
+  export with the IDE carved out → the .nojekyll/robots/sitemap finish → the deploy gate → the Pages deploy with its
+  single stall retry → the public URL), the footer bottom-line anatomy table (the version chip, the license/author/
+  tagline line, the support chip, the coffee QR), and the deployment-root rule in plain language — why a root-absolute
+  URL on a project-page host resolves one level ABOVE the deployed root and what the gate does about it.
+- **The desktop guide cross-links the icon expectation** at its artifact paragraph, so the question is answered from
+  both guides that could receive it.
+
 ### Fixed
 
 #### Fixed — user-report and full-audit fixes
@@ -1052,7 +1071,7 @@ own edits and re-verified:
   the one-line-per-bullet shape pass, and a note that is genuinely absent still fails. The checker also accepts an
   optional path argument so the rules can be exercised against fixtures directly.
 
-#### Fixed — the first real-runner CI round (run #29 / build #17: four failing jobs, twelve e2e specs)
+#### Fixed — the real-runner CI debut (run #29 / build #17: four failing jobs, twelve e2e specs)
 
 The workflow-parse fixes let the CI jobs actually EXECUTE for the first time — and that first real run surfaced a new
 batch: the Windows installer build (NSIS warning 6010 treated as fatal), the e2e suite (12 specs), the LSP sidecar job
@@ -1104,7 +1123,7 @@ runner's own vendored NSIS 3.0.4.1 binary:
 
 #### Fixed — the 0.4.0 release run (CI #31, desktop build #19, pages deploy #7)
 
-The release tag's own CI round failed three lanes: the e2e suite (4 specs), the Windows desktop build (NSIS) and the
+The release tag's own CI run failed three lanes: the e2e suite (4 specs), the Windows desktop build (NSIS) and the
 Pages deploy (a platform timeout). Every failure was reproduced locally, root-caused and fixed:
 
 - **The Windows installer build aborted at `FileWrite expects 2 parameters, got 6`** (makensis, `customInstall`
@@ -1113,7 +1132,7 @@ Pages deploy (a platform timeout). Every failure was reproduced locally, root-ca
   escape there), tearing one argument into four tokens; the stray backslash would also have corrupted the JSON itself.
   Every literal quote in the payload is now `$\"` on BOTH sides. (The interim fix then swapped the write onto a
   `FileWriteANSI` instruction — a misread of the manual: no such instruction exists in ANY NSIS release, and the
-  next build died at `Invalid command: "FileWriteANSI"`; see the second-round section below for the real rule.)
+  next build died at `Invalid command: "FileWriteANSI"`; see the release re-run section below for the real rule.)
 - **Two failing e2e specs were a spec-contract bug plus shipped test residue**: the css-view spec's self-heal delete
   passed the probe file's raw NAME to `/api/file-delete` — the API takes base64url SLUGs (every sibling spec does this
   correctly), so `deslugify("CssCacheProbe.css")` decoded to mojibake, the delete 404'd, the create then 409'd on the
@@ -1157,12 +1176,12 @@ Pages deploy (a platform timeout). Every failure was reproduced locally, root-ca
   mounts `/tmp/statcomp-runs`; the registry key survives dev reloads), documented accurately in `.env.example`,
   `docs/security.md` and the API reference — renaming them is a migration with no user-facing gain.
 
-#### Fixed — the second 0.4.0 release round (E2E #32, desktop build win #20)
+#### Fixed — the release re-run failures (E2E #32, desktop build win #20)
 
 The re-run failed two lanes again, each with a distinct root cause — reproduced locally, root-caused and fixed:
 
 - **The Windows installer build aborted at `Invalid command: "FileWriteANSI"`** (makensis, `customInstall`
-  macroline 19): the previous round's quoting fix had swapped the payload onto a `FileWriteANSI` instruction off a
+  macroline 19): the earlier quoting fix had swapped the payload onto a `FileWriteANSI` instruction off a
   misread of the manual — no such instruction exists in ANY NSIS release. The real rule (NSIS manual, 4.9.5.8
   FileWrite): on a Unicode build, plain `FileWrite` CONVERTS the string to ANSI/MBCS through the system default
   codepage — UTF-16LE is the separate `FileWriteUTF16LE` instruction, deliberately not used next to
@@ -1187,9 +1206,9 @@ The re-run failed two lanes again, each with a distinct root cause — reproduce
   post-await re-check (covering a fetch already in flight when the close lands), so no watched-path event — a CI
   shard's concurrent writes, a second Praxam window on the same machine — can repaint the start screen.
 
-#### Fixed — the third 0.4.0 release round (the installer that never started, the unthemed port popup, the unwrapped trust path)
+#### Fixed — the shipped-installer reports (the installer that never started, the unthemed port popup, the unwrapped trust path)
 
-Four user-reported items from the shipped 0.4.0 installer round, each reproduced and root-caused in the code:
+Four user-reported items from the shipped 0.4.0 installer, each reproduced and root-caused in the code:
 
 - **The Windows installer downloaded but never started** (the Portable target kept working): `build/installer.nsh`'s
   `customInit` macro — which electron-builder expands INSIDE `Function .onInit`, BEFORE the wizard window exists —
@@ -1216,7 +1235,7 @@ Four user-reported items from the shipped 0.4.0 installer round, each reproduced
   out of the i18n template into its own `break-all` mono chip that wraps at ANY character (title keeps the full path
   for hover/copy); verified with a 300+ character synthetic path staying inside the dialog box.
 - **CI went red on a contaminated `src/app/page.tsx`** (Verify #8 / CI #33: bundle-guard FAIL + lint max-lines): the
-  previous round's fix archive accidentally carried a 21,584-line `src/app/page.tsx` (a stale IDE-page copy) in its
+  earlier fix archive accidentally carried a 21,584-line `src/app/page.tsx` (a stale IDE-page copy) in its
   `files/` payload — copying the payload over the tree replaced the 324-line marketing landing page with a monster
   that crossed the 9,000-line NEW-monster threshold and the 2,000-line default lint cap. The landing page is restored
   (324 lines): bundle-guard reports only the five KNOWN monsters again, and lint is clean. The Firefox "no icon while
@@ -1224,7 +1243,7 @@ Four user-reported items from the shipped 0.4.0 installer round, each reproduced
   `.part` file carries no embedded icon) — the Praxam icon appears the moment the download completes, exactly as
   observed, because electron-builder embeds the converted icon in both the app exe and the NSIS installer.
 
-#### Fixed — the fourth 0.4.0 release round (CI #34: the e2e picker-spec flake)
+#### Fixed — the CI #34 e2e picker-spec flake
 
 The re-run went red on a single e2e test — 126 of 128 green — at `format-menu-badges-picker.spec.ts`'s last
 case (the folder-picker empty state): the spec HOVERED the File ▸ "Open Project" sub-trigger and then never
@@ -1240,7 +1259,7 @@ hover-opened drill-down without a retry is gone. Verified: five consecutive prod
 locally, `tsc --noEmit` clean, lint 0/0 against the zero budget, bundle-guard on the five known monsters,
 `check:changelog` holding.
 
-#### Fixed — the fifth 0.4.0 release round (E2E #35: the session-restore reopen-offer flake)
+#### Fixed — the E2E #35 session-restore reopen-offer flake
 
 The release re-run went red on a single e2e test — 126 passed / 1 skipped — at `final-fixes.spec.ts`'s "session
 auto-restores on reload by default; Ask mode keeps the launch clean and restores on demand": every assertion up
@@ -1270,7 +1289,44 @@ the fix's comment block, the 3,039-test unit suite green, `check:changelog` hold
 (v0.4.0 — the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
 its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case
 (worst main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
-wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this round fixes.
+wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this fix closes.
+
+#### Fixed — the Pages-deploy asset-URL fixes (the footer coffee QR, the head icon links, the join footer link)
+
+The "Support the project ☕ image is not loading in the footer" report, root-caused in the code and closed against
+the REAL export build — and the same-class audit it triggered (all verified against the shipped bundle, not inferred):
+
+- **The footer coffee QR 404'd on the GitHub Pages site**: SiteShell rendered both footer QR `<img>` tags with the
+  ROOT-ABSOLUTE `src="/support/qr-code.png"` — the export ships the asset at `/Praxam/support/qr-code.png` (the
+  project-page base path), and a browser resolves a root-absolute URL against the HOST origin
+  (hossambalaha.github.io/support/…), one level above the deployed root — the file sat in the bundle while the page
+  could not reach it. Every raw root-absolute asset/site URL on the public pages now goes through the new
+  `SiteAssetUrl()` (src/lib/site-nav.ts): it prefixes the deployment base path on the Pages build only, so the
+  localhost IDE surfaces stay byte-identical — the compiled client chunk inlines `/Praxam` at build time and renders
+  the same URL the server rendered (no hydration flip, verified in the export's chunks).
+- **The whole head icon family was 404ing on the Pages host the same way** — surfaced by the hardened deploy gate
+  below, all 18 exported pages: the hand-written favicon/apple-touch/mask-icon links AND the Next metadata
+  `icons`/`manifest` URLs (the metadata resolver passes root-absolute paths through verbatim — it never applies
+  the base path), so the hosted site had no tab icon and a dead PWA manifest. layout.tsx routes all of them through
+  `SiteAssetUrl()` — the exported head now carries `/Praxam/favicon.ico`, `/Praxam/site.webmanifest`, etc.
+- **The /join footer's home link** had the same raw `href="/"` (a guest page that ships in the export as a
+  client-only route): deployment-relative now — `/` on the live server (unchanged behavior), `/Praxam/` on Pages.
+- **The deploy gate's blind spot is closed**: `check-gh-pages.mjs` ran WITHOUT the deployment base path (the builder
+  never passed it), so bundle EXISTENCE was all it could check — the QR file existed, the gate passed, the site
+  shipped broken. The builder now passes `--basePath`, and with a base path known the gate fails any root-absolute
+  reference that escapes the deployed root (the footer-QR class) while confining its strip-the-first-segment
+  fallback to base-path-less manual runs so it can no longer mask the class. Proven on a fixture shaped exactly like
+  the shipped bug: the OLD invocation passes the broken bundle (the blind spot, reproduced), the new invocation
+  fails it with the escape diagnosis, and the fixed bundle passes clean.
+- **The release metadata re-verified for the publication pass**: `CITATION.cff` reads `date-released: "2026-12-13"`
+  (`check:citation` in sync, v0.4.0 — the version does not change), and the release tree carries neither AGENTS.md
+  nor UPDATES.md in the root — Next 16's auto-generated AGENTS.md stays off (`agentRules: false` in next.config.ts)
+  and the updates guide is a docs page, not a root file.
+- **The full export re-proven end to end**: `build-site-export.mjs` (base path `/Praxam`) → 17 pages, and the
+  hardened gate validates 18 HTML files / 889 local references / 264 external links — zero root-absolute escapes,
+  every local reference resolving under the deployed root; the changelog's numbered-batch headings were
+  retitled to describe the batch in the same pass (the 0.4.0 section stays ONE section under the single
+  `## [0.4.0] - 2026-12-13` heading).
 
 #### Verification
 
@@ -1282,26 +1338,34 @@ job, and trust-gated surfaces are seeded trusted suite-wide by a global setup) �
 `check:citation` in sync (v0.4.0). This release's final pass re-ran the whole suite live on the delivered tree WITH a
 planted `dist-desktop/` build output present: `bun run check` exits 0 end-to-end (highlight worker → lint 0/0 → tsc
 clean → 3,039 tests), `ratchet-max-lines --check` holds, and the Sphinx docs build stays warning-free on the pinned
-toolchain. The release-run round re-ran the same gates on the amended tree — plus the three previously failing specs
+toolchain. The release-run pass re-ran the same gates on the amended tree — plus the three previously failing specs
 (css-view-worker-cache-identity, diff-support, extensions-and-outputs) against the production standalone server, all
 green — and the NSIS quoting fix is re-proven by tokenizer trace (no makensis on this machine; the 6-parameter count
 the runner reported is reproduced exactly by the pre-fix quoting and eliminated by the post-fix quoting).
-The third release round re-ran the same gates on the fixed tree — lint 0/0 with the restored
+The installer-fix pass re-ran the same gates on the fixed tree — lint 0/0 with the restored
 324-line `src/app/page.tsx` and the ide/page.tsx cap ratcheted 21561→21723 for the port modal, `tsc --noEmit` clean,
 the 185-file/3,039-test suite green, bundle-guard back to the five known monsters, `check:changelog` holding, and the
 production build (`bun run build` + the standalone server) live-verified: the port modal opens themed, validates
 inline, and resolves the bridge promise; the trust dialog keeps a 300+ character path inside its box.
-The fourth release round re-ran the gates on the amended tree — `tsc --noEmit` clean, lint 0/0 against the
+The picker-flake pass re-ran the gates on the amended tree — `tsc --noEmit` clean, lint 0/0 against the
 zero budget, bundle-guard on the five known monsters, `check:changelog` holding — and the fixed spec passed
 five consecutive prod-mode runs locally (the app's own interaction was never broken: the same submenu
 click-opens in the extensions-and-outputs spec, green in the same CI run).
-The fifth release round re-ran the gates on the fixed tree — `tsc --noEmit` clean, lint 0/0 against the zero
+The session-restore pass re-ran the gates on the fixed tree — `tsc --noEmit` clean, lint 0/0 against the zero
 budget with the ide/page.tsx cap ratcheted 21723 → 21739, `ratchet-max-lines --check` holding, the
 185-file/3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync — and the session
 spec verified live against the production standalone server: five consecutive prod-mode runs of
 final-fixes.spec.ts's session case green, and the full serial e2e suite re-ran on the same build with the
 session case green at its natural position (the suite's sole local failure is the disclosed VM perf-budget
 case above; the dedicated LSP skip unchanged).
+The publication pass re-ran the gates on the amended tree — `bun run check` exits 0 end-to-end (lint 0/0 against the
+zero budget, `tsc --noEmit` clean, 185 files / 3,039 tests green), `ratchet-max-lines --check` holding,
+`check:changelog` holding with the retitled batch headings, `check:citation` in sync (v0.4.0), the Sphinx docs
+build warning-free with `-W` on the pinned toolchain (the new icon table, the deploy-pipeline mermaid and the footer
+anatomy table all render), the production `bun run build` succeeds, and the amended surfaces re-verified live
+against the production standalone server: final-fixes.spec.ts 12/12 (the session case green) and
+website-surface.spec.ts 4/4 — plus the site export built and gated end to end (17 pages, 889 local references,
+zero escapes) with the gate's before/after fixture proof of the closed blind spot.
 
 ### Deferred
 

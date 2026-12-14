@@ -18,7 +18,11 @@ standalone Next.js server and boots it on `127.0.0.1:3333` behind a splash windo
 is identical to the web app. When the default port is busy the app probes upward (`3334`, `3335`, …) until a free port
 is found, serves on it and logs the substitution; the IDE's footer shows the port it actually landed on. The ready-made
 installers — the exact artifact names, per-OS install steps, system requirements and SHA-256 verification — are on
-the [Download](download.md) page.
+the [Download](download.md) page. One expectation set there is worth naming here: every artifact carries the embedded
+Praxam icon (electron-builder writes it into the app `exe`, the NSIS installer, the macOS app bundle and the
+AppImage), but a browser paints its own generic placeholder **while** the download is still in flight — the real icon
+appears the moment the file completes; the [Download page's icon table](download.md#the-icon-you-see-while-it-downloads)
+explains the phase-by-phase behavior.
 
 ## The Windows installer
 

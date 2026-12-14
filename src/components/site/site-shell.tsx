@@ -7,7 +7,7 @@ import {ExternalLink, Menu, Moon, Sun, X} from "lucide-react";
 import {Coffee} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {APP_VERSION} from "@/lib/config";
-import {SITE_NAV_PRIMARY, SITE_NAV_PROJECT, SITE_NAV_SECONDARY, SITE_RELEASE_FEED_URL} from "@/lib/site-nav";
+import {SITE_NAV_PRIMARY, SITE_NAV_PROJECT, SITE_NAV_SECONDARY, SITE_RELEASE_FEED_URL, SiteAssetUrl} from "@/lib/site-nav";
 import {SiteLogo} from "@/components/site/site-logo";
 import {ScrollToTop} from "@/components/site/scroll-to-top";
 
@@ -86,9 +86,12 @@ function SupportQrModal({open, onClose}: {open: boolean; onClose: () => void}) {
                     support page directly; never required, always appreciated.
                 </p>
                 <div className="mt-4 flex flex-col items-center gap-3">
-                    {/* The enlarged QR — the same asset the footer chip and the IDE's Help ▸ Support dialog show. */}
+                    {/* The enlarged QR — the same asset the footer chip and the IDE's Help ▸ Support dialog show.
+                        The src goes through SiteAssetUrl so the GitHub Pages deployment (which serves under
+                        /Praxam/) finds the file: a raw "/support/…" would resolve against the host origin,
+                        one level above the deployed root, and 404. */}
                     <img
-                        src="/public/support/qr-code.png"
+                        src={SiteAssetUrl("/support/qr-code.png")}
                         alt="A QR code that opens the Buy Me A Coffee support page — scan it with a phone camera"
                         width={288}
                         height={288}
@@ -529,8 +532,10 @@ export function SiteShell({
                                 aria-label="Open the enlarged support QR — scan it with a phone camera"
                                 title="Click to enlarge — scan with a phone camera"
                             >
+                                {/* The footer QR's src is base-path aware through SiteAssetUrl (a raw root-
+                                    absolute src 404s on the project-page host — the same class as the modal's QR). */}
                                 <img
-                                    src="/public/support/qr-code.png"
+                                    src={SiteAssetUrl("/support/qr-code.png")}
                                     alt="A QR code that opens the Buy Me A Coffee support page — click to enlarge"
                                     width={40}
                                     height={40}

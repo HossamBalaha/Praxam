@@ -293,7 +293,12 @@ try {
     console.log("[site-export] tree restored");
 }
 
-// 6 — the deploy gate (unless --skipCheck).
+// 6 — the deploy gate (unless --skipCheck). The gate gets the SAME base
+// path the bundle was built with: without it the gate can only check
+// bundle EXISTENCE, and the footer coffee-QR class — a root-absolute src
+// whose file sat in the bundle while the browser resolved it against the
+// host origin, one level above the deployed root — passed green. With the
+// base path known the gate also rejects root-absolute escapes.
 if (!SKIP_CHECK) {
-    run("node", ["scripts/check-gh-pages.mjs", "out"]);
+    run("node", ["scripts/check-gh-pages.mjs", "out", "--basePath", BASE_PATH]);
 }

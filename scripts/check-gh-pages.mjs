@@ -69,14 +69,23 @@ function ResolvesInBundle(sourceFile, reference) {
     }
 
     // Attempt to match and strip the first directory segment as a fallback.
-    const segmentMatch = targetPath.match(/^\/[^/]+\/(.*)/);
-    // Check if a segment match was found.
-    if (segmentMatch) {
-      // Resolve the fallback path without the first segment.
-      const fallbackPath = path.resolve(siteDir, `./${segmentMatch[1]}`);
-      // Check if the fallback path exists.
-      if (existsSync(fallbackPath)) {
-        return true;
+    // ONLY on base-path-less runs: the fallback exists for manual
+    // invocations ("node scripts/check-gh-pages.mjs out") where the gate
+    // cannot know the deployment prefix and a /<RepoName>/… reference
+    // still deserves to resolve. WITH a base path known it is a masking
+    // hazard — it would let /<anything>/… pass against the bundle — so it
+    // stays off there; the root-absolute rule above already rejected
+    // escapes, and legitimate references arrive base-path-prefixed.
+    if (!basePath) {
+      const segmentMatch = targetPath.match(/^\/[^/]+\/(.*)/);
+      // Check if a segment match was found.
+      if (segmentMatch) {
+        // Resolve the fallback path without the first segment.
+        const fallbackPath = path.resolve(siteDir, `./${segmentMatch[1]}`);
+        // Check if the fallback path exists.
+        if (existsSync(fallbackPath)) {
+          return true;
+        }
       }
     }
 
@@ -162,6 +171,20 @@ for (const htmlFile of htmlFiles) {
 
     // Increment the local reference counter.
     localCheckedCount += 1;
+
+    // ROOT-ABSOLUTE ESCAPES (the footer coffee-QR 404 class): with
+    // a deployment base path known, a root-absolute reference that does not
+    // start with it resolves against the HOST ORIGIN — one level above the
+    // deployed project root — no matter that the file sits in the bundle
+    // (out/support/qr-code.png existed; hossambalaha.github.io/support/qr-code.png
+    // still 404'd). Bundle existence alone can never prove reachability, so
+    // with the base path known the gate fails the class outright instead of
+    // resolving it against the bundle.
+    if (basePath && cleanRef.startsWith("/") && cleanRef !== basePath && !cleanRef.startsWith(`${basePath}/`)) {
+      problemList.push(`${path.relative(siteDir, htmlFile)}: root-absolute reference "${ref}" escapes the deployed base path ${basePath} — the browser resolves it against the host origin, outside the deployed root.`);
+      continue;
+    }
+
     // Validate if the local reference resolves within the bundle.
     if (!ResolvesInBundle(htmlFile, cleanRef)) {
       // Add a problem indicating the local reference is missing.

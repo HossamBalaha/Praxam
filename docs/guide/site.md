@@ -43,7 +43,38 @@ every destination those columns hold — what each page is, and where the deep d
 | **Support the project ☕** | Praxam is free and stays free; an optional coffee on Buy Me A Coffee. The footer's coffee QR opens an enlarged, phone-scannable viewer (a modal matching the IDE's dialog styling) when clicked. | The README's support section; the same QR ships in the app (Help ▸ Support The Project) |
 
 The bottom line of the footer also carries the running version (read from `package.json` at build time — it always
-matches the shipped release), the license line, the author credit and the project tagline.
+matches the shipped release), the license line, the author credit, the project tagline, and the optional **Support the
+project ☕** chip with the phone-scannable coffee QR — every asset the footer references (the QR image included) is
+deployment-relative, so it loads identically on the localhost server and on the `github.io` project-page host, where
+the site serves under `/Praxam/`.
+
+| Footer piece            | What it is                                                                                                                                  | Where it comes from                                                                       |
+|-------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
+| **Version chip**        | `Praxam v…` — the running release, never hand-typed                                                                                          | `package.json` at build time (`APP_VERSION`)                                               |
+| **License · author · tagline** | CC-BY-NC-4.0 · Hossam Magdy Balaha · *Theory into practice*                                                                            | static project facts                                                                       |
+| **Support the project ☕** | The optional Buy Me A Coffee chip — free stays free; a coffee is always optional                                                            | the support page; the README's support section                                             |
+| **Coffee QR**           | The small scannable QR — click it for the enlarged, IDE-styled viewer modal                                                                  | `public/support/qr-code.png`, deployment-relative on the hosted site                        |
+
+## How the site ships (the Pages pipeline)
+
+The hosted site is rebuilt from source by a workflow — nothing on `github.io` is hand-edited, and a broken bundle
+fails the deploy before it can reach the public URL:
+
+```mermaid
+flowchart LR
+    PUSH["Push to main<br/>(site files touched)"] --> BUILD["Static export of the real site<br/>(the IDE is carved out — it needs the local server)"]
+    BUILD --> FINISH[".nojekyll + robots + sitemap<br/>written for the Pages origin"]
+    FINISH --> GATE{"Deploy gate:<br/>every local link and asset must resolve<br/>UNDER the /Praxam/ deployment root"}
+    GATE -->|any root-absolute link or missing file| RED["FAIL — nothing is uploaded"]
+    GATE -->|clean| DEPLOY["GitHub Pages deploy<br/>(one retry on a Pages-service stall)"]
+    DEPLOY --> URL["hossambalaha.github.io/Praxam"]
+```
+
+The gate's **deployment-root rule** is the one that keeps footer images like the coffee QR loading: GitHub Pages
+serves a *project* site under `/Praxam/`, and a link or image URL written as `/support/…` (root-absolute) resolves
+against the host origin — one level **above** the deployed root — even when the file sits in the bundle. The gate
+therefore rejects any root-absolute reference whenever the deployment base path is known, and every raw asset URL in
+the site's code is built deployment-relative instead.
 
 ## Site surface map
 

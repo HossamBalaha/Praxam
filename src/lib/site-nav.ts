@@ -51,13 +51,37 @@ export const SITE_NAV_PROJECT: readonly SiteNavLink[] = [
     {href: "https://www.buymeacoffee.com/hossammbalaha", label: "Support the project ☕", description: "Praxam is free and stays free — an optional coffee on Buy Me A Coffee is the way to say thanks."},
 ];
 
+/** The deployment base path — "" for the localhost builds (the IDE
+ *  server and `bun run dev`), "/Praxam" for the GitHub Pages export.
+ *  next.config.ts injects it as NEXT_PUBLIC_BASE_PATH only when the
+ *  site-export build runs (PRAXAM_SITE_EXPORT=1 with
+ *  PRAXAM_SITE_BASE_PATH), so reading it here stays a compile-time
+ *  constant per build, never a runtime branch. */
+export const SITE_BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+/** A root-absolute PUBLIC asset or site URL made deployment-relative.
+ *
+ *  WHY THIS EXISTS (the footer coffee-QR 404): only next/link and the
+ *  Next-managed metadata pipeline get the Pages base path prefixed
+ *  automatically — a plain <img src="/…"> or a raw <a href="/…"> in a
+ *  client component ships VERBATIM, and the browser then resolves it
+ *  against the HOST ORIGIN (hossambalaha.github.io/…), one level above
+ *  the deployed project root (hossambalaha.github.io/Praxam/…) — a 404
+ *  even though the file sits right there in the bundle. Every raw
+ *  root-absolute reference on the public pages goes through this helper
+ *  so the class cannot come back; scripts/check-gh-pages.mjs enforces
+ *  it at deploy time now that the builder passes --basePath. */
+export function SiteAssetUrl(assetPath: string): string {
+    return `${SITE_BASE_PATH}${assetPath.startsWith("/") ? "" : "/"}${assetPath}`;
+}
+
 /** The RSS feed for the release notes (linked in the <head> of the
  *  release-notes page and advertised in the footer). The path is BASE-
  *  PATH-AWARE: the GitHub Pages build injects NEXT_PUBLIC_BASE_PATH
  *  (e.g. "/Praxam") so this URL — referenced from plain anchors and
  *  metadata, which next/link never prefixes — still points inside the
  *  deployed root on a project-page host. */
-export const SITE_RELEASE_FEED_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/release-notes.xml`;
+export const SITE_RELEASE_FEED_URL = SiteAssetUrl("/release-notes.xml");
 
 /** The single source of truth for the site's canonical pages — the
  *  sitemap.xml generator reads exactly this list (plus the IDE route

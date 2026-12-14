@@ -27,6 +27,7 @@ import * as React from "react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
+import {SiteAssetUrl} from "@/lib/site-nav";
 import {cn} from "@/lib/utils";
 import {
     collabCodeFromUrl,
@@ -502,9 +503,13 @@ export function JoinClient() {
                 </div>
             )}
 
-            {/* The footer — the project's home + the optional coffee. */}
+            {/* The footer — the project's home + the optional coffee. The home link's href goes through
+                SiteAssetUrl so the STATIC site export (served under /Praxam/) still lands on the site's
+                own root — a raw "/" would jump to the host origin, one level above the deployed root
+                (on the live guest page the deployed base path is empty, so the href stays exactly "/",
+                the running server's own landing page). */}
             <footer className="flex items-center gap-3 border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
-                <a href="/" className="inline-flex items-center gap-1 hover:underline">
+                <a href={SiteAssetUrl("/")} className="inline-flex items-center gap-1 hover:underline">
                     <Monitor className="size-3" aria-hidden="true"/>
                     The host&rsquo;s Praxam site
                 </a>

@@ -59,6 +59,25 @@ flowchart TD
 The prompts above are the expected behavior of unsigned builds — the checksum match you did first is what proves the
 file is the one CI built.
 
+## The icon you see while it downloads
+
+Every desktop artifact carries the Praxam mark — electron-builder embeds the converted icon in both the app `exe` and
+the NSIS installer (and the macOS app bundle and the Linux AppImage carry their platform equivalents) — but the browser
+paints its OWN icon for a download while the file is still in flight. That placeholder is a browser behavior every
+download from every site shares, not a packaging defect. What to expect, phase by phase:
+
+| Phase                      | What the download shows                                                                                                                                           | Why it looks that way                                                                                                                                                                                                                                                                |
+|----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| While it downloads         | The browser's own placeholder — a generic file/download glyph in Firefox, Chrome, Edge and Safari alike; not the Praxam icon                                       | The in-flight file is an incomplete temp file (`.part` in Firefox, `.crdownload` in Chrome/Edge) — it carries no embedded icon yet, and no browser reads inside an unfinished executable to look for one                                                                              |
+| The moment it completes    | The real Praxam icon — the same mark as the installed app, its window, the taskbar entry and the shortcuts                                                          | The finished `.exe` / `.dmg` / `.AppImage` is a complete file, so the operating system's icon service reads the icon electron-builder embedded at build time — the placeholder is swapped for the real one automatically                                                              |
+| If it stays generic after  | An icon-association quirk of that machine's file explorer — the file itself is still the artifact                                                                   | How the OS *paints* a file says nothing about its *contents*: the SHA-256 checksum below proves the file is the one CI built, regardless of what the icon looks like                                                                                                                 |
+
+```{tip} The generic icon while downloading is expected
+No in-progress download can show the Praxam icon — the icon is embedded inside the file the browser has not finished
+writing yet. Let the download finish and the Praxam icon appears, exactly as it does on the installed application.
+Verify against the release checksum before the first run either way — the checksum, never the icon, is the proof.
+```
+
 ## Installing on Windows
 
 - **Setup**: run the Setup exe. The assisted installer installs per-user, lets you choose the installation directory,

@@ -8,6 +8,7 @@ import {PWARegister} from "@/components/pwa-register";
 import {ErrorBoundary} from "@/components/error-boundary";
 import {MotionConfig} from "framer-motion";
 import {APP_NAME, APP_TAGLINE, STORAGE_PREFIX} from "@/lib/config";
+import {SiteAssetUrl} from "@/lib/site-nav";
 import {BrowserSupportGate} from "@/components/browser-support-gate";
 
 // DEV/Geist used to come from `next/font/google`, which
@@ -88,24 +89,30 @@ export const metadata: Metadata = {
         title: `${APP_NAME} — ${APP_TAGLINE}`,
         description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly Jupyter alternative for browsing, editing, and running a curated library of Python examples.`,
     },
-    manifest: "/site.webmanifest",
+    // The manifest and every icon URL go through SiteAssetUrl: the
+    // Next metadata resolver passes ROOT-ABSOLUTE paths through verbatim —
+    // it never applies the GitHub Pages base path to them — so a raw
+    // "/site.webmanifest" 404s on the project-page host (the deployed
+    // root is /Praxam/). SiteAssetUrl prefixes the Pages build only; the
+    // localhost builds keep the raw paths byte-identical.
+    manifest: SiteAssetUrl("/site.webmanifest"),
     icons: {
         // SVG favicon (modern browsers — crisp at any size).
         icon: [
-            {url: "/logo.svg", type: "image/svg+xml"},
-            {url: "/favicon.ico", sizes: "any"},
-            {url: "/favicon-32x32.png", type: "image/png", sizes: "32x32"},
-            {url: "/favicon-16x16.png", type: "image/png", sizes: "16x16"},
-            {url: "/favicon-96x96.png", type: "image/png", sizes: "96x96"},
+            {url: SiteAssetUrl("/logo.svg"), type: "image/svg+xml"},
+            {url: SiteAssetUrl("/favicon.ico"), sizes: "any"},
+            {url: SiteAssetUrl("/favicon-32x32.png"), type: "image/png", sizes: "32x32"},
+            {url: SiteAssetUrl("/favicon-16x16.png"), type: "image/png", sizes: "16x16"},
+            {url: SiteAssetUrl("/favicon-96x96.png"), type: "image/png", sizes: "96x96"},
         ],
         // iOS home-screen icon (PNG — iOS doesn't support SVG here).
         apple: [
-            {url: "/apple-touch-icon.png", sizes: "180x180"},
+            {url: SiteAssetUrl("/apple-touch-icon.png"), sizes: "180x180"},
         ],
         // Android Chrome PWA icons.
         other: [
-            {url: "/android-chrome-192x192.png", sizes: "192x192", type: "image/png"},
-            {url: "/android-chrome-512x512.png", sizes: "512x512", type: "image/png"},
+            {url: SiteAssetUrl("/android-chrome-192x192.png"), sizes: "192x192", type: "image/png"},
+            {url: SiteAssetUrl("/android-chrome-512x512.png"), sizes: "512x512", type: "image/png"},
         ],
     },
     robots: {
@@ -126,15 +133,18 @@ export default function RootLayout({
             Next.js metadata.icons block above, so legacy browsers
             that don't understand the metadata format still find the
             icons. Order matters: ICO first (legacy), then SVG
-            (modern), then PNGs (specific sizes). */}
-            <link rel="icon" href="/favicon.ico" sizes="any"/>
-            <link rel="icon" href="/logo.svg" type="image/svg+xml"/>
-            <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32"/>
-            <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16"/>
-            <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
-            <link rel="mask-icon" href="/logo.svg" color="#059669"/>
+            (modern), then PNGs (specific sizes). Every href goes
+            through SiteAssetUrl for the same base-path reason as the
+            metadata block: a hand-written root-absolute href ships
+            verbatim and 404s on the project-page host. */}
+            <link rel="icon" href={SiteAssetUrl("/favicon.ico")} sizes="any"/>
+            <link rel="icon" href={SiteAssetUrl("/logo.svg")} type="image/svg+xml"/>
+            <link rel="icon" href={SiteAssetUrl("/favicon-32x32.png")} type="image/png" sizes="32x32"/>
+            <link rel="icon" href={SiteAssetUrl("/favicon-16x16.png")} type="image/png" sizes="16x16"/>
+            <link rel="apple-touch-icon" href={SiteAssetUrl("/apple-touch-icon.png")}/>
+            <link rel="mask-icon" href={SiteAssetUrl("/logo.svg")} color="#059669"/>
             <meta name="msapplication-TileColor" content="#059669"/>
-            <meta name="msapplication-config" content="/browserconfig.xml"/>
+            <meta name="msapplication-config" content={SiteAssetUrl("/browserconfig.xml")}/>
             <meta name="theme-color" content="#059669"/>
             {/* — badge-host preconnects: README badge rows
             (img.shields.io and friends) load on FIRST paint of any
