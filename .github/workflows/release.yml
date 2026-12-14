@@ -12,9 +12,14 @@ name: Release (tag → checked draft)
 #      release body at 125,000 characters — the consolidated [0.4.0]
 #      section, ~132.5 KB, exceeds both), and the byte-complete section
 #      is attached to the draft as the changelog-<version>.md asset,
-#   4. the desktop artifacts attach through the existing
-#      release-desktop.yml workflow (it triggers on the same v* tags and
-#      publishes into the release this workflow drafts).
+#   4. the desktop artifacts: THIS workflow dispatches the existing
+#      release-desktop.yml workflow (on the same tag ref) the moment the
+#      draft exists — the two workflows used to fire together on the
+#      tag push and race (the desktop matrix finished ~15 m in, this
+#      pipeline reaches the draft only after verify + build, ~25 m),
+#      so the desktop attach step polled for a release that could not
+#      exist yet and failed even on an all-green run. Sequencing the
+#      dispatch after the draft makes the order a fact, not a hope.
 #
 # Publishing remains a human action (publish the draft after reviewing
 # the notes) — automation prepares, the maintainer releases.
@@ -26,6 +31,10 @@ on:
 
 permissions:
   contents: write
+  # The draft job's last step starts the desktop builds via
+  # `gh workflow run` (the workflow_dispatch API route) — that call
+  # needs actions: write on the token.
+  actions: write
 
 jobs:
   verify:
@@ -128,3 +137,30 @@ jobs:
           tag_name: ${{ github.ref_name }}
           body_path: release-notes.md
           files: changelog-${{ steps.rel.outputs.version }}.md
+
+      # The desktop builds start HERE, not on the tag push: both used
+      # to trigger on the tag, the desktop matrix ran ~15 m while this
+      # pipeline needs verify (~15 m) + build (~10 m) before the draft
+      # exists, and the desktop attach step's ~5 m poll lost that race
+      # even when every job was green — the first v0.4.0 run failed
+      # exactly there ("No release exists for v0.4.0 after ~5 minutes").
+      # workflow_dispatch is one of the two events GITHUB_TOKEN is
+      # allowed to trigger, and dispatching on the tag keeps the run's
+      # ref refs/tags/<v>, so every tag-conditional step in the desktop
+      # workflow keeps working unchanged. If this dispatch fails, the
+      # job fails loudly — never silently skip the binaries; a human
+      # can always dispatch the workflow manually from the Actions tab.
+      - name: Start the desktop builds (the draft exists now)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh workflow run release-desktop.yml --ref "${{ github.ref_name }}"; then
+              echo "release-desktop.yml dispatched on ${{ github.ref_name }} (attempt $attempt)."
+              exit 0
+            fi
+            echo "dispatch attempt $attempt failed — retrying in 10 s."
+            sleep 10
+          done
+          echo "::error::Could not dispatch release-desktop.yml on ${{ github.ref_name }} after 3 attempts. The draft release EXISTS — dispatch 'Build Desktop Apps (Portable & Installers)' manually from the Actions tab with ref ${{ github.ref_name }}."
+          exit 1

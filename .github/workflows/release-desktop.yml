@@ -1,10 +1,20 @@
 name: Build Desktop Apps (Portable & Installers)
 
+# HOW THIS STARTS — exactly two ways, and NEVER a race:
+#   1. release.yml dispatches this workflow (on the tag ref) as its
+#      draft job's LAST step — the draft release already exists when
+#      the builds start, so the attach below can never outrun it;
+#   2. a human dispatches it from the Actions tab ("Run workflow",
+#      any ref) — on a tag ref the binaries attach to that tag's
+#      release, on a branch ref the run only uploads workflow
+#      artifacts (the attach steps are tag-conditional).
+# It deliberately has NO push-tags trigger: both workflows used to
+# fire on the tag push together, the desktop matrix finished ~15 m in
+# while release.yml reaches its draft only after verify + build
+# (~25 m), and the attach step's poll lost that race even on an
+# all-green run — "No release exists for v0.4.0 after ~5 minutes".
 on:
-  workflow_dispatch: # Manual trigger in the GitHub Actions tab
-  push:
-    tags:
-      - "v*" # Automatic trigger on release tags (e.g. v0.2.0)
+  workflow_dispatch: # Manual trigger in the GitHub Actions tab — and the dispatch release.yml uses once the draft exists.
 
 permissions:
   contents: write
@@ -172,17 +182,17 @@ jobs:
             dist-desktop/checksums-${{ matrix.platform }}.txt
           if-no-files-found: error
 
-      # If release.yml's draft step failed, NO release exists for this
-      # tag — and attaching would make the action CREATE one itself, as
-      # a PUBLISHED release (the draft input defaults to false),
-      # silently breaking the "publishing is a human action" contract
-      #. That is the exact situation the first v0.4.0 tag run
-      # created: its draft step died at node spawn ("Argument list too
-      # long") while the desktop builds kept going. So wait for the
-      # tag's release to exist first (the draft job normally finishes
-      # ~10 m into the tag run; these builds take ~12 m, and 10 × 30 s
-      # of extra polling covers any tail) and fail with a pointed
-      # message instead of auto-publishing.
+      # Safety net, not the primary ordering: release.yml starts this
+      # workflow only AFTER its draft step created the release, so this
+      # poll normally passes on attempt 1. It stays because the workflow
+      # can also be dispatched MANUALLY on a tag ref before the release
+      # pipeline got that far, and because attaching must never
+      # auto-create a PUBLISHED release (softprops/action-gh-release
+      # defaults draft: false — if release.yml's draft job had failed,
+      # NO release would exist for this tag and attaching would create
+      # one as published, silently breaking the "publishing is a human
+      # action" contract). So confirm the tag's release exists, else
+      # fail with a pointed message instead of auto-publishing.
       - name: Wait for the tag's release to exist (never auto-publish)
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -203,6 +213,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
+          # Explicit tag: on a workflow_dispatch run github.ref is the
+          # dispatch ref (the tag, when release.yml or a human picked
+          # it) — pin the target so the attach never depends on the
+          # action's implicit-ref fallback.
+          tag_name: ${{ github.ref_name }}
           body_path: dist-desktop/release-body.md
           files: |
             ${{ matrix.portable_pattern }}

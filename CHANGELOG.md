@@ -1353,6 +1353,15 @@ surface, and closed in both directions the consolidated section pushed against:
   CREATE a published release itself, silently breaking the "publishing is a human action" contract. The attach
   now waits for the tag's release to exist (10 × 30 s polls) and fails with a pointed message instead of
   auto-publishing.
+- **The sequencing race closed at the source**: the guard then proved itself the hard way on the second v0.4.0
+  tag run — both workflows fired on the tag push together, the desktop matrix reached its attach poll ~15
+  minutes in while release.yml only drafts the release after verify + build (~25 minutes), so the poll expired
+  before the draft could exist and the run failed all-green ("No release exists for v0.4.0 after ~5 minutes").
+  The desktop workflow's tag-push trigger is gone; release.yml now dispatches it on the tag ref as the draft
+  job's last step (`workflow_dispatch` is one of the two events GITHUB_TOKEN is allowed to trigger —
+  `actions: write` was added to the workflow's permissions for exactly that call, with a 3-attempt retry
+  that fails loudly). The order is now a fact, not a race — draft first, then the builds that attach into
+  it; the wait step stays as the manual-dispatch safety net and the attach pins `tag_name` explicitly.
 - **The action major unified**: the draft step moved from softprops/action-gh-release@v2 (2.6.2 — the final,
   unmaintained v2) to @v3, the major the desktop workflow already pins.
 
@@ -1401,6 +1410,12 @@ sandbox against the real `docs/changelog/0.4.0.md`: the digest body lands at ≈
 131,072-byte env cap and the 125,000-character API cap), the asset is the byte-complete ≈135.6 KB section, and
 every branch behaves — the small-section copy (v0.3.0/v0.1.0), the digest (v0.4.0), the missing-file fallback,
 and the digest-less over-size fixture failing with the pointed message instead of a truncated body.
+The sequencing-fix pass re-ran the gates the amendment can touch — both amended workflows parse as valid YAML
+with the intended permissions (release.yml: contents + actions write; release-desktop.yml: workflow_dispatch
+only, no tag trigger), the dispatch step and the removed trigger traced in the workflow text itself,
+`check:changelog` holding, `check:citation` in sync (v0.4.0), bundle-guard on the five known monsters, and the
+developer release guide's cheat sheet (the end-to-end mermaid, the workflow table and the tag section)
+updated to document the dispatch as the desktop builds' only automatic start.
 
 ### Deferred
 

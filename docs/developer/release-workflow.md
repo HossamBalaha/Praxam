@@ -134,9 +134,10 @@ Never amend a commit that already exists on the remote — amend is a pre-push t
 
 ## 4. Create the release tag
 
-The tag is the CI signal: pushing a `v*` tag triggers the release workflow that builds the desktop artifacts and drafts
-the GitHub release. Use **annotated** tags (they carry a message and tagger identity; lightweight tags are for throwaway
-bookmarks):
+The tag is the CI signal: pushing a `v*` tag triggers `release.yml`, which re-runs the gate, drafts the GitHub release,
+and then **dispatches the desktop build workflow on the same tag** (the desktop builds start only once the draft exists —
+they attach into it, so the order can never race). Use **annotated** tags — they carry a message and tagger identity;
+lightweight tags are for throwaway bookmarks:
 
 ```bat
 git tag -a v0.1.0 -m "Release version 0.1.0"
@@ -394,7 +395,7 @@ flowchart TD
     Align --> Commit["git add + git commit"] --> Tag["git tag -a vX.Y.Z"] --> Push["git push origin main vX.Y.Z"]
     Push -->|"push to main (site paths)"| Pages["gh-pages.yml<br/>static export + link gate<br/>→ GitHub Pages"]
     Push -->|"push of the v* tag"| Release["release.yml<br/>re-run the gate + production build<br/>→ DRAFT release with generated notes"]
-    Release --> Desktop["release-desktop.yml<br/>3-OS matrix: win · linux · mac<br/>electron-builder + SHA-256 checksums"]
+    Release -->|"dispatches on the tag ref<br/>(the draft already exists)"| Desktop["release-desktop.yml<br/>3-OS matrix: win · linux · mac<br/>electron-builder + SHA-256 checksums"]
     Desktop --> Draft["Binaries + checksums attached to the draft"]
     Draft --> Publish["Maintainer publishes the draft<br/>(the one human step)"]
     Publish --> Pages["gh-pages.yml redeploys the site<br/>(release published) — the download hub<br/>picks up the new version + digests"]
@@ -406,7 +407,7 @@ flowchart TD
 | `ci.yml`              | push / PR to `main`                    | `Lint, Typecheck & Test` + `Production build` — the gate every commit must pass.                                                              |
 | `gh-pages.yml`        | push to `main` that touches the site, a published release, or manual dispatch | Static-exports the marketing site (`build-site-export.mjs`), validates it (`check-gh-pages.mjs`), publishes GitHub Pages. Pull-request checks and tag pushes never show a Pages run. |
 | `release.yml`         | push of a `v*` tag                     | Re-runs the full gate, builds production, drafts the GitHub release with generated notes.                                                     |
-| `release-desktop.yml` | push of a `v*` tag (+ manual dispatch) | Builds the desktop artifacts on all three OSes with electron-builder, writes the SHA-256 checksum sidecars, attaches everything to the draft. |
+| `release-desktop.yml` | dispatched by `release.yml` on the tag once the draft exists (+ manual dispatch) | Builds the desktop artifacts on all three OSes with electron-builder, writes the SHA-256 checksum sidecars, attaches everything to the draft. The tag push does **not** trigger it directly — that race is why the first v0.4.0 run failed. |
 
 ```bat
 :: 1 — the gate
