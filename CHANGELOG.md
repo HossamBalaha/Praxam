@@ -1264,8 +1264,8 @@ locally, `tsc --noEmit` clean, lint 0/0 against the zero budget, bundle-guard on
 The release re-run went red on a single e2e test — 126 passed / 1 skipped — at `final-fixes.spec.ts`'s "session
 auto-restores on reload by default; Ask mode keeps the launch clean and restores on demand": every assertion up
 to the ask-mode launch passed (a file was opened, the auto-restore brought the tab back, the ask-mode launch
-stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared
-(element not found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
+stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared (element not
+found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
 armed flag AT FIRE TIME while writing the `openTabs` snapshot captured at SCHEDULE time — and a session
 RESTORE flips `sessionArmedRef.current = true` synchronously inside its own handler, BEFORE the `openTabs`
 commit re-runs the effect and cancels the pending timer. When a restore completes just inside the 500 ms
@@ -1285,10 +1285,10 @@ the settings migration preserves `sessionRestore: "ask"`, the prune guard requir
 contains the open file, and no unload handler touches the tab session). Verified live: the spec passes five consecutive
 prod-mode runs post-fix,
 `tsc --noEmit` clean, lint 0/0 against the zero budget with the ide/page.tsx cap ratcheted 21723 → 21739 for
-the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync
-(v0.4.0 — the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
-its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case
-(worst main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
+the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync (v0.4.0 —
+the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
+its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case (worst
+main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
 wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this fix closes.
 
 #### Fixed — the Pages-deploy asset-URL fixes (the footer coffee QR, the head icon links, the join footer link)
@@ -1336,13 +1336,13 @@ surface, and closed in both directions the consolidated section pushed against:
 
 - **The transport was the crash**: the job piped the version's whole changelog section through a step output into
   the release action's `body:` input — but the runner injects action inputs as `INPUT_*` environment strings
-  when it SPAWNS the action's node process, and Linux caps a single env string at 131,072 bytes
-  (MAX_ARG_STRLEN). The consolidated `## [0.4.0]` section measures 132,456 bytes — over the cap, so node never
+  when it SPAWNS the action's node process, and Linux caps a single env string at 131,072 bytes (MAX_ARG_STRLEN). The
+  consolidated `## [0.4.0]` section measures 132,456 bytes — over the cap, so node never
   started and no draft was created. The notes are now built as files and handed over via `body_path` (the input
   is a short path; the action reads the file inside the process) — the transport the desktop workflow already
   used for its own body.
-- **The API ceiling is real too**: even past the spawn, GitHub rejects release bodies over 125,000 characters
-  ("body is too long (maximum is 125000 characters)" — the documented API cap; the section is 131,597
+- **The API ceiling is real too**: even past the spawn, GitHub rejects release bodies over 125,000 characters ("body is
+  too long (maximum is 125000 characters)" — the documented API cap; the section is 131,597
   characters), so the full section can never be one release body anyway. The body now carries the per-release
   file's "release at a glance" digest plus a pointer, while the byte-complete section is ATTACHED to the draft
   as the `changelog-<version>.md` asset — the digest shipped with the split-file pass is exactly the shape this
