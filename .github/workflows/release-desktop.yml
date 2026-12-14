@@ -223,3 +223,22 @@ jobs:
             ${{ matrix.portable_pattern }}
             ${{ matrix.setup_pattern }}
             dist-desktop/checksums-${{ matrix.platform }}.txt
+
+  # New job: Publish the release after ALL desktop builds are done.
+  publish-release:
+    name: Publish Release
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Get the release ID for the current tag
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}" --jq '.id')
+          
+          # Update the release to set draft: false
+          gh api -X PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" -f draft=false
+          
+          echo "Release v${{ github.ref_name }} has been published."
