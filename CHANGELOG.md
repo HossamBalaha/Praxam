@@ -1240,6 +1240,38 @@ hover-opened drill-down without a retry is gone. Verified: five consecutive prod
 locally, `tsc --noEmit` clean, lint 0/0 against the zero budget, bundle-guard on the five known monsters,
 `check:changelog` holding.
 
+#### Fixed — the fifth 0.4.0 release round (E2E #35: the session-restore reopen-offer flake)
+
+The release re-run went red on a single e2e test — 126 passed / 1 skipped — at `final-fixes.spec.ts`'s "session
+auto-restores on reload by default; Ask mode keeps the launch clean and restores on demand": every assertion up
+to the ask-mode launch passed (a file was opened, the auto-restore brought the tab back, the ask-mode launch
+stayed clean with zero tabs), but the welcome card's "Reopen last session (1 tab)" button never appeared
+(element not found, 10s). Root cause, traced in the code: the tab-session saver's debounced effect read the
+armed flag AT FIRE TIME while writing the `openTabs` snapshot captured at SCHEDULE time — and a session
+RESTORE flips `sessionArmedRef.current = true` synchronously inside its own handler, BEFORE the `openTabs`
+commit re-runs the effect and cancels the pending timer. When a restore completes just inside the 500 ms
+debounce (a loaded single-worker runner resolving the `/api/folders` listing in that window), the
+mount-scheduled timer — whose closure still holds the mount-time `openTabs: []` — fires after the synchronous
+arming but before the cancelling re-run, reads the freshly armed ref, and persists `{tabs: []}` over the LIVE
+saved session; the genuinely re-armed write never landed when the page navigated within the next 500 ms, and
+the following ask-mode launch's welcome card counted zero saved tabs to offer back. The arm state is now
+captured at SCHEDULE time (`wasArmedAtSchedule`), so every mount-run timer is a structural no-op and the only
+writes come from effect re-runs AFTER the arming change — a real tab opening, a manual/auto restore, or the
+deliberate Close-all whose empty-list persistence is unchanged by design. Reproduction disclosure: the race
+needs the restore to land within the 500 ms debounce AND the runner to process the due timer before the due
+scheduler flush, so it did not re-fire on this machine's sweep (an injected `/api/folders` latency sweep of
+430–530 ms with main-thread pressure stayed green pre-fix — the code path is the objectively inconsistent
+one; the CI signature is the one path that produces it, with every alternative writer traced and ruled out:
+the settings migration preserves `sessionRestore: "ask"`, the prune guard requires a real listing that still
+contains the open file, and no unload handler touches the tab session). Verified live: the spec passes five consecutive
+prod-mode runs post-fix,
+`tsc --noEmit` clean, lint 0/0 against the zero budget with the ide/page.tsx cap ratcheted 21723 → 21739 for
+the fix's comment block, the 3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync
+(v0.4.0 — the version does not change). The full serial e2e suite re-ran on the same build: the session case green at
+its natural position, 126 passed / 1 skipped / 1 failed — the sole failure being the css-view perf-budget case
+(worst main-thread long task 311 ms against the < 300 ms assertion) under this VM's full-suite load, an 11 ms
+wall-clock overshoot that also fails the PRE-fix local run and passes green in the CI run this round fixes.
+
 #### Verification
 
 Every change above was traced in the actual code (md files were never trusted) and gated on the shipped tree:
@@ -1263,6 +1295,13 @@ The fourth release round re-ran the gates on the amended tree — `tsc --noEmit`
 zero budget, bundle-guard on the five known monsters, `check:changelog` holding — and the fixed spec passed
 five consecutive prod-mode runs locally (the app's own interaction was never broken: the same submenu
 click-opens in the extensions-and-outputs spec, green in the same CI run).
+The fifth release round re-ran the gates on the fixed tree — `tsc --noEmit` clean, lint 0/0 against the zero
+budget with the ide/page.tsx cap ratcheted 21723 → 21739, `ratchet-max-lines --check` holding, the
+185-file/3,039-test unit suite green, `check:changelog` holding, `check:citation` in sync — and the session
+spec verified live against the production standalone server: five consecutive prod-mode runs of
+final-fixes.spec.ts's session case green, and the full serial e2e suite re-ran on the same build with the
+session case green at its natural position (the suite's sole local failure is the disclosed VM perf-budget
+case above; the dedicated LSP skip unchanged).
 
 ### Deferred
 

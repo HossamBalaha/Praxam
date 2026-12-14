@@ -11122,8 +11122,24 @@ Rapid clicking coalesces into one tree update too. */
         }
     }, [openTabs]);
     React.useEffect(() => {
+        /* The arm state must be read at SCHEDULE time, never at fire time
+         * (the final-fixes CI round's "Reopen last session" flake): a
+         * session RESTORE flips sessionArmedRef.current=true synchronously
+         * INSIDE its handler — BEFORE the openTabs commit re-runs this
+         * effect and cancels the pending timer — so the timer this effect
+         * scheduled at MOUNT (its closure still holds the mount-time
+         * openTabs=[]) could fire in that window and read the freshly
+         * armed ref while writing the STALE empty tab list, persisting
+         * {tabs: []} over the LIVE saved session. The genuinely re-armed
+         * write never landed when the page navigated within the next
+         * 500 ms, and the next launch's welcome card offered no reopen
+         * button. Capturing the flag at schedule time keeps every
+         * mount-run timer a no-op: the only writes come from effect
+         * re-runs AFTER the arming change, whose openTabs closure is the
+         * real working set. */
+        const wasArmedAtSchedule = sessionArmedRef.current;
         const t = setTimeout(() => {
-            if (!sessionArmedRef.current) return;
+            if (!wasArmedAtSchedule) return;
             try {
                 const cursor = footerStore.getCursor();
                 writeTabSession({

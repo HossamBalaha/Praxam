@@ -237,7 +237,7 @@ const eslintConfig = [
   // at .onInit) into the IDE-styled AlertDialog — state + refs +
   // field/error state, the renderer bridge effect, and the modal JSX
   // with the inline 1024-65535 validation the old page had.
-  rules: {"max-lines": ["error", {max: 21723}]},
+  rules: {"max-lines": ["error", {max: 21739}]},
 }, {
   files: ["src/components/code-viewer.tsx"],
   // 9553 — the state-sync round: the view/edit MODE mirror (emit + the
