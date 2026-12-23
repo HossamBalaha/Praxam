@@ -38,6 +38,7 @@ import {
     sharpenKernel,
     solarizeRaster,
     solarizeValue,
+    StripExifSegments,
     thresholdRaster,
     thresholdValue,
     vignetteGain,
@@ -386,5 +387,35 @@ describe("Raster type", () => {
         expect(r.height).toBe(3);
         expect(r.data).toBeInstanceOf(Uint8ClampedArray);
         expect(r.data.length).toBe(24);
+    });
+});
+
+/* StripExifSegments — deeper coverage lives in image-exif-strip.test.ts;
+ * these cases pin the round trip the toolbox's strip button relies on:
+ * a crafted EXIF JPEG parses, strips, then parses as metadata-free. */
+describe("StripExifSegments", () => {
+    /** buildExifJpeg + a minimal SOS/entropy/EOI tail so the stripped
+     *  result is a walkable (metadata-free) JPEG, not a bare SOI. */
+    const exifJpegWithTail = (): Uint8Array =>
+        new Uint8Array([...Array.from(buildExifJpeg()), 0xff, 0xda, 0x00, 0x02, 0xaa, 0xff, 0xd9]);
+
+    it("round-trips a crafted EXIF JPEG to a metadata-free one", () => {
+        const jpg = exifJpegWithTail();
+        expect(parseExif(jpg).found).toBe(true);
+        const {bytes, removed} = StripExifSegments(jpg);
+        expect(removed).toBe(1);
+        const after = parseExif(bytes);
+        expect(after.found).toBe(false);
+        expect(after.reason).toContain("no EXIF APP1");
+        // SOI stays first — the stripped file is still a JPEG.
+        expect(bytes[0]).toBe(0xff);
+        expect(bytes[1]).toBe(0xd8);
+    });
+    it("stripping twice is a no-op (idempotent)", () => {
+        const jpg = exifJpegWithTail();
+        const once = StripExifSegments(jpg);
+        const twice = StripExifSegments(once.bytes);
+        expect(twice.removed).toBe(0);
+        expect(Array.from(twice.bytes)).toEqual(Array.from(once.bytes));
     });
 });

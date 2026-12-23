@@ -90,6 +90,19 @@ export function loadFocusSettings(): FocusSettings {
         delete parsed.ambient;
         delete parsed.long;
         delete parsed.rounds;
+        // Per-field hygiene: the widget multiplies these durations into
+        // milliseconds, so a hand-edited blob with a non-numeric (or
+        // non-positive) value must fall back to the preset's default
+        // instead of leaking NaN into the countdown.
+        for (const key of ["focus", "short"] as const) {
+            const v = parsed[key];
+            if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) {
+                parsed[key] = FOCUS_PRESETS.pomodoro[key];
+            }
+        }
+        if (typeof parsed.dailyGoalMin !== "number" || !Number.isFinite(parsed.dailyGoalMin) || parsed.dailyGoalMin < 0) {
+            parsed.dailyGoalMin = DEFAULT_FOCUS_SETTINGS.dailyGoalMin;
+        }
         return {...DEFAULT_FOCUS_SETTINGS, ...parsed} as FocusSettings;
     } catch {
         return {...DEFAULT_FOCUS_SETTINGS};

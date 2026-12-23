@@ -30,7 +30,7 @@ praxam/
 ├── .github/           # ci.yml, release.yml, release-desktop.yml, gh-pages.yml + repo meta (CODEOWNERS, FUNDING, dependabot).
 ├── electron-main.js   # the Electron main process (port selection, splash, tray, deep links, auto-update, GPU fallback).
 ├── package.json / bun.lock / bunfig.toml  # the Bun-first toolchain: the scripts, the electron-builder build config, the test ignores.
-├── next.config.ts / tailwind.config.ts / postcss.config.mjs / eslint.config.mjs / tsconfig.json / vitest.config.ts / playwright.config.ts  # the toolchain configs.
+├── next.config.ts / postcss.config.mjs / eslint.config.mjs / tsconfig.json / vitest.config.ts / playwright.config.ts  # the toolchain configs.
 ├── Dockerfile / docker-compose.yml / Caddyfile  # the container deployment (oven/bun:1-debian + python3 + the scientific stack).
 ├── README.md / CONTRIBUTING.md / CHANGELOG.md / CODE_OF_CONDUCT.md / DISCLAIMER.md / IP_NOTICE.md / SECURITY.md  # the project meta files.
 ├── CITATION.cff / LICENSE / .readthedocs.yaml  # citation, license, the docs host config.
@@ -51,7 +51,7 @@ praxam/
 ├── .lint-warning-budget  # 0 — the warning ratchet (down only; zero-warning policy).
 ├── next.config.ts  # standalone output, security headers, serverExternalPackages.
 ├── playwright.config.ts  # serial, single-chromium, 120 s, 0 retries, dev|prod webServer.
-├── tailwind.config.ts / postcss.config.mjs / components.json
+├── postcss.config.mjs / components.json
 ├── Dockerfile  # oven/bun:1-debian + python3 + the scientific stack.
 ├── docker-compose.yml  # port 3333, bind-mounted python_scripts/, named run volume.
 ├── Caddyfile  # reverse proxy on :81 with XTransformPort routing.
@@ -63,7 +63,7 @@ praxam/
 │   │   ├── layout.tsx  # metadata, fonts, theme provider, the pre-paint bootstrap scripts.
 │   │   ├── page.tsx  # 324 lines — the marketing landing page (the live read-only demo).
 │   │   ├── ide/page.tsx  # 21,560 lines — the orchestrator monolith (71 dynamic imports).
-│   │   ├── globals.css  # the data-theme blocks + design tokens (the 47-theme registry lives in src/lib/ui-themes.ts).
+│   │   ├── globals.css  # the data-theme blocks + design tokens (the 50-theme registry lives in src/lib/ui-themes.ts).
 │   │   ├── tour/ download/ templates/ extensions/ collaboration/ architecture/ security/ privacy/ accessibility/ features/ release-notes/ (+release-notes.xml RSS)  # the public website pages.
 │   │   └── api/  # 150 route.ts files across 124 top-level folders — the ONLY fs/child_process/network layer.
 │   │       ├── run/ (+queue), run-all, run-journal, run-input, stop  # execution + the structured run journal.
@@ -101,10 +101,10 @@ praxam/
 │   │   ├── toolbox/  # 15 files — the Developer Toolbox tabs + studios.
 │   │   ├── settings/  # extracted tab modules (focus-tab.tsx, collaboration-tab.tsx — the live-session-hosting panel).
 │   │   ├── site/  # 6 files — the public website shell + landing demo + wordmark.
-│   │   └── ui/  # 33 shadcn/Radix primitives (incl. the custom floating/resizable dialogs).
-│   ├── lib/  # 235 pure modules + the content corpora.
+│   │   └── ui/  # 32 shadcn/Radix primitives (incl. the custom floating/resizable dialogs).
+│   ├── lib/  # 278 pure modules + the content corpora.
 │   │   ├── examples-data/  # 91 content modules — the 3,700-example library.
-│   │   ├── __tests__/  # 182 test files + helpers/runner-compat.ts (the vitest↔bun shim) + fixtures/mock-langserver.mjs (the 2 layout-engine tests live in src/layout/__tests__; the full suite spans 185 files / 3,039 tests across src/).
+│   │   ├── __tests__/  # 255 test files + helpers/runner-compat.ts (the vitest↔bun shim) + fixtures/mock-langserver.mjs (the 2 layout-engine tests live in src/layout/__tests__; the full suite spans 259 files / 4,043 tests across src/).
 │   │   └── *.ts  # the pure logic (see the lib references).
 │   ├── layout/  # split-pane-engine.ts + code-overlay-engine.ts (+ 2 test files).
 │   ├── hooks/  # 8 React hooks.

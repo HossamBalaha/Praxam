@@ -1,6 +1,6 @@
 /**
  * api-guard-collab-exempt.test.ts — unit tests for the PUBLIC-LINK
- * fix (src/proxy.ts): when PRAXAM_ACCESS_TOKEN is set, every /api
+ * fix (src/proxy.ts): when APP_ACCESS_TOKEN is set, every /api
  * route demands the Bearer token EXCEPT the live-collaboration relay
  * `/api/collab`, which carries its own per-room door password (the
  * sha256 verifier the route re-checks on every request). That
@@ -25,32 +25,32 @@ function makeRequest(path: string, init?: { method?: string; headers?: Record<st
 }
 
 describe("the API token guard", () => {
-    const ORIGINAL_TOKEN = process.env.PRAXAM_ACCESS_TOKEN;
-    const ORIGINAL_OTHER = process.env.PRAXAM_RATE_LIMIT_OTHER;
+    const ORIGINAL_TOKEN = process.env.APP_ACCESS_TOKEN;
+    const ORIGINAL_OTHER = process.env.APP_RATE_LIMIT_OTHER;
 
     beforeEach(() => {
         // The token wall ON, the "other" rate class OFF (determinism).
-        process.env.PRAXAM_ACCESS_TOKEN = "unit-test-secret";
-        process.env.PRAXAM_RATE_LIMIT_OTHER = "0";
+        process.env.APP_ACCESS_TOKEN = "unit-test-secret";
+        process.env.APP_RATE_LIMIT_OTHER = "0";
     });
 
     afterEach(() => {
         // Restore the caller's environment (never leak between files).
-        if (ORIGINAL_TOKEN === undefined) delete process.env.PRAXAM_ACCESS_TOKEN;
-        else process.env.PRAXAM_ACCESS_TOKEN = ORIGINAL_TOKEN;
-        if (ORIGINAL_OTHER === undefined) delete process.env.PRAXAM_RATE_LIMIT_OTHER;
-        else process.env.PRAXAM_RATE_LIMIT_OTHER = ORIGINAL_OTHER;
+        if (ORIGINAL_TOKEN === undefined) delete process.env.APP_ACCESS_TOKEN;
+        else process.env.APP_ACCESS_TOKEN = ORIGINAL_TOKEN;
+        if (ORIGINAL_OTHER === undefined) delete process.env.APP_RATE_LIMIT_OTHER;
+        else process.env.APP_RATE_LIMIT_OTHER = ORIGINAL_OTHER;
     });
 
     it("an ordinary /api route without the token is rejected (401 tokenRequired)", async () => {
-        const res = proxy(makeRequest("/api/folders"));
+        const res = await proxy(makeRequest("/api/folders"));
         expect(res.status).toBe(401);
         const body = await res.json();
         expect(body.tokenRequired).toBe(true);
     });
 
     it("an ordinary /api route WITH the correct token passes", async () => {
-        const res = proxy(
+        const res = await proxy(
             makeRequest("/api/folders", {headers: {authorization: "Bearer unit-test-secret"}})
         );
         expect(res.status).toBe(200);
@@ -59,25 +59,25 @@ describe("the API token guard", () => {
     it("the collab relay is EXEMPT: the SSE GET passes without any token", async () => {
         // The public-link guest holds the room password, never the
         // server token — the relay must let the stream through.
-        const res = proxy(
+        const res = await proxy(
             makeRequest("/api/collab?room=swift-falcon-42&uid=u1&name=Guest&color=%2310b981&pw=door")
         );
         expect(res.status).toBe(200);
     });
 
     it("the collab relay POST is exempt too (the relay control channel)", async () => {
-        const res = proxy(makeRequest("/api/collab", {method: "POST"}));
+        const res = await proxy(makeRequest("/api/collab", {method: "POST"}));
         expect(res.status).toBe(200);
     });
 
     it("the health probe stays exempt regardless of the token", async () => {
-        const res = proxy(makeRequest("/api/health"));
+        const res = await proxy(makeRequest("/api/health"));
         expect(res.status).toBe(200);
     });
 
     it("with the token UNSET (localhost default) everything passes", async () => {
-        delete process.env.PRAXAM_ACCESS_TOKEN;
-        const res = proxy(makeRequest("/api/folders"));
+        delete process.env.APP_ACCESS_TOKEN;
+        const res = await proxy(makeRequest("/api/folders"));
         expect(res.status).toBe(200);
     });
 });

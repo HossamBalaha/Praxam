@@ -265,7 +265,7 @@ function classifyValue(v: unknown): CellClass {
 const CELL_CLASS: Record<Exclude<CellClass, null>, string> = {
     negative: "text-red-600 dark:text-red-400 tabular-nums",
     positive: "text-emerald-600 dark:text-emerald-400 tabular-nums",
-    boolean: "text-sky-600 dark:text-sky-400",
+    boolean: "text-icon-info dark:text-icon-info",
     "boolean-false": "text-orange-600 dark:text-orange-400",
     missing: "text-muted-foreground italic",
 };

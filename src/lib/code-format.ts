@@ -1278,13 +1278,13 @@ export function reindentPowershell(src: string, opts: CodeFormatOptions = {}): s
         if (inHere) {
             if (trimmed === inHere) inHere = null;
             frozen.push(line);
-            masked.push(`#__PRAXAM_FREEZE_${frozen.length - 1}__`);
+            masked.push(`#__APP_FREEZE_${frozen.length - 1}__`);
             continue;
         }
         if (inBlock) {
             if (trimmed.includes("#>")) inBlock = false;
             frozen.push(line);
-            masked.push(`#__PRAXAM_FREEZE_${frozen.length - 1}__`);
+            masked.push(`#__APP_FREEZE_${frozen.length - 1}__`);
             continue;
         }
         if (trimmed.endsWith('@"')) {
@@ -1312,7 +1312,7 @@ export function reindentPowershell(src: string, opts: CodeFormatOptions = {}): s
     return indented
         .split("\n")
         .map((l) => {
-            const m = /^(\s*)#__PRAXAM_FREEZE_(\d+)__\s*$/.exec(l);
+            const m = /^(\s*)#__APP_FREEZE_(\d+)__\s*$/.exec(l);
             if (m) return frozen[Number(m[2])];
             return l;
         })

@@ -9,8 +9,11 @@ import {
     Download,
     FolderArchive,
     History,
+    Keyboard,
     Play,
     RotateCcw,
+    Square,
+    Timer,
     Trash2,
     Trophy,
 } from "lucide-react";
@@ -18,9 +21,13 @@ import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {ScrollArea} from "@/components/ui/scroll-area";
 import {Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,} from "@/components/ui/sheet";
+import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {loadSettings} from "@/lib/settings";
+import {EffectiveRunDurationWarningMs, getRunDurationThresholdOverride, setRunDurationThresholdOverride} from "@/lib/run-configs";
+import {StartReplayInputRun} from "@/lib/replay-input";
+import {toast} from "@/hooks/use-toast";
 
 export interface HistoryEntry {
     /** Unique id (timestamp + random). */
@@ -66,6 +73,12 @@ export interface HistoryEntry {
     /** The CLI args the run was launched with (the Run args input,
      *  whitespace-split — the app's own run path takes an array). */
     args?: string[];
+    /** ── INTERACTIVE INPUT REPLAY: the stdin lines the client answered
+     *  during this run, in order (the run journal's stdinLines —
+     *  lib/run-journal.ts records them; the page's run launcher copies
+     *  them onto the history entry). Entries without interactive input
+     *  simply lack the field — the replay affordance hides. */
+    stdinLines?: string[];
 }
 
 const STORAGE_KEY = `${STORAGE_PREFIX}.run-history`;
@@ -158,7 +171,7 @@ interface RunHistoryProps {
     onClear: () => void;
     /** Re-run one entry with its recorded interpreter/args — the
      *  prop-based wiring for the rerun affordance (every entry row gets
-     *  a small play button). Called AFTER the PRAXAM_RERUN_RUN window
+     *  a small play button). Called AFTER the APP_RERUN_RUN window
      *  event has been dispatched, so EITHER wiring works on its own:
      *  pass the prop, or listen for the event, or both. Optional — the
      *  rows stay functional without it (the event still fires). */
@@ -188,7 +201,15 @@ export interface ArchivedRunSummary {
  *  including the recorded folderSlug/fileSlug/interpreter/args when
  *  the launcher filled them). Page-level code can listen for it with
  *  a plain addEventListener — no prop plumbing required. */
-export const RERUN_EVENT_NAME = "PRAXAM_RERUN_RUN";
+export const RERUN_EVENT_NAME = "APP_RERUN_RUN";
+
+/** Per-file duration threshold popover state key: the file whose popover
+ *  is open plus the input's working text ("1.5", "0.5", "60" — SECONDS;
+ *  the store converts to ms on save). */
+interface ThresholdDraft {
+    fileName: string;
+    text: string;
+}
 
 /**
  * Slide-in drawer showing the last N runs. Each entry is clickable to
@@ -199,6 +220,16 @@ export const RERUN_EVENT_NAME = "PRAXAM_RERUN_RUN";
  * proper dialog semantics (role="dialog", aria-modal, focus trap,
  * Escape-to-close, focus restoration) for free — the previous
  * hand-rolled motion.aside had none of these.
+ *
+ * TWO per-row affordances join the rerun button:
+ *   ▸ "Replay input" (Keyboard icon) — only on entries that carry
+ *     recorded stdinLines: starts the file as a NEW run and feeds the
+ *     recorded lines in order (each POSTed to /api/run-input for the
+ *     new run id, spaced 250 ms — lib/replay-input.ts). The drawer's
+ *     own replay row is abortable through the same Stop button.
+ *   ▸ "+ Threshold" (Timer icon) — the per-file run-duration warning
+ *     override popover (lib/run-configs.ts): a number in SECONDS
+ *     (empty = use the global Settings threshold).
  */
 export function RunHistory({
                                entries,
@@ -211,10 +242,16 @@ export function RunHistory({
                                onSelectArchive,
                            }: RunHistoryProps) {
     const maxEntries = getMaxEntries();
+    /** The per-file threshold popover's working state (one open at a time). */
+    const [thresholdDraft, setThresholdDraft] = React.useState<ThresholdDraft | null>(null);
+    /** The entry currently replaying input + its abort controller — the
+     *  row's own stop affordance reaches for exactly this controller. */
+    const [replayingId, setReplayingId] = React.useState<string | null>(null);
+    const replayAbortRef = React.useRef<AbortController | null>(null);
 
     /** Re-launch one history entry with its recorded run context. Two
      *  independent channels fire so either wiring works: the window
-     *  event (PRAXAM_RERUN_RUN — the same event-bus pattern the app's
+     *  event (APP_RERUN_RUN — the same event-bus pattern the app's
      *  praxam:export / praxam:file-saved dispatches use) and the onRerun
      *  prop. The drawer intentionally STAYS OPEN on a rerun — the run
      *  streams into the output panel and the user may want to fire
@@ -228,6 +265,67 @@ export function RunHistory({
         },
         [onRerun]
     );
+
+    /** Replay a recorded interactive session: starts the entry's file as
+     *  a NEW run and feeds the recorded stdin lines in order (lib/
+     *  replay-input.ts — first a cancelable host event so the page can
+     *  route the run through the app's own machinery, else a direct
+     *  POST /api/run + /api/run-input feed). The feed is abortable —
+     *  the in-flight row shows a Stop button wired to the controller. */
+    const handleReplayInput = React.useCallback(async (entry: HistoryEntry) => {
+        if (replayingId) return;
+        const controller = new AbortController();
+        replayAbortRef.current?.abort();
+        replayAbortRef.current = controller;
+        setReplayingId(entry.id);
+        try {
+            const result = await StartReplayInputRun(entry, {signal: controller.signal});
+            if (result.hostHandled) return;
+            if (!result.ok && result.error) {
+                toast({title: "Input replay failed", description: result.error, variant: "destructive"});
+            }
+        } catch (err) {
+            // The stop affordance aborts silently; anything else is a
+            // real failure worth surfacing.
+            if ((err as Error)?.name !== "AbortError") {
+                toast({title: "Input replay failed", description: (err as Error)?.message ?? "unknown error", variant: "destructive"});
+            }
+        } finally {
+            if (replayAbortRef.current === controller) replayAbortRef.current = null;
+            setReplayingId(null);
+        }
+    }, [replayingId]);
+
+    /** Abort the in-flight input replay (the row's stop affordance). */
+    const handleStopReplay = React.useCallback(() => {
+        replayAbortRef.current?.abort();
+        replayAbortRef.current = null;
+        setReplayingId(null);
+    }, []);
+
+    /** Save the per-file duration threshold draft (seconds → the store's
+     *  ms record; an empty field CLEARS the override back to global). */
+    const commitThresholdDraft = React.useCallback(() => {
+        if (!thresholdDraft) return;
+        const raw = thresholdDraft.text.trim();
+        if (raw.length === 0) {
+            setRunDurationThresholdOverride(thresholdDraft.fileName, null);
+        } else {
+            const seconds = Number(raw);
+            if (!Number.isFinite(seconds) || seconds <= 0) {
+                toast({title: "Invalid threshold", description: "Enter a positive number of seconds (or leave it empty for the global setting).", variant: "destructive"});
+                return;
+            }
+            setRunDurationThresholdOverride(thresholdDraft.fileName, seconds * 1000);
+        }
+        toast({
+            title: raw.length === 0 ? "Threshold override cleared" : "Threshold override saved",
+            description: raw.length === 0
+                ? `${thresholdDraft.fileName} warns at the global Settings threshold again.`
+                : `${thresholdDraft.fileName} warns after ${raw} s (was: the global Settings threshold).`,
+        });
+        setThresholdDraft(null);
+    }, [thresholdDraft]);
 
     /** Export the history to a CSV file (file, ok, exitCode, durationMs,
      *  startedAt, folder, killed, truncated). Mirrors the BatchDialog's
@@ -327,7 +425,7 @@ export function RunHistory({
                     {(projectArchive?.length ?? 0) > 0 && (
                         <div className="px-3 pt-3 pb-1">
                             <div className="flex items-center gap-2 mb-2 px-1">
-                                <FolderArchive className="size-3.5 text-sky-500 shrink-0"/>
+                                <FolderArchive className="size-3.5 text-icon-info shrink-0"/>
                                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     From this project · .praxam
                                 </span>
@@ -349,7 +447,7 @@ export function RunHistory({
                                                 <CircleX className="size-4 mt-0.5 text-red-500 shrink-0"/>
                                             )}
                                             <div className="min-w-0 flex-1">
-                                                <p className="text-sm truncate group-hover:text-sky-600 dark:group-hover:text-sky-400">
+                                                <p className="text-sm truncate group-hover:text-icon-info dark:group-hover:text-icon-info">
                                                     {a.key || a.file}
                                                 </p>
                                                 <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted-foreground">
@@ -369,7 +467,7 @@ export function RunHistory({
                                                 </div>
                                             </div>
                                             <ChevronRight
-                                                className="size-4 text-muted-foreground/40 group-hover:text-sky-500 shrink-0 mt-1"/>
+                                                className="size-4 text-muted-foreground/40 group-hover:text-icon-info shrink-0 mt-1"/>
                                         </button>
                                     </li>
                                 ))}
@@ -452,17 +550,137 @@ export function RunHistory({
                             </span>
                                                         </>
                                                     )}
+                                                    {(e.stdinLines?.length ?? 0) > 0 && (
+                                                        <>
+                                                            <span>·</span>
+                                                            <span
+                                                                title={`This run answered ${e.stdinLines!.length} interactive input prompt${e.stdinLines!.length === 1 ? "" : "s"} — replay them with the keyboard icon`}
+                                                            >
+                              {e.stdinLines!.length} input
+                                                            </span>
+                                                        </>
+                                                    )}
                                                 </div>
                                             </div>
                                             <ChevronRight
                                                 className="size-4 text-muted-foreground/40 group-hover:text-emerald-500 shrink-0 mt-1"/>
                                         </button>
-                                        {/* RERUN affordance — dispatches PRAXAM_RERUN_RUN with
+                                        {/* ROW ACTIONS — replay input (recorded stdin
+                   * lines), the per-file warning-threshold popover, and the
+                   * RERUN affordance. The replay button is a SIBLING of the
+                   * row body, never nested inside it (a button must never
+                   * nest inside another button — same reason the rerun
+                   * button sits beside the row). */}
+                                        <div className="flex shrink-0 items-center pr-2">
+                                            {(e.stdinLines?.length ?? 0) > 0 && (
+                                                replayingId === e.id ? (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-8 rounded-full"
+                                                        aria-label={`Stop the input replay of ${e.file}`}
+                                                        title="Stop the in-flight input replay (aborts the run and the pending lines)"
+                                                        onClick={handleStopReplay}
+                                                    >
+                                                        <Square className="size-3.5 text-red-500"/>
+                                                    </Button>
+                                                ) : (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-8 rounded-full"
+                                                        aria-label={`Replay ${e.stdinLines!.length} recorded input line${e.stdinLines!.length === 1 ? "" : "s"} of ${e.file}`}
+                                                        title={`Replay input — run ${e.file} again and feed the ${e.stdinLines!.length} recorded answer${e.stdinLines!.length === 1 ? "" : "s"} in order (250 ms apart; abortable)`}
+                                                        disabled={replayingId !== null}
+                                                        onClick={() => void handleReplayInput(e)}
+                                                    >
+                                                        <Keyboard className="size-3.5 text-icon-info"/>
+                                                    </Button>
+                                                )
+                                            )}
+                                            {/* ── "+ Threshold" — the per-file run-duration
+                                           * warning override (Configurable
+                                           * Run-Duration Warning Thresholds): the
+                                           * popover seeds with the current override in
+                                           * seconds (empty = the global Settings
+                                           * threshold) and Apply/Clear writes the
+                                           * localStorage store the confirm dialog's
+                                           * effective threshold reads
+                                           * (EffectiveRunDurationWarningMs). */}
+                                            <Popover
+                                                open={thresholdDraft?.fileName === e.file}
+                                                onOpenChange={(next) => {
+                                                    if (next) {
+                                                        const overrideMs = getRunDurationThresholdOverride(e.file);
+                                                        setThresholdDraft({
+                                                            fileName: e.file,
+                                                            text: typeof overrideMs === "number" ? String(overrideMs / 1000) : "",
+                                                        });
+                                                    } else if (thresholdDraft?.fileName === e.file) {
+                                                        setThresholdDraft(null);
+                                                    }
+                                                }}
+                                            >
+                                                <PopoverTrigger asChild>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-8 rounded-full"
+                                                        aria-label={`Warning threshold for ${e.file}`}
+                                                        title={`Warning threshold — before running ${e.file}, warn when the estimated duration exceeds this threshold (currently ${(() => {
+                                                            const ms = EffectiveRunDurationWarningMs(e.file, loadSettings().runDurationWarningThreshold);
+                                                            return ms > 0 ? `${ms / 1000} s` : "disabled";
+                                                        })()})`}
+                                                    >
+                                                        <Timer className="size-3.5 text-amber-500/90"/>
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent align="end" className="w-72 p-3">
+                                                    <p className="text-xs font-semibold">Run-duration warning</p>
+                                                    <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                                        Warn before <span className="font-medium">{e.file}</span> runs when the estimated duration exceeds this threshold. Empty = the global Settings threshold.
+                                                    </p>
+                                                    <input
+                                                        value={thresholdDraft?.fileName === e.file ? thresholdDraft.text : ""}
+                                                        onChange={(ev) => setThresholdDraft((prev) => (prev ? {...prev, text: ev.target.value} : prev))}
+                                                        onKeyDown={(ev) => {
+                                                            if (ev.key === "Enter") {
+                                                                ev.preventDefault();
+                                                                commitThresholdDraft();
+                                                            }
+                                                        }}
+                                                        inputMode="decimal"
+                                                        placeholder={`Seconds (global: ${loadSettings().runDurationWarningThreshold > 0 ? `${loadSettings().runDurationWarningThreshold} s` : "disabled"})`}
+                                                        className="mt-2 h-7 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+                                                    />
+                                                    <div className="mt-2 flex items-center justify-end gap-1.5">
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-7 gap-1 text-xs"
+                                                            title="Remove this file's override — the global Settings threshold applies again"
+                                                            onClick={() => {
+                                                                setThresholdDraft((prev) => (prev ? {...prev, text: ""} : prev));
+                                                            }}
+                                                        >
+                                                            Clear
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7 gap-1 text-xs"
+                                                            onClick={commitThresholdDraft}
+                                                        >
+                                                            Apply
+                                                        </Button>
+                                                    </div>
+                                                </PopoverContent>
+                                            </Popover>
+                                            {/* RERUN affordance — dispatches APP_RERUN_RUN with
                    * the full entry and calls onRerun when provided.
                    * Entries recorded before the rerun context fields
                    * existed get an honest tooltip (the run context is
                    * missing — the app resolves the file by name). */}
-                                        <div className="shrink-0 pr-3">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"

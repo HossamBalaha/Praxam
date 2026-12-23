@@ -317,7 +317,7 @@ const SEVERITY_STYLES: Record<ReviewSeverity, string> = {
     bug: "border-transparent bg-red-500/15 text-red-600 dark:text-red-400",
     // security renders as the red-outline variant of the badge.
     security: "border-red-500/40 text-red-600 dark:text-red-400",
-    style: "border-transparent bg-sky-500/15 text-sky-600 dark:text-sky-400",
+    style: "border-transparent bg-icon-info/15 text-icon-info dark:text-icon-info",
     test: "border-transparent bg-violet-500/15 text-violet-600 dark:text-violet-400",
     perf: "border-transparent bg-amber-500/15 text-amber-600 dark:text-amber-400",
 };

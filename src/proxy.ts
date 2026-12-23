@@ -1,5 +1,13 @@
 import {NextRequest, NextResponse} from "next/server";
 import {consumeStreamTicket} from "@/lib/stream-tickets";
+import {
+    defaultRateLimitSelection,
+    isSyncRateLimitStore,
+    MemoryRateLimitStore,
+    rateLimitStoreForProcess,
+    type RateLimitCount,
+    type RateLimitSelection,
+} from "@/lib/rate-limit-store";
 
 /**
  * API guard — bearer-token auth + rate limiting for every /api/* route.
@@ -9,7 +17,7 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * /api/term and friends are powerful. If you ever expose the port
  * (docker -p, Caddy, SSH tunnel, …), set:
  *
- * PRAXAM_ACCESS_TOKEN=<long-random-string>
+ * APP_ACCESS_TOKEN=<long-random-string>
  *
  * in the server environment. Every /api request must then carry
  *
@@ -45,24 +53,26 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * pass. See crossSiteBlocked() below for the full reasoning.
  *
  * ── Rate limiting (always on, per client IP) ───────────────────────
- * In-memory sliding-window counters. Classes:
+ * Sliding-window counters behind a PLUGGABLE store
+ * (lib/rate-limit-store.ts). Classes:
  * exec — /api/run, /api/run-all, /api/console, /api/term*, … 60/min
  * ai — /api/ai-* 40/min
  * other — everything else (reads, file ops, git) 600/min
- * Override via PRAXAM_RATE_LIMIT_EXEC / _AI / _OTHER; set any to 0
+ * Override via APP_RATE_LIMIT_EXEC / _AI / _OTHER; set any to 0
  * to disable that class.
  *
- * Limitation (documented): the counters live in the proxy runtime's
- * memory. A single self-hosted instance is one process, so this is
- * accurate for the supported deployment; it is NOT a distributed
- * rate limiter. DEPLOYMENT GUIDANCE: do NOT scale this service
- * beyond 1 replica (`docker compose --scale`, `replicas:`, …) — each
- * replica carries its own limiter budget, so N replicas multiply the
- * effective limits per client. A shared store (e.g. Redis) is
- * required BEFORE scaling; until then docker-compose.yml and the
- * Caddyfile both pin this warning next to their proxy blocks, and the
- * scale guard below warns once at startup when PRAXAM_REPLICAS > 1
- * or PRAXAM_WARN_SCALE is set.
+ * Store selection: APP_RATELIMIT_STORE=memory (default, the
+ * per-process counters) | redis (the OPTIONAL multi-instance tier —
+ * a guarded dynamic import of ioredis, NOT a package.json
+ * dependency; APP_REDIS_URL names the server). When redis is
+ * asked for but the module is missing or the URL is unset, the proxy
+ * logs ONE degraded-mode warning, falls back to memory, and stamps
+ * the response with X-Praxam-Rate-Limit-Store: memory-fallback so
+ * the operator can see the honest state. A shared store (e.g.
+ * Redis) is still required BEFORE scaling; until then
+ * docker-compose.yml and the Caddyfile both pin this warning next to
+ * their proxy blocks, and the scale guard below warns once at
+ * startup when APP_REPLICAS > 1 or APP_WARN_SCALE is set.
  */
 
 /* ── startup scale guard ─────────────────────────────────────
@@ -70,13 +80,13 @@ import {consumeStreamTicket} from "@/lib/stream-tickets";
  * deployment: the in-process rate limiter (and every other
  * module-level registry — terminal sessions, stream tickets, the
  * server trust mirror) is per-replica, never shared. */
-const configuredReplicas = Number(process.env.PRAXAM_REPLICAS ?? "");
-if (process.env.PRAXAM_WARN_SCALE || (configuredReplicas > 1)) {
+const configuredReplicas = Number(process.env.APP_REPLICAS ?? "");
+if (process.env.APP_WARN_SCALE || (configuredReplicas > 1)) {
     console.warn(
-        "[praxam] Multi-replica deployment detected (PRAXAM_REPLICAS=" +
-            `${process.env.PRAXAM_REPLICAS ?? "unset"}). ` +
-            "The API rate limiter and the in-memory session/ticket registries live IN-PROCESS (src/proxy.ts) — " +
-            "every replica carries its own budget. Run exactly 1 replica, or wire a shared store (e.g. Redis) first."
+        "[praxam] Multi-replica deployment detected (APP_REPLICAS=" +
+            `${process.env.APP_REPLICAS ?? "unset"}). ` +
+            "The in-memory session/ticket registries live IN-PROCESS (src/proxy.ts) — " +
+            "every replica carries its own budget. Run exactly 1 replica, or set APP_RATELIMIT_STORE=redis + APP_REDIS_URL to share the rate-limit counters first."
     );
 }
 
@@ -110,48 +120,51 @@ const RATE_CLASSES: Array<{
             p.startsWith("/api/test") ||
             p.startsWith("/api/stop") ||
             p.startsWith("/api/watch"),
-        env: "PRAXAM_RATE_LIMIT_EXEC",
+        env: "APP_RATE_LIMIT_EXEC",
         default: 60,
     },
     {
         name: "ai",
         test: (p) => p.startsWith("/api/ai-"),
-        env: "PRAXAM_RATE_LIMIT_AI",
+        env: "APP_RATE_LIMIT_AI",
         default: 40,
     },
-    {name: "other", test: () => true, env: "PRAXAM_RATE_LIMIT_OTHER", default: 600},
+    {name: "other", test: () => true, env: "APP_RATE_LIMIT_OTHER", default: 600},
 ];
 
-type Bucket = { hits: number[] };
-const buckets = new Map<string, Bucket>();
-
-/* ── Amortized bucket eviction ─────────────────────────────────
- * The original cleanup ran a FULL inline scan on every request once
- * the registry passed 10,000 buckets — one unlucky request paid for
- * everyone. The sweep below is time-gated (at most one pass every
- * SWEEP_MIN_INTERVAL_MS) and batch-capped (at most SWEEP_MAX_DELETIONS
- * stale buckets leave per pass), so eviction work stays bounded and
- * spread out; stale entries still die, just across several cheap
- * passes instead of a single request-sized stall. */
-const SWEEP_THRESHOLD = 10_000;
-const SWEEP_MIN_INTERVAL_MS = 30_000;
-const SWEEP_MAX_DELETIONS = 1_024;
-let lastBucketSweepAt = 0;
-
-/** Evict stale (fully out-of-window) buckets — at most one batched,
- * time-gated pass; returns the number of buckets removed. */
-function sweepStaleBuckets(now: number, windowStart: number): number {
-    if (now - lastBucketSweepAt < SWEEP_MIN_INTERVAL_MS) return 0;
-    lastBucketSweepAt = now;
-    let deletions = 0;
-    for (const [k, b] of buckets) {
-        if (deletions >= SWEEP_MAX_DELETIONS) break;
-        if (b.hits.length === 0 || b.hits.every((t) => t <= windowStart)) {
-            buckets.delete(k);
-            deletions += 1;
+/** The ACTIVE limiter selection — starts as the synchronous memory
+ *  default and swaps to the redis tier (or the documented
+ *  memory-fallback) once the optional-module probe settles. Only the
+ *  redis configuration ever kicks the async resolution. */
+let activeSelection: RateLimitSelection = defaultRateLimitSelection();
+if ((process.env.APP_RATELIMIT_STORE ?? "").trim().toLowerCase() === "redis") {
+    // The async upgrade — swap the active store when the probe lands
+    // and log the ONE-TIME degraded-mode warning when it cannot.
+    void rateLimitStoreForProcess().then((selection) => {
+        activeSelection = selection;
+        if (selection.warning) {
+            console.warn(`[praxam] ${selection.warning}`);
         }
+    });
+}
+
+/** The emergency in-process counter for the async tier's failure mode:
+ *  a shared store that answers with an ERROR (a redis outage rejects
+ *  every command) must degrade the limiter, not the request — without
+ *  this fallback the middleware itself rejects and every /api request
+ *  turns into a 500 for as long as the shared tier is down. */
+const emergencyMemoryStore = new MemoryRateLimitStore();
+let warnedSharedStoreFailure = false;
+
+/** Stamp the effective store onto a response so operators can see
+ *  the honest limiter state (memory | redis | memory-fallback). */
+function withRateLimitStoreHeader(response: NextResponse): NextResponse {
+    try {
+        response.headers.set("X-Praxam-Rate-Limit-Store", activeSelection.effectiveKind);
+    } catch {
+        /* immutable response — the header is best-effort disclosure */
     }
-    return deletions;
+    return response;
 }
 
 function clientKey(request: NextRequest): string {
@@ -239,7 +252,7 @@ function originMatchesHost(originHeader: string, hostHeader: string): boolean {
 /**
  * The cross-site (CSRF / drive-by) browser-initiation guard.
  *
- * THE THREAT: with no PRAXAM_ACCESS_TOKEN configured (the localhost
+ * THE THREAT: with no APP_ACCESS_TOKEN configured (the localhost
  * default), any webpage open in any browser on this machine can
  * silently drive the powerful /api routes — e.g.
  *   fetch("http://localhost:3333/api/term", {method: "POST",
@@ -300,55 +313,95 @@ function crossSiteBlocked(request: NextRequest): NextResponse | null {
     return null;
 }
 
-function rateLimit(request: NextRequest, pathname: string): NextResponse | null {
+/** The class + client key a request maps to (shared by both paths). */
+function rateLimitKey(request: NextRequest, pathname: string): {key: string; limit: number} | null {
     const cls = RATE_CLASSES.find((c) => c.test(pathname))!;
     const limit = Number(process.env[cls.env] ?? cls.default);
     if (!Number.isFinite(limit) || limit <= 0) return null; // disabled
+    // The class key (e.g. "exec:203.0.113.9") namespaces the shared
+    // store — the same client gets independent budgets per class.
+    return {key: `${cls.name}:${clientKey(request)}`, limit};
+}
 
-    const now = Date.now();
-    const windowStart = now - 60_000;
-    const key = `${cls.name}:${clientKey(request)}`;
-    let bucket = buckets.get(key);
-    if (!bucket) {
-        bucket = {hits: []};
-        buckets.set(key, bucket);
-    }
-    bucket.hits = bucket.hits.filter((t) => t > windowStart);
-
-    if (bucket.hits.length >= limit) {
-        const retryAfterSec = Math.max(
-            1,
-            Math.ceil((bucket.hits[0] + 60_000 - now) / 1000)
-        );
-        return NextResponse.json(
-            {
-                error: `Rate limit exceeded (${cls.name}: ${limit}/min). Retry in ${retryAfterSec}s.`,
-                rateLimited: true,
+/** The 429 response for a refused hit (shared by both paths). */
+function rateLimitResponse(result: {retryAfterMs: number}, limit: number, clsName: string): NextResponse {
+    const retryAfterSec = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+    return NextResponse.json(
+        {
+            error: `Rate limit exceeded (${clsName}: ${limit}/min). Retry in ${retryAfterSec}s.`,
+            rateLimited: true,
+        },
+        {
+            status: 429,
+            headers: {
+                "Retry-After": String(retryAfterSec),
+                // The store that refused the hit — "memory-fallback"
+                // tells the operator the shared tier is NOT live.
+                "X-Praxam-Rate-Limit-Store": activeSelection.effectiveKind,
             },
-            {status: 429, headers: {"Retry-After": String(retryAfterSec)}}
-        );
-    }
-    bucket.hits.push(now);
+        }
+    );
+}
 
-    // Opportunistic cleanup so the Map cannot grow without bound when
-    // many client IPs cycle through (e.g. behind a proxy). The sweep
-    // is AMORTIZED: it is time-gated (at most one pass every
-    // SWEEP_MIN_INTERVAL_MS) and batch-capped (at most
-    // SWEEP_MAX_DELETIONS stale buckets leave per pass), so the cleanup
-    // cost is spread across cheap, bounded passes instead of pinning
-    // one unlucky request to a full-registry scan.
-    if (buckets.size > SWEEP_THRESHOLD) sweepStaleBuckets(now, windowStart);
+/** The SYNCHRONOUS sliding-window decision — the memory tier's fast
+ *  path (the default configuration; the guard's callers and unit
+ *  tests invoke it without awaiting). Returns the 429 to send, null
+ *  when the request may pass, or "defer" when the active store is
+ *  the async-only redis tier. */
+function rateLimitSync(request: NextRequest, pathname: string): NextResponse | null | "defer" {
+    const mapped = rateLimitKey(request, pathname);
+    if (!mapped) return null;
+    const selection = activeSelection;
+    if (!isSyncRateLimitStore(selection.store)) return "defer";
+    const cls = RATE_CLASSES.find((c) => c.test(pathname))!;
+    const result = selection.store.hitNow(mapped.key, 60_000, mapped.limit);
+    if (!result.allowed) {
+        return rateLimitResponse(result, mapped.limit, cls.name);
+    }
     return null;
 }
 
-export function proxy(request: NextRequest) {
+/** The ASYNC sliding-window decision — the redis tier (the shared
+ *  store). The middleware awaits this branch only when the active
+ *  store cannot decide synchronously. A store that ERRORS (an
+ *  outage) is counted by the in-process emergency counter instead of
+ *  failing the request — the one-time warning keeps the degradation
+ *  visible to the operator. */
+async function rateLimitAsync(request: NextRequest, pathname: string): Promise<NextResponse | null> {
+    const mapped = rateLimitKey(request, pathname);
+    if (!mapped) return null;
+    const cls = RATE_CLASSES.find((c) => c.test(pathname))!;
+    let result: RateLimitCount;
+    try {
+        result = await activeSelection.store.hit(mapped.key, 60_000, mapped.limit);
+    } catch {
+        result = emergencyMemoryStore.hitNow(mapped.key, 60_000, mapped.limit);
+        if (!warnedSharedStoreFailure) {
+            warnedSharedStoreFailure = true;
+            console.warn("[rate-limit] the shared store errored — counting this and subsequent requests in-process until it recovers.");
+        }
+    }
+    if (!result.allowed) {
+        return rateLimitResponse(result, mapped.limit, cls.name);
+    }
+    return null;
+}
+
+/**
+ * The proxy itself — CONSISTENTLY ASYNC (Next.js proxy/middleware
+ * supports a Promise-returning entry): the memory fast path resolves
+ * on the microtask queue and the redis tier's await costs nothing on
+ * the sync path, while every caller (Next's runtime, the unit tests)
+ * can treat the result as one uniform Promise<NextResponse>.
+ */
+export async function proxy(request: NextRequest): Promise<NextResponse> {
     const {pathname} = request.nextUrl;
 
     if (!pathname.startsWith("/api/")) return NextResponse.next();
     if (EXEMPT_PATHS.has(pathname)) return NextResponse.next();
 
     // ── Auth ──────────────────────────────────────────────────────────
-    const required = process.env.PRAXAM_ACCESS_TOKEN?.trim();
+    const required = process.env.APP_ACCESS_TOKEN?.trim();
     // PUBLIC-LINK EXEMPTION: the whole /api/collab subtree — the relay
     // itself (which authenticates with the room's own door password, a
     // per-room sha256 verifier the route re-checks on every GET and
@@ -407,10 +460,17 @@ export function proxy(request: NextRequest) {
     }
 
     // ── Rate limit ────────────────────────────────────────────────────
-    const limited = rateLimit(request, pathname);
+    const limited = rateLimitSync(request, pathname);
+    if (limited === "defer") {
+        // The async-only redis tier — the awaited branch.
+        const asyncDecision = await rateLimitAsync(request, pathname);
+        return asyncDecision ?? withRateLimitStoreHeader(NextResponse.next());
+    }
     if (limited) return limited;
 
-    return NextResponse.next();
+    // The passing response carries the honest limiter-state header
+    // (memory | redis | memory-fallback) — the degraded-mode disclosure.
+    return withRateLimitStoreHeader(NextResponse.next());
 }
 
 export const config = {

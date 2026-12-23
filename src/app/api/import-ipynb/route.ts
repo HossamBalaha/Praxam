@@ -11,8 +11,8 @@ import {deslugify, getScriptsRoot, slugify,} from "@/lib/scripts";
  * Imports a Jupyter notebook by converting each cell to a `# %%`-marked
  * Python file and writing it to the target folder folder. Markdown
  * cells become `# %% [markdown]` blocks. The resulting .py file
- * matches the VSCode Python cell convention so it can be re-opened
- * both here and in VSCode / Jupyter.
+ * matches the the desktop editor Python cell convention so it can be re-opened
+ * both here and in the desktop editor / Jupyter.
  *
  * Response: { ok, file: "name.py", slug, path }
  */
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     //     lines become `#`): the old code pushed the markdown source
     //     RAW, so `**bold**`, `- list`, `| table |` etc. landed in the
     //     .py as bare Python → SyntaxError on import round-trips. The
-    //     `# %% [markdown]` + commented body matches VS Code's own
+    //     `# %% [markdown]` + commented body matches the desktop editor's own
     //     cell convention (and the app's # %% parser re-reads it).
     //   - RAW cells are no longer silently DROPPED — their content rode
     //     along into nowhere (data loss for notebooks with raw cells).
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
             lines.push("# %% [markdown]");
             for (const l of src.split("\n")) {
                 // Comment every markdown line; an empty line becomes a bare
-                // `#` so the cell body stays a comment block (VS Code's form).
+                // `#` so the cell body stays a comment block (the desktop editor's form).
                 lines.push(l.trim() === "" ? "#" : `# ${l}`);
             }
             lines.push("");

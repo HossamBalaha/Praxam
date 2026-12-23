@@ -10,7 +10,7 @@ import {readSourceText} from "@/lib/export-guard";
  *   cells: optional array of { type: "code" | "markdown", source, outputs? }
  *
  * Generates a Jupyter notebook (.ipynb) from the script + its last-run
- * output. Uses the standard `# %%` cell markers (VSCode / Jupyter
+ * output. Uses the standard `# %%` cell markers (the desktop editor / Jupyter
  * convention) to split the script into cells. Markdown cells become
  * markdown cells in the notebook; code cells become code cells with
  * the captured stdout as their output.

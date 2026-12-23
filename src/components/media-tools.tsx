@@ -223,6 +223,16 @@ export function MediaTools({src, fileName, folderSlug, fileSlug, onLoaded, onErr
     const grabFrame = () => {
         const video = mediaRef.current;
         if (!video) return;
+        // No frame decoded yet (metadata not loaded / live stream) — a
+        // 0×0 canvas would happily produce an empty PNG download.
+        if (!video.videoWidth || !video.videoHeight) {
+            toast({
+                title: "No frame yet",
+                description: "Wait for the video to load a frame, then grab it.",
+                variant: "destructive",
+            });
+            return;
+        }
         const canvas = document.createElement("canvas");
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;

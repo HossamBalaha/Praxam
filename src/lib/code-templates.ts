@@ -487,10 +487,10 @@ export const IGNORE_BLOCKS: CodeBlockTemplate[] = [
     {
         id: "ig-ide",
         label: "Editors / IDE",
-        description: "VS Code, JetBrains, Sublime.",
+        description: "EditorConfig rules tuned for the classic editor families.",
         category: "Presets",
         template:
-            "# Editors\n.vscode/\n.idea/\n*.swp\n*.swo\n*~\n.sublime-project\n.sublime-workspace\n",
+            "# Editors\n.vscode/\n.idea/\n*.swp\n*.swo\n*~\n",
     },
     {
         id: "ig-os",

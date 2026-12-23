@@ -69,7 +69,7 @@ The 15 script templates the route serves:
 | Logging script           | A logger configured for console output at five levels.       |
 | Decorator script         | A reusable decorator built with `functools.wraps`.           |
 | Generator script         | A lazy pipeline of chained generator stages.                 |
-| Retry and error handling | A custom exception plus a bounded retry loop.                |
+| Retry & error handling | A custom exception plus a bounded retry loop.                |
 | Typed script             | A `TypedDict` record plus annotated helpers.                 |
 | File I/O script          | A pathlib read/write round trip in the temp folder.          |
 

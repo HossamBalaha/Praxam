@@ -645,7 +645,7 @@ export function DiffView({
           title={slot.dirty ? "Unsaved changes" : undefined}
       />
             <FileCode2
-                className={cn("size-3.5 shrink-0", pos === "left" ? "text-amber-500" : "text-sky-500")}
+                className={cn("size-3.5 shrink-0", pos === "left" ? "text-amber-500" : "text-icon-info")}
             />
             <span className="truncate text-xs font-medium" title={slot.data.label}>
         {slot.data.label || "—"}

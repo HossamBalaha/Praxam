@@ -94,6 +94,9 @@ export const GENERIC_LSP_SERVERS: LspServerSpec[] = [
         languageId: "go",
         installHint: "Install it with: go install golang.org/x/tools/gopls@latest",
         commands: [["gopls"]],
+        // The per-server memory budget (the crash-budgeted sidecar contract):
+        // gopls trims toward GOMEMLIMIT (a Go soft limit) instead of ballooning.
+        memoryBudgetMb: 2048,
     },
     {
         id: "typescript-language-server",
@@ -102,6 +105,9 @@ export const GENERIC_LSP_SERVERS: LspServerSpec[] = [
         languageId: "typescript",
         installHint: "Install it with: npm install -g typescript typescript-language-server",
         commands: [["typescript-language-server", "--stdio"], ["npx", "--no-install", "typescript-language-server", "--stdio"]],
+        // tsserver is a Node program: the budget rides NODE_OPTIONS --max-old-space-size.
+        memoryBudgetMb: 4096,
+        nodeBased: true,
     },
     {
         id: "rust-analyzer",
@@ -110,6 +116,8 @@ export const GENERIC_LSP_SERVERS: LspServerSpec[] = [
         languageId: "rust",
         installHint: "Install it from rustup (rustup component add rust-analyzer) or your package manager",
         commands: [["rust-analyzer"]],
+        // rust-analyzer exposes no supported heap cap — the budget stays
+        // unenforced and the auto-restart backoff owns its recovery.
     },
 ];
 

@@ -104,24 +104,24 @@ describe("the pure stream-ticket store", () => {
 });
 
 describe("the proxy's ticket channel (token mode ON)", () => {
-    const ORIGINAL_TOKEN = process.env.PRAXAM_ACCESS_TOKEN;
-    const ORIGINAL_EXEC = process.env.PRAXAM_RATE_LIMIT_EXEC;
-    const ORIGINAL_OTHER = process.env.PRAXAM_RATE_LIMIT_OTHER;
+    const ORIGINAL_TOKEN = process.env.APP_ACCESS_TOKEN;
+    const ORIGINAL_EXEC = process.env.APP_RATE_LIMIT_EXEC;
+    const ORIGINAL_OTHER = process.env.APP_RATE_LIMIT_OTHER;
 
     beforeEach(() => {
-        process.env.PRAXAM_ACCESS_TOKEN = "unit-test-secret";
-        process.env.PRAXAM_RATE_LIMIT_EXEC = "0";
-        process.env.PRAXAM_RATE_LIMIT_OTHER = "0";
+        process.env.APP_ACCESS_TOKEN = "unit-test-secret";
+        process.env.APP_RATE_LIMIT_EXEC = "0";
+        process.env.APP_RATE_LIMIT_OTHER = "0";
         resetStreamTicketsForTests();
     });
 
     afterEach(() => {
-        if (ORIGINAL_TOKEN === undefined) delete process.env.PRAXAM_ACCESS_TOKEN;
-        else process.env.PRAXAM_ACCESS_TOKEN = ORIGINAL_TOKEN;
-        if (ORIGINAL_EXEC === undefined) delete process.env.PRAXAM_RATE_LIMIT_EXEC;
-        else process.env.PRAXAM_RATE_LIMIT_EXEC = ORIGINAL_EXEC;
-        if (ORIGINAL_OTHER === undefined) delete process.env.PRAXAM_RATE_LIMIT_OTHER;
-        else process.env.PRAXAM_RATE_LIMIT_OTHER = ORIGINAL_OTHER;
+        if (ORIGINAL_TOKEN === undefined) delete process.env.APP_ACCESS_TOKEN;
+        else process.env.APP_ACCESS_TOKEN = ORIGINAL_TOKEN;
+        if (ORIGINAL_EXEC === undefined) delete process.env.APP_RATE_LIMIT_EXEC;
+        else process.env.APP_RATE_LIMIT_EXEC = ORIGINAL_EXEC;
+        if (ORIGINAL_OTHER === undefined) delete process.env.APP_RATE_LIMIT_OTHER;
+        else process.env.APP_RATE_LIMIT_OTHER = ORIGINAL_OTHER;
         resetStreamTicketsForTests();
     });
 
@@ -133,59 +133,59 @@ describe("the proxy's ticket channel (token mode ON)", () => {
         expect(data.ticket).toMatch(/^[0-9a-f]{48}$/);
         // The EventSource reality: GET, no Authorization header, ticket in
         // the query string.
-        const stream = proxy(makeRequest(`/api/term/stream?id=s1&ticket=${data.ticket}`));
+        const stream = await proxy(makeRequest(`/api/term/stream?id=s1&ticket=${data.ticket}`));
         expect(stream.status).toBe(200);
     });
 
     it("a minted ticket is single-use at the proxy: the replay 401s", async () => {
         const data = (await (await postStreamTicket()).json()) as {ticket: string};
-        const first = proxy(makeRequest(`/api/preview-stream?folder=f&ticket=${data.ticket}`));
+        const first = await proxy(makeRequest(`/api/preview-stream?folder=f&ticket=${data.ticket}`));
         expect(first.status).toBe(200);
-        const replay = proxy(makeRequest(`/api/preview-stream?folder=f&ticket=${data.ticket}`));
+        const replay = await proxy(makeRequest(`/api/preview-stream?folder=f&ticket=${data.ticket}`));
         expect(replay.status).toBe(401);
         const body = await replay.json();
         expect(body.tokenRequired).toBe(true);
     });
 
-    it("an unknown or empty ticket on a stream GET is a plain 401", () => {
-        expect(proxy(makeRequest("/api/term/stream?id=s1&ticket=deadbeef")).status).toBe(401);
-        expect(proxy(makeRequest("/api/term/stream?id=s1")).status).toBe(401);
-        expect(proxy(makeRequest("/api/preview-stream?folder=f&ticket=")).status).toBe(401);
+    it("an unknown or empty ticket on a stream GET is a plain 401", async () => {
+        expect((await proxy(makeRequest("/api/term/stream?id=s1&ticket=deadbeef"))).status).toBe(401);
+        expect((await proxy(makeRequest("/api/term/stream?id=s1"))).status).toBe(401);
+        expect((await proxy(makeRequest("/api/preview-stream?folder=f&ticket="))).status).toBe(401);
     });
 
-    it("an expired ticket is rejected (60 s window)", () => {
+    it("an expired ticket is rejected (60 s window)", async () => {
         // Mint into the shared store with a stale clock: recorded "now"
         // is already STREAM_TICKET_TTL_MS in the past.
         const ticket = mintStreamTicket(Date.now() - STREAM_TICKET_TTL_MS - 1);
-        expect(proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`)).status).toBe(401);
+        expect((await proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`))).status).toBe(401);
     });
 
-    it("a ticket is NOT an alternative auth on any other path", () => {
+    it("a ticket is NOT an alternative auth on any other path", async () => {
         const ticket = mintStreamTicket();
-        expect(proxy(makeRequest(`/api/folders?ticket=${ticket}`)).status).toBe(401);
-        expect(proxy(makeRequest(`/api/run?ticket=${ticket}`)).status).toBe(401);
+        expect((await proxy(makeRequest(`/api/folders?ticket=${ticket}`))).status).toBe(401);
+        expect((await proxy(makeRequest(`/api/run?ticket=${ticket}`))).status).toBe(401);
     });
 
-    it("a ticket is NOT an alternative auth on a non-GET stream request", () => {
+    it("a ticket is NOT an alternative auth on a non-GET stream request", async () => {
         const ticket = mintStreamTicket();
         // POST /api/term/stream with the ticket must still 401 — the
         // channel is GET-only (EventSource shape).
-        const res = proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`, {method: "POST"}));
+        const res = await proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`, {method: "POST"}));
         expect(res.status).toBe(401);
         // The POST did NOT consume the ticket (a GET right after works).
-        expect(proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`)).status).toBe(200);
+        expect((await proxy(makeRequest(`/api/term/stream?id=s1&ticket=${ticket}`))).status).toBe(200);
     });
 
-    it("the correct Bearer header still passes the stream GETs (no ticket needed)", () => {
-        const res = proxy(
+    it("the correct Bearer header still passes the stream GETs (no ticket needed)", async () => {
+        const res = await proxy(
             makeRequest("/api/term/stream?id=s1", {headers: {authorization: "Bearer unit-test-secret"}})
         );
         expect(res.status).toBe(200);
     });
 
-    it("with the token UNSET (localhost default) the stream GET passes as before", () => {
-        delete process.env.PRAXAM_ACCESS_TOKEN;
-        expect(proxy(makeRequest("/api/term/stream?id=s1")).status).toBe(200);
-        expect(proxy(makeRequest("/api/preview-stream?folder=f")).status).toBe(200);
+    it("with the token UNSET (localhost default) the stream GET passes as before", async () => {
+        delete process.env.APP_ACCESS_TOKEN;
+        expect((await proxy(makeRequest("/api/term/stream?id=s1"))).status).toBe(200);
+        expect((await proxy(makeRequest("/api/preview-stream?folder=f"))).status).toBe(200);
     });
 });

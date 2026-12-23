@@ -17,7 +17,7 @@
  * stored + deflate is enough.
  *
  * The parser walks the central directory (which lives at the end of
- * the file) rather than the local file headers — this is the robust
+ * the file) rather than the local file headers — this is the reliable
  * approach because the local headers don't always have accurate
  * sizes/flags (data descriptors can be missing until the CD is read).
  */

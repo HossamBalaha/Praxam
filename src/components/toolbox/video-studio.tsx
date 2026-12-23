@@ -361,7 +361,11 @@ async function reencode(
     await seekTo(video, start);
     const rate = clamp(opts.rate ?? 1, 0.1, 4);
     video.playbackRate = rate;
-    video.muted = false; // a muted element silences the WebAudio source too
+    // a muted element silences the WebAudio source too, so unmute for
+    // every pass that routes audio — but keep the element muted for
+    // mute exports, else the strip-audio pass plays out loud while it
+    // renders.
+    video.muted = opts.mute === true;
     video.volume = 1;
 
     let raf = 0;
@@ -439,6 +443,7 @@ async function extractAudio(video: HTMLVideoElement): Promise<Blob> {
         rec.onerror = () => reject(new Error("The audio recorder failed."));
     });
     const wasMuted = video.muted;
+    const wasVolume = video.volume;
     video.muted = false;
     video.volume = 1;
     await seekTo(video, 0);
@@ -449,6 +454,10 @@ async function extractAudio(video: HTMLVideoElement): Promise<Blob> {
     } finally {
         video.pause();
         video.muted = wasMuted;
+        // the element is shared with the preview player — hand its
+        // volume back the way reencode() does, else the recording
+        // permanently pins it at 100%.
+        video.volume = wasVolume;
         if (rec.state !== "inactive") rec.stop();
     }
     await stopped;

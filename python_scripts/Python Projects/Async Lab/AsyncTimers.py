@@ -28,7 +28,9 @@ async def main() -> None:
   await asyncio.sleep(1.0)
   tasks[3].cancel()
   results = await asyncio.gather(*tasks, return_exceptions=True)
-  print("done:", ["fired" if r is None else getattr(r, "__name__", str(r)) for r in results])
+  # A captured exception instance carries its name on the class, not the
+  # instance, so read it off type(r) to label the cancelled timer.
+  print("done:", ["fired" if r is None else type(r).__name__ for r in results])
 
 
 if __name__ == "__main__":

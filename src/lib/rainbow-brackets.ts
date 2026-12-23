@@ -4,7 +4,7 @@
  * buildRainbowOverlay.
  *
  * A single pass over the source tracks bracket nesting depth; each
- * bracket glyph is tinted with the color of its depth (VS Code's
+ * bracket glyph is tinted with the color of its depth (the desktop editor's
  * bracket-pair colorization) and every MULTI-LINE pair draws a faint
  * vertical guide '│' at the opening column through the lines it
  * spans. The component renders the marks as a transparent <pre>

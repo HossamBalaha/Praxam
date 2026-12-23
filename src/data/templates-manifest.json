@@ -373,10 +373,10 @@
     {
       "id": "ig-ide",
       "name": "Editors / IDE",
-      "description": "VS Code, JetBrains, Sublime.",
+      "description": "Editor and IDE workspace artifacts.",
       "category": "Presets",
       "fileKind": "gitignore",
-      "template": "# Editors\n.vscode/\n.idea/\n*.swp\n*.swo\n*~\n.sublime-project\n.sublime-workspace\n"
+      "template": "# Editors\n.vscode/\n.idea/\n*.swp\n*.swo\n*~\n"
     },
     {
       "id": "ig-os",

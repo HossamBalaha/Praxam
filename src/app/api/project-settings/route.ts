@@ -37,7 +37,7 @@ export const dynamic = "force-dynamic";
  *  (active-project.json / projects.json are APP-level files in the
  *  DEFAULT root's .praxam — they are not per-project state and are
  *  managed by lib/scripts.ts.) */
-const PRAXAM_PROJECT_CONFIGS: ReadonlyArray<{ name: string; default: string }> = [
+const APP_PROJECT_CONFIGS: ReadonlyArray<{ name: string; default: string }> = [
     {name: "notes.json", default: "{}\n"},
     {name: "appearance.json", default: '{\n  "folders": {},\n  "files": {}\n}\n'},
     {name: "spell-ignore.json", default: "[]\n"},
@@ -55,7 +55,7 @@ async function ensurePraxamConfigs(): Promise<void> {
     const dir = path.join(getScriptsRoot(), ".praxam");
     try {
         await fs.mkdir(dir, {recursive: true});
-        for (const cfg of PRAXAM_PROJECT_CONFIGS) {
+        for (const cfg of APP_PROJECT_CONFIGS) {
             const file = path.join(dir, cfg.name);
             try {
                 await fs.access(file);

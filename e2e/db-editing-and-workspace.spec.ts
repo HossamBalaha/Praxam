@@ -14,14 +14,14 @@
  *   4. A refresh / relaunch restores the open project — including the
  *      DEFAULT project (the pointer used to be deleted on a default
  *      reset, which was indistinguishable from a fresh install).
- *   5. File ▸ Open Project lists the projects PRAXAM DELIBERATELY
+ *   5. File ▸ Open Project lists the projects Praxam deliberately
  *      OPENED (the MRU), never API-adopted ones — moved to
  *      e2e/extensions-and-outputs.spec.ts with the contract change.
  *   6. Examples open as UNSAVED DRAFTS by default (nothing touches the
  *      disk until an explicit Save As…).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/db-editing-and-workspace.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/db-editing-and-workspace.spec.ts
  */
 import {test, expect, type Locator, type Page} from "@playwright/test";
 

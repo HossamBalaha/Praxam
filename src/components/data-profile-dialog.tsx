@@ -32,7 +32,7 @@ import {
 
 /** The kind badge per profile kind. */
 const KIND_META: Record<ColumnProfile["kind"], {icon: typeof Hash; label: string; cls: string}> = {
-    numeric: {icon: Hash, label: "numeric", cls: "text-sky-600 dark:text-sky-400 border-sky-500/30 bg-sky-500/10"},
+    numeric: {icon: Hash, label: "numeric", cls: "text-icon-info dark:text-icon-info border-icon-info/30 bg-icon-info/10"},
     text: {icon: Type, label: "text", cls: "text-violet-600 dark:text-violet-400 border-violet-500/30 bg-violet-500/10"},
     boolean: {icon: BarChart3, label: "boolean", cls: "text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10"},
     mixed: {icon: AlertTriangle, label: "mixed", cls: "text-rose-600 dark:text-rose-400 border-rose-500/30 bg-rose-500/10"},

@@ -632,3 +632,108 @@ export async function runConfigNow(
         return {...empty, error: (err as Error).message};
     }
 }
+
+/* ──────────────────────────────────────────────────────────────────── */
+/*  Per-file run-duration warning thresholds                          */
+/* ──────────────────────────────────────────────────────────────────── */
+
+/** The localStorage key carrying the PER-FILE run-duration warning
+ *  overrides — one JSON object { fileName → milliseconds }. The global
+ *  threshold stays in Settings (runDurationWarningThreshold, seconds);
+ *  this record lets one known-slow file warn earlier (or one fast file
+ *  never warn) without touching the project-wide setting. Keyed by the
+ *  file's DISPLAY name ("BigSimulation.py") — the same identity the
+ *  run-history rows and the confirm dialog see. */
+const RUN_DURATION_THRESHOLDS_KEY = "praxam.runDurationThresholds";
+
+/** The effective clamp floor, in ms — anything below one second is a
+ *  typo, not a warning threshold ("clamped 1..3600" seconds scale). */
+export const RUN_DURATION_THRESHOLD_MIN_MS = 1_000;
+
+/** The effective clamp ceiling, in ms — one hour ("clamped 1..3600"
+ *  seconds scale; a longer warning is a scheduling problem, not a
+ *  threshold). */
+export const RUN_DURATION_THRESHOLD_MAX_MS = 3_600_000;
+
+/** Load the per-file threshold record (fileName → ms), dropping junk
+ *  entries instead of failing the whole record. Degrades to {} when
+ *  localStorage is unavailable (SSR / a blocked embedder). */
+export function loadRunDurationThresholds(): Record<string, number> {
+    try {
+        const raw = window.localStorage.getItem(RUN_DURATION_THRESHOLDS_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+        const out: Record<string, number> = {};
+        for (const [name, value] of Object.entries(parsed)) {
+            if (typeof name !== "string" || name.length === 0) continue;
+            if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
+            out[name] = value;
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+/** Persist the whole per-file threshold record (best-effort; a full
+ *  quota degrades silently like every other localStorage store here). */
+export function saveRunDurationThresholds(record: Record<string, number>): void {
+    try {
+        const clean: Record<string, number> = {};
+        for (const [name, value] of Object.entries(record)) {
+            if (typeof name === "string" && name.length > 0 && typeof value === "number" && Number.isFinite(value) && value > 0) {
+                clean[name] = value;
+            }
+        }
+        window.localStorage.setItem(RUN_DURATION_THRESHOLDS_KEY, JSON.stringify(clean));
+    } catch {
+        /* storage full — non-fatal */
+    }
+}
+
+/** Read ONE file's override, or undefined when it has none. */
+export function getRunDurationThresholdOverride(fileName: string): number | undefined {
+    return loadRunDurationThresholds()[fileName];
+}
+
+/** Set or clear ONE file's override and return the resulting record —
+ *  the mutation helper the run-history popover calls (`ms` null/invalid
+ *  clears the entry; a positive value is clamped into the 1 s..1 h
+ *  effective range on read). */
+export function setRunDurationThresholdOverride(fileName: string, ms: number | null): Record<string, number> {
+    const record = loadRunDurationThresholds();
+    if (typeof fileName !== "string" || fileName.length === 0) return record;
+    if (typeof ms === "number" && Number.isFinite(ms) && ms > 0) {
+        record[fileName] = ms;
+    } else {
+        delete record[fileName];
+    }
+    saveRunDurationThresholds(record);
+    return record;
+}
+
+/** The EFFECTIVE run-duration warning threshold for one file, in
+ *  MILLISECONDS — the one-line swap ide/page.tsx's confirm-dialog
+ *  comparison needs:
+ *
+ *      if (estimate.estimatedMs > EffectiveRunDurationWarningMs(
+ *              selectedFile?.name ?? "", settings.runDurationWarningThreshold)) { … }
+ *
+ *  Semantics: the file's recorded override (clamped to 1 s..1 h) wins
+ *  when present; otherwise the GLOBAL threshold — settings units are
+ *  SECONDS, clamped to 1..3600 then converted — applies. A global of
+ *  0/negative (warnings disabled) passes through as 0 so the caller's
+ *  existing `threshold <= 0` early-return keeps short-circuiting. */
+export function EffectiveRunDurationWarningMs(fileName: string, globalThreshold: number): number {
+    const override = loadRunDurationThresholds()[fileName];
+    if (typeof override === "number" && Number.isFinite(override) && override > 0) {
+        // The override is stored in ms; the clamp lives on the seconds
+        // scale (1 s .. 1 h) so both knobs share the same range.
+        return Math.min(RUN_DURATION_THRESHOLD_MAX_MS, Math.max(RUN_DURATION_THRESHOLD_MIN_MS, Math.round(override)));
+    }
+    if (typeof globalThreshold !== "number" || !Number.isFinite(globalThreshold) || globalThreshold <= 0) {
+        return 0;
+    }
+    return Math.min(3_600, Math.max(1, globalThreshold)) * 1_000;
+}

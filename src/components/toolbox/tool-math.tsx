@@ -477,11 +477,14 @@ export const MATH_TOOLS: TextToolSpec[] = [
             const lo = Math.max(2, Math.min(nums[0], nums[1]));
             const hi = Math.max(nums[0], nums[1]);
             if (hi - lo > 100_000) return "Error: range too wide (max 100,000 numbers).";
+            // The sieve has to run from 2 — starting it at `lo` leaves every
+            // composite below lo² unmarked (its smallest prime factor is
+            // below lo), so they would all be reported as primes.
             const sieve = new Uint8Array(hi + 1);
             const primes: number[] = [];
-            for (let n = lo; n <= hi; n++) {
+            for (let n = 2; n <= hi; n++) {
                 if (sieve[n] === 0) {
-                    primes.push(n);
+                    if (n >= lo) primes.push(n);
                     for (let m = n * n; m <= hi; m += n) sieve[m] = 1;
                 }
             }

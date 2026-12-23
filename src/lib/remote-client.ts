@@ -14,7 +14,9 @@
  *     blob/data URL the popup renders, with per-frame revocation so a
  *     long session never leaks object URLs;
  *   • OUTBOUND input ops (sealed) and the Mirror-mode viewport
- *     announcement.
+ *     announcement — plus the whiteboard, review, voice and shared-
+ *     terminal channels, and the DIRECT P2P datachannel that carries
+ *     the heavy op kinds while a one-on-one session keeps it open.
  */
 
 import {loadCollabIdentity, loadCollabSettings} from "@/lib/collab-store";
@@ -32,6 +34,10 @@ import {
     type RemoteViewportWire,
 } from "@/lib/remote-display";
 import type {CollabInteractionMode} from "@/lib/collab-modes";
+import type {BoardOp} from "@/lib/whiteboard-ops";
+import type {ReviewAction, ReviewWireAction} from "@/lib/review-comments";
+import {ParseWebrtcSignal, WebRTCDirectTransport} from "@/lib/webrtc-transport";
+import {ParseRemoteVoiceChunk} from "@/lib/voice-frames";
 
 export type GuestConnStatus = "connecting" | "connected" | "reconnecting" | "offline";
 
@@ -71,6 +77,31 @@ export interface RemoteClientCallbacks {
      *  through the door, but any share/QR surface they render must
      *  refresh (the rotation used to reach the host card only). */
     onPasswordRotated: (password: string) => void;
+    /** ANOTHER GUEST's live cursor position (frame coordinates + the
+     *  in-region flag) — multi-cursor presence: every participant's
+     *  popup paints every other participant's labeled arrow from these
+     *  ops (the host paints its ghost-cursor overlay from the same
+     *  stream). */
+    onGuestPointer: (user: GuestUser, x: number, y: number, inside: boolean) => void;
+    /** ONE inbound WHITEBOARD op from another participant (validated
+     *  by the relay with the shared pure parser) — the popup applies it
+     *  to its stroke list and paints it on the overlay canvas. */
+    onBoardOp?: (op: BoardOp, user: GuestUser) => void;
+    /** ONE inbound REVIEW-COMMENT action from another participant —
+     *  the popup's Reviews panel applies it to the thread list. */
+    onReviewOp?: (action: ReviewAction) => void;
+    /** ONE inbound VOICE chunk from another participant — `data` is
+     *  the UNSEALED base64 recorder chunk, ready for the per-sender
+     *  spatial player. */
+    onVoiceChunk?: (user: GuestUser, mime: string, seq: number, data: string) => void;
+    /** ONE inbound SHARED-TERMINAL chunk from the host — `chunk` is
+     *  the UNSEALED payload ("out" appends text; "end" marks the share
+     *  stopped). */
+    onTermOutput?: (user: GuestUser, chunk: {kind: "out" | "end"; text: string}) => void;
+    /** The DIRECT P2P datachannel state — true while the one-on-one
+     *  WebRTC transport carries the heavy op kinds (frames, voice,
+     *  terminal), false when the relay is the transport again. */
+    onP2pState?: (open: boolean) => void;
 }
 
 export interface RemoteClientOptions {
@@ -108,11 +139,22 @@ export class RemoteDisplayClient {
     // host's live-pointer presence op is trusted to move the owner's
     // arrow in this guest's popup.
     private hostId = "";
+    // This connection's SERVER-ISSUED identity token (from the hello
+    // frame) — presented on every POST so the relay can resolve the
+    // sender through its live SSE connection instead of trusting the
+    // client-claimed user object (anti-spoofing; see the relay's
+    // userTokenMatches gate).
+    private sessionToken = "";
 
     // Frame bookkeeping: the blob URLs of the last few frames (a
     // shallow ring — see consumeFrame) + the rolling 5 s window behind
-    // the fps estimate.
-    private static readonly URL_RING = 4;
+    // the fps estimate. EIGHT SLOTS — content-scope DOM frames can
+    // decode SLOWER than they arrive (heavy foreignObject rasters); a
+    // four-deep ring revoked a still-decoding frame's URL mid-load on
+    // bursty links and the commit never happened — a visible
+    // stall-then-jump (the "flickering in the DOM like refreshing the
+    // DOM" feel). Eight slots ride out any realistic decode burst.
+    private static readonly URL_RING = 8;
     private frameUrlRing: {url: string; isBlob: boolean}[] = [];
     private frameTimes: number[] = [];
     // STALE-FRAME WATERMARK — the seq of the last frame RENDERED (handed
@@ -135,6 +177,16 @@ export class RemoteDisplayClient {
     private cssByHash = new Map<string, string>();
     private lastCssMissAt = 0;
     private lastKnownCss: string | null = null;
+
+    /* ── The DIRECT P2P datachannel (one-on-one sessions) ───────────
+     * When the single host offers a WebRTC datachannel, this client
+     * answers; while the channel is OPEN the heavy op kinds (input,
+     * voice) ride it instead of the relay POST, and inbound frames /
+     * voice / terminal chunks arrive through onMessage — routed
+     * through the SAME handleEvent the SSE stream uses (one parser,
+     * two transports). The relay keeps carrying presence/control. */
+    private p2p: WebRTCDirectTransport | null = null;
+    private p2pOpen = false;
 
     // LIVE LINK TELEMETRY — a presence ping every 2 s; the host echoes
     // a pong carrying the guest's own timestamp back. rtt = now - t;
@@ -178,6 +230,11 @@ export class RemoteDisplayClient {
         this.intentionalClose = true;
         if (this.retryTimer !== undefined) window.clearTimeout(this.retryTimer);
         if (this.pingTimer !== undefined) window.clearInterval(this.pingTimer);
+        // The direct datachannel dies with the client (a silent close —
+        // the peer resumes relay-only through their own onClose).
+        this.p2p?.close(false);
+        this.p2p = null;
+        this.setP2pOpen(false);
         void this.post("leave");
         this.es?.close();
         this.es = null;
@@ -207,6 +264,10 @@ export class RemoteDisplayClient {
                 action,
                 user: {id: this.identity.id, name: this.identity.name, color: this.identity.color},
                 password: this.password,
+                // The hello frame's identity token — the relay resolves
+                // the sender through it (anti-spoofing), never through
+                // the claimed user object alone.
+                ...(this.sessionToken ? {token: this.sessionToken} : {}),
                 ...(payload !== undefined ? {payload} : {}),
             }),
         }).catch(() => null);
@@ -380,6 +441,9 @@ export class RemoteDisplayClient {
         switch (ev.kind) {
             case "hello": {
                 this.gotHello = true;
+                // The connection's server-issued identity token — every
+                // POST from now on presents it (anti-spoofing).
+                if (typeof ev.token === "string" && ev.token.length > 0) this.sessionToken = ev.token;
                 const peers = (Array.isArray(ev.peers) ? ev.peers : []) as GuestUser[];
                 this.cb.onRoster(peers.filter((p) => p.id !== this.identity.id));
                 this.cb.onMode(
@@ -436,6 +500,33 @@ export class RemoteDisplayClient {
                     if (typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)) {
                         this.cb.onHostPointer(x, y, payload.inside !== false);
                     }
+                } else if (payload.kind === "gpointer") {
+                    // ANOTHER GUEST's live cursor — every participant
+                    // except the host (whose "pointer" op is the owner's
+                    // arrow) and ourselves (our own arrow is painted
+                    // locally, never echoed back to us).
+                    if (this.hostId && payload.user.id === this.hostId) break;
+                    const gx = payload.x;
+                    const gy = payload.y;
+                    if (typeof gx === "number" && Number.isFinite(gx) && typeof gy === "number" && Number.isFinite(gy)) {
+                        this.cb.onGuestPointer(payload.user, gx, gy, payload.inside !== false);
+                    }
+                } else if (payload.kind === "board") {
+                    // ONE WHITEBOARD op from another participant — the
+                    // relay validated it with the shared pure parser; the
+                    // popup's stroke list + canvas consume it.
+                    this.cb.onBoardOp?.(payload as unknown as BoardOp, payload.user);
+                } else if (payload.kind === "review") {
+                    // ONE REVIEW-COMMENT action from another participant —
+                    // the popup's Reviews panel applies it to the thread
+                    // list (the relay validated the shape).
+                    this.cb.onReviewOp?.(payload as unknown as ReviewAction);
+                } else if (payload.kind === "webrtc") {
+                    // DIRECT-P2P SIGNALING — only the HOST's signaling
+                    // is honored (an offer/answer/ice/bye exchange with
+                    // the room's owner; any other sender is ignored).
+                    if (!this.hostId || payload.user.id !== this.hostId) break;
+                    void this.handleWebrtcSignal(payload as unknown as Record<string, unknown>);
                 } else if (payload.kind === "pong") {
                     // The host's echo of THIS guest's ping — only our own
                     // timestamps count (the payload carries our clock).
@@ -455,9 +546,11 @@ export class RemoteDisplayClient {
                 break;
             }
             case "op": {
-                const payload = ev.payload as ({kind?: string; user?: GuestUser; data?: string} & Record<string, unknown>) | undefined;
+                const payload = ev.payload as ({kind?: string; Kind?: string; user?: GuestUser; data?: string} & Record<string, unknown>) | undefined;
                 if (!payload?.user || payload.user.id === this.identity.id) break;
                 if (payload.kind === "frame") void this.consumeFrame(payload);
+                else if (payload.Kind === "voice") void this.consumeVoiceChunk(payload);
+                else if (payload.kind === "term") void this.consumeTermChunk(payload);
                 break;
             }
             case "mode": {
@@ -609,8 +702,11 @@ export class RemoteDisplayClient {
                 cy: meta.cy ?? null,
                 engine: meta.engine,
                 at: now,
-                scope: meta.scope ?? "content",
+                scope: meta.scope ?? "app",
                 capped: meta.capped === true,
+                sw: meta.sw ?? 0,
+                sh: meta.sh ?? 0,
+                ...(meta.chromeSkew === true ? {chromeSkew: true} : {}),
             },
             Math.round(fps)
         );
@@ -629,15 +725,160 @@ export class RemoteDisplayClient {
         }
     }
 
+    /* ── Inbound voice + terminal chunks ────────────────────────── */
+
+    /** One inbound VOICE chunk (a guest microphone / the host's mic):
+     *  re-validate with the shared pure parser (defense in depth — the
+     *  relay already checked the shape at the door), unseal the base64
+     *  body with the room key, then hand it to the popup's per-sender
+     *  spatial player. */
+    private async consumeVoiceChunk(payload: {Mime?: unknown; Seq?: unknown; Data?: unknown; user?: GuestUser}): Promise<void> {
+        if (!payload.user) return;
+        const chunk = ParseRemoteVoiceChunk(payload);
+        if (!chunk) return;
+        if (!this.roomKey && !this.roomSecret) return;
+        const plain = await openOp(this.roomKey, this.roomSecret, chunk.Data);
+        if (plain === null || this.disposed) return;
+        this.cb.onVoiceChunk?.(payload.user, chunk.Mime, chunk.Seq, plain);
+    }
+
+    /** One inbound SHARED-TERMINAL chunk from the host: unseal the
+     *  payload (a {t:"out"|"end", text} JSON envelope) and hand the
+     *  decoded chunk to the popup's terminal pane. */
+    private async consumeTermChunk(payload: {data?: unknown; user?: GuestUser}): Promise<void> {
+        if (!payload.user) return;
+        const data = payload.data;
+        if (typeof data !== "string" || data.length === 0) return;
+        if (!this.roomKey && !this.roomSecret) return;
+        const plain = await openOp(this.roomKey, this.roomSecret, data);
+        if (plain === null || this.disposed) return;
+        let parsed: {t?: unknown; text?: unknown} | null = null;
+        try {
+            parsed = JSON.parse(plain) as {t?: unknown; text?: unknown};
+        } catch {
+            return; // malformed — skip
+        }
+        const text = typeof parsed?.text === "string" ? parsed.text : "";
+        if (parsed?.t === "end") {
+            this.cb.onTermOutput?.(payload.user, {kind: "end", text});
+        } else if (parsed?.t === "out") {
+            this.cb.onTermOutput?.(payload.user, {kind: "out", text});
+        }
+    }
+
+    /* ── The DIRECT P2P datachannel (guest side) ─────────────────── */
+
+    /** Announce the transport state (the popup's "Direct P2P" chip). */
+    private setP2pOpen(open: boolean): void {
+        if (this.p2pOpen === open) return;
+        this.p2pOpen = open;
+        this.cb.onP2pState?.(open);
+    }
+
+    /** Try one op envelope over the datachannel — false when the
+     *  channel is closed/paused (the caller falls back to the relay
+     *  POST). The envelope is the exact SSE event shape, so the HOST
+     *  parses both transports through one handler. */
+    private trySendP2p(envelope: {kind: string; payload: unknown}): boolean {
+        if (!this.p2p || !this.p2p.isOpen()) return false;
+        return this.p2p.send(JSON.stringify(envelope));
+    }
+
+    /** Inbound WEBRTC signaling from the host: an offer creates the
+     *  transport (which answers), answers/ice feed it, a bye tears it
+     *  down. Falls back silently when WebRTC is unavailable. */
+    private async handleWebrtcSignal(payload: Record<string, unknown>): Promise<void> {
+        if (this.disposed || this.intentionalClose) return;
+        const signal = ParseWebrtcSignal({kind: "webrtc", phase: payload.phase, body: payload.body, to: payload.to});
+        if (!signal) return;
+        if (signal.phase === "bye") {
+            this.p2p?.close(false);
+            this.p2p = null;
+            this.setP2pOpen(false);
+            return;
+        }
+        if (typeof RTCPeerConnection === "undefined") return;
+        if (!this.p2p) {
+            const hostId = this.hostId;
+            if (!hostId) return;
+            this.p2p = new WebRTCDirectTransport({
+                selfId: this.identity.id,
+                peerId: hostId,
+                sendSignal: (envelope) => {
+                    void this.post("presence", envelope);
+                },
+                onOpen: () => this.setP2pOpen(true),
+                onClose: () => {
+                    // RELAY-ONLY RESUME — instant, silent: the next op
+                    // POSTs through the relay again and the next frame
+                    // re-ships (the CSS cache still holds the guest's
+                    // stylesheet).
+                    this.setP2pOpen(false);
+                    if (this.p2p) {
+                        this.p2p = null;
+                    }
+                },
+                onMessage: (text) => this.handleEvent(text),
+            });
+        }
+        await this.p2p.handleSignal(signal);
+    }
+
     /* ── Outbound ops ────────────────────────────────────────────── */
 
     /** Ship one input op to the host (sealed; read-only rooms never
-     *  ship — the popup renders the view-only badge instead). */
+     *  ship — the popup renders the view-only badge instead). While
+     *  the DIRECT P2P datachannel is open the sealed op rides it (the
+     *  host parses both transports through one handler) and the relay
+     *  POST is skipped. */
     async sendInput(op: RemoteInputOp, allowed: boolean): Promise<void> {
         if (!allowed) return;
         if (!this.roomKey && !this.roomSecret) return;
         const wrapped = await sealOp(this.roomKey, this.roomSecret, JSON.stringify(op));
-        if (wrapped) await this.post("op", {kind: "input", data: wrapped});
+        if (!wrapped) return;
+        if (this.trySendP2p({kind: "op", payload: {kind: "input", user: this.identity, data: wrapped}})) return;
+        await this.post("op", {kind: "input", data: wrapped});
+    }
+
+    /** Seal one voice-chunk base64 body with the room key (the same
+     *  sealing sendInput uses) — the popup's recorder path asks for
+     *  the sealed form, then ships it through sendVoiceChunk. */
+    async sealVoiceChunk(plainBase64: string): Promise<string | null> {
+        if (!this.roomKey && !this.roomSecret) return null;
+        return sealOp(this.roomKey, this.roomSecret, plainBase64);
+    }
+
+    /** Ship one sealed VOICE chunk (this participant's microphone) —
+     *  droppable like a frame; the direct datachannel takes it while
+     *  open (the relay POST is skipped), the relay otherwise. */
+    async sendVoiceChunk(mime: string, seq: number, sealedData: string): Promise<void> {
+        if (this.trySendP2p({kind: "op", payload: {Kind: "voice", user: this.identity, Mime: mime, Seq: seq, Data: sealedData}})) return;
+        await this.post("op", {Kind: "voice", Mime: mime, Seq: seq, Data: sealedData});
+    }
+
+    /** Ship one guest TERMINAL INPUT line (sealed) to the shared
+     *  session's stdin on the host machine — refused by the relay in
+     *  read-only rooms (the `allowed` gate mirrors the popup's own
+     *  view-only policy). The direct datachannel takes it while open. */
+    async sendTermInput(text: string, allowed: boolean): Promise<void> {
+        if (!allowed) return;
+        if (!this.roomKey && !this.roomSecret) return;
+        const wrapped = await sealOp(this.roomKey, this.roomSecret, text);
+        if (!wrapped) return;
+        if (this.trySendP2p({kind: "op", payload: {kind: "terminput", user: this.identity, data: wrapped}})) return;
+        await this.post("op", {kind: "terminput", data: wrapped});
+    }
+
+    /** Ship one WHITEBOARD op (a finished stroke, undo, clear or the
+     *  host's snapshot) to everyone — presence-class, non-droppable. */
+    async sendBoardOp(op: BoardOp): Promise<void> {
+        await this.post("presence", {...op});
+    }
+
+    /** Ship one REVIEW-COMMENT action (add / reply / resolve / list)
+     *  to everyone — presence-class, non-droppable. */
+    async sendReviewOp(action: ReviewWireAction): Promise<void> {
+        await this.post("presence", {kind: "review", ...action});
     }
 
     /** Announce this popup's viewport (Mirror mode only — the relay
@@ -659,5 +900,37 @@ export class RemoteDisplayClient {
             resolution: parsed.resolution,
             quality: parsed.quality,
         });
+    }
+
+    /* ── Multi-cursor presence (guest → everyone) ─────────────────── */
+
+    /** The sender-side throttle of the guest's own pointer presence —
+     *  the host's live-pointer stream runs at 50 ms; guests match it so
+     *  a 16-participant room stays a few hundred tiny control ops per
+     *  second at the absolute worst, and far below that in practice
+     *  (a resting mouse ships nothing). */
+    private static readonly GUEST_POINTER_POST_MS = 50;
+    private lastGuestPointerPostAt = 0;
+
+    /** Broadcast this guest's live cursor position (frame coordinates)
+     *  to the whole room — the host paints its ghost-cursor overlay and
+     *  every OTHER guest's popup paints our labeled arrow from it. The
+     *  out=false variant hides the arrow (the pointer left the surface).
+     *  Throttled; a hide op always ships immediately. */
+    async sendGuestPointer(x: number, y: number, inside: boolean): Promise<void> {
+        const now = Date.now();
+        if (inside && now - this.lastGuestPointerPostAt < RemoteDisplayClient.GUEST_POINTER_POST_MS) return;
+        this.lastGuestPointerPostAt = now;
+        await this.post("presence", {kind: "gpointer", x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)), inside});
+    }
+
+    /* ── Mirror-scope requests (guest → host) ─────────────────────── */
+
+    /** Ask the host to switch the DOM mirror's scope (content ↔ app).
+     *  The host's settings gate whether guest requests are honored —
+     *  a refusal keeps the current scope (the popup badges which scope
+     *  it is watching either way). */
+    async sendScopeRequest(scope: "content" | "app"): Promise<void> {
+        await this.post("presence", {kind: "scopereq", scope});
     }
 }

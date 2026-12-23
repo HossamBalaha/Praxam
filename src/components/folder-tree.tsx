@@ -343,7 +343,7 @@ interface FolderTreeProps {
     // triggered via the `praxam:create-project` window event.
     /** Available projects (top-level directories under the app root). */
     projects?: { name: string; path: string; scriptCount: number }[];
-    /** The projects PRAXAM itself opened recently (the MRU, newest
+    /** The projects Praxam itself opened recently (the MRU, newest
      *  first) — the landing state's "Your projects" list prefers this
      *  over the registered `projects` scan so it only ever shows what
      *  this app actually opened. */
@@ -411,7 +411,7 @@ interface FolderTreeProps {
      *  context menu. The parent should refresh its folder tree + update
      *  the selection if the renamed folder was the active one. */
     onFolderRenamed?: (oldSlug: string, newName: string) => void;
-    // ─── New file/folder ops (VSCode-like) ──────────────────────────
+    // ─── New file/folder ops (editor-conventional) ──────────────────────────
     /** Called after a new folder folder is created via the "New folder"
      *  toolbar button. The parent should refresh its folder tree. */
     onFolderCreated?: (folderSlug: string, folderName: string) => void;
@@ -573,7 +573,7 @@ function TreeBadge({
             className={cn(
                 "inline-flex items-center justify-center rounded-full px-1.5 leading-[14px] text-[9px] font-medium tabular-nums shrink-0 whitespace-nowrap",
                 variant === "count"
-                    ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                    ? "bg-icon-info/15 text-icon-info dark:text-icon-info"
                     : "bg-muted text-muted-foreground"
             )}
         >
@@ -736,15 +736,15 @@ function fileKindColor(kind?: TreeFile["kind"]): string {
         case "toml":
             return "text-amber-500";
         case "sql":
-            return "text-indigo-500";
+            return "text-icon-ai";
         case "r":
-            return "text-blue-500";
+            return "text-icon-info";
         // Colors: js yellow, ts sky, matlab orange, java rose,
         // c slate, cpp indigo — each distinct in the tree.
         case "javascript":
             return "text-yellow-500";
         case "typescript":
-            return "text-sky-600";
+            return "text-icon-info";
         case "matlab":
             return "text-orange-500";
         case "java":
@@ -752,19 +752,19 @@ function fileKindColor(kind?: TreeFile["kind"]): string {
         case "c":
             return "text-slate-500";
         case "cpp":
-            return "text-indigo-500";
+            return "text-icon-ai";
         case "shell":
             return "text-teal-600";
         // Colors: ruby rose, php indigo, go cyan.
         case "ruby":
             return "text-rose-500";
         case "php":
-            return "text-indigo-400";
+            return "text-icon-ai";
         case "go":
             return "text-cyan-600";
         // Colors: the six new registry languages — each distinct.
         case "lua":
-            return "text-blue-600";
+            return "text-icon-info";
         case "perl":
             return "text-lime-600";
         case "rust":
@@ -776,7 +776,7 @@ function fileKindColor(kind?: TreeFile["kind"]): string {
         case "swift":
             return "text-orange-500";
         case "powershell":
-            return "text-sky-700";
+            return "text-icon-info";
         case "batch":
             return "text-muted-foreground";
         case "zig":
@@ -798,15 +798,15 @@ function fileKindColor(kind?: TreeFile["kind"]): string {
         case "ocaml":
             return "text-orange-600";
         case "fsharp":
-            return "text-sky-600";
+            return "text-icon-info";
         case "graphql":
             return "text-pink-600";
         case "css":
-            return "text-sky-500";
+            return "text-icon-info";
         case "html":
             return "text-orange-500";
         case "csv":
-            return "text-sky-500";
+            return "text-icon-info";
         case "spreadsheet":
             return "text-emerald-500";
         case "image":
@@ -883,13 +883,13 @@ function TreeExampleItem({
             {ex.language === "python" ? (
                 <FileCode2 className="size-3.5 text-emerald-500 shrink-0"/>
             ) : ex.language === "markdown" ? (
-                <FileText className="size-3.5 text-sky-500 shrink-0"/>
+                <FileText className="size-3.5 text-icon-info shrink-0"/>
             ) : ex.language === "text" ? (
                 <FileText className="size-3.5 text-muted-foreground shrink-0"/>
             ) : ex.language === "r" ? (
-                <FileCode2 className="size-3.5 text-blue-500 shrink-0"/>
+                <FileCode2 className="size-3.5 text-icon-info shrink-0"/>
             ) : ex.language === "sql" ? (
-                <Database className="size-3.5 text-indigo-500 shrink-0"/>
+                <Database className="size-3.5 text-icon-ai shrink-0"/>
             ) : ex.language === "shell" ? (
                 <Terminal className="size-3.5 text-teal-600 shrink-0"/>
             ) : ex.language === "yaml" ? (
@@ -1267,7 +1267,7 @@ function formatRelativeTime(ms: number): string {
 /*   2. ELLIPSIS + TOOLTIP — a cell whose content exceeds its column   */
 /*      truncates with text-overflow: ellipsis, and its full value is  */
 /*      always available in the native title tooltip on hover (the     */
-/*      VS Code / GitHub standard).                                    */
+/*      the desktop editor / GitHub standard).                                    */
 /*   3. RESIZABLE — every column border is a drag handle; the user's   */
 /*      widths are saved to localStorage and restored on the next      */
 /*      visit. Double-click a handle to reset that column to auto.     */
@@ -1431,7 +1431,7 @@ function ComputeDetailsWidths(
     }
     // Cap every column at its share of the available width — but NEVER a
     // user override: the user dragged that border deliberately, so their
-    // width wins (the pane's scrollbar shows up when it must — VS Code
+    // width wins (the pane's scrollbar shows up when it must — the desktop editor
     // behaves the same way; capping overrides back made the drag look
     // like a no-op).
     for (const column of DETAILS_COLUMNS) {
@@ -1841,6 +1841,17 @@ function ExplorerDetailsTable({
         // Capture the narrowed sort mode for the closures below (TS cannot
         // narrow an object property inside a nested callback).
         const columnSortMode = column.SortMode;
+        // One sort activation shared by the click and the keyboard paths —
+        // flip the direction when sorting by this column already, else
+        // switch to this column ascending.
+        const triggerSort = () => {
+            if (!columnSortMode) return;
+            if (sortMode === columnSortMode) {
+                onSort(columnSortMode, !sortAsc);
+            } else {
+                onSort(columnSortMode);
+            }
+        };
         return (
             <th
                 key={column.Id}
@@ -1850,18 +1861,28 @@ function ExplorerDetailsTable({
                     columnSortMode && "cursor-pointer hover:text-foreground"
                 )}
                 // Sort on click (flip the direction when already active).
-                onClick={
+                onClick={columnSortMode ? triggerSort : undefined}
+                // KEYBOARD SORT — the header is focusable while sortable, and
+                // Enter/Space flips the sort exactly like a click (the same
+                // contract output-panel's DataFrame sort headers use).
+                tabIndex={columnSortMode ? 0 : undefined}
+                onKeyDown={
                     columnSortMode
-                        ? () => {
-                            // Flip the direction when sorting by this column already.
-                            if (sortMode === columnSortMode) {
-                                onSort(columnSortMode, !sortAsc);
-                            } else {
-                                // Otherwise switch to this column ascending.
-                                onSort(columnSortMode);
-                            }
-                        }
+                        ? (event: React.KeyboardEvent) => {
+                              if (event.key !== "Enter" && event.key !== " ") return;
+                              event.preventDefault();
+                              triggerSort();
+                          }
                         : undefined
+                }
+                aria-sort={
+                    active
+                        ? sortAsc
+                            ? "ascending"
+                            : "descending"
+                        : columnSortMode
+                            ? "none"
+                            : undefined
                 }
                 title={columnSortMode ? `Sort by ${column.Label.toLowerCase()} — click again to flip the direction` : undefined}
             >
@@ -1966,7 +1987,7 @@ function ExplorerDetailsTable({
                                         className={cn(
                                             "cursor-pointer hover:bg-accent/40",
                                             isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                                            inMultiSelect && "bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                                            inMultiSelect && "bg-icon-info/10 text-icon-info dark:text-icon-info"
                                         )}
                                         title={file.description ?? file.name}
                                     >
@@ -2079,7 +2100,7 @@ export function VisibleRangeSlugs(
 }
 
 /**
- * VSCode-style file-tree sidebar. Replaces the two dropdown selectors.
+ * editor-conventional file-tree sidebar. Replaces the two dropdown selectors.
  *
  * Features:
  *   - Collapsible folder folders (remembered in localStorage).
@@ -2904,7 +2925,7 @@ export const FolderTree = React.memo(function FolderTree({
     }, [toast]);
 
     // ═══ folder/file menu expansion ═════════════════════════
-    // ─── "Copy absolute path" (VS Code explorer parity) ──────────────
+    // ─── "Copy absolute path" (the desktop editor explorer parity) ──────────────
     // The browser can't know the server's absolute layout — ask the
     // /api/resolve-path route (deslugified + traversal-checked server
     // side) and copy what it returns.
@@ -3098,7 +3119,7 @@ export const FolderTree = React.memo(function FolderTree({
     }, [toast, explorerActionAllowed]);
 
     // ─── "Run in Terminal" / "AI ▸" file actions ───────────
-    /** PyCharm-style "Run file in Terminal": resolve the containing
+    /** a full Python IDE-style "Run file in Terminal": resolve the containing
      *  directory, then dispatch praxam:term-cd with an optional
      *  `command` — the terminal cds there (or starts a shell rooted
      *  there) and executes the file in the shell session, so
@@ -4404,7 +4425,7 @@ export const FolderTree = React.memo(function FolderTree({
     // ─── Clipboard (cut / copy / paste) ──────────────────────────────
     // Holds the source file for the next paste. The mode ("cut"|"copy")
     // determines whether paste moves or copies the file. Persisted in
-    // localStorage so it survives page reloads (matches VSCode, which
+    // localStorage so it survives page reloads (matches the desktop editor, which
     // keeps clipboard state across windows).
     const CLIPBOARD_KEY = `${STORAGE_PREFIX}.file-clipboard`;
 
@@ -4619,7 +4640,7 @@ export const FolderTree = React.memo(function FolderTree({
      *  the op idempotent — a second drop during a move is ignored). */
     const [movingByDrag, setMovingByDrag] = React.useState(false);
     /** Move files dragged from the tree onto a folder header OR a nested
-     *  subfolder row (VS Code Explorer behavior). One POST /api/file-move
+     *  subfolder row (the desktop editor Explorer behavior). One POST /api/file-move
      *  per file; a name collision reuses the paste-conflict dialog
      * (Overwrite / Skip / All / Cancel). the optional 4th arg
      *  is the relative SUB path of the drop target — dropping onto a
@@ -5879,7 +5900,7 @@ export const FolderTree = React.memo(function FolderTree({
     // a new folder named with the same project like python_scripts") ──
     // The synthetic PROJECT-ROOT entry no longer renders as a folder
     // row: its FILES surface at the TOP LEVEL of the tree, directly
-    // alongside the real folders (VS Code-style: folders first, then
+    // alongside the real folders (editor-conventional: folders first, then
     // the root-level files group). Root-level affordances (New file,
     // New folder, Refresh, Reveal) stay available on the explorer's
     // blank-area right-click menu.
@@ -6423,7 +6444,7 @@ export const FolderTree = React.memo(function FolderTree({
     // the spacers (and therefore the scrollbar) honest. Runs after every
     // commit; only writes state when a height actually changed.
     //
-    // rAF-COALESCED (final): this pass used to run SYNCHRONOUSLY
+    // rAF-COALESCED: the naive version ran SYNCHRONOUSLY
     // after EVERY commit — including unrelated ones (selection, toasts,
     // watcher refreshes) — each one forcing a synchronous layout
     // (querySelectorAll + a getBoundingClientRect per mounted row).
@@ -6651,7 +6672,7 @@ export const FolderTree = React.memo(function FolderTree({
                                     className="gap-2 cursor-pointer"
                                     title="Move every selected file — then right-click a folder and pick Paste"
                                 >
-                                    <Scissors className="size-3.5 text-sky-500 shrink-0"/>
+                                    <Scissors className="size-3.5 text-icon-info shrink-0"/>
                                     <span>Cut Selected ({multiSelect.length})</span>
                                 </ContextMenuItem>
                                 <ContextMenuItem
@@ -6776,7 +6797,7 @@ appear"). */}
                         surface="explorer"
                         groups={{
                             // Open ▸ — open in the editor / split view /
-                            // terminal (VS Code's file menu shape).
+                            // terminal (the desktop editor's file menu shape).
                             open: () => (
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
@@ -6804,7 +6825,7 @@ appear"). */}
                                             className="gap-2 cursor-pointer"
                                             title="Open this file, then show it side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                         >
-                                            <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                             <span>Open In Split View</span>
                                         </ContextMenuItem>
                                         {/* Open in Terminal — cd the integrated
@@ -6932,7 +6953,7 @@ appear"). */}
                                                 className="gap-2 cursor-pointer"
                                                 title="Run this file with a specific Python interpreter (one-shot override of Settings → Python)"
                                             >
-                                                <Play className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Play className="size-3.5 text-icon-info shrink-0"/>
                                                 <span>Run With…</span>
                                             </ContextMenuItem>
                                         )}
@@ -6955,7 +6976,7 @@ appear"). */}
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Rename this file, or create a new file / subfolder next to it">
-                                        <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                                        <Pencil className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Organize</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-56">
@@ -6963,7 +6984,7 @@ appear"). */}
                                             onClick={() => handleStartRename(folderSlug, folderName, file.slug, file.name)}
                                             className="gap-2 cursor-pointer"
                                             title="Rename this file (stays in the same folder)">
-                                            <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Pencil className="size-3.5 text-icon-info shrink-0"/>
                                             <span>Rename…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
@@ -7041,7 +7062,7 @@ appear"). */}
                                                     className="gap-2 cursor-pointer"
                                                     title="Re-indent this file to the configured indentation (Settings → Editor → Indentation) without opening it"
                                                 >
-                                                    <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <IndentIncrease className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Auto-Indent</span>
                                                 </ContextMenuItem>
                                             </>
@@ -7064,7 +7085,7 @@ appear"). */}
                                                             className="gap-2 cursor-pointer"
                                                             title={entry.indentTitle ?? "Re-indent to the configured indentation — line content untouched"}
                                                         >
-                                                            <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                                            <IndentIncrease className="size-3.5 text-icon-info shrink-0"/>
                                                             <span className="flex-1">Auto-Indent {entry.label}</span>
                                                         </ContextMenuItem>
                                                     )}
@@ -7182,7 +7203,7 @@ appear"). */}
                                             className="gap-2 cursor-pointer"
                                             title="Save a labeled copy of the file's current content to the Local file history"
                                         >
-                                            <Camera className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Camera className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Save Labeled Snapshot Now…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
@@ -7222,7 +7243,7 @@ appear"). */}
                                                 className="gap-2 cursor-pointer"
                                                 title="Open the SQLite SQL workbench — schema tree, read-only queries, saved queries"
                                             >
-                                                <DatabaseIcon className="size-3.5 text-indigo-500 shrink-0"/>
+                                                <DatabaseIcon className="size-3.5 text-icon-ai shrink-0"/>
                                                 <span className="flex-1">Open SQL Workbench…</span>
                                             </ContextMenuItem>
                                         )}
@@ -7295,7 +7316,7 @@ appear"). */}
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Cut / copy the file, its name, or its path">
-                                        <Scissors className="size-3.5 text-sky-500 shrink-0"/>
+                                        <Scissors className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Clipboard</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
@@ -7309,7 +7330,7 @@ appear"). */}
                                       contents — three clipboard shapes the
                                       tree never offered before.
  + the ready-to-paste import
-                                      line (VS Code / PyCharm parity). */}
+                                      line (the desktop editor / a full Python IDE parity). */}
                                         <ContextMenuItem onClick={() => void handleCopyFileStem(file.name)}
                                                          className="gap-2 cursor-pointer"
                                                          title="Copy the file name WITHOUT its extension — QuickSort.py → QuickSort">
@@ -7340,7 +7361,7 @@ appear"). */}
                                             <ClipboardCopy className="size-3.5 text-muted-foreground shrink-0"/>
                                             <span>Copy Path</span>
                                         </ContextMenuItem>
-                                        {/* absolute path (VS Code parity). */}
+                                        {/* absolute path (the desktop editor parity). */}
                                         <ContextMenuItem
                                             onClick={() => void handleCopyAbsolutePath(folderSlug, file.slug)}
                                             className="gap-2 cursor-pointer"
@@ -7364,7 +7385,7 @@ appear"). */}
                                             className="gap-2 cursor-pointer"
                                             title="Cut this file — then right-click a folder and pick Paste to move it"
                                         >
-                                            <Scissors className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Scissors className="size-3.5 text-icon-info shrink-0"/>
                                             <span>Cut</span>
                                             <span className="ml-auto text-[10px] text-muted-foreground">⌘X</span>
                                         </ContextMenuItem>
@@ -7475,7 +7496,7 @@ appear"). */}
                                                 className="gap-2 cursor-pointer"
                                                 title="Export this file + its output as a self-contained styled HTML page (.html)"
                                             >
-                                                <Code2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Code2 className="size-3.5 text-icon-info shrink-0"/>
                                                 <span>Standalone HTML…</span>
                                             </ContextMenuItem>
                                         )}
@@ -7528,7 +7549,7 @@ appear"). */}
                                                 className="gap-2 cursor-pointer"
                                                 title="Export this file as a pdflatex-ready LaTeX report (.tex)"
                                             >
-                                                <FileCode className="size-3.5 text-sky-500 shrink-0"/>
+                                                <FileCode className="size-3.5 text-icon-info shrink-0"/>
                                                 <span>LaTeX Report (.tex)…</span>
                                             </ContextMenuItem>
                                         )}
@@ -7666,7 +7687,7 @@ appear"). */}
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Move or copy this file to another folder (with optional rename)">
-                                        <FolderOpen className="size-3.5 text-sky-500 shrink-0"/>
+                                        <FolderOpen className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Move / Copy</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
@@ -7682,7 +7703,7 @@ appear"). */}
                                             className="gap-2 cursor-pointer"
                                             title="Pick a destination folder — the file moves there (cut+paste in one step)"
                                         >
-                                            <Scissors className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Scissors className="size-3.5 text-icon-info shrink-0"/>
                                             <span>Move To…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
@@ -7833,7 +7854,7 @@ appear"). */}
                                     className="gap-2 cursor-pointer"
                                     title={`Re-indent every suitable file in "${label}" to the configured indentation — line content untouched`}
                                 >
-                                    <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                    <IndentIncrease className="size-3.5 text-icon-info shrink-0"/>
                                     <span className="flex-1">Auto-Indent All ({formattableCount})</span>
                                 </ContextMenuItem>
                             </ContextMenuSubContent>
@@ -7857,14 +7878,14 @@ Paste, Rename and Open in Terminal. */}
                             : "Nothing to paste — cut or copy a file first"
                     }
                 >
-                    <ClipboardPaste className="size-3.5 text-sky-500 shrink-0"/>
+                    <ClipboardPaste className="size-3.5 text-icon-info shrink-0"/>
                     <span>
                         Paste{clipboard ? ` (${clipboard.mode === "cut" ? "move" : "copy"})` : ""}
                       </span>
                 </ContextMenuItem>
                 <ContextMenuItem onClick={() => handleStartFolderRename(folderSlug, folderName, sub)}
                                  className="gap-2 cursor-pointer" title="Rename this folder (all files inside stay)">
-                    <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                    <Pencil className="size-3.5 text-icon-info shrink-0"/>
                     <span>Rename…</span>
                 </ContextMenuItem>
                 {/* Open in Terminal — resolve this folder's
@@ -8031,7 +8052,7 @@ inside folders. */}
                                 title="Create a file in this folder from a shipped template"
                                 onMouseEnter={() => void handleFetchTemplates()}
                             >
-                                <FileCode className="size-3.5 text-sky-500 shrink-0"/>
+                                <FileCode className="size-3.5 text-icon-info shrink-0"/>
                                 <span className="flex-1">New From Template…</span>
                             </ContextMenuSubTrigger>
                             <ContextMenuSubContent className="w-60 max-h-[380px] overflow-y-auto">
@@ -8052,7 +8073,7 @@ inside folders. */}
                                             className="gap-2 cursor-pointer"
                                             title={t.description}
                                         >
-                                            <FileCode className="size-3.5 text-sky-500 shrink-0"/>
+                                            <FileCode className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1 truncate">{t.name}</span>
                                         </ContextMenuItem>
                                     ))
@@ -8087,7 +8108,7 @@ inside folders. */}
                 <ContextMenuSub>
                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                            title="Paste into this folder, or copy its name / path">
-                        <Scissors className="size-3.5 text-sky-500 shrink-0"/>
+                        <Scissors className="size-3.5 text-icon-info shrink-0"/>
                         <span className="flex-1">Clipboard</span>
                     </ContextMenuSubTrigger>
                     <ContextMenuSubContent className="w-60">
@@ -8101,7 +8122,7 @@ inside folders. */}
                                     : "Nothing to paste — cut or copy a file first"
                             }
                         >
-                            <ClipboardPaste className="size-3.5 text-sky-500 shrink-0"/>
+                            <ClipboardPaste className="size-3.5 text-icon-info shrink-0"/>
                             <span>
                             Paste{clipboard ? ` (${clipboard.mode === "cut" ? "move" : "copy"}: ${clipboard.files && clipboard.files.length > 1 ? `${clipboard.files.length} files` : clipboard.fileName})` : ""}
                           </span>
@@ -8160,7 +8181,7 @@ inside folders. */}
                             className="gap-2 cursor-pointer"
                             title="Full-text search across this folder's files — results jump to the matching file and line"
                         >
-                            <FileSearch className="size-3.5 text-sky-500 shrink-0"/>
+                            <FileSearch className="size-3.5 text-icon-info shrink-0"/>
                             <span>Search In Folder…</span>
                         </ContextMenuItem>
                         {/* Rename — NEVER offered on the synthetic
@@ -8171,7 +8192,7 @@ inside folders. */}
                             <ContextMenuItem onClick={() => handleStartFolderRename(folderSlug, folderName, sub)}
                                              className="gap-2 cursor-pointer"
                                              title="Rename this folder (all files inside stay)">
-                                <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                                <Pencil className="size-3.5 text-icon-info shrink-0"/>
                                 <span>Rename…</span>
                             </ContextMenuItem>
                         )}
@@ -8479,7 +8500,7 @@ inside folders. */}
                             className="gap-2 cursor-pointer"
                             title="Diff this folder against another one — same / modified / only-in-A / only-in-B, by relative path"
                         >
-                            <GitCompare className="size-3.5 text-sky-500 shrink-0"/>
+                            <GitCompare className="size-3.5 text-icon-info shrink-0"/>
                             <span>Compare With Another Folder…</span>
                         </ContextMenuItem>
                         {/* ASCII tree to the clipboard. */}
@@ -8496,6 +8517,12 @@ inside folders. */}
                                     toast({
                                         title: `Folder tree copied (${scopedFiles.length} files)`,
                                         variant: "success"
+                                    })
+                                ).catch(() =>
+                                    toast({
+                                        title: "Copy failed",
+                                        description: "The clipboard is unavailable in this context.",
+                                        variant: "destructive",
                                     })
                                 );
                             }}
@@ -8588,7 +8615,7 @@ inside folders. */}
                         className={cn(
                             "w-full flex items-center gap-1.5 pl-2 pr-1 py-1 text-xs hover:bg-accent/40 group cursor-pointer",
                             isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                            inMultiSelect && "ring-1 ring-inset ring-sky-500/70 bg-sky-500/10"
+                            inMultiSelect && "ring-1 ring-inset ring-icon-info/70 bg-icon-info/10"
                         )}
                         title={file.description ?? file.name}
                     >
@@ -8872,7 +8899,7 @@ inside folders. */}
                                         }
                                     }
                                     // internal drag next — files dragged from the tree
-                                    // itself MOVE to this folder (VS Code Explorer
+                                    // itself MOVE to this folder (the desktop editor Explorer
                                     // behavior). The custom MIME type is what
                                     // distinguishes them from OS-file imports.
                                     const dragData = e.dataTransfer?.getData("application/praxam-files");
@@ -8962,7 +8989,7 @@ inside folders. */}
                     keeps it at the right edge. It's a SEPARATE sibling
                     from the filename container, so no text can appear
                     beneath it. Background matches the row's state for
-                    seamless selection highlight. */}
+                    gapless selection highlight. */}
                                 <div className={cn(
                                     "shrink-0 flex items-center gap-1.5 pl-2 pr-1.5 bg-card",
                                     isSelectedFolder && "bg-emerald-500/10",
@@ -9316,7 +9343,7 @@ inside folders. */}
                                 <SubfolderIconComponent
                                     className={cn(
                                         "size-3.5 shrink-0",
-                                        !subIconColor && "text-sky-500/90"
+                                        !subIconColor && "text-icon-info/90"
                                     )}
                                     style={subIconColor ? {color: subIconColor} : undefined}
                                 />
@@ -9516,7 +9543,7 @@ inside folders. */}
                                     treeRowFilePadClass(depth),
                                     isSelected && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                                     inMultiSelect &&
-                                    "ring-1 ring-inset ring-sky-500/70 bg-sky-500/10",
+                                    "ring-1 ring-inset ring-icon-info/70 bg-icon-info/10",
                                     // positioning context for the anchor dot below.
                                     isRangeAnchor && "relative"
                                 )}
@@ -9707,7 +9734,7 @@ inside folders. */}
                                 </div>
                             </div>
                         </ContextMenuTrigger>
-                        {/* Right-click context menu — VSCode/PyCharm style. Items:
+                        {/* Right-click context menu — the desktop editor/a full Python IDE style. Items:
                 Open, Rename, Copy path, Download, Open containing
                 folder, Toggle favorite, Delete. Delete uses a
                 confirmation dialog (set deleteTarget) rather than
@@ -9949,7 +9976,7 @@ the left edge of the main area carries an expand button. */}
             {/* Option buttons — toolbar row below the search filter */}
             <div className="flex items-center gap-0.5 px-2 py-1 border-b shrink-0">
                 {/* "+" toolbar button — New Folder / New File dropdown.
-              Mirrors VSCode's Explorer "+" button. The dropdown shows
+              Mirrors the desktop editor's Explorer "+" button. The dropdown shows
               both options plus quick access to upload-ZIP. */}
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -10340,7 +10367,7 @@ flex-1 — no percentages anywhere. */}
                                     </Button>
                                 )}
                             </div>
-                            {/* Recently opened by PRAXAM — the landing
+                            {/* Recently opened by Praxam — the landing
                                 state prefers the MRU over the registered
                                 scan so "Your projects" only ever lists
                                 projects this app actually opened (File →
@@ -11645,7 +11672,7 @@ Enter (or clicks Rename) to call /api/file-rename. */}
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Pencil className="size-4 text-sky-500"/>
+                            <Pencil className="size-4 text-icon-info"/>
                             Rename File
                         </DialogTitle>
                         <DialogDescription>
@@ -11681,7 +11708,7 @@ Enter (or clicks Rename) to call /api/file-rename. */}
                         <Button
                             onClick={handleRenameFile}
                             disabled={renaming || !renameValue.trim() || renameValue.trim() === renameTarget?.fileName}
-                            className="gap-1.5 bg-sky-500 hover:bg-sky-600 text-white"
+                            className="gap-1.5 bg-icon-info hover:bg-icon-info text-white"
                             title="Rename the file"
                         >
                             {renaming ? <RefreshCw className="size-3.5 animate-spin"/> : <Pencil className="size-3.5"/>}
@@ -11875,7 +11902,18 @@ Enter (or clicks Rename) to call /api/file-rename. */}
                                         size="sm"
                                         className="h-6 gap-1 text-[10px] shrink-0"
                                         title="Copy the hash to the clipboard"
-                                        onClick={() => void navigator.clipboard.writeText(fileStats.sha256).then(() => toast({title: "Hash copied"}))}
+                                        onClick={() =>
+                                            void navigator.clipboard
+                                                .writeText(fileStats.sha256)
+                                                .then(() => toast({title: "Hash copied", variant: "success"}))
+                                                .catch(() =>
+                                                    toast({
+                                                        title: "Copy failed",
+                                                        description: "The clipboard is unavailable in this context.",
+                                                        variant: "destructive",
+                                                    })
+                                                )
+                                        }
                                     >
                                         <Copy className="size-3"/>
                                     </Button>
@@ -11932,7 +11970,7 @@ Enter (or clicks Rename) to call /api/file-rename. */}
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <Pencil className="size-4 text-sky-500"/>
+                            <Pencil className="size-4 text-icon-info"/>
                             Rename Folder
                         </DialogTitle>
                         <DialogDescription>
@@ -11967,7 +12005,7 @@ Enter (or clicks Rename) to call /api/file-rename. */}
                         <Button
                             onClick={handleRenameFolder}
                             disabled={renamingFolder || !folderRenameValue.trim() || folderRenameValue.trim() === (folderRenameTarget?.sub ? folderRenameTarget.sub.split("/").pop() : folderRenameTarget?.folderName)}
-                            className="gap-1.5 bg-sky-500 hover:bg-sky-600 text-white"
+                            className="gap-1.5 bg-icon-info hover:bg-icon-info text-white"
                             title="Rename the folder"
                         >
                             {renamingFolder ? <RefreshCw className="size-3.5 animate-spin"/> :
@@ -12193,7 +12231,7 @@ dropdown. Prompts for a name, validates it, then calls
                         {newFolderTarget && (
                             <div
                                 className="flex items-center gap-1.5 rounded-md border bg-muted/30 px-3 py-2 text-xs font-mono text-muted-foreground">
-                                <Folder className="size-3.5 shrink-0 text-sky-500/80"/>
+                                <Folder className="size-3.5 shrink-0 text-icon-info/80"/>
                                 <span className="truncate">
                   {newFolderTarget.folderName}
                                     {newFolderTarget.sub ? `/${newFolderTarget.sub}` : ""}/
@@ -12280,7 +12318,7 @@ on the extension (.py → coding declaration,.md → H1, etc.). */}
                         {newFileSub && (
                             <div
                                 className="flex items-center gap-1.5 rounded-md border bg-muted/30 px-3 py-2 text-xs font-mono text-muted-foreground">
-                                <Folder className="size-3.5 shrink-0 text-sky-500/80"/>
+                                <Folder className="size-3.5 shrink-0 text-icon-info/80"/>
                                 <span className="truncate">
                   {folders.find((c) => c.slug === newFileFolder)?.name ?? "…"}/{newFileSub}/
                 </span>
@@ -12398,7 +12436,7 @@ on the extension (.py → coding declaration,.md → H1, etc.). */}
                 <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <FileSearch className="size-4 text-sky-500"/>
+                            <FileSearch className="size-4 text-icon-info"/>
                             Search In &ldquo;{folderSearch?.folderName ?? ""}&rdquo;
                         </DialogTitle>
                         <DialogDescription>
@@ -12475,7 +12513,7 @@ on the extension (.py → coding declaration,.md → H1, etc.). */}
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            {moveCopyTarget?.mode === "move" ? <Scissors className="size-4 text-sky-500"/> :
+                            {moveCopyTarget?.mode === "move" ? <Scissors className="size-4 text-icon-info"/> :
                                 <Copy className="size-4 text-muted-foreground"/>}
                             {moveCopyTarget?.mode === "move" ? "Move file to…" : "Copy file to…"}
                         </DialogTitle>

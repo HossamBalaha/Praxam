@@ -86,10 +86,10 @@ function newManager(overrides?: {
 }): PyrightLspManager {
     // A log file for this manager's fixture.
     const logPath = newLogPath();
-    // Build the env: PRAXAM_PYRIGHT_PATH points at the fixture.
+    // Build the env: APP_PYRIGHT_PATH points at the fixture.
     const env = {
         ...process.env,
-        PRAXAM_PYRIGHT_PATH: FIXTURE,
+        APP_PYRIGHT_PATH: FIXTURE,
         MOCK_LOG: logPath,
         ...overrides?.env,
     } as unknown as NodeJS.ProcessEnv;
@@ -136,7 +136,7 @@ describe("PyrightLspManager — launch resolution", () => {
         // the PATH candidate cannot rescue it on any machine.
         const manager = newManager({
             env: {
-                PRAXAM_PYRIGHT_PATH: "/nonexistent/pyright-lsp.js",
+                APP_PYRIGHT_PATH: "/nonexistent/pyright-lsp.js",
                 PATH: "/nonexistent-path-dir"
             }
         });
@@ -176,7 +176,7 @@ describe("PyrightLspManager — launch resolution", () => {
         fs.mkdirSync(path.dirname(entry), {recursive: true});
         fs.writeFileSync(entry, "// stub\n", "utf-8");
         // A manager WITHOUT the env override but with that project root.
-        const manager = new PyrightLspManager({env: {...process.env, PRAXAM_PYRIGHT_PATH: ""}, projectRoot: root});
+        const manager = new PyrightLspManager({env: {...process.env, APP_PYRIGHT_PATH: ""}, projectRoot: root});
         // Register for teardown.
         managers.push(manager);
         // Resolve.
@@ -536,7 +536,7 @@ describe("PyrightLspManager — shutdown", () => {
 
     it("stop() is safe on a never-started manager", async () => {
         // A manager with an unusable launch path.
-        const manager = newManager({env: {PRAXAM_PYRIGHT_PATH: "/nonexistent/pyright.js"}});
+        const manager = newManager({env: {APP_PYRIGHT_PATH: "/nonexistent/pyright.js"}});
         // Register for teardown.
         managers.push(manager);
         // Stopping the unstarted manager must not throw.

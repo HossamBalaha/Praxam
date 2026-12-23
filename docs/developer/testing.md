@@ -25,10 +25,10 @@ flowchart TD
     C["bun run check"] --> W["build-highlight-worker.mjs<br/>rebuilds the generated public/highlight-worker.js"]
     C --> L["lint-with-budget.mjs<br/>eslint . --max-warnings 0<br/>build output (dist-desktop) is ignored"]
     C --> T["tsc --noEmit<br/>typecheck over the whole tree"]
-    C --> U["vitest run<br/>185 files / 3,039 tests"]
+    C --> U["vitest run<br/>251 files / 3,986 tests"]
     L -->|0 errors, 0 warnings| OK(("gate green"))
     T -->|clean| OK
-    U -->|3,039 passed| OK
+    U -->|3,986 passed| OK
     W -->|bundle written| OK
 ```
 
@@ -39,10 +39,10 @@ fails the whole command with a non-zero exit.
 
 | Layer                                 | Files   | Tests          | Counted by                                           |
 |---------------------------------------|---------|----------------|------------------------------------------------------|
-| Unit — `src/lib/__tests__/`           | 182     | —              | `find src/lib/__tests__ -name '*.test.ts'`           |
+| Unit — `src/lib/__tests__/`           | 248    | —              | `find src/lib/__tests__ -name '*.test.ts'`           |
 | Unit — `src/layout/__tests__/`        | 2       | —              | `find src/layout/__tests__ -name '*.test.ts'`        |
 | Unit — `src/components/ui/__tests__/` | 1       | —              | `find src/components/ui/__tests__ -name '*.test.ts'` |
-| Unit — total                          | **185** | **3,039**      | the vitest run report                                |
+| Unit — total                          | **251** | **3,986**      | the vitest run report                                |
 | E2E — `e2e/*.spec.ts`                 | **38**  | **128**        | `bunx playwright test --list`                        |
 | Lint budget                           | —       | **0 warnings** | `.lint-warning-budget` + `bun run lint`              |
 

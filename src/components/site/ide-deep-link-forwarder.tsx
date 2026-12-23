@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {SiteAssetUrl} from "@/lib/site-nav";
 
 /**
  * IdeDeepLinkForwarder — keeps every OLD deep link working after the
@@ -32,7 +33,15 @@ export function IdeDeepLinkForwarder() {
                 params.has("draft") ||
                 window.location.hash.startsWith("#praxam=");
             if (isIdeDeepLink) {
-                window.location.replace(`/ide/${window.location.search}${window.location.hash}`);
+                // The replace target goes through SiteAssetUrl:
+                // location.replace is a RAW navigation (next/link never
+                // prefixes it), and a root-absolute "/ide/" jumps to the
+                // HOST origin on the GitHub Pages build — one level above
+                // the deployed /Praxam/ root, a 404. With the base path
+                // the invite lands on the static /ide page the site
+                // export ships, which is exactly where its "arrived
+                // through an invite link?" note lives.
+                window.location.replace(`${SiteAssetUrl("/ide/")}${window.location.search}${window.location.hash}`);
             }
         } catch {
             // A malformed URL (rare) simply stays on the marketing page.

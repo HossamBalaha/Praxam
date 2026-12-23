@@ -161,7 +161,7 @@ export async function startConsoleSession(
                 PYTHONUNBUFFERED: "1",
                 PYTHONIOENCODING: "utf-8",
                 MPLBACKEND: "Agg",
-                PRAXAM_CONSOLE_FIG_DIR: figDir,
+                APP_CONSOLE_FIG_DIR: figDir,
             },
             stdio: ["pipe", "pipe", "pipe"],
         });

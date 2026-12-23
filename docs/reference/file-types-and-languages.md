@@ -1,7 +1,7 @@
 # File Types & Languages
 
 ```{admonition} TL;DR
-Every file kind Praxam recognizes — 46 kinds mapped from extensions, 40 extensionless file names, and the 8 KB content sniff for everything else — with exactly what the app does with each one (highlight, edit, format, run, preview, inspect). Plus the complete runtime registry: 30 languages (Python's deep pipeline plus 29 auto-detected runtimes with their detection commands, run commands and install hints). Use it to answer "can Praxam open/run X?".
+Every file kind Praxam recognizes — 49 kinds mapped from extensions (plus `other` for the hex editor), 40 extensionless file names, and the 8 KB content sniff for everything else — with exactly what the app does with each one (highlight, edit, format, run, preview, inspect). Plus the complete runtime registry: 30 languages (Python's deep pipeline plus 29 auto-detected runtimes with their detection commands, run commands and install hints). Use it to answer "can Praxam open/run X?".
 ```
 
 ## The FileKind registry — every extension
@@ -120,12 +120,14 @@ runtime — the IDE never installs anything itself.
 
 ## Highlighting & formatting surfaces
 
-- The Prism stack registers 42 grammars in a dedicated Web Worker (main-thread fallback): the worker tokenizes whole
+- The Prism stack registers 44 grammars in a dedicated Web Worker (main-thread fallback): the worker tokenizes whole
   files off the main thread so long files never freeze the tab. The kind→grammar map covers every editable kind, plus
   the `diff` grammar for `.diff`/`.patch` and `ini` for `.ini`/`.cfg`/`.conf`.
-- 34 kinds are formattable offline (every runnable language plus markdown, html, toml, json, yaml, css, sql, graphql) —
+- 37 kinds are formattable offline (every non-Python runnable language plus markdown, html, toml, json, yaml, css, sql,
+  graphql) — Python formats through black/ruff, 38 formattable kinds in all —
   see the Formatting tab of the Settings Reference for the full per-language format rules.
-- 41 kinds are editable (the `EDITABLE_TEXT_KINDS` list gates the Edit button).
+- 39 kinds are editable through the `EDITABLE_TEXT_KINDS` list that gates the Edit button (Python edits through its own
+  CodeViewer pipeline).
 
 ```{note}
 Runs always execute server-side, on the machine hosting the Praxam server — in a collaboration session that is the HOST's machine, whichever participant clicked Run. See the Collaboration guide for the full model.

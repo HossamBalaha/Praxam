@@ -15,7 +15,7 @@
  * 4. Variable inspector — at interpreter shutdown, writes a JSON dump
  * of the `__main__` namespace (name, type, repr-preview) to
  * `<tmp>/variables.json`.
- * 5. Cell markers — recognises `# %%` blocks (VSCode / Jupyter cell
+ * 5. Cell markers — recognises `# %%` blocks (the desktop editor / Jupyter cell
  * convention) and reports their line ranges so the UI can show
  * "Run cell" buttons.
  * 6. Code coverage — when the env var STATCOMP_TRACE=1 is set, installs

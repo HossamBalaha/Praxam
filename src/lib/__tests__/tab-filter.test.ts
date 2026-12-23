@@ -2,7 +2,7 @@
  * tab-filter.test.ts — unit tests for src/lib/tab-filter.ts.
  *
  * Covered: the fuzzy subsequence scorer (match / no-match / consecutive
- * + boundary bonuses), the VS Code initial-highlight semantics of
+ * + boundary bonuses), the classic initial-highlight semantics of
  * initialSwitcherIndex (entry AFTER the active tab in MRU order,
  * wrapping), and the wrap/clamp index helpers the overlay's arrow/Tab
  * navigation uses.

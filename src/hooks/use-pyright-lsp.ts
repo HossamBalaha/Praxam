@@ -394,11 +394,17 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
     React.useEffect(() => {
         // Only stream/poll while usable (and the server group is on).
         if (!enabled || !folderSlug || !fileSlug || gate.dark || status !== "ready") return;
-        // The batch applicator — shared by the stream events and the
-        // fallback poll (identical semantics to the old poll handler).
-        const applyResult = (result: {diagnostics: LspDiagnosticRow[]; version: number; generation: number} | null) => {
-            // No answer — keep the previous rows.
-            if (!result) return;
+        /* ── DEFER UNTIL SAVE (Settings → Editor → Language servers →
+         * "Defer type-check diagnostics until save") — while on, the
+         * ACTIVE file's diagnostics batches park in `pendingResult` and
+         * only publish on the editor's save event (praxam:file-saved).
+         * Files other than this one behave as before: each mounted hook
+         * instance only ever holds back its OWN document's batches, and a
+         * save flushes only the document it belongs to (detail match). */
+        let pendingResult: {diagnostics: LspDiagnosticRow[]; version: number; generation: number} | null = null;
+        // The immediate applicator — the original poll handler semantics
+        // (generation re-sync, version gate, state, event-bus relay).
+        const applyNow = (result: {diagnostics: LspDiagnosticRow[]; version: number; generation: number}) => {
             // A GENERATION jump: the server restarted under us.
             // Re-sync the current buffer (the new child lost it) and
             // force the rows past the version gate below — the old
@@ -435,6 +441,50 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
                 /* no window — nothing to relay to */
             }
         };
+        // The batch applicator — shared by the stream events and the
+        // fallback poll: while defer-until-save is on the batch parks
+        // (latest wins); turning it off flushes any parked batch first.
+        const applyResult = (result: {diagnostics: LspDiagnosticRow[]; version: number; generation: number} | null) => {
+            // No answer — keep the previous rows.
+            if (!result) return;
+            // Read the setting FRESH per batch — loadSettings is a cached
+            // localStorage read, so a mid-session toggle applies to the
+            // very next pushed event without a reload or a resubscribe.
+            if (loadSettings().pyrightDeferUntilSave === true) {
+                pendingResult = result;
+                return;
+            }
+            if (pendingResult) {
+                // The setting just flipped off — publish the parked batch
+                // (the version gate inside applyNow drops it if the fresh
+                // batch is already newer).
+                const parked = pendingResult;
+                pendingResult = null;
+                applyNow(parked);
+            }
+            applyNow(result);
+        };
+        // The save-event flush — the editor broadcasts praxam:file-saved
+        // (detail: {folder, fileSlug}) after every successful write; when
+        // it is THIS document's save, the parked batch publishes.
+        const onFileSaved = (e: Event) => {
+            if (!pendingResult) return;
+            const detail = (e as CustomEvent).detail as {folder?: string; fileSlug?: string} | undefined;
+            if (detail && (detail.folder !== folderSlug || detail.fileSlug !== fileSlug)) {
+                // A different file's save — this document's parked batch
+                // stays held (files other than the active one behave as
+                // before).
+                return;
+            }
+            const parked = pendingResult;
+            pendingResult = null;
+            applyNow(parked);
+        };
+        try {
+            window.addEventListener("praxam:file-saved", onFileSaved);
+        } catch {
+            /* no window — nothing to flush on */
+        }
         // Validate one parsed stream payload into the rows the
         // applicator takes (the fetchLspDiagnostics validation,
         // applied to the push frames).
@@ -482,13 +532,20 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
         };
         // The stream lifecycle.
         let cancelled = false;
-        const controller = new AbortController();
+        let controller = new AbortController();
         // A settings save may flip a server toggle (lspOff) — the
         // stream's dispatch was chosen at connect time, so force a
         // reconnect to pick the new gate up (the poll read it live).
+        // The listener aborts the CURRENT attempt AND spins a fresh
+        // controller: an aborted-only signal would make the loop's catch
+        // read `signal.aborted` as a teardown and return, leaving the
+        // stream dead until the next file switch (a mid-session toggle
+        // then never reached the server). With the fresh controller the
+        // loop's next attempt reconnects under the new gate.
         const onSettingsSaved = () => {
             if (cancelled) return;
             controller.abort();
+            controller = new AbortController();
         };
         try {
             window.addEventListener("praxam:settings-saved", onSettingsSaved);
@@ -541,8 +598,10 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
                     if (cancelled) return;
                     await new Promise((r) => setTimeout(r, 750));
                 } catch {
-                    // Aborted (unmount / file switch / settings toggle) — stop.
-                    if (cancelled || controller.signal.aborted) return;
+                    // Teardown (unmount / file switch) — stop for good
+                    // (cancelled was set first; a settings-save abort
+                    // already replaced the controller with a fresh one).
+                    if (cancelled) return;
                     // A refused/broken stream: retry once, then poll.
                     quickFailures += 1;
                     if (quickFailures >= 2) {
@@ -559,6 +618,11 @@ export function usePyrightLsp(options: UsePyrightLspOptions): PyrightLspSession 
             controller.abort();
             try {
                 window.removeEventListener("praxam:settings-saved", onSettingsSaved);
+            } catch {
+                /* no window — nothing to remove */
+            }
+            try {
+                window.removeEventListener("praxam:file-saved", onFileSaved);
             } catch {
                 /* no window — nothing to remove */
             }

@@ -219,7 +219,7 @@ bun run check:examples
 bun run check
 ```
 
-The e2e suite boots `bun run dev` locally or `bun run start` when `PRAXAM_E2E_SERVER=prod`. Flakiness is fixed, not
+The e2e suite boots `bun run dev` locally or `bun run start` when `APP_E2E_SERVER=prod`. Flakiness is fixed, not
 retried — the config has zero retries by design.
 
 Writing tests? Keep them runner-compatible so `bun run test:unit` (vitest, the canonical gate) and `bun test` stay

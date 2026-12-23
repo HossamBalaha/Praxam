@@ -3,7 +3,7 @@
 /**
  * Client half of the API token guard (see src/proxy.ts).
  *
- * When the server is started with PRAXAM_ACCESS_TOKEN set, every /api
+ * When the server is started with APP_ACCESS_TOKEN set, every /api
  * call must carry `Authorization: Bearer <token>`. Instead of touching
  * ~150 fetch call sites, we patch window.fetch once: same-origin /api
  * requests get the header attached automatically when a token is
@@ -75,6 +75,142 @@ export async function withStreamTicket(url: string): Promise<string> {
 }
 
 let installed = false;
+
+/** The reconnect policy of the ticketed stream wrapper below. */
+const STREAM_RECONNECT_BASE_MS = 1_000;
+const STREAM_RECONNECT_MAX_MS = 15_000;
+const STREAM_RECONNECT_MAX_ATTEMPTS = 12;
+
+/** A ticketed, RECONNECT-AWARE replacement for `new EventSource(url)`
+ *  on the API's SSE streams (the terminal / preview / diagnostics
+ *  surfaces).
+ *
+ *  THE GAP THIS CLOSES (the "EventSource Authorization header" item):
+ *  under token mode every stream URL carries a SINGLE-USE ticket, so the
+ *  browser's built-in auto-reconnect — which replays the SAME consumed
+ *  URL — can only ever 401. A stream that dropped mid-session (network
+ *  blip, server restart) used to go dark permanently in exactly the
+ *  hardened deployments the token protects. The wrapper CLOSES the
+ *  native reconnect and owns the loop itself: every re-open mints a
+ *  FRESH ticket, retries with capped exponential backoff (1 s → 15 s,
+ *  12 attempts), and resets the counter on every successful open.
+ *  Handlers (onmessage/onopen/onerror + addEventListener) assigned by
+ *  the caller are forwarded to every replacement instance, so consumer
+ *  code keeps the plain-EventSource shape.
+ *
+ *  SSR-safe: on a missing window it degrades to an always-closed stub. */
+export function OpenTicketedEventSource(url: string): EventSource {
+    if (typeof window === "undefined" || typeof EventSource === "undefined") {
+        return {readyState: 2, close: () => undefined} as unknown as EventSource;
+    }
+    // The caller-registered handlers, forwarded to every live instance.
+    let onMessage: ((this: EventSource, ev: MessageEvent) => void) | null = null;
+    let onOpen: ((this: EventSource, ev: Event) => void) | null = null;
+    let onError: ((this: EventSource, ev: Event) => void) | null = null;
+    const namedListeners = new Map<string, Set<(ev: MessageEvent) => void>>();
+    let live: EventSource | null = null;
+    let closedByCaller = false;
+    let attempts = 0;
+    let reconnectTimer: number | null = null;
+
+    const scheduleReconnect = () => {
+        if (closedByCaller) return;
+        attempts += 1;
+        if (attempts > STREAM_RECONNECT_MAX_ATTEMPTS) return; // give up quietly — the last onerror already fired
+        const delay = Math.min(STREAM_RECONNECT_MAX_MS, STREAM_RECONNECT_BASE_MS * 2 ** (attempts - 1));
+        reconnectTimer = window.setTimeout(() => {
+            reconnectTimer = null;
+            void open();
+        }, delay);
+    };
+
+    const open = async (): Promise<void> => {
+        const ticketed = await withStreamTicket(url);
+        if (closedByCaller) return;
+        const es = new EventSource(ticketed);
+        live = es;
+        // Every handler goes through stable wrappers so a replacement
+        // instance picks up the SAME caller behavior.
+        es.onmessage = function (this: EventSource, ev: MessageEvent) {
+            if (onMessage) onMessage.call(this, ev);
+        };
+        es.onopen = function (this: EventSource, ev: Event) {
+            attempts = 0; // a successful open resets the backoff ladder.
+            if (onOpen) onOpen.call(this, ev);
+        };
+        es.onerror = function (this: EventSource, ev: Event) {
+            // Own the reconnect: the native one would replay a consumed
+            // ticket (or hammer a dead session) — close first, re-mint on
+            // the next attempt.
+            es.close();
+            if (live === es) live = null;
+            if (onError) onError.call(this, ev);
+            scheduleReconnect();
+        };
+        for (const [type, listeners] of namedListeners) {
+            for (const listener of listeners) {
+                es.addEventListener(type, listener as EventListener);
+            }
+        }
+    };
+
+    void open();
+
+    // A minimal EventSource-compatible surface (the consumers only use
+    // the three handlers, addEventListener and close).
+    const handle = {
+        get readyState(): number {
+            return live?.readyState ?? 2;
+        },
+        close(): void {
+            closedByCaller = true;
+            if (reconnectTimer !== null) {
+                window.clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            live?.close();
+            live = null;
+        },
+        set onmessage(handler: ((this: EventSource, ev: MessageEvent) => void) | null) {
+            onMessage = handler;
+        },
+        get onmessage(): ((this: EventSource, ev: MessageEvent) => void) | null {
+            return onMessage;
+        },
+        set onopen(handler: ((this: EventSource, ev: Event) => void) | null) {
+            onOpen = handler;
+        },
+        get onopen(): ((this: EventSource, ev: Event) => void) | null {
+            return onOpen;
+        },
+        set onerror(handler: ((this: EventSource, ev: Event) => void) | null) {
+            onError = handler;
+        },
+        get onerror(): ((this: EventSource, ev: Event) => void) | null {
+            return onError;
+        },
+        addEventListener(type: string, listener: (ev: MessageEvent) => void): void {
+            const set = namedListeners.get(type) ?? new Set<(ev: MessageEvent) => void>();
+            set.add(listener);
+            namedListeners.set(type, set);
+            live?.addEventListener(type, listener as EventListener);
+        },
+        removeEventListener(type: string, listener: (ev: MessageEvent) => void): void {
+            namedListeners.get(type)?.delete(listener);
+            live?.removeEventListener(type, listener as EventListener);
+        },
+        dispatchEvent(event: Event): boolean {
+            return live ? live.dispatchEvent(event) : false;
+        },
+        get url(): string {
+            return live?.url ?? url;
+        },
+        get withCredentials(): boolean {
+            return live?.withCredentials ?? false;
+        },
+    } as unknown as EventSource;
+    return handle;
+}
 
 /** Patch window.fetch once (idempotent). Import-side-effect free —
  *  page.tsx calls this in a useEffect. */
@@ -171,7 +307,7 @@ export function ApiTokenPrompt() {
                 <p className="mt-2 text-sm text-muted-foreground">
                     This Praxam server is protected by an access token. Paste the
                     token that the server was started with
-                    (<code className="rounded bg-muted px-1">PRAXAM_ACCESS_TOKEN</code>)
+                    (<code className="rounded bg-muted px-1">APP_ACCESS_TOKEN</code>)
                     — it is stored in this browser only.
                 </p>
                 <input

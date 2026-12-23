@@ -39,7 +39,7 @@ def checksum(text: str) -> int:
   """A toy checksum (sum of byte values, mod 97).
 
   >>> checksum("praxam")
-  82
+  67
   """
   return sum(ord(ch) for ch in text) % 97
 

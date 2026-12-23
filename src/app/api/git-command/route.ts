@@ -1,9 +1,11 @@
 import {NextRequest, NextResponse} from "next/server";
 import {spawn} from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
 import {getScriptsRoot, resolveScriptPath} from "@/lib/scripts";
 import {parseGitBlamePorcelain} from "@/lib/git-blame";
+import {buildRebaseTodo, buildSequenceEditorScript, safeRebaseSubject, type RebasePlanEntry} from "@/lib/rebase-planner";
 
 /**
  * POST /api/git-command — the Section 6 "missing git verbs" route.
@@ -34,6 +36,24 @@ import {parseGitBlamePorcelain} from "@/lib/git-blame";
  * { action: "unstageHunk", path, patch } git apply -R --cached - (patch on stdin)
  * { action: "blame", path } git blame --porcelain -w -- <path>
  * { action: "resolveActive", folder, file } → repo-root-relative path
+ * { action: "formatPatch", sha } git format-patch -1 <sha> --stdout → patch
+ *   text (capped, truncated flag — the log dialog's “Export patch” button)
+ * { action: "mergedBranches", ref } git branch --merged <ref> → structured
+ *   rows (name + last-commit unix date; the branch cleanup wizard)
+ * { action: "rebaseCandidates", ref } git log <ref>..HEAD → the
+ *   commits an interactive rebase onto <ref> would rewrite (the
+ *   planner dialog's list — read-only)
+ * { action: "rebase-plan", onto, commits: [{hash, action, subject}] }
+ *   git rebase -i <onto> with a PLANNED todo: the route writes a tiny
+ *   GIT_SEQUENCE_EDITOR script into the temp dir (it overwrites git's
+ *   todo with the plan, exits 0 — see lib/rebase-planner.ts) and runs
+ *   the rebase headless; drop rows are omitted from the todo, reword
+ *   rows ride a pick + `exec git commit --amend` pair with the new
+ *   subject (git's native reword would block on a message editor)
+ * { action: "applyPatch", patch, check? } git apply [--check] - (the
+ *   patch on stdin — check=true is the DRY-RUN the UI runs first, the
+ *   real apply then rewrites the working tree; the branch picker's
+ *   “Apply patch…” flow)
  *
  * SECURITY (mirrors the sibling git routes):
  * - every spawn is argv-array based, stdio pipes, NO shell — a
@@ -62,6 +82,13 @@ const MAX_OUTPUT_CHARS = 60_000;
 /** Patch-size cap for stashShow — same ceiling /api/git-log uses for
  *  `git show` patches, so a giant stash can't flood the dialog. */
 const MAX_PATCH_CHARS = 256_000;
+/** Cap for format-patch OUTPUT — a patch that will be SAVED as a file
+ *  (not previewed), so the ceiling is a real-file size, not a preview
+ *  budget; the truncated flag warns when it fires. */
+const MAX_FORMAT_PATCH_CHARS = 2_000_000;
+/** Cap for an INCOMING patch body (applyPatch) — mirrors the output
+ *  ceiling; a larger upload is refused before it reaches git. */
+const MAX_APPLY_PATCH_CHARS = 2_000_000;
 
 /* ================================================================== */
 /*  Shared spawn helper                                                */
@@ -74,17 +101,18 @@ interface GitRunResult {
     stderr: string;
 }
 
-/** Run one git command (argv array, optional stdin payload),
+/** Run one git command (argv array, optional stdin payload, optional
+ *  env OVERLAY — the rebase-plan path injects GIT_SEQUENCE_EDITOR),
  *  capturing stdout/stderr with the sibling routes' timeout kill. */
 function runGit(
     args: string[],
-    opts: { cwd?: string; stdin?: string } = {}
+    opts: { cwd?: string; stdin?: string; env?: Record<string, string> } = {}
 ): Promise<GitRunResult> {
     const cwd = opts.cwd ?? getScriptsRoot();
     return new Promise((resolve) => {
         const child = spawn("git", args, {
             cwd,
-            env: process.env,
+            env: opts.env ? {...process.env, ...opts.env} : process.env,
             stdio: ["pipe", "pipe", "pipe"],
         });
         let stdout = "";
@@ -226,8 +254,16 @@ interface CommandBody {
     files?: unknown;
     path?: unknown;
     patch?: unknown;
+    /** Range/merged refs: the mergedBranches base ("main"/"master"…). */
+    ref?: unknown;
+    /** applyPatch dry-run flag — true = `git apply --check` only. */
+    check?: unknown;
     folder?: unknown;
     file?: unknown;
+    /** rebase-plan: the base ref being rebased onto. */
+    onto?: unknown;
+    /** rebase-plan / rebaseCandidates: the planned commit rows / base. */
+    commits?: unknown;
 }
 
 /** One structured `git stash list` row — parsed from the
@@ -327,6 +363,68 @@ export async function POST(request: NextRequest) {
         });
     }
 
+    if (action === "formatPatch") {
+        // Read-only: ONE commit as a mailbox-format patch on stdout — the
+        // log dialog's “Export patch” button saves exactly this text as
+        // 0001-<subject>.patch. Capped at MAX_FORMAT_PATCH_CHARS (a real
+        // file ceiling, not a preview budget); `truncated` warns the user
+        // their patch file is incomplete when it fires.
+        const sha = safeSha(body.sha);
+        if (!sha) {
+            return NextResponse.json({ok: false, error: "Invalid commit sha."}, {status: 400});
+        }
+        const res = await runGit(["format-patch", "-1", sha, "--stdout"]);
+        if (res.code !== 0) {
+            return NextResponse.json({
+                ok: false,
+                error: res.stderr.trim() || `git format-patch exited ${res.code}.`,
+            });
+        }
+        let patch = res.stdout;
+        let truncated = false;
+        if (patch.length > MAX_FORMAT_PATCH_CHARS) {
+            patch = patch.slice(0, MAX_FORMAT_PATCH_CHARS);
+            truncated = true;
+        }
+        return NextResponse.json({ok: true, patch, truncated});
+    }
+
+    if (action === "mergedBranches") {
+        // Read-only: every local branch merged into the given ref, with
+        // each branch tip's commit date — the cleanup wizard's list.
+        // --format carries name + committerdate (unix) so the dialog can
+        // show last-commit ages without a second round trip; the leading
+        // "* " marker (the current branch) is stripped here so the rows
+        // are plain names. Ancient git without --format on branch
+        // degrades: rows arrive with timestamp 0 and the dialog hides the
+        // date column rather than printing 1970.
+        const ref = validRefName(body.ref);
+        if (!ref) {
+            return NextResponse.json(
+                {ok: false, error: "A valid 'ref' (branch name) is required — e.g. main or master."},
+                {status: 400}
+            );
+        }
+        const res = await runGit(["branch", "--merged", ref, "--format=%(refname:short)%00%(committerdate:unix)"]);
+        if (res.code !== 0) {
+            return NextResponse.json({
+                ok: false,
+                error: res.stderr.trim() || `git branch --merged exited ${res.code}.`,
+            });
+        }
+        const branches = res.stdout
+            .split("\n")
+            .map((l) => l.trim().replace(/^\*\s*/, ""))
+            .filter(Boolean)
+            .slice(0, 200)
+            .map((line) => {
+                const [name, date] = line.split("\x00");
+                return {name: name ?? "", lastCommit: Number(date) || 0};
+            })
+            .filter((b) => b.name);
+        return NextResponse.json({ok: true, ref, branches});
+    }
+
     if (action === "resolveActive") {
         // folder+file slugs → repo-root-relative path (the panel's
         // active-file focus uses git-status-shaped paths). anyKind: the
@@ -353,6 +451,53 @@ export async function POST(request: NextRequest) {
             );
         }
         return NextResponse.json({ok: true, relPath: rel.split(path.sep).join("/")});
+    }
+
+    if (action === "rebaseCandidates") {
+        // Read-only: the commits `git rebase -i <ref>` would rewrite —
+        // `<ref>..HEAD` in the same machine-readable format /api/git-log
+        // uses (\x1f field separators), oldest FIRST (the todo order).
+        // A not-a-repo / no-upstream answer degrades to an empty list
+        // with git's own hint so the dialog can fall back.
+        const ref = validRefName(body.ref);
+        if (!ref) {
+            return NextResponse.json(
+                {ok: false, error: "A valid 'ref' (the branch to rebase onto) is required."},
+                {status: 400}
+            );
+        }
+        const res = await runGit([
+            "log",
+            "--reverse",
+            "--no-color",
+            `--pretty=format:%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e`,
+            `${ref}..HEAD`,
+        ]);
+        if (res.code !== 0) {
+            return NextResponse.json({
+                ok: false,
+                isRepo: false,
+                commits: [],
+                error: res.stderr.trim() || `git log ${ref}..HEAD exited ${res.code}.`,
+            });
+        }
+        const commits = res.stdout
+            .split("\x1e")
+            .map((rec) => rec.replace(/^\n/, "").trim())
+            .filter(Boolean)
+            .slice(0, 200)
+            .map((rec) => {
+                const [sha, shortSha, author, ts, subject] = rec.split("\x1f");
+                return {
+                    sha: sha ?? "",
+                    shortSha: shortSha ?? "",
+                    author: author ?? "",
+                    timestamp: Number(ts) || 0,
+                    subject: subject ?? "",
+                };
+            })
+            .filter((c) => c.sha);
+        return NextResponse.json({ok: true, onto: ref, commits});
     }
 
     if (action === "blame") {
@@ -509,6 +654,117 @@ export async function POST(request: NextRequest) {
                 }
                 return NextResponse.json({ok: true, output: "Aborted."});
             }
+            case "rebase-plan": {
+                // The PLANNED interactive rebase: GIT_SEQUENCE_EDITOR is
+                // a tiny script this case writes into the temp dir (it
+                // overwrites git's todo with the plan, exits 0 — see
+                // lib/rebase-planner.ts), so `git rebase -i <onto>` runs
+                // the exact plan headless. Every commit row is validated
+                // BEFORE anything is written; a reword row REQUIRES a
+                // shell-safe single-line subject (it rides an exec amend).
+                const onto = validRefName(body.onto);
+                if (!onto) {
+                    return NextResponse.json(
+                        {ok: false, error: "A valid 'onto' (the branch to rebase onto) is required."},
+                        {status: 400}
+                    );
+                }
+                const rawCommits = Array.isArray(body.commits) ? body.commits : [];
+                if (rawCommits.length === 0) {
+                    return NextResponse.json(
+                        {ok: false, error: "The plan needs at least one commit row (use 'drop' rows to skip commits)."},
+                        {status: 400}
+                    );
+                }
+                if (rawCommits.length > 200) {
+                    return NextResponse.json(
+                        {ok: false, error: "The plan is capped at 200 commit rows."},
+                        {status: 400}
+                    );
+                }
+                const VALID_ACTIONS = new Set(["pick", "reword", "edit", "squash", "fixup", "drop"]);
+                const plan: RebasePlanEntry[] = [];
+                for (const raw of rawCommits) {
+                    const row = raw as Record<string, unknown>;
+                    const hash = safeSha(row.hash);
+                    const action = typeof row.action === "string" ? row.action : "";
+                    if (!hash) {
+                        return NextResponse.json(
+                            {ok: false, error: `Invalid commit hash in the plan: ${String(row.hash)}`},
+                            {status: 400}
+                        );
+                    }
+                    if (!VALID_ACTIONS.has(action)) {
+                        return NextResponse.json(
+                            {ok: false, error: `Invalid rebase action: ${action || "(missing)"}.`},
+                            {status: 400}
+                        );
+                    }
+                    // The subject: reword REQUIRES a safe one (it is
+                    // applied); every other action keeps git's own label.
+                    const rawSubject = typeof row.subject === "string" ? row.subject : "";
+                    if (action === "reword") {
+                        const subject = safeRebaseSubject(rawSubject);
+                        if (!subject) {
+                            return NextResponse.json(
+                                {ok: false, error: "A reword row needs a subject: one line, ≤ 100 chars, no quotes or shell operators."},
+                                {status: 400}
+                            );
+                        }
+                        plan.push({hash, action: "reword", subject});
+                        continue;
+                    }
+                    // Labels are display-only (git ignores text after the
+                    // hash); strip newlines so nobody forges a todo line.
+                    plan.push({hash, action: action as RebasePlanEntry["action"], subject: rawSubject.replace(/[\r\n]+/g, " ").slice(0, 100)});
+                }
+                const todo = buildRebaseTodo(plan);
+                if (!todo.trim()) {
+                    return NextResponse.json(
+                        {ok: false, error: "The plan drops every commit — nothing to rebase."},
+                        {status: 400}
+                    );
+                }
+                // The sequence editor script — written into a PRIVATE
+                // temp dir, chmod 0o755, removed after the rebase.
+                const editorDir = await fs.mkdtemp(path.join(os.tmpdir(), "praxam-rebase-"));
+                const editorPath = path.join(editorDir, "sequence-editor.sh");
+                try {
+                    await fs.writeFile(editorPath, buildSequenceEditorScript(todo), "utf-8");
+                    await fs.chmod(editorPath, 0o755);
+                    const res = await runGit(["rebase", "-i", onto], {
+                        env: {
+                            GIT_SEQUENCE_EDITOR: editorPath,
+                            // Any UNEXPECTED editor stop (a native reword,
+                            // a comment edit) resolves as a no-op instead
+                            // of hanging the route on a tty that is not
+                            // there.
+                            GIT_EDITOR: ":",
+                        },
+                    });
+                    if (res.code !== 0) {
+                        return NextResponse.json({
+                            ok: false,
+                            conflict: true, // any rebase stop is an "abort/continue" state
+                            error: res.stderr.trim() || res.stdout.trim() || `git rebase -i exited ${res.code}.`,
+                        });
+                    }
+                    return NextResponse.json({
+                        ok: true,
+                        output: combined(res) || `Rebased onto ${onto} with the planned todo.`,
+                        todo,
+                    });
+                } finally {
+                    // Best-effort cleanup of the temp script (its content
+                    // was the plan, nothing secret, but temp dirs should
+                    // not accumulate).
+                    try {
+                        await fs.rm(editorDir, {recursive: true, force: true});
+                    } catch {
+                        /* the OS temp cleaner takes it */
+                    }
+                }
+            }
 
             /* ── clone / revert ──────────────────────────────────────── */
             case "clone": {
@@ -657,6 +913,50 @@ export async function POST(request: NextRequest) {
                 }
                 return NextResponse.json({ok: true, staged: rel});
             }
+            case "applyPatch": {
+                // `git apply` with the patch on stdin — same stdin
+                // discipline as stageHunk (never a temp file, never an
+                // argv element), cwd = repo root so the a/ b/ prefixes
+                // resolve against the repository. `check: true` is the
+                // DRY-RUN (`git apply --check` — nothing is written, the
+                // UI surfaces the exact conflict/failure stderr before it
+                // lets the user confirm the real apply). Both forms are
+                // serialized because the real apply writes the working
+                // tree; the check is harmless but riding the chain keeps
+                // one ordering story for the pair.
+                const patch = typeof body.patch === "string" ? body.patch : "";
+                if (!patch.trim()) {
+                    return NextResponse.json(
+                        {ok: false, error: "A 'patch' (the .patch file's text) is required."},
+                        {status: 400}
+                    );
+                }
+                if (patch.length > MAX_APPLY_PATCH_CHARS) {
+                    return NextResponse.json(
+                        {ok: false, error: "That patch is too large (> 2 MB) to apply through this route."},
+                        {status: 413}
+                    );
+                }
+                const root = await repoRoot();
+                if (!root) {
+                    return NextResponse.json({ok: false, error: "Not inside a git repository."});
+                }
+                const args = ["apply"];
+                if (body.check === true) args.push("--check");
+                args.push("-");
+                const res = await runGit(args, {cwd: root, stdin: patch});
+                if (res.code !== 0) {
+                    return NextResponse.json({
+                        ok: false,
+                        error: res.stderr.trim() || `git apply exited ${res.code}.`,
+                    });
+                }
+                return NextResponse.json({
+                    ok: true,
+                    checked: body.check === true,
+                    output: body.check === true ? "The patch applies cleanly (dry run)." : "Patch applied.",
+                });
+            }
             case "unstageHunk": {
                 const rel = safeRelPath(body.path);
                 const patch = typeof body.patch === "string" ? body.patch : "";
@@ -748,7 +1048,7 @@ export async function POST(request: NextRequest) {
                     {
                         ok: false,
                         error:
-                            "Unknown action. Use push | pull | fetch | stashPush | stashPop | stashList | stashShow | stashApply | stashDrop | merge | rebase | abort | clone | revert | stage | unstage | discard | stageHunk | unstageHunk | blame | resolveActive.",
+                            "Unknown action. Use push | pull | fetch | stashPush | stashPop | stashList | stashShow | stashApply | stashDrop | merge | rebase | rebaseCandidates | rebase-plan | abort | clone | revert | stage | unstage | discard | stageHunk | unstageHunk | blame | resolveActive | formatPatch | mergedBranches | applyPatch.",
                     },
                     {status: 400}
                 );

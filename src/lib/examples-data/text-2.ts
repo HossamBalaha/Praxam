@@ -362,12 +362,12 @@ export EDITOR=vim
 export VISUAL=$EDITOR
 export PAGER=less
 
-export PRAXAM_HOME=/opt/praxam
-export PRAXAM_DATA=/srv/praxam-data
-export PRAXAM_CACHE=/var/cache/praxam
+export APP_HOME=/opt/praxam
+export APP_DATA=/srv/praxam-data
+export APP_CACHE=/var/cache/praxam
 
-export PATH=$PATH:$PRAXAM_HOME/bin
-export MANPATH=$MANPATH:$PRAXAM_HOME/man
+export PATH=$PATH:$APP_HOME/bin
+export MANPATH=$MANPATH:$APP_HOME/man
 
 export LC_ALL=C.UTF-8
 export LANG=C.UTF-8

@@ -128,4 +128,80 @@ copyDir(
 const scriptsDirName = process.env.NEXT_PUBLIC_SCRIPTS_DIR || "python_scripts";
 copyDir(scriptsDirName, join(root, scriptsDirName), join(standalone, scriptsDirName));
 
+// 4) PRUNE stale build outputs a whole-project trace (or an older
+//    packaging run) may have left inside the standalone tree. A
+//    dist-desktop/ nested under .next/standalone once rode into
+//    app.asar.unpacked through the ".next/standalone/**/*" pattern —
+//    installers recursively packed inside installers, a bloated
+//    archive, and the makensis "File: failed creating mmap" failure
+//    on the NSIS step. Bounded depth 4: deeper junk cannot exist in a
+//    sane standalone layout, and an unbounded walk over a stale tree
+//    with thousands of chunks is exactly the slowness being removed.
+{
+  const {readdirSync, rmSync} = await import("node:fs");
+  const PRUNE_NAMES = new Set(["dist-desktop", ".dist-desktop", "dist-desktop-old"]);
+  let pruned = 0;
+  const prune = (dir, depth) => {
+    if (!existsSync(dir) || depth > 4) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, {withFileTypes: true});
+    } catch {
+      return; // unreadable — leave it; the packager's own error names it.
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      if (PRUNE_NAMES.has(e.name)) {
+        try {
+          // maxRetries — a Windows AV scan or the indexer can hold an
+          // entry with a transient EBUSY/EPERM that clears in
+          // milliseconds; an instant failure used to abort the whole
+          // build on exactly that lock.
+          rmSync(join(dir, e.name), {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+          pruned += 1;
+          console.log(`copy-standalone: pruned stale build output ${join(dir, e.name)}`);
+        } catch (err) {
+          fail(`could not prune ${join(dir, e.name)} (${err?.message ?? err}) — remove it manually before packaging.`);
+        }
+        continue;
+      }
+      // Skip the noisy subtrees a stale prune target never hides inside.
+      if (e.name === "node_modules" || e.name === ".next") continue;
+      prune(join(dir, e.name), depth + 1);
+    }
+  };
+  prune(standalone, 0);
+  if (pruned === 0) {
+    console.log("copy-standalone: no stale dist-desktop in the standalone tree.");
+  }
+  // POST-CONDITION — the prune above is best-effort by depth; the
+  // packager would sweep anything that survives into app.asar.unpacked
+  // (installers inside installers, the makensis mmap failure again).
+  // One bounded re-walk CONFIRMS the tree is clean and fails loudly
+  // instead of letting a stale artifact ride into the desktop build.
+  {
+    const {readdirSync} = await import("node:fs");
+    const leftover = [];
+    const verify = (dir, depth) => {
+      if (!existsSync(dir) || depth > 4) return;
+      let entries;
+      try {
+        entries = readdirSync(dir, {withFileTypes: true});
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (!e.isDirectory()) continue;
+        if (PRUNE_NAMES.has(e.name)) leftover.push(join(dir, e.name));
+        else if (e.name !== "node_modules" && e.name !== ".next") verify(join(dir, e.name), depth + 1);
+      }
+    };
+    verify(standalone, 0);
+    if (leftover.length > 0) {
+      fail(`stale build output survived the prune: ${leftover.join(", ")} — remove it manually before packaging.`);
+    }
+    console.log("copy-standalone: standalone tree verified clean (no nested build outputs).");
+  }
+}
+
 console.log("copy-standalone: done.");

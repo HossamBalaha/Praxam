@@ -60,8 +60,8 @@ const SUITE = [
     },
     {
         icon: Palette,
-        title: "Color-blind friendly palette",
-        body: "Swaps red/green status colors for a color-blind-safe blue/orange set.",
+        title: "Color-blind safe palette",
+        body: "Two safe sets for the status colors: red-green safe (blue/orange) and blue-yellow safe (dark green/magenta).",
     },
     {
         icon: Wind,
@@ -248,6 +248,8 @@ export default function AccessibilityPage() {
                                 Accessibility problems are bugs like any other: report them on the{" "}
                                 <a
                                     href="https://github.com/HossamBalaha/Praxam/issues"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     className="font-medium text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
                                 >
                                     GitHub repository issues

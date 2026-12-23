@@ -7,7 +7,7 @@ import {parsePythonSymbols} from "@/lib/python-symbols";
 /**
  * GET /api/project-symbols?query=mean&limit=100
  *
- * Project-wide symbol search (⌘T — VS Code's "Go to Symbol in
+ * Project-wide symbol search (⌘T — the desktop editor's "Go to Symbol in
  * Workspace"). Walks every folder, parses every .py file with the
  * shared `parsePythonSymbols` extractor (the same one the editor's
  * symbol palette uses), and returns the symbols whose name matches the

@@ -1,0 +1,21 @@
+7-Zip (7za console binary, version 16.02)
+=========================================
+
+The file `7za` in this directory is the unmodified 7-Zip 16.02 console
+binary for Linux x86-64, as published by Igor Pavlov at
+https://www.7-zip.org/download.html (source archive: 7z1602-src.7z /
+7z1602-linux.7z, https://sourceforge.net/projects/sevenzip/files/7-Zip/16.02/).
+
+License: GNU Lesser General Public License, version 2.1 (LGPL-2.1) with
+the unRAR restriction — the source code of the unRAR part cannot be used
+to re-create the RAR compression algorithm (reverse-engineering the RAR
+compression is also prohibited).
+
+The LGPL-2.1 full text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+
+Source-code availability (LGPL section 4): the complete corresponding
+source of 7-Zip 16.02 is available from the upstream archive linked
+above; this project redistributes the official, unmodified binary and
+does not apply patches to it.
+
+Copyright (c) 1999-2016 Igor Pavlov.

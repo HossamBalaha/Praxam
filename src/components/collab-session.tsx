@@ -63,6 +63,8 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+// The one-click "Push to GitHub PR" flow for the async review threads.
+import {ReviewGithubPushDialog} from "@/components/collab-session-dialogs";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
@@ -72,12 +74,17 @@ import {loadCollabIdentity, loadCollabSettings, localInviteWarning, rememberLive
 import {COLLAB_MODE_META, type CollabInteractionMode} from "@/lib/collab-modes";
 import {deriveRoomKey, isEncryptedOp, openOp, sealOp, supportsAesGcm} from "@/lib/collab-crypto";
 import {encodeQr, qrMaxTextLength, qrToSvg} from "@/lib/qr";
+import {ApplyBoardOp, BuildBoardSnapshot, MakeStrokeId, ParseBoardOp, BOARD_MAX_POINTS, type BoardOp, type BoardStroke} from "@/lib/whiteboard-ops";
+import {ApplyReviewAction, LoadReviewComments, SaveReviewComments, type ReviewAction, type ReviewComment, type ReviewWireAction} from "@/lib/review-comments";
+import {ParseRemoteVoiceChunk, SpatialVoiceMixer} from "@/lib/voice-frames";
+import {ParseWebrtcSignal, WebRTCDirectTransport} from "@/lib/webrtc-transport";
 import {
     computeFpsEma,
     compressFrameText,
     describeRemoteInput,
     domEngineIntervalMs,
     HasNonStandardWindowChrome,
+    SourceImpliesUnreportedChrome,
     mapFrameToHost,
     mergeStreamTargets,
     parseRemoteInput,
@@ -85,6 +92,7 @@ import {
     REMOTE_FRAME_CSS_MAX_CHARS,
     REMOTE_FRAME_MAX_CHARS,
     DOM_CONTENT_INTERVAL_FLOOR_MS,
+    DOM_INTERVAL_FLOOR_MS,
     REMOTE_GUEST_CURSOR_TTL_MS,
     REMOTE_HOST_POINTER_POST_MS,
     REMOTE_QUALITY_TIERS,
@@ -117,8 +125,11 @@ import {
     Link2,
     Lock,
     LogOut,
+    MessageSquare,
     Monitor,
+    PenLine,
     SlidersHorizontal,
+    SquareTerminal,
     TriangleAlert,
     Users,
     Video,
@@ -185,7 +196,7 @@ interface PeerState extends CollabUser {
 }
 
 type SseEvent =
-    | { kind: "hello"; user: CollabUser; peers: CollabUser[]; secret: string; maxUsers?: number; participants?: number; guestPermission?: string; mode?: string; hostUser?: {id: string; name: string; color: string} | null }
+    | { kind: "hello"; user: CollabUser; peers: CollabUser[]; secret: string; token?: string; maxUsers?: number; participants?: number; guestPermission?: string; mode?: string; hostUser?: {id: string; name: string; color: string} | null }
     | { kind: "join"; user: CollabUser }
     | { kind: "leave"; user: CollabUser }
     | { kind: "presence"; payload: PresencePayload }
@@ -208,11 +219,29 @@ type PresencePayload =
     | { kind: "ping"; user: CollabUser; t: number }
     | { kind: "pong"; user: CollabUser; t: number }
     /* A guest's DOM-mirror scope request - the host consumes it. */
-    | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" };
+    | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" }
+    /* A GUEST's live pointer position (frame coordinates) — the host
+     *  paints its ghost-cursor overlay from it; multi-cursor presence. */
+    | { kind: "gpointer"; user: CollabUser; x: number; y: number; inside: boolean }
+    /* ONE WHITEBOARD op (any participant) — the host overlay applies it
+     *  to the stroke list (validated by the relay with the shared pure
+     *  parser). */
+    | ({ kind: "board"; user: CollabUser } & BoardOp)
+    /* ONE REVIEW-COMMENT action — the host panel applies it (and the
+     *  HOST answers a "list" with a "snapshot"). */
+    | ({ kind: "review"; user: CollabUser } & ReviewAction)
+    /* WEBRTC direct-P2P signaling — the guest's answer/ice/bye for the
+     *  host's offer routes into the transport. */
+    | { kind: "webrtc"; user: CollabUser; to?: string; phase: "offer" | "answer" | "ice" | "bye"; body: string };
 
 type OpPayload =
     | { kind: "frame"; user: CollabUser; data: string }
-    | { kind: "input"; user: CollabUser; data: string };
+    | { kind: "input"; user: CollabUser; data: string }
+    /* One VOICE chunk (a guest's microphone) — sealed base64; the host
+     *  plays it through the per-sender SPATIAL mixer. */
+    | { Kind: "voice"; user: CollabUser; Mime: string; Seq: number; Data: string }
+    /* Guest TERMINAL INPUT for the shared session's stdin (host only). */
+    | { kind: "terminput"; user: CollabUser; data: string };
 
 interface SelfIdentity {
     id: string;
@@ -246,7 +275,7 @@ const DOM_FRAME_HEARTBEAT_MS = 2_500;
  *  fps ask could lift ("the collaboration is very slow", both
  *  engines). Two lift the ceiling; the guest's seq guard drops
  *  late-landing older frames, so pipelining never shows stale
- *  state. ENGINE-AWARE (this round): the DOM engine — whose deflated
+ *  state. ENGINE-AWARE: the DOM engine — whose deflated
  *  content-scope frames are a few KB and whose cadence now runs at
  *  the 40 ms content floor — gets THREE slots so a fast cadence is
  *  never self-throttled back to ~13 fps by its own pipeline on a
@@ -333,9 +362,6 @@ export function CollabSession({
     const [actionFeed, setActionFeed] = React.useState<
         Array<{ user: CollabUser; label: string; at: number }>
     >([]);
-    // The local user's live-session access mode (drives the invite hint
-    // through localInviteWarning — no separate state needed in the
-    // remote-display era).
     // AES-GCM room key + raw secret (v0 material).
     const roomKeyRef = React.useRef<CryptoKey | null>(null);
     const roomSecretRef = React.useRef<string>("");
@@ -423,8 +449,110 @@ export function CollabSession({
         peersRef.current = peers;
     }, [peers]);
     // Frame dimensions of the LAST SENT frame — the coordinate space
-    // inbound input maps through.
-    const lastFrameDims = React.useRef<{ w: number; h: number; ox: number; oy: number }>({w: 0, h: 0, ox: 0, oy: 0});
+    // inbound input maps through. sw/sh carry the SCREEN engine's
+    // SOURCE track dims (the share-shape detector's input; 0 on DOM
+    // frames and legacy hosts).
+    const lastFrameDims = React.useRef<{ w: number; h: number; ox: number; oy: number; sw: number; sh: number }>({w: 0, h: 0, ox: 0, oy: 0, sw: 0, sh: 0});
+
+    // This connection's SERVER-ISSUED identity token (from the hello
+    // frame) — every POST presents it so the relay resolves the sender
+    // through the live SSE connection instead of the client-claimed
+    // user object (anti-spoofing; see the relay's userTokenMatches).
+    const sessionTokenRef = React.useRef<string>("");
+
+    /* ── The DIRECT P2P datachannel (host side, one-on-one sessions) ──
+     *
+     * When exactly ONE guest is connected and WebRTC is available, the
+     * host offers a datachannel; while it is OPEN the heavy op kinds
+     * (frames, screen-audio, terminal chunks) ALSO ride it (the same
+     * JSON op envelopes the SSE stream carries) and the relay POST for
+     * those kinds is SKIPPED — the relay keeps carrying presence and
+     * control. On close/error the routing flips back to relay-only
+     * instantly (the next frame re-ships; the guest's CSS cache still
+     * holds its stylesheet). */
+    const p2pRef = React.useRef<WebRTCDirectTransport | null>(null);
+    const p2pSendRef = React.useRef<((text: string) => boolean) | null>(null);
+    const [p2pOpen, setP2pOpen] = React.useState(false);
+    /* The transport effect registers its SSE handler here — the P2P
+     * effect's onMessage routes datachannel traffic through the SAME
+     * parser (one handler, two transports). */
+    const sseHandlerRef = React.useRef<((raw: string) => void) | null>(null);
+
+    /* ── The shared WHITEBOARD (host overlay) ──────────────────────
+     *
+     * While ON, a fixed-position canvas sits over the capture root's
+     * rect (marked data-collab-chrome — strokes must NEVER ride the DOM
+     * frames or they would recursively mirror into the guests'
+     * pictures). The host draws too; strokes broadcast with the host's
+     * identity, inbound ops from guests apply to the same list. */
+    const [whiteboardOn, setWhiteboardOn] = React.useState(false);
+    const [boardStrokes, setBoardStrokes] = React.useState<BoardStroke[]>([]);
+    const boardCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+    const boardSeqRef = React.useRef(0);
+    const boardPointerIdRef = React.useRef<number | null>(null);
+    const [boardDraft, setBoardDraft] = React.useState<Array<[number, number]> | null>(null);
+    const [boardColor, setBoardColor] = React.useState("#ef4444");
+    const [boardWidth, setBoardWidth] = React.useState(4);
+    /* The snapshot-due flag (the cssReship pattern): a guest joined
+     * while the whiteboard is active — the next flush ships the FULL
+     * stroke list so the late joiner sees the board. */
+    const boardSnapshotDueRef = React.useRef(false);
+    /* Ref twins the transport effect reads (its closure must not go
+     * stale between effect runs): the live whiteboard state + the
+     * current review threads. */
+    const whiteboardOnRef = React.useRef(false);
+    React.useEffect(() => {
+        whiteboardOnRef.current = whiteboardOn;
+    }, [whiteboardOn]);
+    /* The LIVE mirror scope — tracked so the session card's control
+     * shows the truth (the engine effect owns the source of change). */
+    const [mirrorScopeNow, setMirrorScopeNow] = React.useState<"content" | "app">(() => (typeof window === "undefined" ? "content" : loadCollabSettings().domScope === "app" ? "app" : "content"));
+
+    /* ── The shared TERMINAL (host) ──────────────────────────────
+     *
+     * "Share terminal" creates a shell session through /api/term (the
+     * same route the panel uses — the session object lives server-side
+     * in lib/term-sessions.ts), streams its output through the SSE
+     * reader, and broadcasts sealed ~4 KB chunks as "term" ops. Guest
+     * terminput ops write the session's stdin; Stop sharing kills the
+     * session (it was created solely for sharing). */
+    const [termShareOn, setTermShareOn] = React.useState(false);
+    const termSessionIdRef = React.useRef<string | null>(null);
+    const termEsRef = React.useRef<EventSource | null>(null);
+    const termSeqRef = React.useRef(0);
+    const termBufferRef = React.useRef("");
+    const termFlushTimerRef = React.useRef<number | undefined>(undefined);
+
+    /* ── The async REVIEWS (host persistence + panel) ────────────── */
+    const [hostReviewsOpen, setHostReviewsOpen] = React.useState(false);
+    const [reviewComments, setReviewComments] = React.useState<ReviewComment[]>([]);
+    // The GitHub PR push dialog (Reviews ▸ "Push to GitHub PR…") — opens over
+    // the Reviews dialog with a preview of the exact markdown comment body.
+    const [reviewsPushOpen, setReviewsPushOpen] = React.useState(false);
+    const [reviewFile, setReviewFile] = React.useState("");
+    const [reviewLine, setReviewLine] = React.useState("");
+    const [reviewBody, setReviewBody] = React.useState("");
+    const [reviewReplyDraft, setReviewReplyDraft] = React.useState<Record<string, string>>({});
+    /* The ref twin the transport effect's "list" answer reads (its
+     * closure must not go stale between effect runs). */
+    const reviewCommentsRef = React.useRef<ReviewComment[]>([]);
+    React.useEffect(() => {
+        reviewCommentsRef.current = reviewComments;
+    }, [reviewComments]);
+    /* The guests' SPATIAL voice playback — one per-sender player
+     * registry positioned by each guest's live cursor. */
+    const voiceMixerRef = React.useRef<SpatialVoiceMixer | null>(null);
+    // The mixer is created lazily on the first voice chunk, but its
+    // per-sender players hold WebAudio graphs (AudioContext, panner,
+    // element handlers) that outlive the relay messages — the session's
+    // unmount (end/leave/password close) must closeAll() them or the
+    // players leak past the session into the next open.
+    React.useEffect(() => {
+        return () => {
+            voiceMixerRef.current?.closeAll();
+            voiceMixerRef.current = null;
+        };
+    }, []);
 
     // ── The stream-quality targets (the engines' live knobs) ──────
     // The host's own defaults (Settings → Collaboration → Stream
@@ -562,7 +690,7 @@ export function CollabSession({
             void fetch("/api/collab", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({room, action, user, password: pw, payload}),
+                body: JSON.stringify({room, action, user, password: pw, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload}),
             }).catch(() => {
                 /* relay is best-effort — the reconnect ladder re-syncs state */
             });
@@ -579,6 +707,9 @@ export function CollabSession({
             switch (ev.kind) {
                 case "hello":
                     gotHello = true;
+                    // This connection's server-issued identity token —
+                    // every POST from now on presents it.
+                    if (typeof ev.token === "string" && ev.token.length > 0) sessionTokenRef.current = ev.token;
                     roomGuestPermissionRef.current = ev.guestPermission === "read" ? "read" : "edit";
                     setRoomGuestPermission(roomGuestPermissionRef.current);
                     sessionModeRef.current = ev.mode === "individual" ? "individual" : "mirror";
@@ -621,6 +752,11 @@ export function CollabSession({
                         // (the CSS channel ships it only on change) — flag
                         // a re-ship so their first frames render styled.
                         cssReshipRef.current = true;
+                        // BOARD SNAPSHOT DUE — the newcomer never saw the
+                        // whiteboard either (the relay carries no history);
+                        // the cssReship-style flag ships the full stroke
+                        // list on the next flush while the board is active.
+                        if (whiteboardOnRef.current) boardSnapshotDueRef.current = true;
                         try {
                             window.dispatchEvent(new CustomEvent("praxam:collab-cssmiss"));
                         } catch {
@@ -631,6 +767,8 @@ export function CollabSession({
                 case "leave":
                     setPeers((prev) => prev.filter((p) => p.id !== ev.user.id));
                     setGuestCursors((prev) => prev.filter((c) => c.id !== ev.user.id));
+                    // Their spatial voice player dies with them.
+                    voiceMixerRef.current?.drop(ev.user.id);
                     // Their stream-quality request leaves with them — the
                     // effective targets recompute without the departed ask.
                     if (guestQualityRef.current.delete(ev.user.id)) recomputeStreamTargets();
@@ -639,6 +777,47 @@ export function CollabSession({
                 case "presence": {
                     const payload = ev.payload;
                     if (!payload || payload.user.id === user.id) break;
+                    /* The NEW presence kinds (board / review / webrtc) carry
+                     * their own consumers and side effects — handled BEFORE
+                     * the roster merge so nothing rides a state updater
+                     * (StrictMode double-invokes updaters; a board op or a
+                     * webrtc signal must apply exactly once). */
+                    if (payload.kind === "board") {
+                        // ONE WHITEBOARD op from another participant — apply
+                        // to the host's stroke list (undo scoped to the
+                        // sender; a colorless stroke paints in theirs).
+                        const parsed = ParseBoardOp(payload);
+                        if (parsed) {
+                            const normalized = parsed.op === "stroke" && parsed.color.length === 0 ? {...parsed, color: payload.user.color} : parsed;
+                            setBoardStrokes((prev) => ApplyBoardOp(prev, normalized, payload.user.id));
+                        }
+                        break;
+                    }
+                    if (payload.kind === "review") {
+                        // ONE REVIEW action — apply to the host's thread list
+                        // (the HOST persists it), and a "list" request is
+                        // answered with a "snapshot" of everything.
+                        setReviewComments((prev) => {
+                            const next = ApplyReviewAction(prev, payload);
+                            SaveReviewComments(room, next);
+                            return next;
+                        });
+                        if (isHost && payload.action === "list") {
+                            // The answer rides the next tick so the list
+                            // state above has settled first.
+                            window.setTimeout(() => {
+                                post("presence", {kind: "review", action: "snapshot", comments: reviewCommentsRef.current});
+                            }, 50);
+                        }
+                        break;
+                    }
+                    if (payload.kind === "webrtc") {
+                        // DIRECT-P2P SIGNALING — the guest's answer/ice/bye
+                        // for the host's offer routes into the transport.
+                        const signal = ParseWebrtcSignal({kind: "webrtc", phase: payload.phase, body: payload.body, to: payload.to});
+                        if (signal) void p2pRef.current?.handleSignal(signal);
+                        break;
+                    }
                     setPeers((prev) => {
                         const idx = prev.findIndex((p) => p.id === payload.user.id);
                         const base: PeerState =
@@ -696,6 +875,44 @@ export function CollabSession({
                                 guestQualityRef.current.set(payload.user.id, parsed);
                                 recomputeStreamTargets();
                             }
+                        } else if (payload.kind === "gpointer") {
+                            // MULTI-CURSOR PRESENCE — a guest's live pointer
+                            // (frame coordinates) reaches the HOST as a
+                            // presence op: paint the ghost cursor from it
+                            // (works in READ-ONLY rooms too — presence, not
+                            // input) with the same engine-aware mapping the
+                            // injector uses. This is the host-side twin of
+                            // the "pointer" stream the host itself emits.
+                            if (isHost && typeof payload.x === "number" && Number.isFinite(payload.x) && typeof payload.y === "number" && Number.isFinite(payload.y)) {
+                                // SPATIAL VOICE — the sender's panner follows
+                                // their live cursor (frame coordinates; the
+                                // mixer maps them onto the HRTF axes).
+                                if (voiceMixerRef.current) {
+                                    const dimsV = lastFrameDims.current;
+                                    voiceMixerRef.current.position(payload.user.id, payload.x, payload.y, dimsV.w, dimsV.h);
+                                }
+                                const dimsG = lastFrameDims.current;
+                                const scaledG = mapFrameToHost(
+                                    payload.x, payload.y,
+                                    dimsG.w || window.innerWidth,
+                                    dimsG.h || window.innerHeight,
+                                    window.innerWidth,
+                                    window.innerHeight,
+                                    engineRef.current,
+                                    dimsG.ox,
+                                    dimsG.oy,
+                                    dimsG.sw,
+                                    dimsG.sh
+                                );
+                                setGuestCursors((prev) => {
+                                    if (payload.inside === false) return prev.filter((c) => c.id !== payload.user.id);
+                                    const rest = prev.filter((c) => c.id !== payload.user.id);
+                                    return [
+                                        ...rest,
+                                        {id: payload.user.id, name: payload.user.name, color: payload.user.color, x: scaledG.x, y: scaledG.y, at: Date.now()},
+                                    ].slice(-16);
+                                });
+                            }
                         } else if (payload.kind === "ping") {
                             // LIVE LINK TELEMETRY — the HOST echoes
                             // the guest's own timestamp back as a pong so
@@ -728,16 +945,79 @@ export function CollabSession({
                     break;
                 }
                 case "op": {
-                    const payload = ev.payload;
-                    if (!payload || payload.user.id === user.id) break;
+                    // The op payload carries a MIXED discriminant (frames
+                    // and terminal ops use the lowercase `kind`, voice
+                    // chunks the capitalized RemoteAudioChunk-style
+                    // `Kind`) — widen locally so both narrow cleanly.
+                    const payload = ev.payload as ({kind?: string; Kind?: string; user?: CollabUser; data?: string; Mime?: string; Seq?: number; Data?: string} & Record<string, unknown>) | undefined;
+                    if (!payload || !payload.user || payload.user.id === user.id) break;
+                    // The sender capture — narrowing a widened `user` does
+                    // not survive into the async callbacks below; a const
+                    // does.
+                    const sender: CollabUser = payload.user;
+                    // Guest VOICE — a microphone chunk: re-validate with
+                    // the shared pure parser (defense in depth — the relay
+                    // already checked the shape at the door), unseal + play
+                    // through the per-sender SPATIAL mixer (HRTF panner
+                    // positioned by that guest's live cursor — the same
+                    // gpointer stream the ghost cursors paint from).
+                    if (payload.Kind === "voice") {
+                        if (!isHost) break; // only the host plays guest mics on this surface
+                        const voiceChunk = ParseRemoteVoiceChunk(payload);
+                        if (!voiceChunk) break;
+                        if (!isEncryptedOp(voiceChunk.Data)) break;
+                        const keyV = roomKeyRef.current;
+                        if (!keyV && !roomSecretRef.current) break;
+                        void openOp(keyV, roomSecretRef.current, voiceChunk.Data)
+                            .then((plain) => {
+                                if (plain === null || disposed) return;
+                                if (voiceMixerRef.current === null) voiceMixerRef.current = new SpatialVoiceMixer();
+                                voiceMixerRef.current.append(sender.id, voiceChunk.Seq, plain);
+                            })
+                            .catch(() => {
+                                /* undecryptable — skip */
+                            });
+                        break;
+                    }
+                    // Guest TERMINAL INPUT — the host alone consumes it:
+                    // unseal the line and write it to the shared session's
+                    // stdin (through /api/term's write action — the session
+                    // object lives server-side in lib/term-sessions.ts).
+                    if (payload.kind === "terminput") {
+                        if (!isHost) break;
+                        const termData = payload.data;
+                        if (typeof termData !== "string" || termData.length === 0) break;
+                        if (!isEncryptedOp(termData)) break;
+                        const keyT = roomKeyRef.current;
+                        if (!keyT && !roomSecretRef.current) break;
+                        const sessionId = termSessionIdRef.current;
+                        if (!sessionId) break;
+                        void openOp(keyT, roomSecretRef.current, termData)
+                            .then((plain) => {
+                                if (plain === null || disposed || plain.length === 0) return;
+                                void fetch("/api/term", {
+                                    method: "POST",
+                                    headers: {"Content-Type": "application/json"},
+                                    body: JSON.stringify({action: "write", id: sessionId, input: plain}),
+                                }).catch(() => {
+                                    /* the session may have died — the pane says so */
+                                });
+                            })
+                            .catch(() => {
+                                /* undecryptable — skip */
+                            });
+                        break;
+                    }
                     // Guest INPUT: the host is the executor — unseal,
                     // validate, map into this viewport, inject.
                     if (payload.kind === "input") {
                         if (!isHost) break; // only the host injects
-                        if (!isEncryptedOp(payload.data)) break;
+                        const inputData = payload.data;
+                        if (typeof inputData !== "string" || inputData.length === 0) break;
+                        if (!isEncryptedOp(inputData)) break;
                         const key = roomKeyRef.current;
                         if (!key && !roomSecretRef.current) break;
-                        void openOp(key, roomSecretRef.current, payload.data)
+                        void openOp(key, roomSecretRef.current, inputData)
                             .then((plain) => {
                                 if (plain === null || disposed) return;
                                 let raw: unknown;
@@ -755,11 +1035,13 @@ export function CollabSession({
                                     frameHeight: dims.h || window.innerHeight,
                                     frameOriginX: dims.ox,
                                     frameOriginY: dims.oy,
+                                    frameSourceW: dims.sw,
+                                    frameSourceH: dims.sh,
                                     engine: engineRef.current,
                                     // PER-GUEST flood buckets + the destructive-click
                                     // gate's setting (see remote-input.ts).
-                                    senderId: payload.user.id,
-                                    senderName: payload.user.name,
+                                    senderId: sender.id,
+                                    senderName: sender.name,
                                     guardDestructive: loadCollabSettings().confirmDestructiveGuestClicks !== false
                                 });
                                 if (!injected) return;
@@ -780,13 +1062,15 @@ export function CollabSession({
                                         window.innerHeight,
                                         engineRef.current,
                                         dims2.ox,
-                                        dims2.oy
+                                        dims2.oy,
+                                        dims2.sw,
+                                        dims2.sh
                                     );
                                     setGuestCursors((prev) => {
-                                        const rest = prev.filter((c) => c.id !== payload.user.id);
+                                        const rest = prev.filter((c) => c.id !== sender.id);
                                         return [
                                             ...rest,
-                                            {id: payload.user.id, name: payload.user.name, color: payload.user.color, x: scaled.x, y: scaled.y, at: Date.now()},
+                                            {id: sender.id, name: sender.name, color: sender.color, x: scaled.x, y: scaled.y, at: Date.now()},
                                         ].slice(-16);
                                     });
                                 }
@@ -794,8 +1078,8 @@ export function CollabSession({
                                     window.dispatchEvent(
                                         new CustomEvent("praxam:collab-peer-action", {
                                             detail: {
-                                                user: payload.user,
-                                                color: payload.user.color,
+                                                user: sender,
+                                                color: sender.color,
                                                 label: describeRemoteInput(op),
                                             },
                                         })
@@ -943,6 +1227,10 @@ export function CollabSession({
 
         setPeers([]);
         setStatus("connecting");
+        // Register the SSE handler for the P2P effect — datachannel
+        // traffic parses through the SAME function (one handler, two
+        // transports); the cleanup unregisters it.
+        sseHandlerRef.current = handleEvent;
         connect();
 
         return () => {
@@ -952,6 +1240,7 @@ export function CollabSession({
             post("leave");
             es?.close();
             roomKeyRef.current = null;
+            if (sseHandlerRef.current === handleEvent) sseHandlerRef.current = null;
             setPeers([]);
             setStatus("connecting");
         };
@@ -976,6 +1265,9 @@ export function CollabSession({
         // portal overlay (open dialogs, menus, popovers, toasts, the
         // host's theme) — the full remote-desktop mirror.
         let mirrorScope: "content" | "app" = settings.domScope === "app" ? "app" : "content";
+        // Keep the session card's Mirror-scope control honest — the engine
+        // effect owns the source of change (init + every live flip).
+        setMirrorScopeNow(mirrorScope);
         // GUEST SCOPE REQUESTS — a guest's scopereq presence (the
         // popup's View menu) flips the LIVE capture root when the host's
         // settings allow it; the change lands on the very next capture
@@ -986,6 +1278,7 @@ export function CollabSession({
             if (detail?.scope !== "content" && detail?.scope !== "app") return;
             if (mirrorScope === detail.scope) return;
             mirrorScope = detail.scope;
+            setMirrorScopeNow(mirrorScope);
             domCapturer.reset();
             scheduleCapture(0);
         };
@@ -1037,10 +1330,15 @@ export function CollabSession({
         /* CONGESTION-ADAPTED TIER — "no automatic bandwidth adaptation
          * (quality tiers are manual; no congestion-triggered downgrade)".
          * Every frame POST's round trip feeds a small rolling window; a
-         * sustained slow relay (avg > 1.1 s over the window) steps the
+         * sustained slow relay (avg > 600 ms over the window) steps the
          * EFFECTIVE tier down (sharp → balanced → fast), a healthy one
          * (avg < 450 ms) steps it back up toward the user's choice. The
-         * override is session-local — the Settings value is untouched. */
+         * old 1.1 s trigger never fired until the relay had ALREADY been
+         * dropping frames for seconds (the "collaboration is very slow
+         * also when sharing the other approach" feel on a congested
+         * link); 600 ms downgrades early enough that the guest sees the
+         * raster ladder adapt instead of a slideshow. The override is
+         * session-local — the Settings value is untouched. */
         const TIER_ORDER: Array<"sharp" | "balanced" | "fast"> = ["fast", "balanced", "sharp"];
         let postRtts: number[] = [];
         let adaptiveTier: "sharp" | "balanced" | "fast" | null = null;
@@ -1057,7 +1355,7 @@ export function CollabSession({
             if (postRtts.length < 4) return;
             const avg = postRtts.reduce((a, b) => a + b, 0) / postRtts.length;
             const current = effectiveQuality();
-            if (avg > 1_100 && current !== "fast") {
+            if (avg > 600 && current !== "fast") {
                 adaptiveTier = TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(current) - 1)];
                 postRtts = [];
             } else if (avg < 450 && adaptiveTier !== null && current !== streamTargetsRef.current.quality) {
@@ -1080,7 +1378,15 @@ export function CollabSession({
         const domMinInterval = () => {
             const tierMs = REMOTE_QUALITY_TIERS[effectiveQuality()].domMinIntervalMs;
             const baseMs = mirrorScope === "content" ? Math.ceil(tierMs / 4) : tierMs;
-            return domEngineIntervalMs(baseMs, streamTargetsRef.current.fps, DOM_CONTENT_INTERVAL_FLOOR_MS);
+            // SCOPE-AWARE FLOOR — the 40 ms floor belongs to CONTENT
+            // scope alone (its plain subtree is a few dozen elements);
+            // APP scope's whole-shell serialization keeps the 80 ms
+            // DOM_INTERVAL_FLOOR_MS (the old call passed the content
+            // floor unconditionally, so a 30 fps ask could serialize
+            // the entire shell every ~45 ms — the main-thread stall the
+            // two-tier floor exists to prevent).
+            const floorMs = mirrorScope === "content" ? DOM_CONTENT_INTERVAL_FLOOR_MS : DOM_INTERVAL_FLOOR_MS;
+            return domEngineIntervalMs(baseMs, streamTargetsRef.current.fps, floorMs);
         };
         const screenJpegQuality = () => REMOTE_QUALITY_TIERS[effectiveQuality()].jpegQuality ?? SCREEN_JPEG_FALLBACK_QUALITY;
         const screenTargetWidth = () => streamTargetsRef.current.resolution;
@@ -1105,7 +1411,7 @@ export function CollabSession({
             const req = fetch("/api/collab", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({room, action, user, password: pw, payload}),
+                body: JSON.stringify({room, action, user, password: pw, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload}),
             }).catch(() => {
                 /* relay best-effort */
             });
@@ -1121,7 +1427,9 @@ export function CollabSession({
             fromEngine: RemoteCaptureEngine,
             css?: {text: string; hash: string},
             frameOriginX = 0,
-            frameOriginY = 0
+            frameOriginY = 0,
+            sourceW = 0,
+            sourceH = 0
         ) => {
             // ENGINE-AWARE DEPTH (see FRAME_POST_PIPELINE_DOM): the DOM
             // engine's small deflated frames get the deeper pipeline;
@@ -1180,7 +1488,7 @@ export function CollabSession({
                     if (!wrappedCss) return; // the guests' cache would never fill
                 }
                 if (styleHash !== undefined) shippedCssHash = styleHash;
-                lastFrameDims.current = {w, h, ox: frameOriginX, oy: frameOriginY};
+                lastFrameDims.current = {w, h, ox: frameOriginX, oy: frameOriginY, sw: sourceW, sh: sourceH};
                 // The host pointer rides FRAME-RELATIVE: the capture root
                 // (content scope) starts at (originX, originY) in client
                 // space, so a client-space cursor inside the region is
@@ -1200,8 +1508,15 @@ export function CollabSession({
                 const frameCx = Math.round(Math.max(0, Math.min(w, hostPointer.x - frameOriginX)));
                 const frameCy = Math.round(Math.max(0, Math.min(h, hostPointer.y - frameOriginY)));
                 const postStartedAt = performance.now();
-                await post("op", {
+                // THE OP OBJECT carries the host's user stamp — the DIRECT
+                // P2P datachannel path needs it (no relay stamps there);
+                // while the channel is OPEN the op rides it and the relay
+                // POST is SKIPPED (the relay keeps carrying presence and
+                // control; the guest parses both transports through one
+                // handler).
+                const frameOp = {
                     kind: "frame",
+                    user,
                     data: wrapped,
                     ...(wrappedCss !== undefined ? {cssData: wrappedCss} : {}),
                     ...(styleHash !== undefined ? {styleHash} : {}),
@@ -1212,6 +1527,11 @@ export function CollabSession({
                     ox: Math.round(frameOriginX),
                     oy: Math.round(frameOriginY),
                     seq: mySeq,
+                    // The screen engine's SOURCE track dims — the guest's
+                    // share-shape detector (monitor vs window vs browser
+                    // tab) reads them; the shipped frame dims stay the
+                    // scale math's input.
+                    ...(fromEngine === "screen" && sourceW > 0 && sourceH > 0 ? {sw: sourceW, sh: sourceH} : {}),
                     ...(pointerInside && (hostPointer.x > 0 || hostPointer.y > 0) ? {cx: frameCx, cy: frameCy} : {}),
                     engine: fromEngine,
                     // MIRROR SCOPE + WALK CAP - the guest popup's badges
@@ -1225,8 +1545,14 @@ export function CollabSession({
                     // the frame meta so the guest badges "Cursor
                     // approximate". Evaluated LIVE per frame — the badge
                     // clears as soon as the host undocks/closes the panel.
-                    ...(fromEngine === "screen" && HasNonStandardWindowChrome() ? {chromeSkew: true} : {}),
-                }, true);
+                    ...(fromEngine === "screen" && (HasNonStandardWindowChrome() || SourceImpliesUnreportedChrome(sourceW, sourceH)) ? {chromeSkew: true} : {}),
+                };
+                const dcSend = p2pSendRef.current;
+                if (dcSend && dcSend(JSON.stringify({kind: "op", payload: frameOp}))) {
+                    // Sent over the datachannel — the relay POST is skipped.
+                } else {
+                    await post("op", frameOp, true);
+                }
                 // SESSION-REPLAY FRAME TRACK — every shipped frame is
                 // announced to the window with its PRE-SEAL payload; the
                 // Session Replay Studio's recorder (when armed) samples
@@ -1298,7 +1624,15 @@ export function CollabSession({
             const wrapped = await sealOp(key, roomSecretRef.current, data);
             if (!wrapped) return;
             audioSeq += 1;
-            void post("op", {Kind: "audio", Mime: mime, Seq: audioSeq, Data: wrapped} satisfies RemoteAudioChunk);
+            // The P2P fast path (see shipFrame): the chunk rides the
+            // datachannel while it is open; the relay POST is skipped.
+            const audioOp: RemoteAudioChunk & {user: SelfIdentity} = {Kind: "audio", user, Mime: mime, Seq: audioSeq, Data: wrapped};
+            const dcAudio = p2pSendRef.current;
+            if (dcAudio && dcAudio(JSON.stringify({kind: "op", payload: audioOp}))) {
+                // Sent over the datachannel — the relay POST is skipped.
+            } else {
+                void post("op", audioOp satisfies RemoteAudioChunk);
+            }
             // SESSION-REPLAY AUDIO TRACK — every shipped chunk is
             // announced on the window (never the network) with its
             // PRE-SEAL base64 payload; the Session Replay Studio's
@@ -1513,10 +1847,14 @@ export function CollabSession({
         window.addEventListener("pointerout", onPointerLeave, {passive: true});
         window.addEventListener("blur", onWindowBlur, {passive: true});
 
-        // The SCREEN engine's tick loop — a SELF-ADJUSTING setTimeout
-        // chain: every tick re-reads the merged targets' fps, so a guest
-        // raising their ask (or a requester leaving) retunes the cadence
-        // without restarting anything.
+        // The SCREEN engine's tick loop — FRAME-SYNCED when the browser
+        // offers requestVideoFrameCallback (each capture lands right after
+        // the share produced a NEW source frame — no wasted rasters
+        // between source frames, tighter latency; the classic setTimeout
+        // chain remains the fallback). Both paths re-read the merged
+        // targets' fps every tick, so a guest raising their ask (or a
+        // requester leaving) retunes the cadence without restarting
+        // anything.
         const screenTick = () => {
             if (stopped || engineRef.current !== "screen") return;
             if (streamPausedRef.current) return; // host paused the stream
@@ -1529,12 +1867,37 @@ export function CollabSession({
             }
             const shot = screenCapturer.capture(screenTargetWidth(), screenJpegQuality());
             if (shot && shot.changed) {
-                void shipFrame(shot.dataUrl, "jpeg", shot.w, shot.h, "screen");
+                // The SOURCE track dims ride the wire (sw/sh) so the
+                // guest's share-shape detector never has to guess from
+                // the downscaled raster (see mapFrameToHost).
+                void shipFrame(shot.dataUrl, "jpeg", shot.w, shot.h, "screen", undefined, 0, 0, shot.srcW, shot.srcH);
             }
         };
+        /* The rVFC pacing state — the callback fires on EVERY new source
+         * frame (the share grants up to 30 fps), so the fps CAP gates it:
+         * a callback that lands sooner than the cap's spacing (minus a
+         * small tolerance so the effective rate is not undershot) is
+         * skipped, not captured. */
+        let lastScreenCaptureAt = 0;
+        let rvfcHandle = 0;
         const scheduleScreenTick = () => {
             if (screenTimer !== undefined || stopped) return;
             const fps = Math.max(1, streamTargetsRef.current.fps);
+            const videoEl = screenCapturer.videoElement;
+            if (videoEl && typeof videoEl.requestVideoFrameCallback === "function") {
+                const pace = Math.max(16, Math.round(1000 / fps) - 4);
+                const onVideoFrame = (now: number) => {
+                    rvfcHandle = 0;
+                    if (stopped || engineRef.current !== "screen") return;
+                    if (now - lastScreenCaptureAt >= pace) {
+                        lastScreenCaptureAt = now;
+                        screenTick();
+                    }
+                    if (!stopped && engineRef.current === "screen") scheduleScreenTick();
+                };
+                rvfcHandle = videoEl.requestVideoFrameCallback(onVideoFrame);
+                return;
+            }
             screenTimer = window.setTimeout(() => {
                 screenTimer = undefined;
                 screenTick();
@@ -1548,6 +1911,16 @@ export function CollabSession({
             if (screenTimer !== undefined) {
                 window.clearTimeout(screenTimer);
                 screenTimer = undefined;
+            }
+            // Cancel a pending frame-synced callback too — a stale rVFC
+            // firing after the loop stopped would capture one frame into a
+            // dead engine.
+            if (rvfcHandle > 0) {
+                const videoEl = screenCapturer.videoElement;
+                if (videoEl && typeof videoEl.cancelVideoFrameCallback === "function") {
+                    videoEl.cancelVideoFrameCallback(rvfcHandle);
+                }
+                rvfcHandle = 0;
             }
         };
 
@@ -1682,6 +2055,457 @@ export function CollabSession({
         };
     }, [open, room, self, isHost, passwordAttempt, recomputeStreamTargets]);
 
+    /* ── The DIRECT P2P datachannel (host side) ─────────────────────
+     *
+     * When exactly ONE guest is connected and the browser has WebRTC,
+     * the host offers the datachannel (signaling rides the relay's
+     * webrtc presence, addressed to that guest). While it is open, the
+     * shipFrame/shipAudioChunk/terminal paths route their ops through
+     * p2pSendRef and skip the relay POSTs; on close the ref clears and
+     * relay-only resumes instantly (no session interruption). A second
+     * guest joining tears the channel down (one-to-one by design). */
+    /* The solo guest's ID (null unless exactly one) — the P2P effect keys on
+     * this stable string; the churny peers array would teardown-loop it. */
+    const soloGuestId = peers.length === 1 ? peers[0].id : null;
+    React.useEffect(() => {
+        if (!open || !self || !isHost) return;
+        const user = self;
+        const pw = passwordAttempt.value;
+        if (!soloGuestId || typeof RTCPeerConnection === "undefined") {
+            // Not a one-on-one session (or no WebRTC) — tear any channel
+            // down and stay relay-only.
+            p2pRef.current?.close(false);
+            p2pRef.current = null;
+            p2pSendRef.current = null;
+            setP2pOpen(false);
+            return;
+        }
+        if (p2pRef.current !== null) return; // already connecting/connected
+        const postSignal = (action: string, payload?: unknown) => {
+            void fetch("/api/collab", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({room, action, user, password: pw, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload}),
+            }).catch(() => {
+                /* signaling is best-effort — the 5 s timeout falls back */
+            });
+        };
+        const transport = new WebRTCDirectTransport({
+            selfId: user.id,
+            peerId: soloGuestId,
+            sendSignal: (envelope) => postSignal("presence", envelope),
+            onOpen: () => {
+                setP2pOpen(true);
+                p2pSendRef.current = (text: string) => transport.send(text);
+            },
+            onMessage: (text) => {
+                // Datachannel traffic parses through the SAME handler the
+                // SSE stream uses (guest input arrives here).
+                sseHandlerRef.current?.(text);
+            },
+            onClose: () => {
+                // RELAY-ONLY RESUME — instant, silent: the next frame
+                // POSTs through the relay (the guest's CSS cache still
+                // holds its stylesheet).
+                setP2pOpen(false);
+                if (p2pSendRef.current !== null) p2pSendRef.current = null;
+                if (p2pRef.current === transport) p2pRef.current = null;
+            },
+            onError: () => {
+                /* silent fallback — onClose follows */
+            },
+        });
+        p2pRef.current = transport;
+        void transport.createOffer();
+        return () => {
+            if (p2pRef.current === transport) {
+                p2pRef.current = null;
+                p2pSendRef.current = null;
+                setP2pOpen(false);
+                transport.close(false);
+            }
+        };
+    }, [open, room, self, isHost, passwordAttempt, soloGuestId]);
+
+    /* ── The shared WHITEBOARD overlay (host) ───────────────────────
+     *
+     * While ON, a fixed-position canvas covers the capture root's rect
+     * (content scope: [data-screenshot-root]; app scope: the viewport),
+     * tracked on scroll/resize + a cheap poll so it stays glued to the
+     * region. The canvas carries data-collab-chrome — the DOM engine's
+     * capture excludes that subtree, so strokes never ride the frames
+     * (they would recursively mirror into the guests' pictures). The
+     * host draws in FRAME coordinates (canvas-rect-relative); finished
+     * strokes broadcast with the host's identity. */
+    React.useEffect(() => {
+        if (!open || !isHost || !whiteboardOn) return;
+        /** The capture root whose rect the canvas covers. */
+        const rootOf = (): HTMLElement | null => (mirrorScopeNow === "content" ? document.querySelector("[data-screenshot-root]") : document.body);
+        /** Re-fit the canvas to the root's rect (position + backing size). */
+        const fit = () => {
+            const canvas = boardCanvasRef.current;
+            const root = rootOf();
+            if (!canvas || !root) return;
+            const rect = root.getBoundingClientRect();
+            canvas.style.left = `${rect.left}px`;
+            canvas.style.top = `${rect.top}px`;
+            canvas.style.width = `${rect.width}px`;
+            canvas.style.height = `${rect.height}px`;
+            if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
+                canvas.width = Math.max(1, Math.round(rect.width));
+                canvas.height = Math.max(1, Math.round(rect.height));
+            }
+        };
+        const onMoveFit = () => fit();
+        window.addEventListener("resize", onMoveFit);
+        window.addEventListener("scroll", onMoveFit, {capture: true, passive: true});
+        // The cheap poll catches layout shifts the listeners miss.
+        const poll = window.setInterval(fit, 250);
+        fit();
+        return () => {
+            window.removeEventListener("resize", onMoveFit);
+            window.removeEventListener("scroll", onMoveFit, {capture: true} as EventListenerOptions);
+            window.clearInterval(poll);
+        };
+    }, [open, isHost, whiteboardOn, mirrorScopeNow]);
+
+    /** Repaint the host overlay whenever the board state moves — the
+     *  committed strokes + the live draft, in FRAME coordinates. */
+    React.useEffect(() => {
+        if (!open || !isHost || !whiteboardOn) return;
+        const canvas = boardCanvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const paintStroke = (stroke: {color: string; width: number; points: Array<[number, number]>}) => {
+            if (stroke.points.length === 0) return;
+            ctx.strokeStyle = stroke.color;
+            ctx.lineWidth = stroke.width;
+            ctx.lineJoin = "round";
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
+            if (stroke.points.length === 1) {
+                ctx.lineTo(stroke.points[0][0] + 0.01, stroke.points[0][1] + 0.01);
+            } else {
+                for (let i = 1; i < stroke.points.length; i++) ctx.lineTo(stroke.points[i][0], stroke.points[i][1]);
+            }
+            ctx.stroke();
+        };
+        for (const stroke of boardStrokes) paintStroke(stroke);
+        if (boardDraft && boardDraft.length > 0) paintStroke({color: boardColor, width: boardWidth, points: boardDraft});
+    }, [open, isHost, whiteboardOn, boardStrokes, boardDraft, boardColor, boardWidth]);
+
+    /** The host overlay canvas's pointer handlers — drawing in FRAME
+     *  coordinates (the canvas covers the capture root, so a point's
+     *  rect-relative position IS its frame coordinate). */
+    const onHostBoardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (!whiteboardOn) return;
+        e.preventDefault();
+        boardPointerIdRef.current = e.pointerId;
+        (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
+        const rect = e.currentTarget.getBoundingClientRect();
+        setBoardDraft([[e.clientX - rect.left, e.clientY - rect.top]]);
+    };
+    const onHostBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (!whiteboardOn || boardPointerIdRef.current !== e.pointerId) return;
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        setBoardDraft((prev) => {
+            if (prev === null) return [[x, y]] as Array<[number, number]>;
+            const last = prev[prev.length - 1];
+            if (last && Math.abs(x - last[0]) < 2 && Math.abs(y - last[1]) < 2) return prev;
+            const next = [...prev, [x, y] as [number, number]];
+            return next.length > BOARD_MAX_POINTS ? next.slice(next.length - BOARD_MAX_POINTS) : next;
+        });
+    };
+    const onHostBoardPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+        if (boardPointerIdRef.current !== e.pointerId) return;
+        boardPointerIdRef.current = null;
+        try {
+            (e.currentTarget as HTMLCanvasElement).releasePointerCapture(e.pointerId);
+        } catch {
+            /* already released */
+        }
+        setBoardDraft((prev) => {
+            if (prev !== null) commitHostBoardStroke(prev);
+            return null;
+        });
+    };
+    /** Commit the host's finished draft: apply locally + broadcast with
+     *  the host's identity (MakeStrokeId scopes undo to the host). */
+    const commitHostBoardStroke = useStableEvent((points: Array<[number, number]>) => {
+        if (!self || points.length === 0) return;
+        boardSeqRef.current += 1;
+        const op: BoardOp = {kind: "board", op: "stroke", id: MakeStrokeId(self.id, boardSeqRef.current), color: boardColor, width: boardWidth, points: points.slice(0, BOARD_MAX_POINTS)};
+        setBoardStrokes((prev) => ApplyBoardOp(prev, op, self.id));
+        void fetch("/api/collab", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({room, action: "presence", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: {...op}}),
+        }).catch(() => {
+            /* best-effort — the next op re-syncs */
+        });
+    });
+    /** Undo the HOST's last stroke (broadcast). */
+    const undoHostBoardStroke = useStableEvent(() => {
+        if (!self) return;
+        const op: BoardOp = {kind: "board", op: "undo", id: ""};
+        setBoardStrokes((prev) => ApplyBoardOp(prev, op, self.id));
+        void fetch("/api/collab", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({room, action: "presence", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: {...op}}),
+        }).catch(() => {
+            /* best-effort */
+        });
+    });
+    /** Clear the board (broadcast — it clears for everyone; the card's
+     *  button carries its own two-step confirm). */
+    const clearHostBoard = useStableEvent(() => {
+        if (!self) return;
+        const op: BoardOp = {kind: "board", op: "clear", id: ""};
+        setBoardStrokes([]);
+        void fetch("/api/collab", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({room, action: "presence", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: {...op}}),
+        }).catch(() => {
+            /* best-effort */
+        });
+    });
+    /* The whiteboard SNAPSHOT flush — a guest joined while the board is
+     * active (boardSnapshotDueRef): ship the full stroke list once so
+     * the late joiner sees the board (capped at the last 200 strokes by
+     * the pure builder). Also fires when the host turns the board ON
+     * with existing strokes (everyone re-syncs — idempotent). */
+    const [boardClearArmed, setBoardClearArmed] = React.useState(false);
+    React.useEffect(() => {
+        if (!open || !isHost || !whiteboardOn || !self) return;
+        const due = boardSnapshotDueRef.current || boardStrokes.length > 0;
+        if (!due) return;
+        boardSnapshotDueRef.current = false;
+        const snapshot = BuildBoardSnapshot(boardStrokes);
+        void fetch("/api/collab", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({room, action: "presence", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: {...snapshot}}),
+        }).catch(() => {
+            /* best-effort — a re-join re-asks */
+        });
+        // boardStrokes is DELIBERATELY excluded from the deps: the flush
+        // must fire at the JOIN/TURN-ON moments only (never on every
+        // stroke — that would spam snapshots); the closure always sees the
+        // list from the render that changed one of those deps, which is
+        // the current committed state at that moment.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, isHost, whiteboardOn, self, room, passwordAttempt, peers.length]);
+
+    /* ── The shared TERMINAL (host) — start/stop the streamed shell ── */
+    React.useEffect(() => {
+        if (!open || !isHost || !self) return;
+        if (!termShareOn) {
+            // STOP SHARING — kill the session (it was created solely for
+            // sharing) and tell every guest the share ended (a sealed
+            // {"t":"end"} chunk).
+            const sessionId = termSessionIdRef.current;
+            termSessionIdRef.current = null;
+            termEsRef.current?.close();
+            termEsRef.current = null;
+            if (termFlushTimerRef.current !== undefined) window.clearInterval(termFlushTimerRef.current);
+            termFlushTimerRef.current = undefined;
+            const flushTail = termBufferRef.current;
+            termBufferRef.current = "";
+            if (sessionId) {
+                void fetch("/api/term", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({action: "kill", id: sessionId}),
+                }).catch(() => {
+                    /* already gone */
+                });
+            }
+            // The end marker ships even when nothing was buffered.
+            void (async () => {
+                const key = peersAeadRef.current ? roomKeyRef.current : null;
+                if (!key && !roomSecretRef.current) return;
+                const tailPlain = flushTail.length > 0 ? JSON.stringify({t: "out", text: flushTail}) : null;
+                const endPlain = JSON.stringify({t: "end", text: ""});
+                if (tailPlain) {
+                    const tailWrapped = await sealOp(key, roomSecretRef.current, tailPlain);
+                    if (tailWrapped) {
+                        termSeqRef.current += 1;
+                        const op = {kind: "term", user: self, seq: termSeqRef.current, data: tailWrapped};
+                        const dc = p2pSendRef.current;
+                        if (dc && dc(JSON.stringify({kind: "op", payload: op}))) {
+                            /* sent over the datachannel */
+                        } else {
+                            void fetch("/api/collab", {
+                                method: "POST",
+                                headers: {"Content-Type": "application/json"},
+                                body: JSON.stringify({room, action: "op", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: op}),
+                            }).catch(() => {
+                                /* best-effort */
+                            });
+                        }
+                    }
+                }
+                const endWrapped = await sealOp(key, roomSecretRef.current, endPlain);
+                if (endWrapped) {
+                    termSeqRef.current += 1;
+                    const op = {kind: "term", user: self, seq: termSeqRef.current, data: endWrapped};
+                    const dc = p2pSendRef.current;
+                    if (dc && dc(JSON.stringify({kind: "op", payload: op}))) {
+                        /* sent over the datachannel */
+                    } else {
+                        void fetch("/api/collab", {
+                            method: "POST",
+                            headers: {"Content-Type": "application/json"},
+                            body: JSON.stringify({room, action: "op", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: op}),
+                        }).catch(() => {
+                            /* best-effort */
+                        });
+                    }
+                }
+            })();
+            return;
+        }
+        let disposed = false;
+        // START SHARING — create the shell session (the same /api/term
+        // the panel uses), then attach the SSE reader.
+        void (async () => {
+            try {
+                const res = await fetch("/api/term", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({action: "start", kind: "shell"}),
+                });
+                const json = (await res.json()) as {ok?: boolean; id?: string; error?: string};
+                if (disposed) return;
+                if (!res.ok || !json.id) {
+                    setTermShareOn(false);
+                    toast({title: "Terminal sharing failed", description: json.error ?? "The shell session could not be created.", variant: "warning"});
+                    return;
+                }
+                termSessionIdRef.current = json.id;
+                // The output stream — {out} chunks buffer here and flush
+                // as sealed ~4 KB "term" ops (the flush timer coalesces
+                // chatty programs).
+                const es = new EventSource(`/api/term/stream?id=${encodeURIComponent(json.id)}`);
+                termEsRef.current = es;
+                es.onmessage = (msg) => {
+                    let parsed: {out?: unknown};
+                    try {
+                        parsed = JSON.parse(msg.data) as {out?: unknown};
+                    } catch {
+                        return;
+                    }
+                    if (typeof parsed.out !== "string") return;
+                    termBufferRef.current += parsed.out;
+                };
+                termFlushTimerRef.current = window.setInterval(() => {
+                    const buffer = termBufferRef.current;
+                    if (buffer.length === 0) return;
+                    termBufferRef.current = "";
+                    // Chunk at ~4 KB per op (the relay caps 64 KB — the
+                    // small chunks keep the guest pane lively).
+                    const pieces: string[] = [];
+                    for (let i = 0; i < buffer.length; i += 4_096) pieces.push(buffer.slice(i, i + 4_096));
+                    void (async () => {
+                        const key = peersAeadRef.current ? roomKeyRef.current : null;
+                        if (!key && !roomSecretRef.current) return;
+                        for (const piece of pieces) {
+                            const wrapped = await sealOp(key, roomSecretRef.current, JSON.stringify({t: "out", text: piece}));
+                            if (!wrapped) continue;
+                            termSeqRef.current += 1;
+                            const op = {kind: "term", user: self, seq: termSeqRef.current, data: wrapped};
+                            const dc = p2pSendRef.current;
+                            if (dc && dc(JSON.stringify({kind: "op", payload: op}))) {
+                                continue;
+                            }
+                            void fetch("/api/collab", {
+                                method: "POST",
+                                headers: {"Content-Type": "application/json"},
+                                body: JSON.stringify({room, action: "op", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: op}),
+                            }).catch(() => {
+                                /* best-effort — droppable by design */
+                            });
+                        }
+                    })();
+                }, 200);
+            } catch {
+                if (!disposed) {
+                    setTermShareOn(false);
+                    toast({title: "Terminal sharing failed", description: "The shell session could not be created.", variant: "warning"});
+                }
+            }
+        })();
+        return () => {
+            disposed = true;
+        };
+    }, [open, isHost, self, termShareOn, room, passwordAttempt]);
+
+    /* ── The async REVIEWS — host persistence + the open-reviews event ── */
+    // Reload the persisted threads on session start (a collab-scoped
+    // localStorage key; see lib/review-comments).
+    React.useEffect(() => {
+        if (!open || !isHost) return;
+        setReviewComments(LoadReviewComments(room));
+    }, [open, isHost, room]);
+    // The Collaborate menu (and any surface) opens the host's panel
+    // through the window event — the menu wiring comes later.
+    React.useEffect(() => {
+        if (!open) return;
+        const onOpenReviews = () => setHostReviewsOpen(true);
+        window.addEventListener("praxam:collab-open-reviews", onOpenReviews);
+        return () => window.removeEventListener("praxam:collab-open-reviews", onOpenReviews);
+    }, [open]);
+    /** The host's own author identity on threads. */
+    const hostReviewAuthor = React.useMemo(() => (self ? {id: self.id, name: self.name, color: self.color} : {id: "host", name: "Host", color: "#0f172a"}), [self]);
+    /** Host-side send helper — applies locally, persists, broadcasts. */
+    const hostSendReview = useStableEvent((action: ReviewWireAction, stamped: ReviewAction) => {
+        setReviewComments((prev) => {
+            const next = ApplyReviewAction(prev, stamped);
+            SaveReviewComments(room, next);
+            return next;
+        });
+        if (!self) return;
+        void fetch("/api/collab", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({room, action: "presence", user: self, password: passwordAttempt.value, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload: {kind: "review", ...action}}),
+        }).catch(() => {
+            /* best-effort — the panel stays honest locally */
+        });
+    });
+    /** Add a host thread. */
+    const submitHostReviewAdd = () => {
+        const file = reviewFile.trim();
+        const lineParsed = Number.parseInt(reviewLine, 10);
+        const body = reviewBody.trim();
+        if (!file || !body || !Number.isFinite(lineParsed) || lineParsed < 1) return;
+        setReviewFile("");
+        setReviewLine("");
+        setReviewBody("");
+        const comment: ReviewComment = {id: `${hostReviewAuthor.id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, file, line: lineParsed, body, author: hostReviewAuthor, at: Date.now(), resolved: false, replies: []};
+        hostSendReview({action: "add", comment}, {kind: "review", action: "add", user: hostReviewAuthor, comment});
+    };
+    /** Reply to one thread (host). */
+    const submitHostReviewReply = (commentId: string) => {
+        const body = (reviewReplyDraft[commentId] ?? "").trim();
+        if (!body) return;
+        setReviewReplyDraft((prev) => ({...prev, [commentId]: ""}));
+        const reply = {id: `${hostReviewAuthor.id}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, author: hostReviewAuthor, body, at: Date.now()};
+        hostSendReview({action: "reply", id: commentId, reply}, {kind: "review", action: "reply", user: hostReviewAuthor, id: commentId, reply});
+    };
+    /** Flip a thread's resolved flag (host). */
+    const toggleHostReviewResolved = (comment: ReviewComment) => {
+        hostSendReview({action: "resolve", id: comment.id, resolved: !comment.resolved}, {kind: "review", action: "resolve", user: hostReviewAuthor, id: comment.id, resolved: !comment.resolved});
+    };
+
     /* ── Outbound uiaction labels (the activity feed's host side) ── */
 
     React.useEffect(() => {
@@ -1692,10 +2516,11 @@ export function CollabSession({
         let lastLabelAt = 0;
 
         const post = (action: string, payload?: unknown) => {
+            // Present the identity token like every other POST — the relay's gate 401s tokenless bodies.
             void fetch("/api/collab", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({room, action, user, password: pw, payload}),
+                body: JSON.stringify({room, action, user, password: pw, ...(sessionTokenRef.current ? {token: sessionTokenRef.current} : {}), payload}),
             }).catch(() => {
                 /* best-effort */
             });
@@ -2047,6 +2872,25 @@ export function CollabSession({
                     })}
                 </div>
             )}
+            {/* THE SHARED WHITEBOARD OVERLAY (host) — a fixed-position
+                 canvas over the capture root's rect while the whiteboard
+                 is active. data-collab-chrome keeps it OUT of every DOM
+                 frame (strokes must never ride the mirror — they would
+                 recursively appear inside the guests' pictures of the
+                 board). Pointer events captured: the host draws here. */}
+            {open && isHost && whiteboardOn && engine !== "screen" && (
+                <canvas
+                    ref={boardCanvasRef}
+                    data-collab-chrome="true"
+                    className="fixed z-30 cursor-crosshair touch-none"
+                    style={{left: 0, top: 0, width: 0, height: 0}}
+                    onPointerDown={onHostBoardPointerDown}
+                    onPointerMove={onHostBoardPointerMove}
+                    onPointerUp={onHostBoardPointerUp}
+                    onPointerCancel={onHostBoardPointerUp}
+                    aria-label="The shared whiteboard overlay — draw with your pointer; strokes appear on every guest's picture"
+                />
+            )}
             {/* Floating session bar — draggable, position persisted. */}
             <div
                 ref={barRef}
@@ -2081,7 +2925,7 @@ export function CollabSession({
                     className={cn(
                         "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium",
                         sessionMode === "mirror"
-                            ? "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                            ? "border-icon-info/40 bg-icon-info/10 text-icon-info dark:text-icon-info"
                             : "border-violet-500/40 bg-violet-500/10 text-violet-600 dark:text-violet-400"
                     )}
                     title={COLLAB_MODE_META[sessionMode].blurb}
@@ -2099,6 +2943,19 @@ export function CollabSession({
                         {streamStats.lastBytes > 0 && (
                             <span className="text-muted-foreground">· {Math.round(streamStats.lastBytes / 1024)} KB</span>
                         )}
+                    </span>
+                )}
+                {/* The transport chip — the direct P2P datachannel (a
+                    one-on-one session) vs the relay hop. */}
+                {isHost && (
+                    <span
+                        className={cn(
+                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                            p2pOpen ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border bg-muted/40 text-muted-foreground"
+                        )}
+                        title={p2pOpen ? "A direct WebRTC datachannel carries the frames with the single connected guest — the relay still carries presence and control." : "Every op rides the relay (no direct datachannel — or it closed)."}
+                    >
+                        {p2pOpen ? "Direct P2P" : "Relay"}
                     </span>
                 )}
                 <Button
@@ -2126,7 +2983,7 @@ export function CollabSession({
 
             {/* Session card dialog */}
             <Dialog open={cardOpen} onOpenChange={setCardOpen}>
-                <DialogContent className="gap-4 p-4 sm:max-w-md max-w-[calc(100vw-2rem)] overflow-y-auto">
+                <DialogContent data-collab-chrome="true" className="gap-4 p-4 sm:max-w-md max-w-[calc(100vw-2rem)] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Live session</DialogTitle>
                         <DialogDescription>
@@ -2143,7 +3000,7 @@ export function CollabSession({
                                 className={cn(
                                     "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
                                     sessionMode === "mirror"
-                                        ? "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                        ? "border-icon-info/40 bg-icon-info/10 text-icon-info dark:text-icon-info"
                                         : "border-violet-500/40 bg-violet-500/10 text-violet-600 dark:text-violet-400"
                                 )}
                             >
@@ -2163,7 +3020,7 @@ export function CollabSession({
                                     aria-pressed={sessionMode === "mirror"}
                                     className={cn(
                                         "h-6 gap-1 px-2 text-[10.5px]",
-                                        sessionMode === "mirror" && "border-sky-500/50 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                        sessionMode === "mirror" && "border-icon-info/50 bg-icon-info/10 text-icon-info dark:text-icon-info"
                                     )}
                                     onClick={() => {
                                         if (sessionMode === "mirror") return;
@@ -2208,7 +3065,7 @@ export function CollabSession({
                                     aria-pressed={engine === "dom"}
                                     className={cn(
                                         "h-6 gap-1 px-2 text-[10.5px]",
-                                        engine === "dom" && "border-sky-500/50 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                        engine === "dom" && "border-icon-info/50 bg-icon-info/10 text-icon-info dark:text-icon-info"
                                     )}
                                     onClick={() => window.dispatchEvent(
                                         new CustomEvent("praxam:collab-engine", {detail: {engine: "dom"}})
@@ -2344,6 +3201,153 @@ export function CollabSession({
                                 Share system audio
                                 <span className="text-muted-foreground/70">(Screen video{engine === "screen" && shareSystemAudio ? " — live" : ""})</span>
                             </label>
+                            {/* MIRROR SCOPE — the host's live control (the
+                                same two options the guests can REQUEST from
+                                their View menu): dispatches the
+                                praxam:collab-scope event at once — no
+                                settings save needed; the next capture ships
+                                the new scope. */}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] text-muted-foreground">Mirror scope:</span>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    aria-pressed={mirrorScopeNow === "content"}
+                                    className={cn(
+                                        "h-6 gap-1 px-2 text-[10.5px]",
+                                        mirrorScopeNow === "content" && "border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                    )}
+                                    onClick={() => window.dispatchEvent(
+                                        new CustomEvent("praxam:collab-scope", {detail: {scope: "content"}})
+                                    )}
+                                    title="The workspace content only — clean themeless HTML (smaller, sharper frames)"
+                                >
+                                    Workspace content
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    aria-pressed={mirrorScopeNow === "app"}
+                                    className={cn(
+                                        "h-6 gap-1 px-2 text-[10.5px]",
+                                        mirrorScopeNow === "app" && "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                                    )}
+                                    onClick={() => window.dispatchEvent(
+                                        new CustomEvent("praxam:collab-scope", {detail: {scope: "app"}})
+                                    )}
+                                    title="The whole app — the full remote-desktop mirror with your theme and chrome"
+                                >
+                                    Whole app
+                                </Button>
+                            </div>
+                            {/* THE SHARED WHITEBOARD — draws over the capture
+                                root for everyone (strokes stay out of the
+                                mirrored frames by design). */}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={whiteboardOn ? "default" : "outline"}
+                                    aria-pressed={whiteboardOn}
+                                    className={cn("h-6 gap-1 px-2 text-[10.5px]", whiteboardOn && "border-rose-500/60 bg-rose-500/15 text-rose-600 dark:text-rose-400")}
+                                    onClick={() => setWhiteboardOn((w) => !w)}
+                                    title={whiteboardOn ? "Stop the shared whiteboard — the overlay closes (strokes stay for re-activation)" : "Whiteboard — draw over the workspace with every guest (strokes appear on their pictures, anchored to the content)"}
+                                >
+                                    <PenLine className="size-3" aria-hidden="true"/>
+                                    {whiteboardOn ? "Whiteboard on" : "Whiteboard"}
+                                </Button>
+                                {whiteboardOn && (
+                                    <>
+                                        {/* The host's PEN CONTROLS — the same compact
+                                            swatches + width picker the guests' popup
+                                            gets (drawing parity host ⇄ guests). */}
+                                        <span className="inline-flex items-center gap-1" role="group" aria-label="Whiteboard pen controls">
+                                            {["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#0f172a"].map((c) => (
+                                                <button
+                                                    key={c}
+                                                    type="button"
+                                                    aria-label={`Pen color ${c}`}
+                                                    aria-pressed={boardColor === c}
+                                                    className={cn("size-4 rounded-full border", boardColor === c ? "border-foreground ring-2 ring-icon-info/60" : "border-border")}
+                                                    style={{backgroundColor: c}}
+                                                    onClick={() => setBoardColor(c)}
+                                                />
+                                            ))}
+                                            <select
+                                                value={boardWidth}
+                                                onChange={(e) => setBoardWidth(Number(e.target.value))}
+                                                className="h-6 rounded-md border bg-background px-1 text-[10px] text-muted-foreground"
+                                                aria-label="Pen width"
+                                                title="Pen width (frame px)"
+                                            >
+                                                {[2, 4, 8, 14].map((w) => (
+                                                    <option key={w} value={w}>{w}px</option>
+                                                ))}
+                                            </select>
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-6 px-2 text-[10.5px]"
+                                            onClick={undoHostBoardStroke}
+                                            title="Undo your last stroke (for everyone)"
+                                        >
+                                            Undo
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className={cn("h-6 px-2 text-[10.5px]", boardClearArmed && "border-destructive/60 bg-destructive/10 text-destructive")}
+                                            onClick={() => {
+                                                if (!boardClearArmed) {
+                                                    setBoardClearArmed(true);
+                                                    window.setTimeout(() => setBoardClearArmed(false), 2_500);
+                                                    return;
+                                                }
+                                                setBoardClearArmed(false);
+                                                clearHostBoard();
+                                            }}
+                                            title="Clear the whiteboard for EVERYONE (two-step confirm)"
+                                        >
+                                            {boardClearArmed ? "Really clear everyone?" : "Clear"}
+                                        </Button>
+                                    </>
+                                )}
+                                {/* SHARE TERMINAL — starts/stops the streamed
+                                    shell session (guests type into it through
+                                    the relay; the honest label says where the
+                                    commands run). */}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={termShareOn ? "default" : "outline"}
+                                    aria-pressed={termShareOn}
+                                    className={cn("h-6 gap-1 px-2 text-[10.5px]", termShareOn && "border-icon-info/60 bg-icon-info/15 text-icon-info dark:text-icon-info")}
+                                    onClick={() => setTermShareOn((t) => !t)}
+                                    title={termShareOn ? "Stop sharing the terminal — the session is killed and the guests' pane disables" : "Share terminal — stream a shell session to every guest; their input lines run on THIS machine"}
+                                >
+                                    <SquareTerminal className="size-3" aria-hidden="true"/>
+                                    {termShareOn ? "Stop sharing" : "Share terminal"}
+                                </Button>
+                                {/* REVIEWS — the async PR-style threads (the
+                                    same panel the Collaborate menu opens via
+                                    praxam:collab-open-reviews). */}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 gap-1 px-2 text-[10.5px]"
+                                    onClick={() => setHostReviewsOpen(true)}
+                                    title="Reviews — async PR-style comments over the workspace (persisted with your session, everyone sees them)"
+                                >
+                                    <MessageSquare className="size-3" aria-hidden="true"/>
+                                    Reviews{reviewComments.length > 0 ? ` (${reviewComments.length})` : ""}
+                                </Button>
+                            </div>
                             {/* The live stream targets — the host's defaults fused
                                 with every active guest request (the popups'
                                 Stream menu); the strongest ask wins. */}
@@ -2625,6 +3629,128 @@ export function CollabSession({
                             {isHost ? "End session" : "Leave session"}
                         </Button>
                     </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* THE HOST'S REVIEWS DIALOG — the same PR-style thread panel
+                the guests get in their popup; opened by the session
+                card's Reviews button or the window event
+                "praxam:collab-open-reviews" (the Collaborate menu wires
+                to it later). The HOST persists the threads (a
+                collab-scoped localStorage key) and answers guests'
+                "list" requests with a snapshot. */}
+            <Dialog open={hostReviewsOpen} onOpenChange={setHostReviewsOpen}>
+                <DialogContent data-collab-chrome="true" className="gap-3 p-4 sm:max-w-md max-w-[calc(100vw-2rem)] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Reviews</DialogTitle>
+                        <DialogDescription>
+                            Async PR-style comments over the workspace — threads persist with this room on
+                            your machine and every participant sees them live.
+                        </DialogDescription>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 w-fit gap-1 text-[10.5px]"
+                            onClick={() => setReviewsPushOpen(true)}
+                            disabled={reviewComments.length === 0}
+                            title="Push the unresolved threads to a GitHub pull request as one consolidated review comment (a token is stored locally only)"
+                            aria-label="Push the review threads to a GitHub pull request"
+                        >
+                            Push to GitHub PR…
+                        </Button>
+                    </DialogHeader>
+                    <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+                        {reviewComments.length === 0 && (
+                            <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                No review threads yet — add the first one below (a file + line + your note).
+                            </p>
+                        )}
+                        {reviewComments.map((c) => (
+                            <div key={c.id} className={cn("rounded-md border p-2", c.resolved ? "opacity-60" : "bg-muted/20")}>
+                                <div className="flex items-center gap-1.5 text-[10px]">
+                                    <span className="size-1.5 shrink-0 rounded-full" style={{backgroundColor: c.author.color}}/>
+                                    <span className="font-medium">{c.author.name}</span>
+                                    <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={`${c.file}:${c.line}`}>{c.file}:{c.line}</span>
+                                    <button
+                                        type="button"
+                                        className="rounded px-1 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                                        onClick={() => toggleHostReviewResolved(c)}
+                                        title={c.resolved ? "Reopen this thread" : "Mark this thread resolved"}
+                                    >
+                                        {c.resolved ? "Reopen" : "Resolve"}
+                                    </button>
+                                </div>
+                                <p className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed">{c.body}</p>
+                                {c.replies.map((r) => (
+                                    <div key={r.id} className="mt-1.5 border-l-2 pl-2" style={{borderColor: r.author.color}}>
+                                        <div className="flex items-center gap-1 text-[10px]">
+                                            <span className="font-medium">{r.author.name}</span>
+                                        </div>
+                                        <p className="whitespace-pre-wrap break-words text-[10.5px] leading-relaxed text-muted-foreground">{r.body}</p>
+                                    </div>
+                                ))}
+                                <div className="mt-1.5 flex items-center gap-1">
+                                    <input
+                                        value={reviewReplyDraft[c.id] ?? ""}
+                                        onChange={(e) => setReviewReplyDraft((prev) => ({...prev, [c.id]: e.target.value}))}
+                                        onKeyDown={(e) => {
+                                            if (e.key === "Enter") submitHostReviewReply(c.id);
+                                        }}
+                                        placeholder="Reply…"
+                                        className="h-6 min-w-0 flex-1 rounded-md border bg-background px-1.5 text-[10px]"
+                                        aria-label={`Reply to the thread on ${c.file}:${c.line}`}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="h-6 rounded-md border px-1.5 text-[10px] text-muted-foreground hover:bg-muted"
+                                        onClick={() => submitHostReviewReply(c.id)}
+                                    >
+                                        Reply
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="grid gap-1">
+                        <div className="flex gap-1">
+                            <input
+                                value={reviewFile}
+                                onChange={(e) => setReviewFile(e.target.value)}
+                                placeholder="file.py"
+                                className="h-7 min-w-0 flex-1 rounded-md border bg-background px-1.5 text-[10.5px]"
+                                aria-label="The file the comment anchors to"
+                            />
+                            <input
+                                value={reviewLine}
+                                onChange={(e) => setReviewLine(e.target.value)}
+                                placeholder="42"
+                                inputMode="numeric"
+                                className="h-7 w-14 rounded-md border bg-background px-1.5 text-[10.5px]"
+                                aria-label="The line the comment anchors to"
+                            />
+                        </div>
+                        <textarea
+                            value={reviewBody}
+                            onChange={(e) => setReviewBody(e.target.value)}
+                            placeholder="Your comment…"
+                            rows={2}
+                            className="resize-none rounded-md border bg-background px-1.5 py-1 text-[10.5px]"
+                            aria-label="The comment body"
+                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 w-fit gap-1 text-[10.5px]"
+                            onClick={submitHostReviewAdd}
+                            disabled={!reviewFile.trim() || !reviewBody.trim()}
+                        >
+                            Add comment
+                        </Button>
+                    </div>
+                    {/* The GitHub PR push flow — a preview + explicit confirm;
+                        the token never leaves the browser except to GitHub. */}
+                    <ReviewGithubPushDialog open={reviewsPushOpen} onOpenChange={setReviewsPushOpen} threads={reviewComments}/>
                 </DialogContent>
             </Dialog>
         </>

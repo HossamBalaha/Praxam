@@ -364,10 +364,10 @@ no-cache-dir = false
 [install]
 upgrade-strategy = only-if-needed
 `, "pip.conf", ".conf"),
-    ex("ot2-018", "JupyterLab settings override", "overrides.json excerpt that pins theme and editor defaults for the whole team.", "Python tooling", "jupyter_overrides",
+    ex("ot2-018", "notebook IDEs settings override", "overrides.json excerpt that pins theme and editor defaults for the whole team.", "Python tooling", "jupyter_overrides",
         `{
   "@jupyterlab/apputils-extension:themes": {
-    "theme": "JupyterLab Dark",
+    "theme": "notebook IDEs Dark",
     "adaptive-theme": true
   },
   "@jupyterlab/docmanager-extension:document": {

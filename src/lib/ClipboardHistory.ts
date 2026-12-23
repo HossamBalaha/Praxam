@@ -289,7 +289,7 @@ export function ClearClipboardHistory(): void {
     notifyChanged();
 }
 
-/* ── THE NUMBERED CLIPBOARD RING (parity with VS Code's "paste 0..9")
+/* ── THE NUMBERED CLIPBOARD RING (parity with the desktop editor's "paste 0..9")
  * ── the 10 most-recent entries get STABLE slot numbers (9 = newest …
  * 0 = oldest-in-ring); Ctrl/Cmd+Shift+V <digit> pastes slot N directly
  * (the history DIALOG stays for browsing; the ring is the keyboard

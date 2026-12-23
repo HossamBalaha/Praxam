@@ -7,6 +7,7 @@ import {
     Eye,
     GripHorizontal,
     KeyRound,
+    Lightbulb,
     Link2,
     Loader2,
     Maximize2,
@@ -20,6 +21,7 @@ import {
     Search,
     Table2,
     Trash2,
+    X,
     ZoomIn,
     ZoomOut,
 } from "lucide-react";
@@ -34,6 +36,8 @@ import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {configuredInterpreter, interpreterQuery} from "@/lib/settings";
 import {TableDataEditor} from "@/components/table-data-editor";
+import {SqliteCsvImportButton} from "@/components/sqlite-csv-import-dialog";
+import {Nl2sqlQuestionRow} from "@/components/nl2sql-question-row";
 import {
     columnTypeCatalog,
     dbEngineLabel,
@@ -1014,6 +1018,9 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
     const [result, setResult] = React.useState<QueryResult | null>(null);
     const [queryError, setQueryError] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState(false);
+    /** The NL→SQL row's explanation hint (dismissible; cleared on a
+     *  database switch + whenever a new question replaces the editor). */
+    const [nlHint, setNlHint] = React.useState<string | null>(null);
     const [history, setHistory] = React.useState<string[]>([]);
     const [savedQueries, setSavedQueries] = React.useState<Array<{ label: string; sql: string }>>([]);
     /* ── View mode: the SQL editor, the ER diagram or the DATA view
@@ -1124,6 +1131,7 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         setIndexes(null);
         setEngineVersion(null);
         setSchemaError(null);
+        setNlHint(null);
         void (async () => {
             try {
                 const res = await fetch(
@@ -1159,6 +1167,21 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
      * DETECTED version (STRICT needs 3.37+). Memoized so the schema
      * editor's rows share one list. */
     const typeGroups = React.useMemo(() => columnTypeCatalog("sqlite", engineVersion), [engineVersion]);
+
+    /** Schema summary for the NL→SQL prompt — every table + view with its
+     *  typed columns and approximate row count, the same facts the schema
+     *  tree shows. */
+    const nl2sqlTables = React.useMemo(() => {
+        if (!tables || tables.length === 0) return undefined;
+        return tables
+            .map(
+                (t) =>
+                    `${t.name}(${t.columns.map((c) => `${c.name}${c.type ? ` ${c.type}` : ""}`).join(", ")})${
+                        t.rows != null ? ` -- ~${t.rows.toLocaleString()} rows` : ""
+                    }`
+            )
+            .join("\n");
+    }, [tables]);
 
     const runQuery = async (text?: string) => {
         const statement = (text ?? sql).trim();
@@ -1634,6 +1657,42 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
 
                         {/* Editor + results */}
                         <div className="space-y-2 min-w-0 flex flex-col">
+              {/* ── Ask in plain English — the NL→SQL row over the
+                  configured AI provider (/api/ai-nl2sql). The returned
+                  query only FILLS the editor and the explanation rides the
+                  dismissible hint above it — the user still presses Run
+                  themselves. */}
+              <Nl2sqlQuestionRow
+                  dialect="sqlite"
+                  tables={nl2sqlTables}
+                  disabled={busy}
+                  placeholder="top 5 rows in some table by some column…"
+                  onSql={({sql: generated, explanation}) => {
+                      setSql(generated);
+                      setNlHint(explanation || null);
+                  }}
+              />
+              {nlHint && (
+                  <div
+                      className="flex items-start gap-2 rounded-md border border-icon-info/30 bg-icon-info/10 px-3 py-2"
+                      role="status"
+                      aria-label="AI query explanation"
+                  >
+                      <Lightbulb className="size-3.5 shrink-0 text-icon-info mt-0.5" aria-hidden/>
+                      <span className="min-w-0 flex-1 break-words text-xs leading-relaxed">
+                          {nlHint}
+                      </span>
+                      <button
+                          type="button"
+                          className="shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+                          onClick={() => setNlHint(null)}
+                          aria-label="Dismiss the AI query explanation"
+                          title="Dismiss the explanation hint"
+                      >
+                          <X className="size-3.5"/>
+                      </button>
+                  </div>
+              )}
               <textarea
                   value={sql}
                   onChange={(e) => setSql(e.target.value)}
@@ -1668,6 +1727,21 @@ export function SqliteWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                                     <Save className="size-3"/>
                                     Save query
                                 </Button>
+                                {/* ── CSV IMPORT — the self-contained button + dialog
+                     *  (picks a .csv/.tsv, plans types, CREATE TABLE +
+                     *  chunked INSERTs through this same route). */}
+                                <SqliteCsvImportButton
+                                    folderSlug={folderSlug}
+                                    fileSlug={fileSlug}
+                                    fileName={fileName}
+                                    writeMode={writeMode}
+                                    onRequestWriteMode={() => toggleWriteMode(true)}
+                                    onImported={() => {
+                                        setSchemaNonce((n) => n + 1);
+                                        setDataNonce((n) => n + 1);
+                                        broadcastSqliteMutation({fileName, folderSlug, fileSlug, source: "workbench"});
+                                    }}
+                                />
                                 {savedQueries.map((q) => (
                                     <Badge
                                         key={q.label}
@@ -2852,7 +2926,7 @@ export function DbFileViewer({
                                                         <KeyRound className="size-2.5 text-amber-500 shrink-0"/>
                                                     ) : (
                                                         (t.fks ?? []).some((f) => f.from === c.name) ? (
-                                                            <Link2 className="size-2.5 text-sky-500 shrink-0"/>
+                                                            <Link2 className="size-2.5 text-icon-info shrink-0"/>
                                                         ) : (
                                                             <span className="size-2.5 shrink-0"/>
                                                         )

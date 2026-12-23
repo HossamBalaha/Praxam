@@ -303,13 +303,13 @@ const PRESETS: AmbientPreset[] = [
 ];
 
 const CATEGORY_ICONS: Record<AmbientCategoryId, React.ReactNode> = {
-    "Rain & Water": <CloudRain className="size-3.5 text-sky-500"/>,
+    "Rain & Water": <CloudRain className="size-3.5 text-icon-info"/>,
     "Fire & Air": <Flame className="size-3.5 text-orange-500"/>,
     Nature: <Trees className="size-3.5 text-emerald-500"/>,
     Places: <Coffee className="size-3.5 text-amber-600 dark:text-amber-400"/>,
     "Urban & Machines": <Factory className="size-3.5 text-slate-500 dark:text-slate-400"/>,
     "Noise & Tones": <AudioWaveform className="size-3.5 text-violet-500"/>,
-    "Space & Sci-Fi": <Rocket className="size-3.5 text-indigo-500"/>,
+    "Space & Sci-Fi": <Rocket className="size-3.5 text-icon-ai"/>,
     "Rhythmic & Tonal": <Music4 className="size-3.5 text-pink-500"/>,
 };
 
@@ -874,8 +874,11 @@ function AmbientWaveCanvas({style}: {style: WaveStyle}) {
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
         };
         resize();
-        const observer = new ResizeObserver(resize);
-        observer.observe(canvas);
+        // The observer reference the unmount cleanup disconnects — the
+        // reduced-motion branch below swaps it (one observer is live at
+        // a time: the resizer or the static repainter).
+        let activeObserver = new ResizeObserver(resize);
+        activeObserver.observe(canvas);
 
         const frame = (t: number) => {
             if (stopped) return;
@@ -898,12 +901,42 @@ function AmbientWaveCanvas({style}: {style: WaveStyle}) {
             g.clearRect(0, 0, cssW, cssH);
             WAVE_DRAWERS[style](g, cssW, cssH, data, getComputedStyle(canvas).color, render);
         };
-        raf = requestAnimationFrame(frame);
+
+        /* PREFERS-REDUCED-MOTION — the wave strip is decorative
+         * animation; a user who asked the OS for less motion gets ONE
+         * static idle trace (repainted on resize) instead of the
+         * continuous 30 fps loop. The strip still shows a shape — it
+         * just never animates. */
+        let reducedMotion = false;
+        try {
+            reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        } catch {
+            /* matchMedia unavailable — animate as usual */
+        }
+        if (reducedMotion) {
+            const paintStatic = () => {
+                if (cssW < 2 || cssH < 2) return;
+                const analyser = getAmbientAnalyser();
+                if (analyser) analyser.getByteTimeDomainData(data);
+                else fillIdleSamples(data, 0);
+                g.clearRect(0, 0, cssW, cssH);
+                WAVE_DRAWERS[style](g, cssW, cssH, data, getComputedStyle(canvas).color, render);
+            };
+            paintStatic();
+            // Swap the resizer observer for the static repainter — ONE
+            // live observer reference, so the cleanup below disconnects
+            // whichever of the two is active.
+            activeObserver.disconnect();
+            activeObserver = new ResizeObserver(paintStatic);
+            activeObserver.observe(canvas);
+        } else {
+            raf = requestAnimationFrame(frame);
+        }
 
         return () => {
             stopped = true;
             cancelAnimationFrame(raf);
-            observer.disconnect();
+            activeObserver.disconnect();
         };
     }, [style]);
 
@@ -1634,7 +1667,7 @@ export function AmbientMixerDialog() {
             {!minimized && (
             <p className="shrink-0 border-t px-3 py-1.5 text-[10px] leading-snug text-muted-foreground">
                 {AMBIENT_TRACK_COUNT} sounds synthesized locally with WebAudio — works offline, and every
-                track loops seamlessly (no start/stop seams). The mix runs with or without a focus timer
+                track loops cleanly (no start/stop seams). The mix runs with or without a focus timer
                 and survives reloads. Drag the header to move the mixer; the editor and the focus timer
                 stay fully usable while it is open.
             </p>

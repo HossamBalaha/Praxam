@@ -175,7 +175,7 @@ export function estimateRunDuration(input: EstimateInput): EstimateResult {
     // ── 1. History-based estimate (high confidence) ────────────────
     if (pastDurationsMs.length > 0) {
         // Use the median of the last 5 runs (or all if fewer) to dampen
-        // outliers. Median is more robust than mean to one-off slow runs.
+        // outliers. Median is more resilient than mean to one-off slow runs.
         const recent = pastDurationsMs.slice(0, 5);
         const sorted = [...recent].sort((a, b) => a - b);
         const median = sorted[Math.floor(sorted.length / 2)];

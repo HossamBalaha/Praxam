@@ -5,7 +5,7 @@
  * drives BOTH editors (the Python CodeViewer and the all-language
  * FileViewer), so every behavior is pinned here once: full-line
  * comments continue with token + space, empty comments EXIT the run
- * (VS Code parity — the escape hatch), cell markers and non-comment
+ * (editor parity — the escape hatch), cell markers and non-comment
  * lines return null, and every token family (`#`, `//`, `--`, `%`, `;`,
  * `REM `) round-trips. The empty-comment + cell-marker expectations
  * here mirror editor-block-ops.test.ts exactly — the two suites are
@@ -28,7 +28,7 @@ describe("commentContinuationPrefix", () => {
         expect(commentContinuationPrefix("\t\t// deep js comment", "//")).toBe("// ");
     });
 
-    it("exits the run on an EMPTY comment line (VS Code parity — an empty string means plain auto-indent).", () => {
+    it("exits the run on an EMPTY comment line (editor parity — an empty string means plain auto-indent).", () => {
         expect(commentContinuationPrefix("#", "#")).toBe("");
         expect(commentContinuationPrefix("  #  ", "#")).toBe("");
         expect(commentContinuationPrefix("//", "//")).toBe("");

@@ -145,6 +145,20 @@ async function waitRoomLive(room, timeoutMs = 90_000) {
 
 const browser = await chromium.launch();
 
+/* Any uncaught failure inside the driven flows must not leave the
+ * Chromium process behind — without this guard a single locator timeout
+ * exits the script and the browser (and its spawned children) keep
+ * running on the machine that executed the probe. Close, then fail. */
+const failAndCloseBrowser = (err) => {
+    console.error(`[verify] uncaught failure: ${err instanceof Error ? err.stack : String(err)}`);
+    browser
+        .close()
+        .catch(() => undefined)
+        .finally(() => process.exit(1));
+};
+process.on("uncaughtException", failAndCloseBrowser);
+process.on("unhandledRejection", failAndCloseBrowser);
+
 // ── A. REAL-REFRESH STATE ──────────────────────────────────────────
 {
     const ctx = await browser.newContext();

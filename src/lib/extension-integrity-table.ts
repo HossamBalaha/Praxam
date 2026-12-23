@@ -6,7 +6,7 @@
  * Builtins covered: 5
  *
  * OPTIONAL Ed25519 table signature. When the generator ran
- * with PRAXAM_INTEGRITY_SIGNING_KEY set, BUILTIN_INTEGRITY_SIGNATURE
+ * with APP_INTEGRITY_SIGNING_KEY set, BUILTIN_INTEGRITY_SIGNATURE
  * carries the base64 Ed25519 signature over the table's canonical
  * JSON (key-sorted, JSON.stringify — see canonicalTableJson in the
  * generator and lib/extension-integrity.ts) and BUILTIN_INTEGRITY_PUBKEY
@@ -16,7 +16,7 @@
  *
  * RELEASE FLOW: the release pipeline sets the signing key (a secret —
  * never commit it); the PUBLIC key above is baked into the bundle.
- * Out-of-band verification overrides it via PRAXAM_INTEGRITY_PUBKEY
+ * Out-of-band verification overrides it via APP_INTEGRITY_PUBKEY
  * and compares against the publisher's PUBLISHED key — the one step a
  * rebuild-the-bundle attacker cannot forge without the signing key.
  */
@@ -29,7 +29,7 @@ export const BUILTIN_INTEGRITY_TABLE: Record<string, string> = {
 };
 
 /** Base64 Ed25519 signature over the canonical JSON of the table
- *  above — empty when generated without PRAXAM_INTEGRITY_SIGNING_KEY. */
+ *  above — empty when generated without APP_INTEGRITY_SIGNING_KEY. */
 export const BUILTIN_INTEGRITY_SIGNATURE: string = "";
 
 /** Base64 SPKI public key matching BUILTIN_INTEGRITY_SIGNATURE —

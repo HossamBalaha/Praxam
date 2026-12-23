@@ -408,7 +408,7 @@ export function FlameGraph({
             );
             if (!hit || hit.aggregated) return; // buckets aren't subtrees
             if (hit.isZoomRoot) {
-                // Clicking the zoom root resets — the VS Code flame behavior.
+                // Clicking the zoom root resets — the the desktop editor flame behavior.
                 setZoomKey(null);
                 return;
             }

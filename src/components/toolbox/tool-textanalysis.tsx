@@ -149,9 +149,10 @@ export const TEXTANALYSIS_TOOLS: TextToolSpec[] = [
             const top = parseInt(String(o.top), 10) || 20;
             const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
             const max = sorted[0][1];
+            const total = words.length;
             return sorted.slice(0, top).map(([w, c]) => {
                 const bar = "█".repeat(Math.max(1, Math.round((c / max) * 24)));
-                return `${w.padEnd(Math.min(18, max === 1 ? 18 : 18))} ${String(c).padStart(4)}  ${(100 * c).toFixed(1)}%  ${bar}`;
+                return `${w.padEnd(18)} ${String(c).padStart(4)}  ${((100 * c) / total).toFixed(1)}%  ${bar}`;
             }).join("\n");
         },
     },

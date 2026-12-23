@@ -52,7 +52,7 @@ export const StickyScrollHeader = React.memo(function StickyScrollHeader({
                 }
             }
             // Only pin when the header line itself has scrolled ABOVE the
-            // first visible line (VS Code behavior — no pin at file top).
+            // first visible line (the desktop editor behavior — no pin at file top).
             if (best && best.line >= line) best = null;
             if (best !== symbolRef.current) {
                 symbolRef.current = best;

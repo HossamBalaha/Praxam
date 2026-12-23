@@ -16,10 +16,10 @@
  * Usage:
  *   bun run desktop                # app-mode browser window
  *   bun run desktop -- --native    # native webview window (webview-bun)
- *   bun run desktop -- --port 8321  # pick the port (default 4317)
+ *   bun run desktop -- --port 8321  # pick the port (default 3333)
  *
- * The port can also be set with PRAXAM_DESKTOP_PORT. If the port is busy a
- * random free one is chosen automatically.
+ * The port can also be set with APP_DESKTOP_PORT. If the port is busy
+ * the launcher increments by one until a free port is found.
  *
  * Single-file binary (optional — needs the build output next to it):
  *   bun build --compile scripts/desktop.mjs --outfile praxam-desktop
@@ -47,7 +47,7 @@ const portArgIdx = argv.indexOf("--port");
 const portArg = portArgIdx >= 0 ? Number(argv[portArgIdx + 1]) : NaN;
 const wantedPort =
   (Number.isFinite(portArg) && portArg > 0 && portArg < 65536 && portArg) ||
-  (Number(process.env.PRAXAM_DESKTOP_PORT) || DEFAULT_PORT);
+  (Number(process.env.APP_DESKTOP_PORT) || DEFAULT_PORT);
 
 const log = (msg) => console.log(`[praxam] ${msg}`);
 
@@ -172,6 +172,15 @@ async function main() {
     cwd: path.dirname(SERVER),
     env: {...process.env, NODE_ENV: "production", PORT: String(port), HOSTNAME: "127.0.0.1"},
     stdio: "inherit",
+  });
+  // A spawn failure (ENOENT: the runner missing from PATH) surfaces as an
+  // async 'error' event on the child — not a sync throw, not an 'exit'
+  // code — and with no listener it takes this launcher down as an
+  // unhandled event instead of a clean message (the shutdown paths below
+  // never run either).
+  server.once("error", (err) => {
+    log(`failed to start the server (${runner.label}): ${err.message}`);
+    process.exit(1);
   });
 
   const shutdown = (code) => {

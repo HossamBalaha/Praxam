@@ -590,6 +590,11 @@ export interface InjectionContext {
      *  mapFrameToHost). SCREEN frames ignore it. */
     frameOriginX?: number;
     frameOriginY?: number;
+    /** The SCREEN frame's SOURCE track dims (device px, pre-downscale)
+     *  — the share-shape detector reads them (monitor vs window vs
+     *  browser tab); 0/undefined falls back to the shipped dims. */
+    frameSourceW?: number;
+    frameSourceH?: number;
     /** Which capture engine produced the frame — the DOM engine's frame
      *  space is host client space translated by the root origin; the
      *  SCREEN engine's carries the whole window and needs the
@@ -638,7 +643,7 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
     switch (parsed.type) {
         case "pointer": {
             if (rateLimited("pointer", ctx.senderId)) return true;
-            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0);
+            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0, ctx.frameSourceW ?? 0, ctx.frameSourceH ?? 0);
             const target = document.elementFromPoint(x, y);
             if (!target) return true;
             // ONE coalesced triple per animation frame — not three
@@ -650,7 +655,7 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
         case "dragmove":
         case "dragend": {
             if (rateLimited("drag", ctx.senderId)) return true;
-            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0);
+            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0, ctx.frameSourceW ?? 0, ctx.frameSourceH ?? 0);
             const target = document.elementFromPoint(x, y);
             if (!target) return true;
             const button = parsed.button ?? 0;
@@ -679,7 +684,7 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
             // discrete user actions, but a runaway forwarder must not
             // inject unbounded press/release pairs either.
             if (rateLimited("click", ctx.senderId)) return true;
-            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0);
+            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0, ctx.frameSourceW ?? 0, ctx.frameSourceH ?? 0);
             let target = document.elementFromPoint(x, y);
             if (!target) return true;
             // HOVER REFRESH BEFORE THE PRESS — host animations between
@@ -722,7 +727,7 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
         }
         case "wheel": {
             if (rateLimited("wheel", ctx.senderId)) return true;
-            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0);
+            const {x, y} = mapFrameToHost(parsed.x ?? 0, parsed.y ?? 0, ctx.frameWidth, ctx.frameHeight, window.innerWidth, window.innerHeight, ctx.engine, ctx.frameOriginX ?? 0, ctx.frameOriginY ?? 0, ctx.frameSourceW ?? 0, ctx.frameSourceH ?? 0);
             const target = document.elementFromPoint(x, y);
             if (!target) return true;
             // PER-OP APPLY BUDGET — a trackpad momentum spike carried

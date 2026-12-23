@@ -5,7 +5,7 @@
 The complete plugin system: a JSON manifest whose code is injected into a sandboxed Web Worker with no DOM, no file access and no network, reachable only through permission-checked praxam.* RPC calls. It covers the six permissions and the validation gate, installing/replacing/uninstalling, what plugins can contribute (commands, status-bar chips, snippets, editor inserts, storage), the Extensions menu with its example gallery and the Test Plugin I/O sandbox, a working first manifest to paste, and the one-click snippet-to-extension promoter.
 ```
 
-Praxam ships a plugin system modeled on the extension hosts of PyCharm, VS Code and Anaconda: you install a small
+Praxam ships a plugin system modeled on the classic extension-host shape: you install a small
 manifest, and its code is automatically injected into the working process — sandboxed, permission-scoped and instantly
 contributing to the UI. The manager lives under the top-level **Extensions → Manage Extensions**.
 
@@ -74,7 +74,18 @@ its card shows the stopped state; it can never take the IDE down with it.
 
 The Extensions center's tabs follow the plugin lifecycle — **Manage** (what extensions are + the built-ins) →
 **Examples** (the gallery you install from) → **Installed** (what you have: run, uninstall) → **Tutor → Verify → Test
-I/O** (learn and QA last); the Extensions menu lists its six destinations in the same order. Install through the
+I/O** (learn and QA last); the Extensions menu lists its six destinations in the same order:
+
+| Destination      | What it is for                                                        |
+|------------------|-----------------------------------------------------------------------|
+| **Manage**       | What extensions are, and the built-in extensions                      |
+| **Examples**     | The installable example gallery (12 one-click plugins)                |
+| **Installed**    | Your own plugins — install box, run, uninstall, live count badge      |
+| **Tutor**        | The 7-step guided walkthrough of the plugin model                     |
+| **Verify**       | Per-check manifest validation without installing                     |
+| **Test I/O**     | A live sandbox console with a test document and selection override     |
+
+Install through the
 **Installed** tab's install box, or one-click from the **Examples** gallery — a gallery card's button flips to
 **Uninstall** the moment its plugin is installed (and back to *Install example* after uninstalling), so the card always
 states the truth:

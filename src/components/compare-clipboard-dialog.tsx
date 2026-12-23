@@ -71,7 +71,7 @@ function diffLines(a: string[], b: string[]): DiffRow[] {
 
 /**
  * Compare ▸ With clipboard… — diffs the right-clicked file against
- * whatever text is currently on the OS clipboard (VS Code's "Compare
+ * whatever text is currently on the OS clipboard (the desktop editor's "Compare
  * Active File with Clipboard"). Client-side LCS diff over lines with
  * a unified +/- rendering; the two sides are also identified with
  * line numbers so long files stay navigable.

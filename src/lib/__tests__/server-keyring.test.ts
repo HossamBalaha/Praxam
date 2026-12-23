@@ -2,7 +2,7 @@
  * server-keyring.test.ts — unit tests for src/lib/server-keyring.ts.
  *
  * The server-side keyring stores AI provider API keys in
- * <PRAXAM_KEYRING_DIR>/ai-keys.json (default ~/.praxam/ai-keys.json) with
+ * <APP_KEYRING_DIR>/ai-keys.json (default ~/.praxam/ai-keys.json) with
  * 0600 permissions. The module reads the env var on EVERY call (no import
  * -time caching), so the tests can point it at a fresh temp directory:
  *
@@ -12,7 +12,7 @@
  *   - deleteKey semantics (true once, false afterwards)
  *   - listKeys masked output — maskKey keeps the first 3 + last 4 chars,
  *     short keys (≤ 8 chars) are fully starred
- *   - keyringPath honoring PRAXAM_KEYRING_DIR
+ *   - keyringPath honoring APP_KEYRING_DIR
  *   - resilience: a corrupt / non-object keyring file reads as empty and
  *     the next storeKey rewrites valid JSON
  *   - the file is written with 0600 permissions
@@ -29,12 +29,12 @@ const TMP_DIR = `/tmp/praxam-keyring-test-${process.pid}`;
 
 beforeAll(() => {
     fs.mkdirSync(TMP_DIR, {recursive: true});
-    process.env.PRAXAM_KEYRING_DIR = TMP_DIR;
+    process.env.APP_KEYRING_DIR = TMP_DIR;
 });
 
 afterAll(() => {
     fs.rmSync(TMP_DIR, {recursive: true, force: true});
-    delete process.env.PRAXAM_KEYRING_DIR;
+    delete process.env.APP_KEYRING_DIR;
 });
 
 /** Wipe the keyring file between tests so each starts from a clean slate. */
@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe("keyringPath", () => {
-    it("honors the PRAXAM_KEYRING_DIR override", () => {
+    it("honors the APP_KEYRING_DIR override", () => {
         expect(keyringPath()).toBe(path.join(TMP_DIR, "ai-keys.json"));
     });
 });

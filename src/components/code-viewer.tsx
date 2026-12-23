@@ -197,6 +197,18 @@ import {ViewSpellChips} from "@/components/view-spell-chips";
 import {CodeViewerToolbar} from "@/components/code-viewer-toolbar";
 import {CodeViewerEditGutters} from "@/components/code-viewer-edit-gutters";
 import {CodeViewerFindBars} from "@/components/code-viewer-find-bars";
+// ─── The AI & editor feature surfaces this viewer hosts (the wiring is
+// deliberately minimal — geometry + identity + the shared apply/AI
+// paths; each feature's machinery lives in its own file). ──────────
+// The lightbulb auto-fix layer (useLightbulbFixes + the view/edit chip
+// layers + the menu) — the mouse path to a diagnostic line's fixes.
+import {LightbulbEditLayer, LightbulbViewLayer, useLightbulbFixes} from "@/components/lightbulb-fix-menu";
+// The coverage predictor's panel (the “Predict untested branches” chip
+// beside the coverage gutter surface — POST /api/ai-coverage-predict).
+import {CoveragePredictorPanel} from "@/components/coverage-predictor-panel";
+// The no-LSP semantic-highlighting overlay + its settings gate (the
+// fallback classifier emits the LSP semantic-tokens shape).
+import {SemanticFallbackOverlay, useSemanticFallbackToggles} from "@/components/semantic-fallback-overlay";
 import type {CodeViewerHandle, CodeViewerProps, Diagnostic} from "@/components/code-viewer-types";
 import {ContextMenu, ContextMenuTrigger} from "@/components/ui/context-menu";
 // MarkdownGithub (react-markdown + remark/rehype plugins, ~a fifth
@@ -239,7 +251,7 @@ const EDIT_PLAIN_MAX_CHARS = 40_000;
 
 /* ── rainbow brackets + pair guides ──────────────────
  * A single pass over the visible source tracks bracket nesting depth;
- * each bracket glyph is tinted with the color of its depth (VS Code's
+ * each bracket glyph is tinted with the color of its depth (the desktop editor's
  * bracket-pair colorization) and every MULTI-LINE pair draws a faint
  * vertical guide '│' at the opening column through the lines it spans.
  * Rendered as a transparent <pre> overlay (the same proven technique
@@ -335,7 +347,7 @@ function buildRainbowOverlay(src: string): React.ReactNode[] | null {
  * innermost-block resolution is the same as before (deepest indent
  * among the def/class blocks containing the first visible line, and
  * only once that header line itself has scrolled out of view — the
- * VS Code behavior). */
+ * the desktop editor behavior). */
 /* It now serves BOTH surfaces: view mode (interactive — the whole
  * bar is a jump button, exactly as before) and EDIT mode (the
  * textarea surface). The edit-mode instance passes `interactive={false}`:
@@ -632,7 +644,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     const [replaceText, setReplaceText] = React.useState("");
     const [findText, setFindText] = React.useState("");
     // OVERTYPE MODE - Insert toggles; while on, a typed character
-    // REPLACES the next character (VS Code overtype semantics: never
+    // REPLACES the next character (the desktop editor overtype semantics: never
     // past the line end) instead of inserting. The textarea has no
     // native overtype, so the keydown pre-selects the next character
     // and the browser's default insertion replaces the selection.
@@ -911,6 +923,38 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         const errors = list.filter((d) => d.severity === "error").length;
         const warnings = list.filter((d) => d.severity === "warning").length;
         return {total: list.length, errors, warnings};
+    }, [shownDiagnostics]);
+
+    /* ── MINIMAP DIAGNOSTIC MARKS — the same diagnostics the squiggles
+     * render (shownDiagnostics above) fed to the minimap rail as
+     * 1-based error/warning LINE numbers; the rail paints thin red/amber
+     * marks at those lines (mirroring minimapLineY's mapping). */
+    const minimapDiagnosticLines = React.useMemo(() => {
+        const list = shownDiagnostics ?? [];
+        const errors: number[] = [];
+        const warnings: number[] = [];
+        for (const d of list) {
+            if (d.severity === "error") errors.push(d.line);
+            else if (d.severity === "warning") warnings.push(d.line);
+        }
+        return {errors, warnings};
+    }, [shownDiagnostics]);
+    /* ── MINIMAP DIAGNOSTIC DETAILS — the FIRST message per marked
+     * line, feeding the minimap's tap-a-mark popover (tap a red or
+     * amber band → jump to the exact line + read the message). Capped
+     * at the same 2,000-mark budget the rail paints, deduplicated per
+     * line (error beats warning on a line carrying both). */
+    const minimapDiagnosticDetails = React.useMemo(() => {
+        const list = shownDiagnostics ?? [];
+        const first = new Map<number, { line: number; severity: "error" | "warning"; message: string }>();
+        for (const d of list) {
+            if (d.severity !== "error" && d.severity !== "warning") continue;
+            const existing = first.get(d.line);
+            if (!existing || (existing.severity === "warning" && d.severity === "error")) {
+                first.set(d.line, {line: d.line, severity: d.severity, message: d.message});
+            }
+        }
+        return [...first.values()].slice(0, 2000);
     }, [shownDiagnostics]);
 
     // ─── spell check — COMMENTS AND STRINGS ONLY ──
@@ -2484,7 +2528,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         const start = ta.selectionStart;
         const end = ta.selectionEnd;
         if (start === end) {
-            // First Ctrl+D — select the word under the caret (Sublime).
+            // First Ctrl+D — select the word under the caret (the classic desktop-editor gesture).
             const wordChars = /[\w$]/;
             let s = start;
             while (s > 0 && wordChars.test(src[s - 1])) s--;
@@ -2811,7 +2855,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         measuredCharWidthRef.current = measuredCharWidth;
     }, [measuredCharWidth]);
     /* ── COLUMN (BOX) SELECTION — Shift+Alt+drag ─────────────────────
-     * The VS Code gesture this editor was missing: dragging with Shift+Alt
+     * The the desktop editor gesture this editor was missing: dragging with Shift+Alt
      * sweeps a RECTANGLE over the visual rows — every row in the band gets
      * one selection spanning [min(col), max(col)] (clamped to the row's
      * own content), expressed through the SAME multi-caret engine the
@@ -4505,7 +4549,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         // overflows, ta.scrollTop is a no-op and the OUTER scroll container
         // (scrollContainerRef) is the one that has to move. Scroll it by the
         // caret's absolute Y inside the container's content, measured from
-        // the two elements' bounding rects (robust to gutters/padding).
+        // the two elements' bounding rects (resilient to gutters/padding).
         const sc = scrollContainerRef.current;
         if (sc && ta.scrollHeight <= ta.clientHeight + 1) {
             const taRect = ta.getBoundingClientRect();
@@ -4636,7 +4680,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
 
     const openFindBar = React.useCallback(() => {
         // PREFILL: if a word/selection exists, seed the
-        // find input with it — the VSCode Ctrl+F convention. In edit mode
+        // find input with it — the the desktop editor Ctrl+F convention. In edit mode
         // the textarea's own selection is used; in read mode the DOM
         // selection (e.g. a double-clicked keyword — now word-level, see
         // handleCodeDoubleClick). The input's mount effect selects the
@@ -4695,6 +4739,16 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     // Stash the current editContent + editMode + folder/file slugs so
     // the imperative methods read fresh values without entering the deps.
     const editContentRef = React.useRef(editContent);
+
+    // ─── LIGHTBULB AUTO-FIX + SEMANTIC FALLBACK (the AI & editor pass) ───
+    // Both features' machinery lives in their own files; the viewer keeps only the wiring (useLightbulbFixes: the fix-availability memo + the whole-buffer apply path; useSemanticFallbackToggles: the per-server gate the no-LSP overlay checks).
+    // The edit-mode mirror lives HERE (before its first consumer below) — the lightbulb hook reads it during render.
+    const editModeRef = React.useRef(editMode);
+    React.useEffect(() => {
+        editModeRef.current = editMode;
+    }, [editMode]);
+    const lightbulb = useLightbulbFixes({diagnostics: shownDiagnostics, editMode, editContent, code, fileName, handleEditChangeRef, editModeRef, textareaRef, setEditMode});
+    const semanticFallbackToggles = useSemanticFallbackToggles(fileName);
 
     // ─── caret-race fix ───────────────────────────────────
     // The Enter / Tab / comment-continuation / undo paths compute a new
@@ -4905,10 +4959,8 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         window.addEventListener("praxam:undo-evicted", onUndoEvicted);
         return () => window.removeEventListener("praxam:undo-evicted", onUndoEvicted);
     }, [aiToast]);
-    const editModeRef = React.useRef(editMode);
-    React.useEffect(() => {
-        editModeRef.current = editMode;
-    }, [editMode]);
+    // (editModeRef — the edit-mode mirror — moved up to the lightbulb
+    // wiring block: the hook reads it before this point in the file.)
     // mirrors the on-disk `code` prop so handle methods can
     // read the view-mode content without entering their deps arrays.
     const sourceRef = React.useRef(code);
@@ -5223,7 +5275,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         const line = caretLineRef.current || 1;
         window.dispatchEvent(new CustomEvent("praxam:bookmark-toggle", {detail: {line}}));
     }, []);
-    // "Copy path with line number" — VS Code's editor-context
+    // "Copy path with line number" — the desktop editor's editor-context
     // classic (`abs/path/File.py:42`). Edit mode only (view mode has no
     // caret); the caret line comes from the synced ref.
     const copyFilePathWithLineFn = React.useCallback(async () => {
@@ -5382,7 +5434,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
             start = savedSelectionRef.current.start;
             end = savedSelectionRef.current.end;
         }
-        // The selection or the caret's line (PyCharm behavior), trimmed.
+        // The selection or the caret's line (a full Python IDE behavior), trimmed.
         const trimmed = runSelectionText(src, start, end);
         if (!trimmed) return;
         onRunSelectionRef.current?.(trimmed);
@@ -7692,6 +7744,10 @@ skipped instead of drifting into the preview's white space. */}
                         })}
                     </div>
                 )}
+                {/* ─── LIGHTBULB AUTO-FIX (view mode) + the SEMANTIC FALLBACK overlay ───
+            The lightbulb chips on fixable diagnostic lines (the mouse path to quick fixes — Alt+Enter's dialog stays the keyboard path) and the no-LSP semantic-highlight tints; both layers' JSX lives in their own component files. */}
+                <LightbulbViewLayer fixes={lightbulb} diagnostics={shownDiagnostics ?? []} folderSlug={folderSlug ?? ""} fileSlug={fileSlug ?? ""} fileName={fileName} onAiPrompt={onAiPrompt} viewRowTopOf={viewRowTopOf} overlayFirst={overlayFirst} overlayLast={overlayLast} codeLeftOffsetPx={codeLeftOffsetPx} lineHeightPx={lineHeightPx} fontSize={fontSize}/>
+                {!wordWrap && <SemanticFallbackOverlay code={code} fileName={fileName} lspToggles={semanticFallbackToggles} viewRowTopOf={viewRowTopOf} codeLeftOffsetPx={codeLeftOffsetPx} charWidth={charWidth} lineHeightPx={lineHeightPx} overlayFirst={overlayFirst} overlayLast={overlayLast}/>}
                 {/* Bookmark gutter markers — amber ▶ glyphs pinned to the right
             edge of each bookmarked line. Clicking a marker jumps to the
             line; Ctrl+F2 (toggled in edit mode) removes it. Renders in
@@ -7822,7 +7878,7 @@ wavy underline spans the FULL token width. */}
                     const spanChars = Math.max(1, tokenEnd - tokenStart);
                     const squiggleLeftPx = codeLeftOffsetPx + tokenStart * charWidth;
                     const squiggleWidthPx = spanChars * charWidth;
-                    const color = d.severity === "error" ? "#ef4444" : d.severity === "warning" ? "#f59e0b" : "#3b82f6";
+                    const color = d.severity === "error" ? "#ef4444" : d.severity === "warning" ? "#f59e0b" : "var(--icon-info)";
                     // The actual source text slice — rendered transparent so
                     // the syntax-highlighted code underneath shows through, but
                     // the wavy underline draws under EVERY character (giving
@@ -7974,7 +8030,9 @@ wavy underline spans the FULL token width. */}
             The old 2px-font <pre> showed only the first 8,000
             characters with no viewport indicator and no interaction. */}
                 {showMinimapHere && (
-                    <MinimapColumn scrollRef={scrollContainerRef} text={codeToShow} dark={isDark} searchQuery={findText}/>
+                    <MinimapColumn scrollRef={scrollContainerRef} text={codeToShow} dark={isDark} searchQuery={findText}
+                                   diagnosticLines={minimapDiagnosticLines}
+                                   diagnosticDetails={minimapDiagnosticDetails}/>
                 )}
 
                 <AnimatePresence>
@@ -8000,7 +8058,7 @@ wavy underline spans the FULL token width. */}
                 // (shrink-0). The parent pane in page.tsx is overflow-hidden
                 // with a fixed height, so the body's overflow-auto is the
                 // ONLY scroll container — the header pins naturally above it
-                // without needing `position: sticky`. This is the VSCode
+                // without needing `position: sticky`. This is the the desktop editor
                 // pattern: toolbar stays fixed while code scrolls inside.
             )}
             onKeyDown={(e) => {
@@ -8079,7 +8137,7 @@ wavy underline spans the FULL token width. */}
                     return;
                 }
                 // ─── Alt+F12 — PEEK DEFINITION ────────────────────
-                //     The compact definition popup at the caret (VS Code
+                //     The compact definition popup at the caret (the desktop editor
                 //     parity); LSP-first, the references popup as fallback.
                 if (
                     !(e.target instanceof HTMLInputElement) &&
@@ -8095,7 +8153,7 @@ wavy underline spans the FULL token width. */}
                         window.dispatchEvent(new CustomEvent("praxam:goto-declaration"));
                         return;
                     }
-                    // Rename: F2 (the VS Code binding) and the legacy Shift+F6,
+                    // Rename: F2 (the the desktop editor binding) and the legacy Shift+F6,
                     // both LSP-aware — the caret position rides along in the
                     // event detail so the page can offer the semantic rename.
                     if ((e.key === "F2" && !e.ctrlKey && !e.altKey && !e.metaKey) || (e.shiftKey && e.key === "F6")) {
@@ -8347,15 +8405,17 @@ wavy underline spans the FULL token width. */}
                 setCurrentMatch={setCurrentMatch}
                 handleFindNext={handleFindNext}
                 handleFindPrev={handleFindPrev}
-                handleReplaceCurrent={handleReplaceCurrent}
-                handleReplaceAll={handleReplaceAll}
+                handleReplaceCurrent={handleReplaceCurrent} handleReplaceAll={handleReplaceAll} bufferText={editMode ? editContent : code}
             />
+
+            {/* The coverage predictor's panel — the “Predict untested branches” surface beside the coverage gutter (view mode, Python files): the LIVE buffer → /api/ai-coverage-predict (pure static engine + optional AI reason enrichment). */}
+            {!editMode && isPythonFile && folderSlug && fileSlug && <CoveragePredictorPanel folderSlug={folderSlug} fileSlug={fileSlug} fileName={fileName} source={code}/>}
 
             {/* Code body — flex-1 + min-h-0 + overflow-auto makes this
           the ONLY scroll container in the CodeViewer. The header
           above (shrink-0) stays pinned; the footer below (shrink-0)
           also stays pinned. Only this body scrolls — exactly the
-          VSCode "toolbar above scrolling code" pattern. */}
+          the desktop editor "toolbar above scrolling code" pattern. */}
             {/* the scroll container is FOCUSABLE (tabIndex=0) so
 the keyboard actually reaches it in VIEW mode — the
 Ctrl+Home/End handler lives on the viewer root and only fires
@@ -8420,7 +8480,7 @@ and Ctrl+Home/End jump to the file's top/bottom. */}
             (see the sticky-scroll note up top). Shows the INNERMOST
             def/class whose block contains the first visible line —
             but only once that header line itself has scrolled out of
-            view (VS Code behavior). Click → jump to the definition. */}
+            view (the desktop editor behavior). Click → jump to the definition. */}
                         <StickyScrollHeader
                             scrollRef={scrollContainerRef}
                             symbols={symbols}
@@ -8852,7 +8912,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                         // multi-caret variant"). While extras are active the
                                         // clipboard text inserts at EVERY caret through the
                                         // same applyToAllCarets batch as typing (one undo
-                                        // group, VS Code semantics). Ordering vs Smart Paste:
+                                        // group, the desktop editor semantics). Ordering vs Smart Paste:
                                         // the Python conversion interceptor is CAPTURE-phase
                                         // on document and runs FIRST; when it holds the paste
                                         // (defaultPrevented) this handler stands down.
@@ -8941,7 +9001,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             // native + the extra) and typing applied the character
                                             // twice — "multi cursor using alt when selecting multi
                                             // points, it counts the first twice".
-                                            // SUBLIME SEMANTICS (this round): clicking the SAME
+                                            // SELECTION SEMANTICS: clicking the SAME
                                             // spot again REMOVES that caret (toggle), and
                                             // preventDefault fires as soon as the modifier check
                                             // passes — even for clicks below the last line — so
@@ -9003,7 +9063,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 let next = prev;
                                                 if (hit >= 0) {
                                                     // Toggle-off: clicking the same collapsed point
-                                                    // again removes that caret (Sublime / VS Code
+                                                    // again removes that caret (the desktop editor
                                                     // behavior) — "if i want to deselect a point,
                                                     // then i should point to the same place".
                                                     // Selection-bearing extras stay re-clickable
@@ -9325,7 +9385,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                     return;
                                                 }
                                                 // ── Ctrl/Cmd+Alt+Up/Down — NEXT/PREV CARET traversal
-                                                //    (the VS Code binding): the native caret (the one
+                                                //    (the the desktop editor binding): the native caret (the one
                                                 //    receiving clipboard/IME) cycles through the caret
                                                 //    set in offset order; the displaced native becomes
                                                 //    an extra. Nothing else moves.
@@ -9573,7 +9633,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                 // The merged tour: every site's tabstop ranges
                                                                 // (occurrence order within a site), then reorder by
                                                                 // tabstop NUMBER across sites ($0 last regardless of
-                                                                // position — VS Code semantics).
+                                                                // position — the desktop editor semantics).
                                                                 let anyTabstops = false;
                                                                 const entries: Array<{group: number; range: {start: number; end: number}}> = [];
                                                                 for (const p of placed) {
@@ -9728,7 +9788,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                 return;
                                             }
                                             // ⇧⌥↓ — duplicate the current line (new; ⇧⌥↑ mirrors in
-                                            // VS Code but swap-up already owns ⌘⇧↑ — keep one key).
+                                            // the desktop editor but swap-up already owns ⌘⇧↑ — keep one key).
                                             if (matchesShortcut(e.nativeEvent, "editor.duplicateLine")) {
                                                 e.preventDefault();
                                                 duplicateLineFn();
@@ -9752,7 +9812,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                             }
                                             // Ctrl/Cmd+D — stack the next occurrence onto the caret
                                             // set (multi-caret; first press still selects the
-                                            // word at the caret, Sublime-style).
+                                            // word at the caret, editor-classic).
                                             if (matchesShortcut(e.nativeEvent, "editor.selectNextOccurrence")) {
                                                 e.preventDefault();
                                                 selectNextOccurrenceMulti();
@@ -10178,7 +10238,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                     if (trigger && body !== undefined) {
                                                         e.preventDefault();
                                                         const insertAt = start - trigger.length;
-                                                        // snippets may carry VS Code-style
+                                                        // snippets may carry editor-conventional
                                                         // tabstops — $1, $2, …, $0 (final caret) and
                                                         // ${n:default} placeholders. Parse them, insert the
                                                         // rendered body, select the first tabstop, and let
@@ -10201,7 +10261,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                             // order the regex matched them in the body), then
                                                             // REORDERED by tabstop number for the jump
                                                             // sequence ($0 last regardless of position —
-                                                            // VS Code semantics).
+                                                            // the desktop editor semantics).
                                                             let cursor = insertAt;
                                                             const occurrenceRanges = tabstops.map((t) => {
                                                                 const r = {start: cursor, end: cursor + t.text.length};
@@ -10523,7 +10583,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                             )}
                                                             <button
                                                                 type="button"
-                                                                className="px-1 rounded text-sky-600 dark:text-sky-400 hover:bg-foreground/10"
+                                                                className="px-1 rounded text-icon-info dark:text-icon-info hover:bg-foreground/10"
                                                                 title={`Find every occurrence of ${sym.name} across the project`}
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
@@ -10633,7 +10693,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                     <span className="font-mono shrink-0">{item.label}</span>
                                                     {item.importModule && (
                                                         <span
-                                                            className="text-[9px] text-sky-600 dark:text-sky-400 shrink-0">auto-import</span>
+                                                            className="text-[9px] text-icon-info dark:text-icon-info shrink-0">auto-import</span>
                                                     )}
                                                     {item.detail && (
                                                         <span
@@ -10918,7 +10978,7 @@ Advanced) stay permanently plain, exactly as before. */}
                                                                 left: `${left}px`,
                                                                 width: "2px",
                                                                 height: `${EDIT_LINE_HEIGHT}px`,
-                                                                background: isDark ? "#61afef" : "#3584e2",
+                                                                background: "var(--primary)",
                                                                 zIndex: 6,
                                                                 // BLINK PARITY with the native caret: the browser's
                                                                 // own caret blinks; the overlay carets used to be
@@ -11012,7 +11072,7 @@ bold + accent; the docstring rides underneath. */}
                                             const EDIT_PADDING_TOP = 16;
                                             const top = EDIT_PADDING_TOP + (sigHelp.line - 1) * EDIT_LINE_HEIGHT;
                                             // If there is no room ABOVE (first lines), float BELOW
-                                            // the caret's line instead — same rule as VS Code.
+                                            // the caret's line instead — same rule as the desktop editor.
                                             const below = top < 48;
                                             const left = Math.max(8, (sigHelp.col - 1) * charWidth);
                                             const argList = sigHelp.args
@@ -11055,7 +11115,7 @@ bold + accent; the docstring rides underneath. */}
                                           i === active
                                               ? {
                                                   fontWeight: 700,
-                                                  color: isDark ? "#61afef" : "#3584e2",
+                                                  color: "var(--primary)",
                                                   textDecoration: "underline",
                                                   textDecorationStyle: "dotted"
                                               }
@@ -11116,7 +11176,7 @@ bold + accent; the docstring rides underneath. */}
                                                 const top = EDIT_PADDING_TOP + (d.line - 1) * EDIT_LINE_HEIGHT;
                                                 const left = tokenStart * charWidth;
                                                 const width = spanChars * charWidth;
-                                                const color = d.severity === "error" ? "#ef4444" : d.severity === "warning" ? "#f59e0b" : "#3b82f6";
+                                                const color = d.severity === "error" ? "#ef4444" : d.severity === "warning" ? "#f59e0b" : "var(--icon-info)";
                                                 return (
                                                     <div
                                                         key={`ed-d${i}`}
@@ -11148,6 +11208,8 @@ bold + accent; the docstring rides underneath. */}
                                             });
                                             return <>{squiggles}</>;
                                         })()}
+                                        {/* The edit-mode lightbulb layer — chips at the line start + the menu (the JSX lives in lightbulb-fix-menu.tsx). */}
+                                        <LightbulbEditLayer fixes={lightbulb} diagnostics={shownDiagnostics ?? []} folderSlug={folderSlug ?? ""} fileSlug={fileSlug ?? ""} fileName={fileName} onAiPrompt={onAiPrompt} overlayFirst={overlayFirst} overlayLast={overlayLast} editLineCount={editLines.length} fontSize={fontSize}/>
                                         {/* ─── spell underlines (EDIT mode,───────────
 The comment/string misspellings as wavy underlines —
 rendered as INTERACTIVE chips (SpellWordSpan): clicking a

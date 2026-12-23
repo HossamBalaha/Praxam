@@ -1,8 +1,23 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const {app, BrowserWindow, dialog, screen: screenModule} = require("electron");
+const {app, BrowserWindow, dialog, screen: screenModule, shell} = require("electron");
 const PathModule = require("node:path");
 const FileSystemModule = require("node:fs");
 const NetModule = require("node:net");
+
+/* Read a JSON config file with the UTF-8 BOM tolerated — hand edits and
+ * some Windows generators prepend the mark, and JSON.parse rejects it
+ * outright, silently discarding the whole file (the port pick, the GPU
+ * fallback, the crash-report consent would all fall back to defaults
+ * with nothing in the log). Returns null for anything unreadable or
+ * unparsable so every caller falls through to the next candidate. */
+function ReadJsonConfigFile(candidatePath) {
+  try {
+    const rawText = FileSystemModule.readFileSync(candidatePath, "utf-8");
+    return JSON.parse(rawText.replace(/^\uFEFF/, ""));
+  } catch {
+    return null;
+  }
+}
 
 /* ── PORT SELECTION — default 3333, auto-incrementing by 1 until a
  * free port is found. The old fixed 3000 died on startup whenever
@@ -23,11 +38,11 @@ const MAX_PORT_ATTEMPTS = 100;
  * the exe-adjacent file needs elevation to edit under Program Files —
  * so the app ALSO writes the pick to the USER-DATA folder
  * (writable without elevation, settable from Settings → Advanced →
- * Desktop server port). Resolution order: PRAXAM_PORT env/CLI override
+ * Desktop server port). Resolution order: APP_PORT env/CLI override
  * → the userData config (the in-app setting) → the installer's config
  * file → default. */
 function ReadPreferredPortFromConfig() {
-  const envPort = Number(process.env.PRAXAM_PORT);
+  const envPort = Number(process.env.APP_PORT);
   if (Number.isInteger(envPort) && envPort >= 1024 && envPort <= 65535) {
     return envPort;
   }
@@ -42,15 +57,13 @@ function ReadPreferredPortFromConfig() {
       PathModule.join(process.resourcesPath ?? "", "praxam-desktop.json")
     ];
     for (const candidate of candidates) {
-      try {
-        const raw = FileSystemModule.readFileSync(candidate, "utf-8");
-        const parsed = JSON.parse(raw);
+      const parsed = ReadJsonConfigFile(candidate);
+      if (parsed !== null) {
         const port = Number(parsed && parsed.port);
         if (Number.isInteger(port) && port >= 1024 && port <= 65535) {
           return port;
         }
-      } catch { /* try the next candidate */
-      }
+      } // unreadable or unparsable — try the next candidate
     }
   } catch { /* no config — the default path applies */
   }
@@ -125,11 +138,8 @@ function ApplyGpuFallbackSwitches() {
     ];
     let parsed = null;
     for (const candidate of configCandidates) {
-      try {
-        parsed = JSON.parse(FileSystemModule.readFileSync(candidate, "utf-8"));
-        break;
-      } catch { /* try the next candidate */
-      }
+      parsed = ReadJsonConfigFile(candidate);
+      if (parsed !== null) break;
     }
     if (!parsed || typeof parsed !== "object") return;
     if (parsed.gpuDisabled === true) {
@@ -294,7 +304,11 @@ function ParsePraxamDeepLink(rawUrl) {
 async function ConfirmDeepLink(link) {
   try {
     const describe = [link.folder, link.file].filter((part) => part && part.length > 0).join(" / ") || "an unknown target";
-    const win = BrowserWindow.getAllWindows()[0] ?? null;
+    // Parent the dialog to the MAIN window when it exists — during
+    // early boot window #0 is the frameless splash.
+    const win = mainWindowInstance !== null && !mainWindowInstance.isDestroyed()
+      ? mainWindowInstance
+      : (BrowserWindow.getAllWindows().find((candidateWindow) => candidateWindow !== splashWindowInstance) ?? null);
     const options = {
       type: "warning",
       buttons: ["Allow", "Deny"],
@@ -316,11 +330,15 @@ async function ConfirmDeepLink(link) {
 // Forward a parsed deep link to the IDE. The app ships no preload/IPC
 // bridge, so the link rides a NAVIGATION: the IDE page already resolves
 // ?folder=&file= query params, and &line= jumps to the line after the
-// file opens (the deep-link line support the page gained this pass).
+// file opens (the deep-link line support the page gained in 0.5.0).
 // EVERY link passes the confirmation gate first (see above).
 async function DeliverDeepLink(link) {
   if (!link) return;
-  const targets = BrowserWindow.getAllWindows();
+  // TARGET THE MAIN WINDOW — the splash is a throwaway boot surface, and
+  // during early boot it is window #0 (created first), so the old
+  // targets[0] navigated the SPLASH: the link's page then died with the
+  // splash's close and the folder/file never opened in the IDE.
+  const targets = BrowserWindow.getAllWindows().filter((candidateWindow) => candidateWindow !== splashWindowInstance);
   if (targets.length === 0) {
     // No window yet — hold it for the first paint (the gate runs then).
     pendingDeepLink = link;
@@ -342,7 +360,11 @@ async function DeliverDeepLink(link) {
     // A fresh /ide load with the params is the contract either way (the
     // app is a single page; navigating replaces whatever parametrized or
     // plain URL the window held).
-    win.loadURL(target);
+    // loadURL is async — a dead server or a busy renderer rejects the
+    // promise, and it must never escape as an unhandled rejection.
+    win.loadURL(target).catch((loadError) => {
+      LogMessage(`Deep link navigation failed to complete: ${loadError}`);
+    });
     LogMessage(`Deep link opened: ${target}`);
   } catch (navError) {
     LogMessage(`Deep link navigation failed: ${navError}`);
@@ -506,8 +528,19 @@ function CreateSplashWindow() {
       hasShadow: false,
       show: false,
     });
-    // Load the in-memory transparent HTML document into the splash window.
-    splashWindowInstance.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`);
+    // Null the module reference when the splash goes away on its own
+    // (a quit racing the fade) so no stale reference ever lingers.
+    splashWindowInstance.once("closed", () => {
+      splashWindowInstance = null;
+    });
+    // Load the in-memory transparent HTML document into the splash
+    // window — the returned promise rejects on an aborted load and
+    // must not escape unhandled.
+    splashWindowInstance
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`)
+      .catch((loadError) => {
+        LogMessage(`Splash load failed: ${loadError}`);
+      });
     // Reveal the splash window only after the first paint to avoid any flash.
     splashWindowInstance.once("ready-to-show", () => {
       // Display the splash window to the user.
@@ -560,15 +593,22 @@ function CloseSplashWindow() {
     }
     // Destroy the splash after the fade has had its 300 ms.
     setTimeout(() => {
-      // Check again — the window may already be gone.
-      if (splashWindowInstance !== null) {
-        // Close the splash window.
-        splashWindowInstance.close();
-        // Nullify the reference to allow garbage collection.
-        splashWindowInstance = null;
-        // Log the successful closure of the splash.
-        LogMessage("Splash window closed.");
+      // Check again — the window may already be gone (a quit racing the
+      // fade can destroy it without the "closed" event landing first);
+      // close() on a destroyed window THROWS and would crash the main
+      // process at the exact moment it is trying to exit cleanly.
+      if (splashWindowInstance !== null && !splashWindowInstance.isDestroyed()) {
+        try {
+          // Close the splash window.
+          splashWindowInstance.close();
+          // Log the successful closure of the splash.
+          LogMessage("Splash window closed.");
+        } catch (closeError) {
+          LogMessage(`Splash close failed: ${closeError.message}`);
+        }
       }
+      // Nullify the reference to allow garbage collection either way.
+      splashWindowInstance = null;
     }, 320);
   }
 }
@@ -637,13 +677,13 @@ function PrepareAndStartServer() {
   // lives — the in-app "Desktop server port" setting (Settings →
   // Advanced) writes praxam-desktop.json THERE (next-to-the-exe needs
   // elevation under Program Files).
-  process.env.PRAXAM_USER_DATA = app.getPath("userData");
+  process.env.APP_USER_DATA = app.getPath("userData");
   // CONFIG-SOURCE RECONCILIATION — the in-app port/channel/GPU
   // settings write the USER-DATA config; the /api/desktop-port route
   // ALSO mirrors the pick next to the exe when that directory is
   // writable (portable installs), so the two sources never disagree.
   try {
-    process.env.PRAXAM_EXE_DIR = PathModule.dirname(app.getPath("exe"));
+    process.env.APP_EXE_DIR = PathModule.dirname(app.getPath("exe"));
   } catch { /* the web build has no exe dir */
   }
 
@@ -678,7 +718,14 @@ function WaitForServer(callback, startedAt = Date.now()) {
   // Log the initiation of the server readiness check.
   LogMessage(`Waiting for server to be ready on port ${portNumber}.`);
   // Attempt to connect to the server port to verify readiness.
+  // SETTLE ONCE — the probe socket can error while tearing down AFTER a
+  // successful connect (a reset while flushing the FIN); without the
+  // flag that late error would arm ANOTHER retry loop, invoke the
+  // callback a SECOND time, and create a second main window (the pending
+  // deep link would be delivered twice with it).
+  let answered = false;
   const client = NetModule.connect({port: portNumber, host: "127.0.0.1"}, () => {
+    answered = true;
     // Terminate the test connection upon successful contact.
     client.end();
     // Log the successful verification of server readiness.
@@ -688,6 +735,8 @@ function WaitForServer(callback, startedAt = Date.now()) {
   });
   // Handle connection errors by retrying after a short delay.
   client.on("error", () => {
+    // A post-success teardown error is not a server-down signal.
+    if (answered) return;
     // BOOT-PROGRESS — the wait loop reports at most once a second
     // (the loop polls every 250 ms; the label must not flicker).
     const waitStage = `Waiting for the local server… (port ${portNumber})`;
@@ -804,7 +853,48 @@ function CreateMainWindow() {
     // nothing else (the "desktop app should only have the IDE" report).
     // A user who wants the site can still navigate to it from the IDE's
     // own links.
-    mainWindowInstance.loadURL(`http://127.0.0.1:${portNumber}/ide`);
+    mainWindowInstance
+      .loadURL(`http://127.0.0.1:${portNumber}/ide`)
+      .catch((loadError) => {
+        // The readiness probe and this load can race a server that died
+        // in between — a rejected loadURL must never surface as an
+        // unhandled rejection; the log names the cause.
+        LogMessage(`Main window load failed: ${loadError}`);
+      });
+
+    // NAVIGATION + POPUP HARDENING — the IDE window belongs to the local
+    // server: an off-origin link (the docs, a markdown URL) used to
+    // navigate the WHOLE window away from the IDE, and window.open used
+    // to spawn a raw Electron popup carrying the page's own origin and
+    // privileges. Off-origin navigations are cancelled and handed to
+    // the system browser; every popup is denied and http(s) ones are
+    // forwarded the same way — anything that is not http(s) is dropped
+    // (never fed to the OS shell).
+    const OpenInSystemBrowser = (targetUrl) => {
+      try {
+        const parsedTarget = new URL(targetUrl);
+        if (parsedTarget.protocol === "http:" || parsedTarget.protocol === "https:") {
+          shell.openExternal(targetUrl).catch((openError) => {
+            LogMessage(`System browser open failed: ${openError}`);
+          });
+        }
+      } catch { /* unparseable — nothing to hand to the OS */ }
+    };
+    mainWindowInstance.webContents.on("will-navigate", (navEvent, targetUrl) => {
+      const sameApp = targetUrl.startsWith(`http://127.0.0.1:${portNumber}/`) ||
+        targetUrl === `http://127.0.0.1:${portNumber}` ||
+        targetUrl.startsWith(`http://localhost:${portNumber}/`) ||
+        targetUrl === `http://localhost:${portNumber}`;
+      if (sameApp) return; // the IDE's own route/param navigations stay in-app
+      navEvent.preventDefault();
+      LogMessage(`Off-origin navigation moved to the system browser: ${targetUrl}`);
+      OpenInSystemBrowser(targetUrl);
+    });
+    mainWindowInstance.webContents.setWindowOpenHandler(({url: popupUrl}) => {
+      LogMessage(`Popup denied and moved to the system browser: ${popupUrl}`);
+      OpenInSystemBrowser(popupUrl);
+      return {action: "deny"};
+    });
     // Log the successful loading of the URL into the main window.
     LogMessage("Browser window created and URL loaded.");
 
@@ -945,146 +1035,6 @@ function CreateMainWindow() {
   }
 }
 
-/* ── FIRST-RUN PORT PROMPT (every packaged target) ──────────────────
- * The port question is asked ONCE at the first app launch — through
- * the IDE-STYLED IN-APP MODAL (the "choose-the-server popup should be
- * the same theme as Praxam's modal" report): the renderer shows its
- * own AlertDialog family via window.praxamDesktopPortPrompt() — a
- * Promise that resolves "default" (the 3333 default), a NUMBER (a
- * validated custom pick, 1024-65535 — the capability the removed NSIS
- * advanced page used to own; it could not legally run at .onInit, see
- * build/installer.nsh), "defer" (Settings stays in charge), or null
- * (the page cannot ask: not yet registered, a crashed renderer, the
- * DevTools). While the page boots the ask POLLS briefly — the prompt
- * fires from the server-ready callback right after the window loads
- * /ide, and the bridge registers a moment later. The NATIVE dialog
- * below remains ONLY as the fallback when the renderer never answers
- * — no unthemed popup on a healthy install.
- *
- * The pick is written to the USER-DATA praxam-desktop.json, which
- * ReadPreferredPortFromConfig above reads FIRST at every launch.
- * The prompt fires AFTER the local server is already up, so a pick
- * takes effect on the NEXT launch — the current launch already
- * serves on the default. A marker file (port-prompt-seen.json) makes
- * the ask one-time per install, and the whole flow is wrapped in
- * try/catch — a failure here must never block app startup. */
-/** How long to wait for the renderer to register the port prompt
- * bridge (the /ide page mounts within seconds; the poll interval is
- * short enough to feel instant). */
-const PORT_PROMPT_RENDERER_WAIT_MS = 15000;
-const PORT_PROMPT_POLL_INTERVAL_MS = 400;
-
-/** Ask the port question THROUGH THE IDE-STYLED MODAL. Resolves
- * "default" | a validated port NUMBER | "defer", or null when the
- * renderer cannot ask (bridge absent after the bounded wait). */
-async function AskPortChoiceInRenderer() {
-  const win = BrowserWindow.getAllWindows()[0] ?? null;
-  if (win === null) return null;
-  const deadline = Date.now() + PORT_PROMPT_RENDERER_WAIT_MS;
-  // A short bounded poll — the page may still be mounting when the
-  // server-ready callback fires; once the modal is up the promise
-  // pends on the user, and the loop is not spinning then.
-  while (Date.now() < deadline) {
-    try {
-      if (win.isDestroyed()) return null;
-      const answer = await win.webContents.executeJavaScript(
-        "new Promise((resolve) => {" +
-          "if (typeof window.praxamDesktopPortPrompt === 'function') {" +
-          "window.praxamDesktopPortPrompt().then((choice) => resolve(choice === undefined ? null : choice)).catch(() => resolve(null));" +
-          "} else {" +
-          "resolve(null);" +
-          "}" +
-          "})",
-        true
-      );
-      if (answer !== null && answer !== undefined) return answer;
-    } catch { /* the page is not ready yet — poll again */ }
-    await new Promise((resolve) => setTimeout(resolve, PORT_PROMPT_POLL_INTERVAL_MS));
-  }
-  return null;
-}
-
-async function MaybeShowFirstRunPortPrompt() {
-  // Only packaged builds ask (a dev run has no install context).
-  if (!isPackaged) return;
-  try {
-    const userDataDir = app.getPath("userData");
-    const markerPath = PathModule.join(userDataDir, "port-prompt-seen.json");
-    // One-time per install — the marker file silences the prompt forever.
-    if (FileSystemModule.existsSync(markerPath)) return;
-    // An existing config anywhere in the candidate chain means the port
-    // was already chosen (the Windows installer's advanced page, the
-    // in-app setting, or an earlier pick) — mark seen and stay quiet.
-    const configCandidates = [
-      // The USER-DATA config — the in-app setting writes it.
-      PathModule.join(userDataDir, "praxam-desktop.json"),
-      // Next to the exe — where the NSIS advanced page writes it.
-      PathModule.join(PathModule.dirname(app.getPath("exe")), "praxam-desktop.json"),
-      // The resources dir — where portable/electron-builder layouts keep it.
-      PathModule.join(process.resourcesPath ?? "", "praxam-desktop.json")
-    ];
-    if (configCandidates.some((candidate) => FileSystemModule.existsSync(candidate))) {
-      // Already configured — remember the prompt is settled.
-      FileSystemModule.writeFileSync(markerPath, '{"Seen": true}\n', "utf-8");
-      return;
-    }
-    // Ask once — through the IDE-STYLED modal first (the themed
-    // prompt the user asked for); the native box below is only the
-    // fallback for a renderer that never registers the bridge.
-    let choice = await AskPortChoiceInRenderer();
-    if (choice === null || choice === undefined) {
-      const promptOptions = {
-        type: "info",
-        buttons: ["Use default port (3333)", "Pick later in Settings"],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-        title: "Choose the server port",
-        message: "Choose the server port Praxam uses locally",
-        detail: "The default (3333) works everywhere. You can change it later in Settings → Advanced → Desktop server port."
-      };
-      const promptResult = mainWindowInstance !== null
-        ? await dialog.showMessageBox(mainWindowInstance, promptOptions)
-        : await dialog.showMessageBox(promptOptions);
-      choice = promptResult.response === 0 ? "default" : "defer";
-    }
-    // The pick persists for the NEXT launch (this launch already
-    // serves on the default — the server booted before the prompt fired).
-    // INLINE VALIDATION — the saved value is the first port that
-    // is actually FREE (probed synchronously), so a machine where the
-    // requested port is taken never persists a dead port; the log says
-    // which port was written.
-    if (choice === "defer") {
-      // "Pick later in Settings" writes no config — Settings stays the way.
-      LogMessage("First-run port prompt: the port pick was deferred to Settings.");
-    } else {
-      const requestedPort = choice === "default" ? DEFAULT_PORT_NUMBER : Number(choice);
-      if (Number.isInteger(requestedPort) && requestedPort >= 1024 && requestedPort <= 65535) {
-        // AWAITED — ResolveAvailablePort is async; a missing `await` would
-        // serialize the PROMISE into praxam-desktop.json as {"port":{}}
-        // (the validated-free pick never persisted, and every launch
-        // silently fell back to the default).
-        const resolvedPort = await ResolveAvailablePort(requestedPort);
-        FileSystemModule.mkdirSync(userDataDir, {recursive: true});
-        FileSystemModule.writeFileSync(
-          PathModule.join(userDataDir, "praxam-desktop.json"),
-          JSON.stringify({port: resolvedPort, requestedPort, defaultPort: DEFAULT_PORT_NUMBER}, null, 2) + "\n",
-          "utf-8"
-        );
-        LogMessage(`First-run port prompt: port ${resolvedPort} was validated free and saved for the next launch (requested ${requestedPort}).`);
-      } else {
-        // A renderer answer outside the contract — the default applies.
-        LogMessage(`First-run port prompt: an out-of-range pick (${JSON.stringify(choice)}) was ignored; the default applies.`);
-      }
-    }
-    // Either way the prompt never shows again for this install.
-    FileSystemModule.writeFileSync(markerPath, '{"Seen": true}\n', "utf-8");
-  } catch (promptError) {
-    // A failed prompt must never block app startup.
-    LogMessage(`First-run port prompt failed: ${promptError}`);
-  }
-}
-
 // Initialize the application when the Electron framework is ready.
 /* ── OPT-IN LOCAL CRASH REPORTS ─────────────────────────────────────
  * Electron's crashReporter writes MINIDUMPS of native crashes (the
@@ -1103,11 +1053,9 @@ function ReadCrashReportConsent() {
     PathModule.join(process.resourcesPath ?? "", "praxam-desktop.json")
   ];
   for (const candidate of configCandidates) {
-    try {
-      const parsed = JSON.parse(FileSystemModule.readFileSync(candidate, "utf-8"));
-      if (parsed && typeof parsed === "object" && parsed.crashReports === true) return true;
-      if (parsed && typeof parsed === "object") return false;
-    } catch { /* try the next candidate */
+    const parsed = ReadJsonConfigFile(candidate);
+    if (parsed && typeof parsed === "object") {
+      return parsed.crashReports === true;
     }
   }
   return false;
@@ -1160,7 +1108,7 @@ app.whenReady().then(async () => {
   // collaboration "Screen video" engine): when the IDE's host asks
   // getDisplayMedia, Electron resolves it here WITHOUT an OS picker —
   // desktopCapturer auto-selects THIS app's own window, so the owner
-  // shares their app seamlessly (the one-click screen share). The
+  // shares their app directly (the one-click screen share). The
   // handler is optional and fully guarded: a plain browser or an
   // Electron version without the API simply falls back to the OS flow.
   try {
@@ -1235,10 +1183,6 @@ app.whenReady().then(async () => {
       void DeliverDeepLink(pendingDeepLink);
       pendingDeepLink = null;
     }
-    // First-run port ask — covers the dmg / AppImage / deb / portable
-    // targets that ship with no installer options page; one-time and
-    // fully guarded (see MaybeShowFirstRunPortPrompt above).
-    MaybeShowFirstRunPortPrompt().catch(() => undefined);
   });
   // ── TRAY — quick access to the running instance ("no tray/menu-bar
   //  integration for quick runs"): show the window (from any state),
@@ -1319,14 +1263,14 @@ app.whenReady().then(async () => {
       // writes "updateChannel": "stable"|"beta" into praxam-desktop.json;
       // beta turns on pre-release feeds (electron-updater honors the
       // channel through latest-beta.yml + allowPrerelease).
-      try {
-        const channelConfigPath = PathModule.join(app.getPath("userData"), "praxam-desktop.json");
-        const channelParsed = JSON.parse(FileSystemModule.readFileSync(channelConfigPath, "utf-8"));
+      const channelConfigPath = PathModule.join(app.getPath("userData"), "praxam-desktop.json");
+      const channelParsed = ReadJsonConfigFile(channelConfigPath);
+      if (channelParsed && typeof channelParsed === "object") {
         const channel = channelParsed.updateChannel === "beta" ? "beta" : "stable";
         autoUpdater.channel = channel;
         autoUpdater.allowPrerelease = channel === "beta";
         LogMessage(`Update channel: ${channel}.`);
-      } catch { /* no config — the stable default applies */ }
+      } // no config — the stable default applies
       autoUpdater.on("update-available", (info) => {
         const win = BrowserWindow.getAllWindows()[0];
         if (!win) return;
@@ -1346,22 +1290,128 @@ app.whenReady().then(async () => {
           }
         }).catch(() => undefined);
       });
-      autoUpdater.on("update-downloaded", () => {
+      // ── PRE-APPLY INTEGRITY GATE — the explicit delta-verification half
+      // of the auto-update. electron-updater already verifies every
+      // downloaded asset against the sha512 embedded in the release feed
+      // (latest.yml); this gate adds the RELEASE-PUBLISHED SHA-256 proof
+      // before anything is applied: the downloaded artifact
+      // (.exe / .zip / .AppImage — the path electron-updater reports) is
+      // hashed, the matching <artifact>.sha256 sidecar is fetched from
+      // the GitHub release through Electron's net, and the two are
+      // compared. A checksum that cannot be fetched OR that mismatches
+      // REFUSES the install with an honest dialog — verification failure
+      // blocks the INSTALL, never the app. When a .blockmap sidecar sits
+      // next to the downloaded file, its presence and non-empty size are
+      // verified before a differential install may proceed, and the
+      // verdict is logged either way.
+      async function VerifyDownloadedUpdate(updateInfo) {
+        const CryptoModule = require("node:crypto");
+        const {net} = require("electron");
+        const downloadedFile = (updateInfo && typeof updateInfo.downloadedFile === "string") ? updateInfo.downloadedFile : "";
+        if (!downloadedFile || !FileSystemModule.existsSync(downloadedFile)) {
+          return {ok: false, reason: `the updater reports no downloaded artifact at "${downloadedFile}"`};
+        }
+        // SHA-256 of the downloaded update file.
+        const hasher = CryptoModule.createHash("sha256");
+        await new Promise((resolveHash, rejectHash) => {
+          const stream = FileSystemModule.createReadStream(downloadedFile);
+          stream.on("data", (chunk) => hasher.update(chunk));
+          stream.on("end", () => resolveHash());
+          stream.on("error", rejectHash);
+        });
+        const actualDigest = hasher.digest("hex");
+        // The release-published checksum — the pipeline attaches
+        // <artifact>.sha256 sidecars to the release, fetched live.
+        const artifactName = PathModule.basename(downloadedFile);
+        const releaseTag = `v${updateInfo.version}`;
+        const checksumUrl = `https://github.com/HossamBalaha/Praxam/releases/download/${encodeURIComponent(releaseTag)}/${encodeURIComponent(artifactName)}.sha256`;
+        let checksumDeadlineTimer = null;
+        const checksumResponse = await Promise.race([
+          net.fetch(checksumUrl),
+          new Promise((_resolve, rejectDeadline) => {
+            // Bound the sidecar fetch — a stalled connection would
+            // strand the update-downloaded flow forever (the restart
+            // prompt never appears). AbortSignal support in net.fetch
+            // is not guaranteed across versions, so the deadline is
+            // raced instead of injected; the losing timer is cleared on
+            // settlement so it can never reject later into nothing.
+            checksumDeadlineTimer = setTimeout(
+              () => rejectDeadline(new Error("the SHA-256 sidecar fetch timed out")),
+              15_000
+            );
+          })
+        ]).finally(() => clearTimeout(checksumDeadlineTimer));
+        if (!checksumResponse.ok) {
+          return {ok: false, reason: `the SHA-256 checksum for ${artifactName} could not be fetched from the release (HTTP ${checksumResponse.status} at ${checksumUrl})`};
+        }
+        const checksumText = await checksumResponse.text();
+        const digestMatch = checksumText.match(/[0-9a-fA-F]{64}/);
+        const expectedDigest = digestMatch ? digestMatch[0].toLowerCase() : "";
+        if (!expectedDigest) {
+          return {ok: false, reason: `the SHA-256 sidecar for ${artifactName} did not contain a digest`};
+        }
+        if (expectedDigest !== actualDigest) {
+          return {ok: false, reason: `the downloaded ${artifactName} hashes to ${actualDigest}, but the release published ${expectedDigest}`};
+        }
+        // Differential-install verdict — a .blockmap sidecar next to the
+        // downloaded file must be present and non-empty before the
+        // differential path may be trusted (logged, never fatal).
+        const blockmapFile = `${downloadedFile}.blockmap`;
+        let blockmapVerdict = "no .blockmap sidecar next to the downloaded artifact — the full installer will be applied";
+        if (FileSystemModule.existsSync(blockmapFile)) {
+          try {
+            const blockmapSize = FileSystemModule.statSync(blockmapFile).size;
+            blockmapVerdict = (blockmapSize > 0)
+              ? `.blockmap sidecar verified (${blockmapSize} bytes) — the differential install may proceed`
+              : `.blockmap sidecar is EMPTY (0 bytes) — the differential path is refused, the full installer will be applied`;
+          } catch (statError) {
+            blockmapVerdict = `.blockmap sidecar could not be inspected (${statError}) — the full installer will be applied`;
+          }
+        }
+        LogMessage(`Update integrity verified for ${artifactName} (sha256 ${actualDigest}). ${blockmapVerdict}.`);
+        return {ok: true, reason: blockmapVerdict};
+      }
+      autoUpdater.on("update-downloaded", (event) => {
         const win = BrowserWindow.getAllWindows()[0];
         if (!win) return;
-        dialog.showMessageBox(win, {
-          type: "info",
-          title: "Update downloaded",
-          message: "The update is ready — restart to install it?",
-          buttons: ["Restart now", "Later"],
-          defaultId: 0,
-          cancelId: 1
-        }).then((choice) => {
-          if (choice.response === 0) {
-            isExitConfirmed = true;
-            autoUpdater.quitAndInstall();
+        // The integrity gate runs BEFORE the restart prompt; the whole
+        // verification is wrapped so a failure NEVER crashes the app (it
+        // blocks the install, not the application).
+        void (async () => {
+          let verdict = null;
+          try {
+            verdict = await VerifyDownloadedUpdate(event);
+          } catch (verifyError) {
+            LogMessage(`Update verification failed: ${verifyError}`);
+            verdict = {ok: false, reason: `verification could not complete (${verifyError})`};
           }
-        }).catch(() => undefined);
+          if (!verdict.ok) {
+            LogMessage(`Update install refused: ${verdict.reason}.`);
+            dialog.showMessageBox(win, {
+              type: "warning",
+              title: "Update not verified",
+              message: "The update was downloaded, but it could NOT be verified against the release checksum.",
+              detail: `${verdict.reason}. Nothing was installed — download the release from https://github.com/HossamBalaha/Praxam/releases and install it yourself if you want it.`,
+              buttons: ["Close"],
+              defaultId: 0,
+              cancelId: 0
+            }).catch(() => undefined);
+            return;
+          }
+          dialog.showMessageBox(win, {
+            type: "info",
+            title: "Update downloaded",
+            message: "The update is ready — restart to install it?",
+            buttons: ["Restart now", "Later"],
+            defaultId: 0,
+            cancelId: 1
+          }).then((choice) => {
+            if (choice.response === 0) {
+              isExitConfirmed = true;
+              autoUpdater.quitAndInstall();
+            }
+          }).catch(() => undefined);
+        })();
       });
       autoUpdater.checkForUpdates().catch((checkError) => {
         LogMessage(`Update check failed: ${checkError}`);
@@ -1371,6 +1421,29 @@ app.whenReady().then(async () => {
   } catch (updaterError) {
     LogMessage(`Auto-update unavailable: ${updaterError}`);
   }
+})
+.catch((readyError) => {
+  // The ready handler is async — a rejection anywhere in it (an
+  // unwritable user-data folder failing a log append, a failed dialog
+  // call) would otherwise die as a silent unhandled rejection with a
+  // windowless, splash-less process left running. Surface it and quit
+  // honestly instead.
+  const reasonText = readyError instanceof Error ? `${readyError.message}\n${readyError.stack}` : String(readyError);
+  try {
+    LogMessage(`App ready handler failed: ${reasonText}`);
+  } catch { /* the log write is itself part of the failure — the console carries it */ }
+  console.error(`App ready handler failed: ${reasonText}`);
+  dialog
+    .showMessageBox({
+      type: "error",
+      buttons: ["Quit"],
+      defaultId: 0,
+      noLink: true,
+      title: "The app could not start",
+      message: "A startup step failed",
+      detail: `${reasonText}`
+    })
+    .finally(() => app.quit());
 });
 
 // A SECOND LAUNCH while this instance runs — forward its deep link, then

@@ -9,6 +9,10 @@ export interface SqlColumnInfo {
     name: string;
     type: string;
     pk?: boolean;
+    /** False when the column definition carries NOT NULL (true otherwise). */
+    nullable?: boolean;
+    /** True when the column definition carries a UNIQUE constraint. */
+    unique?: boolean;
 }
 
 export interface SqlForeignKey {
@@ -187,6 +191,12 @@ function parseCreateTable(name: string, body: string): SqlTableInfo {
         const rest = (m[3] ?? "").toUpperCase();
         const isPk = /\bPRIMARY\s+KEY\b/.test(rest);
         if (isPk) pkNames.add(colName);
+        // The NULL / UNIQUE flags ride the same constraint tail (NOT NULL
+        // means nullable:false; everything else — including no tail at all —
+        // stays nullable). The Schema Designer's DDL round-trip reads these
+        // back; older consumers that ignore them are unaffected.
+        const isNotNull = /\bNOT\s+NULL\b/.test(rest);
+        const isUnique = /\bUNIQUE\b/.test(rest);
         const inlineRef = (m[3] ?? "").match(FK_INLINE);
         if (inlineRef) {
             const to = inlineRef[2] ? unquoteIdent(inlineRef[2].split(",")[0]) : "";
@@ -202,7 +212,7 @@ function parseCreateTable(name: string, body: string): SqlTableInfo {
         // keyword match with /^TYPE/ regexes anyway (sqlalchemyType).
         const colType =
             colTypeRaw.replace(/\s+/g, "").toUpperCase() || "TEXT";
-        table.columns.push({name: colName, type: colType, pk: isPk});
+        table.columns.push({name: colName, type: colType, pk: isPk, nullable: !isNotNull, unique: isUnique});
     }
     if (pkNames.size > 0) {
         table.columns = table.columns.map((c) => (pkNames.has(c.name) ? {...c, pk: true} : c));

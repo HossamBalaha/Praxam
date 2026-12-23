@@ -3,12 +3,12 @@
 
 cff-version: 1.2.0
 message: "If you use Praxam in your research or teaching, please cite it as below."
-title: "Praxam — Browser and desktop polyglot IDE for Python and 29+ languages"
-version: 0.4.0
+title: "Praxam — Browser and desktop polyglot IDE for Python and 29 more languages"
+version: 0.5.0
 abstract: >-
   Praxam is a localhost-first browser and desktop polyglot IDE built with Next.js
   and Bun that turns a folder of scripts into an interactive workbench for Python
-  and 29+ additional languages. Users can browse auto-discovered project trees,
+  and 29 additional languages. Users can browse auto-discovered project trees,
   edit with syntax highlighting and Pyright LSP diagnostics, and execute code in
   place with streaming output, captured matplotlib figures, DataFrame previews,
   variable inspection, code coverage, profiling panels, and standalone desktop
@@ -35,14 +35,14 @@ keywords:
   - interactive
 license: CC-BY-NC-4.0
 type: software
-date-released: "2026-12-13"
+date-released: "2027-12-23"
 url: "https://github.com/HossamBalaha/Praxam"
 repository-code: "https://github.com/HossamBalaha/Praxam"
 preferred-citation:
   type: software
-  title: "Praxam — Browser and desktop polyglot IDE for Python and 29+ languages"
+  title: "Praxam — Browser and desktop polyglot IDE for Python and 29 more languages"
   authors:
     - family-names: Balaha
       given-names: Hossam Magdy
-  year: 2026
+  year: 2027
   url: "https://github.com/HossamBalaha/Praxam"

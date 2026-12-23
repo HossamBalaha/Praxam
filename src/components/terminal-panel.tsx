@@ -57,7 +57,7 @@ import {OPEN_TRUST_DIALOG_EVENT, useWorkspaceTrust} from "@/components/workspace
 // residual — token mode: EventSource cannot send the
 // Authorization header, so stream URLs are decorated with a
 // single-use ticket first (fail-soft: falls back to the plain URL).
-import {withStreamTicket} from "@/lib/api-auth";
+import {OpenTicketedEventSource} from "@/lib/api-auth";
 // rafThrottle — coalesces the split-resize drag into one render per
 // frame (the same pattern the page's panel gutters use).
 import {rafThrottle} from "@/lib/raf-batch";
@@ -115,6 +115,39 @@ function saveHistory(h: string[]): void {
         window.localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(-HISTORY_CAP)));
     } catch {
         /* quota exceeded — ignore */
+    }
+}
+
+/** One session-start request, isolated from the panel: fetch + parse +
+ *  BOTH failure classes (the HTTP error body and the transport/JSON
+ *  rejection) fold into one discriminated outcome, so the panel's
+ *  memoized handler stays a thin, compiler-friendly wrapper. */
+async function requestTermStart(
+    kind: "shell" | "python",
+    cwd: string | undefined,
+    extraEnv: Record<string, string> | null | undefined
+): Promise<{ok: true; info: TermSessionInfo} | {ok: false; error: string}> {
+    // An absent cwd serializes away (JSON.stringify drops undefined) —
+    // the server then starts the session at its own default root.
+    const body: Record<string, unknown> = {action: "start", kind};
+    if (cwd) body.cwd = cwd;
+    // The per-session environment delta (the restart-restore path passes
+    // the persisted record's extras verbatim).
+    if (extraEnv) body.extraEnv = extraEnv;
+    try {
+        const res = await fetch("/api/term", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) return {ok: false, error: data.error ?? `HTTP ${res.status}`};
+        return {ok: true, info: {id: data.id, kind: data.kind, cwd: data.cwd, shell: data.shell}};
+    } catch (err) {
+        // The fetch can reject (offline) and a non-JSON error body throws
+        // at res.json() — both must reach the user as an [error] line,
+        // never as an escaped unhandled rejection.
+        return {ok: false, error: (err as Error).message || "the session could not be started"};
     }
 }
 
@@ -344,14 +377,56 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         historyRef.current = loadHistory();
     }, []);
 
-    // ─── Auto-start a shell session the first time the panel shows.
-    //    never auto-start while restricted, and WAIT for the trust
-    //    status to resolve ("loading") so an undecided workspace can't
-    //    race a shell into existence before its gate lands.
+    // ─── Auto-start on first show — RESTART-RESTORE AWARE. A plain
+    //    reload re-attaches to the SURVIVING server sessions (the
+    //    id-restore effect below); a server restart kills them all, and
+    //    the persisted contexts (.praxam/terminal-sessions.json) then
+    //    re-create every terminal in its exact kind + directory +
+    //    environment. Only a workspace with NO record falls back to the
+    //    plain first shell. Never auto-start while restricted, and WAIT
+    //    for the trust status to resolve ("loading") so an undecided
+    //    workspace can't race a shell into existence before its gate
+    //    lands.
     React.useEffect(() => {
         if (active && !startedOnceRef.current && sessions.length === 0 && !restricted && trustResolved) {
             startedOnceRef.current = true;
-            void startSession("shell");
+            void (async () => {
+                try {
+                    // The liveness probe FIRST — live sessions mean a reload is
+                    // re-attaching (the id-restore effect owns that path).
+                    const listRes = await fetch("/api/term", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({action: "list"}),
+                    });
+                    if (listRes.ok) {
+                        const listData = (await listRes.json()) as {sessions?: Array<{closed: boolean}>};
+                        const anyLive = (listData.sessions ?? []).some((s) => !s.closed);
+                        if (anyLive) return;
+                    }
+                    // Cold start — read the persisted contexts and re-create them.
+                    const res = await fetch("/api/term", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({action: "persisted"}),
+                    });
+                    if (res.ok) {
+                        const data = (await res.json()) as {records?: Array<{kind: "shell" | "python"; cwd: string; extraEnv: Record<string, string> | null}>};
+                        const records = data.records ?? [];
+                        if (records.length > 0) {
+                            bufRef.current += `[restored] re-creating ${records.length} terminal session${records.length === 1 ? "" : "s"} from the last run\n`;
+                            scheduleFlush();
+                            for (const record of records) {
+                                await startSession(record.kind, record.cwd, record.extraEnv ? {extraEnv: record.extraEnv} : undefined);
+                            }
+                            return;
+                        }
+                    }
+                } catch {
+                    /* offline — the plain first shell below */
+                }
+                void startSession("shell");
+            })();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active, sessions.length, restricted, trustResolved]);
@@ -378,7 +453,6 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         // first (token mode), so construction is async; a cleanup
         // before the mint lands just never connects.
         let es: EventSource | null = null;
-        let cancelled = false;
         const wireStream = (stream: EventSource) => {
             stream.onmessage = (ev: MessageEvent<string>) => {
                 if (!ev.data) return; // keep-alive comment
@@ -419,15 +493,15 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                 }
             };
         };
-        void withStreamTicket(`/api/term/stream?id=${encodeURIComponent(activeId)}`).then((url) => {
-            if (cancelled) return;
-            const stream = new EventSource(url);
-            es = stream;
-            esRef.current = stream;
-            wireStream(stream);
-        });
+        // THE RESILIENT TICKETED STREAM — every (re)connect mints a fresh
+        // single-use ticket (token mode) and the wrapper owns the retry
+        // ladder, so a mid-session drop reconnects instead of dying on a
+        // consumed ticket (see OpenTicketedEventSource).
+        const stream = OpenTicketedEventSource(`/api/term/stream?id=${encodeURIComponent(activeId)}`);
+        es = stream;
+        esRef.current = stream;
+        wireStream(stream);
         return () => {
-            cancelled = true;
             es?.close();
             if (flushTimerRef.current) {
                 clearTimeout(flushTimerRef.current);
@@ -454,37 +528,19 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
      *  session right there (or `cd`s an existing session — see the
      *  praxam:term-cd listener below). */
     const startSession = React.useCallback(
-        async (kind: "shell" | "python", cwdOverride?: string, opts?: {asSplit?: boolean}) => {
-            // belt-and-braces: NO session is ever spawned while the
-            // workspace is restricted/undecided (the ref skips the dep-array
-            // churn; every caller — toolbar, dropdown, menus, term-cd —
-            // funnels through here).
+        async (kind: "shell" | "python", cwdOverride?: string, opts?: {asSplit?: boolean; extraEnv?: Record<string, string> | null}) => {
             if (restrictedRef.current) return;
             setStarting(true);
             try {
-                const res = await fetch("/api/term", {
-                    method: "POST",
-                    headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({
-                        action: "start",
-                        kind,
-                        cwd: cwdOverride || projectRoot,
-                    }),
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    bufRef.current += `\n[error] ${data.error ?? `HTTP ${res.status}`}\n`;
+                const outcome = await requestTermStart(kind, cwdOverride || projectRoot, opts?.extraEnv);
+                if (!outcome.ok) {
+                    bufRef.current += `\n[error] ${outcome.error}\n`;
                     scheduleFlush();
                     return;
                 }
-                const info: TermSessionInfo = {
-                    id: data.id,
-                    kind: data.kind,
-                    cwd: data.cwd,
-                    shell: data.shell,
-                };
+                const info: TermSessionInfo = outcome.info;
                 pendingHeaderRef.current = opts?.asSplit
-                    ? "" // the side pane renders its own header — don't bleed it into the main buffer
+                    ? ""
                     : `[${info.kind === "python" ? "python" : info.shell} in ${info.cwd}]\n`;
                 setSessions((prev) => [...prev, info]);
                 if (opts?.asSplit) {
@@ -524,6 +580,12 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         // pane used to keep rendering the dead session id forever).
         if (splitIdRef.current === id) setSplitId(null);
         const rest = sessionsRef.current.filter((s) => s.id !== id);
+        // Keep the ref mirror in sync with the state write: callers invoke
+        // this in tight loops (Kill-all), and the mirror is render-time —
+        // without the sync assignment every later call in the SAME tick
+        // recomputed from the STALE pre-close list, resurrecting chips the
+        // user had just killed.
+        sessionsRef.current = rest;
         setSessions(rest);
         if (activeIdRef.current === id) {
             if (rest.length > 0) {
@@ -1098,7 +1160,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                             <span className="ml-1 size-1.5 rounded-full bg-rose-500" title="exited"/>
                         )}
                         <button
-                            className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-500 hover:text-sky-300"
+                            className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity text-zinc-500 hover:text-icon-info"
                             onClick={(ev) => {
                                 ev.stopPropagation();
                                 // Open THIS session in the split pane (an
@@ -1173,7 +1235,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                             disabled={starting}
                             className={cn(
                                 "h-6 px-2 gap-1 text-[10px] hover:bg-zinc-800 hover:text-zinc-100",
-                                splitId ? "text-sky-300" : "text-zinc-300"
+                                splitId ? "text-icon-info" : "text-zinc-300"
                             )}
                             title={splitId ? "The split pane — pick a session for it or close it" : "Split the terminal — a second session side-by-side"}
                         >
@@ -1201,7 +1263,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                                         className="gap-2 cursor-pointer"
                                         title={`Move this session into the split pane — ${s.cwd}`}
                                     >
-                                        <Columns2 className="size-3.5 text-sky-400"/>
+                                        <Columns2 className="size-3.5 text-icon-info"/>
                                         {/* The tab-hover picker's label: shell kind + its
                                     working-directory hint. */}
                                         <span className="flex-1 truncate font-mono text-[10px]">
@@ -1328,7 +1390,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
                     aria-valuemin={20}
                     aria-valuemax={80}
                     tabIndex={0}
-                    className="w-1 cursor-col-resize bg-zinc-800 hover:bg-sky-500/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                    className="w-1 cursor-col-resize bg-zinc-800 hover:bg-icon-info/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-icon-info"
                     onPointerDown={(e) => {
                         if (e.pointerType === "mouse" && e.button !== 0) return;
                         e.preventDefault();
@@ -1422,7 +1484,7 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
             {activeSession?.kind === "python" ? (
                 <span className="text-emerald-400">&gt;&gt;&gt;</span>
             ) : (
-                <span className="text-sky-400">$</span>
+                <span className="text-icon-info">$</span>
             )}
           </span>
                 ) : exited === -1 ? (
@@ -1522,7 +1584,7 @@ function TerminalScrollback({
                             href={terminalLinkHref(seg.text)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-sky-400 underline decoration-dotted underline-offset-2 hover:text-sky-300"
+                            className="text-icon-info underline decoration-dotted underline-offset-2 hover:text-icon-info"
                             title={sanitizeTerminalText(seg.text)}
                         >
                             {sanitizeTerminalText(seg.text)}
@@ -1734,7 +1796,6 @@ function TerminalSidePane({
         // (fail-soft to the plain URL); a cleanup before the mint
         // lands just never connects.
         let es: EventSource | null = null;
-        let cancelled = false;
         const wireStream = (stream: EventSource) => {
             stream.onmessage = (ev: MessageEvent<string>) => {
                 if (!ev.data) return;
@@ -1763,16 +1824,19 @@ function TerminalSidePane({
             // the sentinel, exactly like the main pane.
             stream.onerror = () => setExited((prev) => (prev ?? -1));
         };
-        void withStreamTicket(`/api/term/stream?id=${encodeURIComponent(sessionId)}`).then((url) => {
-            if (cancelled) return;
-            const stream = new EventSource(url);
-            es = stream;
-            wireStream(stream);
-        });
+        const stream = OpenTicketedEventSource(`/api/term/stream?id=${encodeURIComponent(sessionId)}`);
+        es = stream;
+        wireStream(stream);
         return () => {
-            cancelled = true;
             es?.close();
-            if (flushRef.current) clearTimeout(flushRef.current);
+            if (flushRef.current) {
+                clearTimeout(flushRef.current);
+                // The ref MUST be nulled, not just cleared: onmessage gates
+                // on its truthiness, so a stale (already-cancelled) handle
+                // left behind by a session switch would block every later
+                // flush — the pane stopped rendering output forever.
+                flushRef.current = null;
+            }
         };
     }, [sessionId]);
 
@@ -1860,7 +1924,7 @@ function TerminalSidePane({
             data-tutorial="terminal-split"
         >
             <div className="flex items-center gap-1 px-2 py-1 border-b border-zinc-800 bg-zinc-900/60 shrink-0">
-                <span className="text-[10px] font-mono text-sky-300 shrink-0">
+                <span className="text-[10px] font-mono text-icon-info shrink-0">
                     {info?.kind === "python" ? "python" : info?.shell ?? "shell"} — split
                 </span>
                 {exited !== null && (
@@ -1964,7 +2028,7 @@ function TerminalSidePane({
             )}
             <div className="flex items-center gap-2 px-2 py-1 border-t border-zinc-800 bg-zinc-900/60 shrink-0">
                 <span className="font-mono text-[11px] shrink-0 select-none" aria-hidden>
-                    {info?.kind === "python" ? <span className="text-emerald-400">&gt;&gt;&gt;</span> : <span className="text-sky-400">$</span>}
+                    {info?.kind === "python" ? <span className="text-emerald-400">&gt;&gt;&gt;</span> : <span className="text-icon-info">$</span>}
                 </span>
                 <input
                     ref={inputRef}

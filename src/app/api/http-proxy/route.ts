@@ -1,4 +1,6 @@
 import {NextRequest, NextResponse} from "next/server";
+import {lookup} from "node:dns/promises";
+import {IsPrivateHostLiteral, PRIVATE_HOST_REFUSAL} from "@/lib/proxy-host-guard";
 
 /**
  * POST /api/http-proxy — a server-side fetch relay for the API client
@@ -6,11 +8,18 @@ import {NextRequest, NextResponse} from "next/server";
  * from the IDE itself).
  *
  * Body: { url, method, headers: Array<{key,value}> | Record<string,string>,
- *         body?: string, timeoutMs?: number (default 15000, max 60000) }
+ *         body?: string, timeoutMs?: number (default 15000, max 60000),
+ *         allowPrivateHosts?: boolean (default false) }
  *
- * Deliberately simple and honest host policy: this is a localhost-first
- * IDE, so ANY http/https host is allowed (loopback included) — the only
- * scheme-level block is non-http(s) URLs (file:, data:, ftp: …).
+ * Host policy — SSRF-guarded by default, with ONE deliberate escape
+ * hatch: private/loopback/link-local targets are REFUSED (literal IPs,
+ * the loopback names, and any hostname that RESOLVES into the blocked
+ * ranges — re-checked at EVERY redirect hop, so a public host that
+ * 302s to 169.254.169.254 dies at the hop) unless the request carries
+ * allowPrivateHosts: true. The API Client Workbench sets that flag
+ * from its visible "Allow local & private hosts" toggle — testing a
+ * localhost API stays one deliberate opt-in away, never a silent
+ * default, and a malicious page can never reach loopback services.
  *
  * Hard limits everywhere else:
  *  - response body capped at 2 MB (utf-8 lossy; the stream is CANCELLED
@@ -62,6 +71,28 @@ interface ProxyBody {
     headers?: HeaderRow[] | Record<string, string>;
     body?: string;
     timeoutMs?: number;
+    /** THE SSRF ESCAPE HATCH — false (default): private/loopback targets are refused;
+     * true: the workbench's visible toggle opted in, local APIs are testable. */
+    allowPrivateHosts?: boolean;
+}
+
+/** Guard one hop's target against the SSRF ranges — literal names first,
+ * then a DNS resolve (all answers) when the flag is not set. Throws the
+ * named refusal; resolution failures bubble as 502 by the caller's catch. */
+async function GuardProxyTarget(target: URL, allowPrivateHosts: boolean): Promise<void> {
+    if (allowPrivateHosts) return;
+    if (IsPrivateHostLiteral(target.hostname)) throw new Error(PRIVATE_HOST_REFUSAL);
+    // A hostname that RESOLVES into the blocked ranges is the same attack
+    // with one extra step — every answer must be public.
+    try {
+        const answers = await lookup(target.hostname, {all: true, verbatim: true});
+        for (const answer of answers) {
+            if (IsPrivateHostLiteral(answer.address)) throw new Error(PRIVATE_HOST_REFUSAL);
+        }
+    } catch (err) {
+        if ((err as Error).message === PRIVATE_HOST_REFUSAL) throw err;
+        // A resolver failure is NOT a refusal — the fetch below reports it.
+    }
 }
 
 /** Header list → clean outgoing header record: strips CR/LF (defensive —
@@ -197,9 +228,15 @@ export async function POST(request: NextRequest) {
     let redirects = 0;
     let requestMethod = method;
     let res: Response;
+    // The SSRF guard's per-hop opt-in — one flag for the whole request chain,
+    // exactly like the timeout: the first hop and EVERY redirect re-check.
+    const allowPrivateHosts = body.allowPrivateHosts === true;
 
     try {
         for (; ;) {
+            // SSRF GUARD — every hop re-checks the target (the DNS-rebinding
+            // move redirects a public host to a private IP at hop N).
+            await GuardProxyTarget(currentUrl, allowPrivateHosts);
             res = await fetch(currentUrl, {
                 method: requestMethod,
                 headers: outHeaders,
@@ -245,6 +282,10 @@ export async function POST(request: NextRequest) {
     } catch (err) {
         clearTimeout(timer);
         const aborted = controller.signal.aborted;
+        // The SSRF refusal is a deliberate 403 — named, never a generic 502.
+        if ((err as Error).message === PRIVATE_HOST_REFUSAL) {
+            return NextResponse.json({ok: false, error: PRIVATE_HOST_REFUSAL, blocked: "ssrf-guard"}, {status: 403});
+        }
         const message = aborted
             ? `Request timed out after ${timeoutMs} ms`
             : (err as Error).message || "Network request failed";

@@ -28,7 +28,7 @@
  *      editor-undo.test.ts; this pins the painted pixels).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/css-view-worker-cache-identity.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/css-view-worker-cache-identity.spec.ts
  */
 import {test, expect, type Page, type Locator} from "@playwright/test";
 

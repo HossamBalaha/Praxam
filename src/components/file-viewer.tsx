@@ -51,6 +51,7 @@ import {
     Scissors,
     Search,
     ShieldCheck,
+    ScrollText,
     Shuffle,
     Sparkles,
     SpellCheck,
@@ -168,6 +169,7 @@ import {formattableKindFor} from "@/lib/formattable-kinds";
 // the ONE data-driven right-click group renderer — both menus below
 // route through it (lib/context-menu-spec.ts gates by file kind).
 import {MenuGroups, MenuHeader} from "@/components/context-menu-groups";
+import {ANALYZE_LOG_EVENT, type AnalyzeLogEventDetail} from "@/components/log-analyzer-dialog";
 import {capabilitiesForKind} from "@/lib/file-capabilities";
 // one-click "pip install <module>" button — renders next to any
 // ModuleNotFoundError surfaced by the config-validation banner.
@@ -1234,7 +1236,7 @@ function SqlSchemaView({
                                         title: tab === "orm" ? "ORM models copied" : "Relations copied",
                                         variant: "success"
                                     })
-                                );
+                                ).catch(() => toast({title: "Copy failed", variant: "destructive"}));
                             }}
                             title={tab === "orm" ? `Copy the generated ${ORM_FLAVOR_LABELS[ormFlavor]} output` : "Copy the relations report"}
                         >
@@ -1306,7 +1308,7 @@ function SqlSchemaView({
                                                             {c.pk && <span
                                                               className="ml-1.5 rounded bg-amber-500/15 px-1 text-[9px] text-amber-600 dark:text-amber-400">PK</span>}
                                                             {fk && <span
-                                                              className="ml-1.5 rounded bg-sky-500/15 px-1 text-[9px] text-sky-600 dark:text-sky-400">FK</span>}
+                                                              className="ml-1.5 rounded bg-icon-info/15 px-1 text-[9px] text-icon-info dark:text-icon-info">FK</span>}
                                                         </td>
                                                         <td className="px-3 py-1 font-mono text-muted-foreground">{c.type}</td>
                                                         <td className="px-3 py-1 text-muted-foreground">
@@ -1331,6 +1333,31 @@ function SqlSchemaView({
 /* PERF: React.memo — the parent page re-renders on every app-level
  * state change; keep the viewer out of unrelated re-renders. All props
  * are stable on the page side (useCallback / state values). */
+
+/** The "Analyze log" context-menu item for .log/.txt files — the same
+ *  registration slot every other menu action here uses (a
+ *  ContextMenuItem after the header, gated per file). Dispatches the
+ *  window event the page-mounted LogAnalyzerDialog listens for. */
+function AnalyzeLogMenuItem({fileName, content}: {fileName: string; content: string}) {
+    if (!/\.(log|txt)$/i.test(fileName)) return null;
+    const detail: AnalyzeLogEventDetail = {
+        fileName,
+        ...(content ? {content} : {}),
+    };
+    return (
+        <ContextMenuItem
+            onClick={() =>
+                window.dispatchEvent(new CustomEvent<AnalyzeLogEventDetail>(ANALYZE_LOG_EVENT, {detail}))
+            }
+            className="gap-2 cursor-pointer"
+            title="Open the Log Analyzer — pure heuristics (level counts, top error signatures, format + time span); the AI explanation is optional"
+        >
+            <ScrollText className="size-3.5 text-icon-info shrink-0"/>
+            <span className="flex-1">Analyze log…</span>
+        </ContextMenuItem>
+    );
+}
+
 const FileViewerInner = ({
                              fileName,
                              fileKind,
@@ -1636,6 +1663,16 @@ const FileViewerInner = ({
         skeletonStampedUrlRef.current = fileUrl;
         skeletonStartRef.current = Date.now();
     }
+    /** Pending minimum-window reveal timers. A file switch must drop the
+     *  PREVIOUS file's still-pending reveal — otherwise it fires into the
+     *  new file's load and drops that skeleton (and its gate) early, while
+     *  the new fetch is still in flight. Several surfaces can hold a
+     *  timer at once (text + media), so a SET of handles is kept. */
+    const pendingRevealTimersRef = React.useRef<Set<number>>(new Set());
+    /** The URL the pending-reveal set was last drained for — makes the
+     *  drain a once-per-file operation (a same-file version bump keeps its
+     *  own pending reveal alive). */
+    const lastRevealDrainUrlRef = React.useRef<string | null>(null);
     const revealWhenReady = React.useCallback((reveal: () => void) => {
         // Measure the elapsed skeleton time against the stamped clock.
         const elapsed = Date.now() - (skeletonStartRef.current || Date.now());
@@ -1647,7 +1684,11 @@ const FileViewerInner = ({
             return;
         }
         // Otherwise defer the reveal to the end of the window.
-        window.setTimeout(() => reveal(), wait);
+        const handle = window.setTimeout(() => {
+            pendingRevealTimersRef.current.delete(handle);
+            reveal();
+        }, wait);
+        pendingRevealTimersRef.current.add(handle);
     }, []);
     /** Reveal a media/archive surface. The FIRST load of a given URL
      *  holds its kind-aware skeleton for the SKELETON_MIN_MS window;
@@ -1820,7 +1861,12 @@ const FileViewerInner = ({
     const computeFindMatches = React.useCallback((): number[] => {
         const q = findQuery;
         if (!q) return [];
-        const hay = editMode ? editContent : content;
+        // Read the LIVE edit buffer (the mirror ref), not the render-time
+        // state: the replace actions rewrite the buffer and re-match in the
+        // SAME tick, before the next render commits — a state read there
+        // matched the PRE-replace text and the follow-up selection drifted
+        // by the replacement's length delta.
+        const hay = editMode ? editContentRef.current : content;
         if (typeof hay !== "string") return [];
         const out: number[] = [];
         if (findRegex) {
@@ -1854,7 +1900,7 @@ const FileViewerInner = ({
             i = lower.indexOf(needle, i + Math.max(1, needle.length));
         }
         return out;
-    }, [editMode, editContent, content, findQuery, findCaseSensitive, findWholeWord, findRegex]);
+    }, [editMode, content, findQuery, findCaseSensitive, findWholeWord, findRegex]);
 
     /** PERF NIT: the bar used to call computeFindMatches()
      *  TWICE per render — once for the "N matches" count and once per
@@ -1872,14 +1918,16 @@ const FileViewerInner = ({
             if (!findRegex) return findQuery.length;
             try {
                 const m = new RegExp(findQuery, findCaseSensitive ? "" : "i").exec(
-                    (editMode ? editContent : content).slice(start)
+                    // Live mirror ref — same-tick callers (replace-next) must
+                    // measure the POST-replace buffer, not the pre-render state.
+                    (editMode ? editContentRef.current : content).slice(start)
                 );
                 return m ? m[0].length : findQuery.length;
             } catch {
                 return findQuery.length;
             }
         },
-        [findRegex, findQuery, findCaseSensitive, editMode, editContent, content]
+        [findRegex, findQuery, findCaseSensitive, editMode, content]
     );
 
     const gotoFindMatch = React.useCallback((idx: number) => {
@@ -2219,6 +2267,15 @@ const FileViewerInner = ({
         // not loading" report; archives compressed files were the most
         // visible because their listing is prefetched and instant).
         skeletonStartRef.current = Date.now();
+        // Drop the PREVIOUS file's still-pending minimum-window reveals —
+        // one firing into THIS file's load would drop the new skeleton (and
+        // its gate) while the new fetch is still in flight. Keyed on the
+        // URL so a same-file version bump keeps its own pending reveal.
+        if (lastRevealDrainUrlRef.current !== fileUrl) {
+            lastRevealDrainUrlRef.current = fileUrl;
+            for (const handle of pendingRevealTimersRef.current) clearTimeout(handle);
+            pendingRevealTimersRef.current.clear();
+        }
         // Only fetch for text-renderable kinds (kept in sync with the
         // render-path and Edit-button lists below).
         const textKinds: FileKind[] = ["markdown", "text", "json", "yaml", "toml", "sql", "r", "shell", "html", "css", "csv", "ipynb", "log", "http",
@@ -2406,13 +2463,18 @@ const FileViewerInner = ({
     // holds anyway). Keeps a stable identity: the page stores it in a
     // ref, so no re-render churn.
     React.useEffect(() => {
+        // Ownership guard — during a file switch `content` still holds the
+        // PREVIOUS file's text for a frame while the new fetch is in flight
+        // (contentForUrlRef is invalidated on the switch). Emitting then
+        // would hand the page the OLD text under the NEW file's name.
+        if (contentForUrlRef.current !== fileUrl) return;
         if (!contentLoading && !fetchError && content) {
             onContentKnown?.({content, fileName});
         } else if (!contentLoading && !content) {
             onContentKnown?.({content: "", fileName});
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [content, fileName, contentLoading, fetchError]);
+    }, [content, fileName, contentLoading, fetchError, fileUrl]);
 
     // Reset edit state when the file changes.
     React.useEffect(() => {
@@ -2432,6 +2494,10 @@ const FileViewerInner = ({
             clearTimeout(pendingFormatTimer.current);
             pendingFormatTimer.current = null;
         }
+        // (the previous file's still-pending reveal timers are drained by
+        // the content effect — it runs BEFORE this one on the switch, and a
+        // drain HERE would also kill the reveals that effect just armed for
+        // the incoming file.)
         setEditMode(false);
         editContentRef.current = "";
         setEditContent("");
@@ -2460,6 +2526,10 @@ const FileViewerInner = ({
         setSheetForGrid(null);
         setSheetForGridError(null);
         setValidation(null);
+        // the database header meta belongs to the PREVIOUS .db's schema —
+        // drop it with the rest of the per-file state so the next database
+        // never renders the old one's "N tables · M rows" summary.
+        setDbMeta(null);
         // the markdown view mode is a PERSISTED preference — no
         // per-file reset (the old effect forced studio on every markdown
         // open, discarding a saved Preview/Source choice).
@@ -2784,11 +2854,21 @@ const FileViewerInner = ({
                             setEditContent(toWrite);
                         }
                         setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 1500);
-                    }).catch(() => setSaveStatus("idle")).finally(() => setSaving(false));
+                    }).catch(() => {
+                        // A failed autosave must be LOUD like the manual save —
+                        // flipping the chip back to "Unsaved edits" alone told the
+                        // user nothing while their text never reached the disk.
+                        setSaveStatus("idle");
+                        toast({
+                            title: "Auto-save failed",
+                            description: `“${fileName}” was NOT written — the buffer still holds your edits. Save manually or retry.`,
+                            variant: "destructive",
+                        });
+                    }).finally(() => setSaving(false));
                 }
             }, autoSaveDelayMs);
         }
-    }, [autoSaveDelayMs, onSaveEdit, content, folderSlug, fileSlug, autoFormatForSave]);
+    }, [autoSaveDelayMs, onSaveEdit, content, folderSlug, fileSlug, autoFormatForSave, fileName, toast]);
     /* clipboard history: the ClipboardHistoryDialog pastes a past
      * entry through this event (detail.text) — the insert splices the text
      * at the caret through handleEditChange (recorded as ONE undo group,
@@ -2895,7 +2975,7 @@ const FileViewerInner = ({
         undoHistoryRef.current.breakCoalescing();
         handleEditChange(next);
         // Re-match against the NEW buffer and keep the caret on the
-        // FOLLOWING occurrence (VS Code behavior).
+        // FOLLOWING occurrence (the desktop editor behavior).
         const ta = editTextareaRef.current;
         const seek = start + replaceQuery.length;
         findMatchesRef.current = computeFindMatches();
@@ -3352,7 +3432,7 @@ const FileViewerInner = ({
 
     /** Ctrl/Cmd+D — stack the NEXT exact-match occurrence of the
      * selection onto the caret set (first press on a bare caret selects
-     * the word under it, Sublime-style). Caps at MAX_MULTI_CARETS total;
+     * the word under it, editor-classic). Caps at MAX_MULTI_CARETS total;
      * the cap toast tells the user Esc collapses. */
     const selectNextOccurrenceMulti = React.useCallback(() => {
         const ta = editTextareaRef.current;
@@ -3504,13 +3584,21 @@ const FileViewerInner = ({
             // leaves the editor; the buffer is re-seeded with the saved
             // text so the dirty report flips clean without a mode flip.
             setEditMode(true);
-            // The save synced the buffer to disk — remote applies may
-            // resume (the local buffer no longer diverges).
-            localEditDirtyRef.current = false;
             setSaveStatus("saved");
             setContent(toWrite);
-            editContentRef.current = toWrite;
-            setEditContent(toWrite);
+            // Mirror the saved text into the EDIT buffer ONLY when nothing
+            // newer was typed while the write was awaited — that window is
+            // real time, and re-seeding over fresher keystrokes would
+            // silently revert them (the autosave path already guards this
+            // way; the manual save must too). The local-dirty flag follows
+            // the same rule: a newer buffer still diverges from disk.
+            if (editContentRef.current !== toWrite) {
+                editContentRef.current = toWrite;
+                setEditContent(toWrite);
+                // The save synced the buffer to disk — remote applies may
+                // resume (the local buffer no longer diverges).
+                localEditDirtyRef.current = false;
+            }
             // the write may have run the auto-format-on-save pass;
             // re-check the text that is now the view immediately. (Ref, not
             // the callback: handleSave is declared ABOVE the spell block.)
@@ -3819,11 +3907,18 @@ const FileViewerInner = ({
         // buffer lives in editContent) the checker runs on the BUFFER —
         // the wavy underlines follow typing (500 ms debounce) instead of
         // the stale disk text.
-        const liveBuffer = (editMode || (fileKind === "markdown" && mdStudio)) && editContent !== "";
-        const source = liveBuffer ? editContent : content;
+        const liveBufferForSpell = (editMode || (fileKind === "markdown" && mdStudio)) && editContent !== "";
+        // Ownership guard — during a file switch `content` is still the
+        // PREVIOUS file's text (the new fetch is in flight); arming the
+        // debounce on that pair would spell-check the OLD text under the
+        // NEW file once it fired on a slow load.
+        if (!liveBufferForSpell && contentForUrlRef.current !== fileUrl) return;
+        const source = liveBufferForSpell ? editContent : content;
         const t = setTimeout(() => runSpellCheck(source, fileKind), 500);
         return () => clearTimeout(t);
-    }, [spellEnabled, spellCheckable, content, editContent, fileKind, editMode, mdStudio, runSpellCheck]);
+        // fileUrl re-runs the debounce on the switch itself — that clears
+        // the previous file's still-armed timer.
+    }, [spellEnabled, spellCheckable, content, editContent, fileKind, editMode, mdStudio, runSpellCheck, fileUrl]);
 
     /** Unique misspelled word forms — drives the inline marking. */
     const spellWordSet = React.useMemo(
@@ -4446,10 +4541,15 @@ const FileViewerInner = ({
     // file saw nothing but the mouse pointer. Two halves:
     // Cleanup the auto-save timer.
     React.useEffect(() => {
+        // Copy the SET reference the cleanup drains — the ref object is
+        // stable, so this reads exactly the timers armed at unmount time.
+        const revealTimers = pendingRevealTimersRef.current;
         return () => {
             if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
             if (pendingFormatTimer.current) clearTimeout(pendingFormatTimer.current);
             if (completionBlurTimer.current) clearTimeout(completionBlurTimer.current);
+            for (const handle of revealTimers) clearTimeout(handle);
+            revealTimers.clear();
         };
     }, []);
 
@@ -4478,8 +4578,10 @@ const FileViewerInner = ({
         if (insertSnippet.nonce === lastAppliedSnippetNonceRef.current) return;
         // Only an EDITABLE text kind can receive text: binary and media
         // kinds do NOT consume the signal, so the page's watchdog keeps
-        // its chance to explain what to open instead.
-        if (!EDITABLE_TEXT_KINDS.includes(fileKind)) return;
+        // its chance to explain what to open instead. A read-only LOCKED
+        // file never consumes it either — the insert switches the file to
+        // edit mode and would write a locked buffer to disk.
+        if (!EDITABLE_TEXT_KINDS.includes(fileKind) || locked) return;
         lastAppliedSnippetNonceRef.current = insertSnippet.nonce;
         // Resolve the caret against the buffer that will receive the
         // text — the live edit buffer in edit mode, the disk content in
@@ -4535,7 +4637,7 @@ const FileViewerInner = ({
         restoreEditCaret(caretStart + insertSnippet.content.length, next);
         // Consume the signal so it can never fire again.
         onSnippetConsumedRef.current?.();
-    }, [insertSnippet, content, fileKind, editMode, handleEditChange, restoreEditCaret]);
+    }, [insertSnippet, content, fileKind, editMode, handleEditChange, restoreEditCaret, locked]);
 
     // ─── Renderers ──────────────────────────────────────────────────
     const startEdit = () => {
@@ -4629,6 +4731,14 @@ const FileViewerInner = ({
         if (autoSaveTimer.current) {
             clearTimeout(autoSaveTimer.current);
             autoSaveTimer.current = null;
+        }
+        // A view-mode format whose switch-then-apply pause is still running
+        // must NOT land after the discard — the formatted text would
+        // resurrect the buffer the user just threw away (and re-arm the
+        // autosave that writes it).
+        if (pendingFormatTimer.current) {
+            clearTimeout(pendingFormatTimer.current);
+            pendingFormatTimer.current = null;
         }
     };
 
@@ -5386,7 +5496,7 @@ alerts, task lists) with the live spell marks. */}
                                             }
                                             // ─── Ctrl/Cmd+D — stack the next occurrence onto the caret set
                                             //     (multi-cursor; first press selects the word at
-                                            //     the caret, Sublime-style). Routed through the
+                                            //     the caret, editor-classic). Routed through the
                                             //     rebindable editor.selectNextOccurrence binding —
                                             //     the same one the Python editor uses.
                                             if (
@@ -6840,7 +6950,7 @@ plain highlighted view. */
         }
 
         // ── .http / .rest — the REST API client workbench ──────────────
-        // A Postman-style request builder over the file's requests:
+        // A request builder over the file's requests:
         // method/URL/headers/body editor, {{variable}} environments, a
         // response pane with status/time/size + JSON inspector, history
         // and collections. Edits serialize back to the .http source.
@@ -7334,7 +7444,7 @@ praxam:open-toolbox event + the toolbox preload context). */
             className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
                 saveStatus === "saving"
-                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-sky-950"
+                    ? "border-icon-info bg-icon-info text-white dark:border-icon-info dark:bg-icon-info dark:text-icon-info"
                     : saveStatus === "saved"
                         ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-emerald-950"
                         : "border-amber-600 bg-amber-500 text-amber-950 dark:border-amber-400 dark:bg-amber-400 dark:text-amber-950 shadow-sm"
@@ -8143,6 +8253,7 @@ actions + Insert block. */
                 the standardized fileName header (the Python VIEW mode
                 layout is the master). */}
                             <MenuHeader name={fileName} title={fileName}/>
+                            <AnalyzeLogMenuItem fileName={fileName} content={unionSource}/>
                             <MenuGroups
                                 kind={fileKind}
                                 surface="editor-edit"
@@ -8152,14 +8263,14 @@ actions + Insert block. */
                                         <ContextMenuSub>
                                             <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                                    title="Open this file side-by-side, or reveal it in the Explorer">
-                                                <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Navigate</span>
                                             </ContextMenuSubTrigger>
                                             <ContextMenuSubContent className="w-56">
                                                 <ContextMenuItem onClick={() => openFindBar()}
                                                                  className="gap-2 cursor-pointer"
                                                                  title="Find in this file (Ctrl+F) — the in-file find bar, prefilled with the current selection">
-                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Search className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Find…</span>
                                                     <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                                 </ContextMenuItem>
@@ -8168,7 +8279,7 @@ actions + Insert block. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                                 >
-                                                    <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Open In Split View</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
@@ -8274,7 +8385,7 @@ actions + Insert block. */
                                                     <ContextMenuItem onClick={() => void runFormatter("indent")}
                                                                      className="gap-2 cursor-pointer"
                                                                      title="Re-indent to the configured indentation (Settings → Formatting → per-language indent width) — line content untouched. Auto-format and Auto-indent are undoable with Ctrl+Z">
-                                                        <ListTree className="size-3.5 text-sky-500 shrink-0"/>
+                                                        <ListTree className="size-3.5 text-icon-info shrink-0"/>
                                                         <span className="flex-1">Auto-Indent {fmtKindEntry.label}</span>
                                                     </ContextMenuItem>
                                                 )}
@@ -8347,7 +8458,7 @@ actions + Insert block. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Rename the symbol under the caret / selection (word-boundary replace across the whole project)"
                                                 >
-                                                    <PencilLine className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <PencilLine className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Rename Symbol…</span>
                                                     <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                                 </ContextMenuItem>
@@ -8371,7 +8482,7 @@ actions + Insert block. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Peek the references of the selected symbol in a popup at the caret — language-server results, project text search as fallback"
                                                 >
-                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Search className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Peek References</span>
                                                     <span className="text-[10px] text-muted-foreground">⇧F12</span>
                                                 </ContextMenuItem>
@@ -8384,7 +8495,7 @@ actions + Insert block. */
                                         <ContextMenuSub>
                                             <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                                    title="Undo / redo, clipboard, comment, duplicate, move lines, convert case, trim whitespace">
-                                                <Type className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Type className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Edit</span>
                                             </ContextMenuSubTrigger>
                                             <ContextMenuSubContent className="w-60">
@@ -8423,7 +8534,7 @@ actions + Insert block. */
                                                         const ext = (fileName.split(".").pop() || "").toLowerCase();
                                                         const fenceLanguage =
                                                             ext === "md" ? "markdown" : ext === "sh" ? "bash" : ext === "py" ? "python" : ext === "m" ? "matlab" : ext;
-                                                        void navigator.clipboard?.writeText("```" + fenceLanguage + "\n" + code.replace(/\s+$/, "") + "\n```");
+                                                        void navigator.clipboard?.writeText("```" + fenceLanguage + "\n" + code.replace(/\s+$/, "") + "\n```").catch(() => toast({title: "Copy failed", variant: "destructive"}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Copy the selection wrapped in a fenced Markdown code block — paste straight into a README or issue"
@@ -8449,7 +8560,7 @@ actions + Insert block. */
                                                 <ContextMenuSub>
                                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                                            title="Comment, duplicate, move, delete, join or reorder the selected lines">
-                                                        <ListTree className="size-3.5 text-sky-500 shrink-0"/>
+                                                        <ListTree className="size-3.5 text-icon-info shrink-0"/>
                                                         <span className="flex-1">Lines</span>
                                                     </ContextMenuSubTrigger>
                                                     <ContextMenuSubContent className="w-56">
@@ -8612,7 +8723,7 @@ actions + Insert block. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Ask the AI to add a documentation block to the selection"
                                                 >
-                                                    <FileText className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <FileText className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Generate Documentation</span>
                                                 </ContextMenuItem>
                                                 {/* Generate Tests — the Python editor's 4th AI ▸ row, mirrored: the chat writes a test suite in THIS language. */}
@@ -8745,6 +8856,7 @@ the top level), plus Reveal + Download. */
                             {/* The VIEW menu is data-driven off the SAME spec — the
                 Python view layout is the master template. */}
                             <MenuHeader name={fileName} title={fileName}/>
+                            <AnalyzeLogMenuItem fileName={fileName} content={unionSource}/>
                             <MenuGroups
                                 kind={fileKind}
                                 surface="editor-view"
@@ -8819,7 +8931,7 @@ the top level), plus Reveal + Download. */
                                         <ContextMenuSub>
                                             <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                                    title="Open this file side-by-side, or select the whole rendered body">
-                                                <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Navigate</span>
                                             </ContextMenuSubTrigger>
                                             <ContextMenuSubContent className="w-56">
@@ -8828,13 +8940,13 @@ the top level), plus Reveal + Download. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                                 >
-                                                    <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Open In Split View</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem onClick={() => openFindBar()}
                                                                  className="gap-2 cursor-pointer"
                                                                  title="Find in this file (Ctrl+F) — the in-file find bar / the browser find, prefilled with the current selection">
-                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Search className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Find…</span>
                                                     <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                                 </ContextMenuItem>
@@ -8882,7 +8994,7 @@ the top level), plus Reveal + Download. */
                                                     <ContextMenuItem onClick={() => void runFormatter("indent")}
                                                                      className="gap-2 cursor-pointer"
                                                                      title={fmtKindEntry.indentTitle ?? "Re-indent to the configured indentation — line content untouched"}>
-                                                        <ListTree className="size-3.5 text-sky-500 shrink-0"/>
+                                                        <ListTree className="size-3.5 text-icon-info shrink-0"/>
                                                         <span className="flex-1">Auto-Indent {fmtKindEntry.label}</span>
                                                     </ContextMenuItem>
                                                 )}
@@ -8909,7 +9021,7 @@ the top level), plus Reveal + Download. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Rename the selected symbol (word-boundary replace across the whole project)"
                                                 >
-                                                    <PencilLine className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <PencilLine className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Rename Symbol…</span>
                                                     <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                                 </ContextMenuItem>
@@ -8933,7 +9045,7 @@ the top level), plus Reveal + Download. */
                                                     className="gap-2 cursor-pointer"
                                                     title="Peek the references of the selected symbol in a popup at the caret — language-server results, project text search as fallback"
                                                 >
-                                                    <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Search className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Peek References</span>
                                                     <span className="text-[10px] text-muted-foreground">⇧F12</span>
                                                 </ContextMenuItem>
@@ -8958,7 +9070,7 @@ the top level), plus Reveal + Download. */
                                                                     title: "Copied",
                                                                     description: `${fileName} — ${content.length.toLocaleString()} characters`
                                                                 });
-                                                            });
+                                                            }).catch(() => toast({title: "Copy failed", variant: "destructive"}));
                                                         }}
                                                         className="gap-2 cursor-pointer"
                                                         title="Copy the entire file contents to the clipboard"
@@ -8973,7 +9085,7 @@ the top level), plus Reveal + Download. */
                                                             const sel = window.getSelection();
                                                             const text = sel ? sel.toString() : "";
                                                             if (text) {
-                                                                void navigator.clipboard?.writeText(text);
+                                                                void navigator.clipboard?.writeText(text).catch(() => toast({title: "Copy failed", variant: "destructive"}));
                                                             }
                                                         }}
                                                         className="gap-2 cursor-pointer"
@@ -9000,7 +9112,7 @@ the top level), plus Reveal + Download. */
                                                                     title: "Copied as a Markdown code block",
                                                                     description: `${text.split("\n").length} lines fenced as ${fenceLanguage || "plain text"}.`
                                                                 });
-                                                            });
+                                                            }).catch(() => toast({title: "Copy failed", variant: "destructive"}));
                                                         }}
                                                         className="gap-2 cursor-pointer"
                                                         title="Copy the selected lines wrapped in a fenced Markdown code block — paste straight into a README or issue"
@@ -9016,7 +9128,7 @@ the top level), plus Reveal + Download. */
                                                                 title: "Copied file name",
                                                                 description: fileName.replace(/\.[^.]+$/, "")
                                                             });
-                                                        });
+                                                        }).catch(() => toast({title: "Copy failed", variant: "destructive"}));
                                                     }}
                                                     className="gap-2 cursor-pointer"
                                                     title="Copy the file name without its path or extension — data.csv → data"

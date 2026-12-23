@@ -390,8 +390,8 @@ for my $key (qw(HOME USER PATH)) {
     print "ENV{$key} = $short\\n";
 }
 
-$ENV{PRAXAM_SESSION} = "session-1";
-print "set in this process: $ENV{PRAXAM_SESSION}\\n";
+$ENV{APP_SESSION} = "session-1";
+print "set in this process: $ENV{APP_SESSION}\\n";
 
 print "module search dirs: ", scalar @INC, "\\n";
 print "first INC entries are real: ", (-d $INC[-1] ? "yes" : "no"), "\\n";

@@ -242,7 +242,7 @@ export function SnapshotShareDialog({
                     {/* WHERE IT RUNS — the destination spelled out. */}
                     {origin && (
                         <div className="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                            <Server className="mt-0.5 size-3.5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true"/>
+                            <Server className="mt-0.5 size-3.5 shrink-0 text-icon-info dark:text-icon-info" aria-hidden="true"/>
                             <span>
                                 Runs at <span className="font-mono text-foreground">{origin}</span> —{" "}
                                 {shortUrl ? (

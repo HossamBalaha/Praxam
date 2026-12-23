@@ -13,11 +13,14 @@ import {
     Braces,
     CircleAlert,
     CircleCheck,
+    Database,
     Download,
     FileCheck2,
     FileCode2,
     FunctionSquare,
     Loader2,
+    Pin,
+    PinOff,
     RotateCw,
     Search,
     Send,
@@ -28,6 +31,8 @@ import {
 } from "lucide-react";
 import {Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,} from "@/components/ui/sheet";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+// LOCAL-ONLY STATS — the Workspace Stats dashboard's AI-interaction counter.
+import {RecordAiInteraction} from "@/components/workspace-stats-collector";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Textarea} from "@/components/ui/textarea";
@@ -57,6 +62,15 @@ import {
     serializeMentions,
     splitOnQuery,
 } from "@/lib/ai-chat-utils";
+import {
+    IsPinLimitReached,
+    LoadRagPins,
+    MergePinnedContext,
+    type PinnedFileContent,
+    PINNED_BUDGET_CHARS,
+    RAG_PIN_CAP,
+    SaveRagPins,
+} from "@/lib/rag-pins";
 
 /**
  * AI Chat sidebar — a collapsible right panel that streams chat
@@ -264,6 +278,49 @@ export function AiChatSidebar({
     const [projectSymbols, setProjectSymbols] = React.useState<ProjectSymbolEntry[]>([]);
     const [symbolsLoading, setSymbolsLoading] = React.useState(false);
 
+    /* ─── Codebase context (RAG) ────────────────────────────────
+     * The "chat with the codebase" toggle: when ON, every send FIRST
+     * runs a semantic kNN search over the project's vector index (built
+     * in Tools ▸ Workbenches ▸ Vector Store; the same lib/vector-store
+     * core the workbench uses) with the user's message as the query and
+     * injects the top-5 most similar chunks into the request as a
+     * `retrieved` payload the server handles exactly like @-mentions.
+     * The toggle persists in the shared settings store
+     * (aiChatCodebaseRag — Settings → AI has the same switch). */
+    const [ragEnabled, setRagEnabled] = React.useState(false);
+    /** Open-state sync flag for the settings-backed toggle (the same
+     *  render-phase adjust pattern activeProviderId uses below). */
+    const [ragSyncedOpen, setRagSyncedOpen] = React.useState(false);
+    /** null = unknown (fetching), true = index exists, false = none.
+     *  Drives the honest "index the project first" hint. */
+    const [ragIndexReady, setRagIndexReady] = React.useState<boolean | null>(null);
+
+    /* ─── RAG context pinning ──────────────────────────────────────
+     * A pin toggle on each @-mentioned FILE chip persists the path in
+     * its OWN localStorage store ("praxam.ragPins" — lib/rag-pins.ts,
+     * deliberately decoupled from the settings schema). Pinned files
+     * then ride EVERY codebase-grounded request even when not
+     * @-mentioned: their fetched contents are prepended ahead of the
+     * semantic-search chunks inside a 12,000-character pinned budget
+     * (the pure MergePinnedContext in the request assembly below). */
+    const [pins, setPins] = React.useState<string[]>([]);
+    /** The pins' fetched contents ({path, content}) — refreshed when the
+     *  pin set or the project file list changes; pins that are not in
+     *  the current project honestly carry no content and do not ride. */
+    const [pinnedContents, setPinnedContents] = React.useState<PinnedFileContent[]>([]);
+    /** Latest pinned contents for the STABLE sendCore callback — the
+     *  merge reads the ref so the callback identity (and the memoized
+     *  bubbles' onRetry) never churns on a pin refresh. */
+    const pinnedContentsRef = React.useRef<PinnedFileContent[]>([]);
+    React.useEffect(() => {
+        pinnedContentsRef.current = pinnedContents;
+    }, [pinnedContents]);
+    // Hydrate the pins once on mount (best-effort — corrupted storage
+    // degrades to no pins inside LoadRagPins, never a throw).
+    React.useEffect(() => {
+        setPins(LoadRagPins());
+    }, []);
+
     // the pending "Apply to file" review: the code block the
     // user clicked Apply on, held until they Accept or Decline in the
     // before/after diff dialog. Nothing touches the editor before Accept.
@@ -321,6 +378,97 @@ export function AiChatSidebar({
     // The textarea ref lets us auto-focus the input when the sidebar
     // opens so the user can start typing immediately.
     const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+    /** Toggle one file's pin: persist under "praxam.ragPins", refuse
+     *  politely past the 10-file cap, and keep the chip state in sync.
+     *  Serves both the @-mention chip's pin button and the pinned row's
+     *  remove button (removing IS unpinning). */
+    const togglePin = React.useCallback(
+        (path: string) => {
+            const clean = pins.map((p) => p.trim()).filter(Boolean);
+            if (clean.includes(path)) {
+                const next = clean.filter((p) => p !== path);
+                SaveRagPins(next);
+                setPins(next);
+                toast({
+                    title: "Pin removed",
+                    description: `${path} no longer rides every message.`,
+                    variant: "default",
+                });
+                return;
+            }
+            if (IsPinLimitReached(clean, path)) {
+                toast({
+                    title: "Pin limit reached",
+                    description: `Up to ${RAG_PIN_CAP} files can be pinned — remove one of the pinned chips first.`,
+                    variant: "destructive",
+                });
+                return;
+            }
+            const next = [...clean, path];
+            SaveRagPins(next);
+            setPins(next);
+            toast({
+                title: "File pinned",
+                description: `${path} rides every message's codebase context (pinned content is capped at ${PINNED_BUDGET_CHARS.toLocaleString()} characters).`,
+                variant: "default",
+            });
+        },
+        [pins, toast]
+    );
+
+    /** Fetch every pin's content through the same /api/file route the
+     *  file viewer uses (slugs come from the flattened /api/folders
+     *  tree — fetched here too when the @ popup never opened). Contents
+     *  are sliced to the pinned budget; binary or oversized files are
+     *  skipped so mojibake never rides as grounding. */
+    React.useEffect(() => {
+        if (pins.length === 0) {
+            setPinnedContents([]);
+            return;
+        }
+        let cancelled = false;
+        void (async () => {
+            let files = projectFiles;
+            if (!files) {
+                try {
+                    const res = await fetch("/api/folders");
+                    const data = (await res.json().catch(() => ({}))) as { folders?: ProjectTreeFolder[] } | null;
+                    if (res.ok && data && Array.isArray(data.folders)) {
+                        files = flattenProjectFiles(data.folders);
+                    }
+                } catch {
+                    /* offline — pins ride without contents this session */
+                }
+            }
+            if (cancelled) return;
+            const byPath = new Map((files ?? []).map((f) => [f.path, f]));
+            const entries: PinnedFileContent[] = [];
+            for (const pin of pins) {
+                const entry = byPath.get(pin);
+                if (!entry) continue;
+                try {
+                    const res = await fetch(
+                        `/api/file?folder=${encodeURIComponent(entry.folderSlug)}&file=${encodeURIComponent(entry.fileSlug)}`
+                    );
+                    if (!res.ok) continue;
+                    // The same read cap the Project Health file scan uses —
+                    // a pin larger than this is honestly skipped (the merge
+                    // budget would keep only a sliver anyway).
+                    const size = Number(res.headers.get("content-length") ?? "0");
+                    if (Number.isFinite(size) && size > 262_144) continue;
+                    const text = (await res.text()).slice(0, PINNED_BUDGET_CHARS);
+                    entries.push({path: pin, content: text});
+                } catch {
+                    /* unreadable — the pin stays, its content skips */
+                }
+            }
+            if (!cancelled) setPinnedContents(entries);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [pins, projectFiles]);
     // an assistant code block's Apply button was clicked:
     // hold the before (current file) / after (the block) pair for the
     // review dialog. The editor is only touched on Accept.
@@ -486,8 +634,16 @@ export function AiChatSidebar({
             // active project root and injects it as a line-numbered system
             // block. Retry/queued/auto-send paths pass nothing: their stored
             // message text already carries the serialized "@path" tags.
-            contextFiles: ChatMention[] = []
+            contextFiles: ChatMention[] = [],
+            // Codebase-RAG chunks retrieved for THIS message ({file, line,
+            // text} entries) — the semantic search's top-5, injected
+            // server-side as a parallel "retrieved" context block handled
+            // the same way as the @-mentions. Only the fresh-send path
+            // populates it (retry re-sends the stored question).
+            retrieved: Array<{ file: string; line: number; text: string }> = []
         ) => {
+            // LOCAL-ONLY STATS — every outgoing message counts one AI interaction (localStorage only; nothing leaves the device).
+            RecordAiInteraction();
             const userMsg: ChatMessage = {
                 id: retryContext?.userMessageId ?? newId(),
                 role: "user",
@@ -584,6 +740,23 @@ export function AiChatSidebar({
                         messages: historyForApi,
                         context: contextPayload,
                         ...(contextFiles.length > 0 ? {contextFiles: buildContextFiles(contextFiles)} : {}),
+                        // RAG CONTEXT PINNING — the pinned files ride EVERY
+                        // request: their contents are prepended AHEAD of the
+                        // semantic-search chunks (pinned first, then the
+                        // retrieved chunks as today) inside the pinned budget.
+                        // The merge is pure (lib/rag-pins.ts) and reads the
+                        // pins through a ref so this callback's identity stays
+                        // stable; @-mentioned pinned files ride once (the
+                        // mention's server-side read already carries them).
+                        ...(() => {
+                            const mergedRetrieved = MergePinnedContext(
+                                pinnedContentsRef.current,
+                                retrieved,
+                                PINNED_BUDGET_CHARS,
+                                contextFiles.map((m) => m.path)
+                            );
+                            return mergedRetrieved.length > 0 ? {retrieved: mergedRetrieved} : {};
+                        })(),
                         ...(chatProvider
                             ? {
                                 provider: {
@@ -723,6 +896,26 @@ export function AiChatSidebar({
                     )
                 );
             } catch (err) {
+                // Drain the coalescing buffer BEFORE the marker writes
+                // land. The pending 60 ms flush timer would otherwise fire
+                // after the catch's setState and append its tail text
+                // BELOW the error/interrupted marker — and when no timer
+                // was armed the last sliver of a partial answer was lost.
+                if (deltaFlushRef.current) {
+                    clearTimeout(deltaFlushRef.current);
+                    deltaFlushRef.current = null;
+                }
+                const interruptedTail = deltaBufRef.current;
+                deltaBufRef.current = "";
+                if (interruptedTail && mountedRef.current) {
+                    setMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === assistantId
+                                ? {...m, content: m.content + interruptedTail}
+                                : m
+                        )
+                    );
+                }
                 // AbortError happens when the user closes the panel, clicks
                 // Stop, or clears mid-stream — don't surface that as a toast.
                 if (err instanceof DOMException && err.name === "AbortError") {
@@ -778,6 +971,44 @@ export function AiChatSidebar({
         [code, fileName, folderName, extraContext, systemPromptOverride, maxContextChars, sampling, toast]
     );
     /* ----------------------------------------------------------------
+     *  Codebase-RAG retrieval — the top-5 chunks for a message.
+     *
+     *  Runs BEFORE the send: the user's raw message is POSTed to
+     *  /api/vector-index {action:"search"} (k=5, the local provider's
+     *  0.15 similarity floor; a REMOTE index embeds the query through
+     *  the active chat provider's payload — the same resolution every
+     *  AI call uses). Failures return [] and the message sends WITHOUT
+     *  context (never blocks the chat on a retrieval hiccup).
+     * ---------------------------------------------------------------- */
+    const fetchRetrieved = React.useCallback(async (query: string): Promise<Array<{ file: string; line: number; text: string }>> => {
+        try {
+            // The active provider rides along so a REMOTE-built index can
+            // embed the query in its own vector space (a LOCAL index
+            // embeds offline server-side and ignores the payload).
+            const chatProvider = getActiveChatProvider(loadSettings());
+            const res = await fetch("/api/vector-index", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    action: "search",
+                    q: query.slice(0, 2000),
+                    k: 5,
+                    ...(chatProvider ? {provider: {kind: chatProvider.kind, baseUrl: chatProvider.baseUrl, apiKey: chatProvider.apiKey, model: chatProvider.model}} : {}),
+                }),
+            });
+            const data = (await res.json().catch(() => null)) as { ok?: boolean; hits?: Array<{ file?: unknown; line?: unknown; text?: unknown }> } | null;
+            if (!res.ok || !data?.ok || !Array.isArray(data.hits)) return [];
+            // Shape-validate each hit (the server already sanitized; this
+            // keeps the payload honest even against a tampered proxy).
+            return data.hits
+                .filter((hit) => hit && typeof hit.file === "string" && Number.isInteger(hit.line) && (hit.line as number) > 0 && typeof hit.text === "string")
+                .map((hit) => ({file: hit.file as string, line: hit.line as number, text: (hit.text as string).slice(0, 4000)}));
+        } catch {
+            return [];
+        }
+    }, []);
+
+    /* ----------------------------------------------------------------
      *  Send the current input as a new message.
      * ---------------------------------------------------------------- */
     const sendMessage = React.useCallback(() => {
@@ -799,8 +1030,19 @@ export function AiChatSidebar({
         setInput("");
         setMentions([]);
         setMentionDismissed(false);
+        // Codebase context (RAG): retrieve the top-5 chunks for the RAW
+        // message first, then send. Without an index the hint below the
+        // toggle says so and the message simply sends without context —
+        // the chat never blocks on retrieval.
+        if (ragEnabled) {
+            void (async () => {
+                const retrieved = await fetchRetrieved(text);
+                void sendCore(outgoing, historyForApi, undefined, buildContextFiles(mentions), retrieved);
+            })();
+            return;
+        }
         void sendCore(outgoing, historyForApi, undefined, buildContextFiles(mentions));
-    }, [input, isStreaming, messages, sendCore, mentions]);
+    }, [input, isStreaming, messages, sendCore, mentions, ragEnabled, fetchRetrieved]);
 
     /* ----------------------------------------------------------------
   * Retry a failed assistant message — re-sends the preceding user
@@ -1297,6 +1539,50 @@ export function AiChatSidebar({
     } else if (!open && providerSyncedOpen) {
         setProviderSyncedOpen(false);
     }
+    // The RAG toggle re-syncs from the settings store the same way (a
+    // Settings → AI flip of aiChatCodebaseRag applies on the next open
+    // — or immediately, since the in-sidebar switch writes the store).
+    if (open && !ragSyncedOpen) {
+        setRagSyncedOpen(true);
+        setRagEnabled(loadSettings().aiChatCodebaseRag === true);
+    } else if (!open && ragSyncedOpen) {
+        setRagSyncedOpen(false);
+    }
+    // Probe the vector index's existence on every open — the honest
+    // "index the project first" hint needs to know (a freshly built
+    // index in the workbench is picked up on the next open; the search
+    // itself re-checks per send anyway).
+    React.useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        setRagIndexReady(null);
+        void (async () => {
+            try {
+                const res = await fetch("/api/vector-index", {cache: "no-store"});
+                const data = (await res.json().catch(() => null)) as { ok?: boolean; exists?: boolean; docsCount?: number } | null;
+                if (!cancelled) setRagIndexReady(!!data?.ok && !!data.exists && (data.docsCount ?? 0) > 0);
+            } catch {
+                if (!cancelled) setRagIndexReady(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open]);
+    /** Flip the codebase-context toggle + persist it in the shared
+     *  settings store (Settings → AI shows the same switch). */
+    const toggleRag = React.useCallback(() => {
+        const next = !ragEnabled;
+        setRagEnabled(next);
+        saveSettings({...loadSettings(), aiChatCodebaseRag: next});
+        toast({
+            title: next ? "Codebase context on" : "Codebase context off",
+            description: next
+                ? (ragIndexReady === false ? "No vector index yet — index the project first (Tools ▸ Workbenches ▸ Vector Store); messages send without extra context until then." : "Each message now searches the project's vector index for the top-5 most similar code chunks.")
+                : "Messages send without retrieved codebase context.",
+            variant: "default",
+        });
+    }, [ragEnabled, ragIndexReady, toast]);
     const selectedProvider =
         typeof window === "undefined" ? null : getActiveChatProvider(loadSettings());
     const enabledProviders: AiChatProvider[] =
@@ -1660,10 +1946,49 @@ export function AiChatSidebar({
               </span>
                         )}
                     </div>
+                    {/* Pinned-context chip row — the RAG pinning surface at the
+              TOP of the chat input area. Every pin carries its own remove
+              button (removing IS unpinning); the row's tooltip + label
+              carry the count. Styling matches the mention chips below
+              with the pin's emerald accent. */}
+                    {pins.length > 0 && (
+                        <div
+                            className="flex flex-wrap items-center gap-1.5"
+                            aria-label={`Pinned AI context — ${pins.length} file${pins.length === 1 ? "" : "s"} ride every message`}
+                        >
+                            <span
+                                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400"
+                                title={`${pins.length} pinned file${pins.length === 1 ? "" : "s"} ride every message's codebase context (up to ${PINNED_BUDGET_CHARS.toLocaleString()} characters, ahead of the retrieved chunks). Pin a file from its @-mention chip.`}
+                            >
+                                <Pin className="size-3" aria-hidden="true"/>
+                                Pinned
+                            </span>
+                            {pins.map((pin) => (
+                                <span
+                                    key={pin}
+                                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium"
+                                    title={`${pin} — pinned files ride every message even when not @-mentioned`}
+                                >
+                                    <Pin className="size-3 shrink-0 text-emerald-500" aria-hidden="true"/>
+                                    <span className="max-w-[150px] truncate">{pin}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => togglePin(pin)}
+                                        className="ms-0.5 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                                        aria-label={`Unpin ${pin} — it will stop riding every message`}
+                                        title="Unpin this file (it stops riding every message)"
+                                    >
+                                        <X className="size-3"/>
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
                     {/* Mention chips — the attached @file / @symbol context. Each
               chip is removable (its x); the whole row clears on send.
-              Styling matches the model-readiness chips above
-              (rounded-full border bg-muted/40 pill). */}
+              FILE chips additionally carry a PIN toggle (the RAG
+              context-pinning feature): pinning persists the path under
+              "praxam.ragPins" so it rides every message. */}
                     {mentions.length > 0 && (
                         <div
                             className="flex flex-wrap items-center gap-1.5"
@@ -1678,7 +2003,7 @@ export function AiChatSidebar({
                       m.kind === "class" ? (
                           <Braces className="size-3 shrink-0 text-amber-500"/>
                       ) : (
-                          <FunctionSquare className="size-3 shrink-0 text-sky-500"/>
+                          <FunctionSquare className="size-3 shrink-0 text-icon-info"/>
                       )
                   ) : (
                       <FileCode2 className="size-3 shrink-0 text-emerald-500"/>
@@ -1691,6 +2016,30 @@ export function AiChatSidebar({
                         ? `${m.path} ▸ ${m.symbol}`
                         : m.path}
                   </span>
+                                    {/* The pin toggle — FILE chips only (a symbol
+                        already narrows to its file + name). aria-pressed
+                        mirrors the pinned state; the tooltip explains what
+                        pinning does before the user commits to it. */}
+                                    {!m.symbol && (
+                                        <button
+                                            type="button"
+                                            onClick={() => togglePin(m.path)}
+                                            className="ms-0.5 shrink-0 rounded-full hover:text-foreground"
+                                            aria-pressed={pins.includes(m.path)}
+                                            aria-label={pins.includes(m.path) ? `Unpin ${m.path} from the persistent AI context` : `Pin ${m.path} to the persistent AI context`}
+                                            title={
+                                                pins.includes(m.path)
+                                                    ? `${m.path} is pinned — it rides every message's codebase context until unpinned. Click to unpin.`
+                                                    : `Pin ${m.path} — pinned files ride every message's codebase context even when not @-mentioned (up to ${RAG_PIN_CAP} files). Click to pin.`
+                                            }
+                                        >
+                                            {pins.includes(m.path) ? (
+                                                <Pin className="size-3 text-emerald-500"/>
+                                            ) : (
+                                                <PinOff className="size-3 text-muted-foreground"/>
+                                            )}
+                                        </button>
+                                    )}
                   <button
                       type="button"
                       onClick={() => removeMention(i)}
@@ -1703,6 +2052,19 @@ export function AiChatSidebar({
                 </span>
                             ))}
                         </div>
+                    )}
+                    {/* Codebase-context (RAG) hint — the honest "index the
+              project first" notice. Shown only while the toggle is ON and
+              the probe knows no index exists (null = still probing → no
+              noise); the message still sends, just without the extra
+              context. */}
+                    {ragEnabled && ragIndexReady === false && (
+                        <p className="flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                            <Database className="size-3 shrink-0"/>
+                            <span>
+                                Index the project first — Tools ▸ Workbenches ▸ Vector Store. Messages send without codebase context until then.
+                            </span>
+                        </p>
                     )}
                     {/* Composer + the @ popup (positioned above the textarea).
               The popup is driven entirely from the keyboard handler —
@@ -1746,13 +2108,34 @@ export function AiChatSidebar({
                         />
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                        {/* Tuning popover — temperature / top_p / max_tokens. Sits
-                with the composer hint because the knobs apply to the
-                NEXT send from this input. */}
-                        <AiSamplingControls
-                            value={sampling}
-                            onChange={handleSamplingChange}
-                        />
+                        <div className="flex items-center gap-1">
+                            {/* Tuning popover — temperature / top_p / max_tokens. Sits
+                        with the composer hint because the knobs apply to the
+                        NEXT send from this input. */}
+                            <AiSamplingControls
+                                value={sampling}
+                                onChange={handleSamplingChange}
+                            />
+                            {/* The codebase-context (RAG) toggle — next to the @-mention
+                        affordances it complements. ON = each send first
+                        retrieves the top-5 most similar chunks from the
+                        project's vector index (persisted in Settings → AI as
+                        "Codebase context (RAG)"). */}
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={toggleRag}
+                                aria-pressed={ragEnabled}
+                                className={cn(
+                                    "h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
+                                    ragEnabled && "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300"
+                                )}
+                                title={ragEnabled ? "Codebase context (RAG) is ON — each message first searches the project's vector index (Tools ▸ Workbenches ▸ Vector Store) for the top-5 most similar code chunks and injects them as context. Click to turn off." : "Codebase context (RAG) — each message first searches the project's vector index (built in Tools ▸ Workbenches ▸ Vector Store) for the top-5 most similar code chunks and injects them as context. Click to turn on."}
+                            >
+                                <Database className="size-3.5"/>
+                                Codebase context
+                            </Button>
+                        </div>
                         {isStreaming ? (
                             <Button
                                 size="sm"
@@ -2127,7 +2510,7 @@ function EmptyState() {
 /** Icon for one popup row (mirrors the symbol palette's colors). */
 function MentionRowIcon({row}: { row: MentionRow }) {
     if (row.icon === "class") return <Braces className="size-3.5 shrink-0 text-amber-500"/>;
-    if (row.icon === "function") return <FunctionSquare className="size-3.5 shrink-0 text-sky-500"/>;
+    if (row.icon === "function") return <FunctionSquare className="size-3.5 shrink-0 text-icon-info"/>;
     return <FileCode2 className="size-3.5 shrink-0 text-emerald-500"/>;
 }
 

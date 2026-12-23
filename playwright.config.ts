@@ -24,12 +24,12 @@ const trustedWorkspaceState = "test-results/.trusted-workspace-state.json";
  * Hence fullyParallel: false and a single chromium project — Playwright
  * then runs everything in one worker, in file order.
  *
- * The `webServer` boots dev or prod — see the PRAXAM_E2E_SERVER switch
+ * The `webServer` boots dev or prod — see the APP_E2E_SERVER switch
  * documented just above the config object.
  */
 /**
  * The `webServer` boots either the dev server or the production
- * standalone build, selected by PRAXAM_E2E_SERVER:
+ * standalone build, selected by APP_E2E_SERVER:
  *   - unset / "dev"  → `bun run dev` (compile-on-demand; fine on roomy
  *     machines, but a cold dev server can transiently use ~2 GB RSS
  *     while compiling the 16k-line page, which OOMs constrained
@@ -42,10 +42,10 @@ const trustedWorkspaceState = "test-results/.trusted-workspace-state.json";
 // read the shard lane's port ONCE with a single default (3333)
 // and thread it through EVERY port mention below (baseURL, the webServer
 // url probe, the webServer port hint, the server pin) so
-// PRAXAM_E2E_PORT actually moves the whole suite, not just the hint.
+// APP_E2E_PORT actually moves the whole suite, not just the hint.
 // The standalone prod server defaults to port 3000 and the dev path
 // probes 3333 itself (scripts/dev.mjs) — both are PINNED to e2ePort.
-const e2ePort = Number(process.env.PRAXAM_E2E_PORT) || 3333;
+const e2ePort = Number(process.env.APP_E2E_PORT) || 3333;
 
 // the old `PORT=3333 bun run start` prefix assignment only
 // works in POSIX shells (cmd.exe on Windows cannot parse it). cross-env
@@ -54,20 +54,20 @@ const e2ePort = Number(process.env.PRAXAM_E2E_PORT) || 3333;
 // REPLACES the child environment, so process.env is spread first (PATH
 // must survive); the cast sheds the `| undefined` process.env values
 // the option's typing rejects.
-const prodServer = process.env.PRAXAM_E2E_SERVER === "prod";
+const prodServer = process.env.APP_E2E_SERVER === "prod";
 const serverCommand = prodServer ? "bun run start" : "bun run dev";
 const serverEnv = {...process.env} as Record<string, string>;
 if (prodServer) serverEnv.PORT = String(e2ePort);
-else serverEnv.PRAXAM_DEV_PORT = String(e2ePort);
+else serverEnv.APP_DEV_PORT = String(e2ePort);
 
 /* PARALLEL-SAFE SHARDING — the suite is SERIAL by default (one
  * worker: specs share server-side state — run registry, term sessions,
  * the collab relay). CI can still split WALL TIME by sharding the
- * STATELESS specs across processes: PRAXAM_E2E_SHARD="0/2" and "1/2"
+ * STATELESS specs across processes: APP_E2E_SHARD="0/2" and "1/2"
  * each get half the files (Playwright's built-in --shard semantics,
- * each shard on its OWN server+port via PRAXAM_E2E_PORT). The stateful
+ * each shard on its OWN server+port via APP_E2E_PORT). The stateful
  * specs (smoke, collab-remote-display, db-editing-and-workspace,
- * terminal-sanitization) stay in the SERIAL lane: PRAXAM_E2E_SHARD=serial
+ * terminal-sanitization) stay in the SERIAL lane: APP_E2E_SHARD=serial
  * runs exactly them, so a sharded CI grid is
  *   shard serial + shard 0/2 + shard 1/2
  * with no shared state between the halves.
@@ -75,7 +75,7 @@ else serverEnv.PRAXAM_DEV_PORT = String(e2ePort);
  * `bunx playwright install` from the PINNED @playwright/test version
  * (no ^ range — see package.json), and PLAYWRIGHT_BROWSERS_PATH is
  * honored for the CI cache; device emulation cannot drift mid-run. */
-const shardMode = process.env.PRAXAM_E2E_SHARD ?? "";
+const shardMode = process.env.APP_E2E_SHARD ?? "";
 const statefulSpecs = [
     "smoke.spec.ts",
     "collab-remote-display.spec.ts",
@@ -121,7 +121,13 @@ export default defineConfig({
     retries: 0,
     use: {
         baseURL: `http://localhost:${e2ePort}`,
-        trace: "on-first-retry",
+        // Trace retention has to survive the retries pin below: with
+        // retries: 0, "on-first-retry" records a trace for exactly zero
+        // tests (there is never a retry to attach it to), so a red run
+        // ships with no trace.zip to open. "retain-on-failure" records
+        // every test and deletes the trace only when it passes — the
+        // failure diagnostics actually exist when a spec goes red.
+        trace: "retain-on-failure",
         // #95c — every fixture context boots with the workspace trusted
         // (written by the globalSetup above; manual browser.newContext()
         // contexts — the trust spec's — stay untouched).
@@ -133,13 +139,13 @@ export default defineConfig({
         // object (no `PORT=…` shell prefix, which cmd.exe cannot parse);
         // both server modes then listen on the same e2ePort every
         // other mention above uses (start.mjs reads PORT, dev.mjs reads
-        // PRAXAM_DEV_PORT).
+        // APP_DEV_PORT).
         env: serverEnv,
         // the readiness probe (and shard-lane isolation) rides
         // this url. Playwright forbids setting BOTH url and port ("Either
         // 'port' or 'url'"), so url alone carries the port — the old
         // conditional port field crashed the config whenever
-        // PRAXAM_E2E_PORT was set.
+        // APP_E2E_PORT was set.
         url: `http://localhost:${e2ePort}`,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,

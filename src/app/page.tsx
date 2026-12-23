@@ -19,6 +19,7 @@ import {LandingDemo} from "@/components/site/landing-demo";
 import {PluginSpotlight} from "@/components/site/plugin-spotlight";
 import {IdeDeepLinkForwarder} from "@/components/site/ide-deep-link-forwarder";
 import {APP_VERSION} from "@/lib/config";
+import {SiteAssetUrl} from "@/lib/site-nav";
 
 /**
  * The PUBLIC LANDING PAGE — the marketing front page of Praxam. The
@@ -38,7 +39,14 @@ export const metadata: Metadata = {
     description:
         "Praxam turns a folder of scripts into a full IDE that runs entirely on your machine — in the browser or as a desktop app. Python gets captured figures, DataFrames and a step-through tutor; 29+ other languages get a Run button. No accounts, no telemetry, local-first by design.",
     alternates: {
-        canonical: "/",
+        // SiteAssetUrl, not a raw "/": the canonical resolves against the
+        // metadataBase in layout.tsx, and a root-absolute path makes the
+        // resolver drop the /Praxam base path — the landing page would
+        // declare the HOST root (the author's personal site) as its own
+        // canonical home instead of this project page. The Pages build
+        // needs "/Praxam/" so the canonical matches the sitemap's own
+        // root entry (hossambalaha.github.io/Praxam/).
+        canonical: SiteAssetUrl("/"),
     },
     openGraph: {
         title: "Praxam — the browser & desktop polyglot IDE",

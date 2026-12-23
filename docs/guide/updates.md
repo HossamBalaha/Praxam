@@ -60,8 +60,11 @@ sequenceDiagram
 Two things keep the download honest. Deltas: `differentialPackage: true` on the NSIS and macOS zip targets ships a
 `.blockmap` beside each installer, so `downloadUpdate` fetches only the changed blocks — a point release costs
 megabytes, not the whole installer. Verification: `electron-updater` checks each asset against the sha512 embedded in
-`latest.yml`, while the app's own update-check route (and the [Download](download.md) page) surface the sha256 digest
-GitHub reports for every release asset, so a manual download can be verified against the same feed.
+`latest.yml`, the app's own update-check route (and the [Download](download.md) page) surface the sha256 digest
+GitHub reports for every release asset, and — before a downloaded update is ever applied — the app verifies the
+downloaded file's SHA-256 against the release's published `.sha256` checksum sidecar and checks the `.blockmap`
+sidecar's presence: a mismatch or a missing digest refuses the install with the reason shown, so a truncated or
+tampered download never reaches the restart prompt.
 
 ## Settings (Settings → Advanced)
 

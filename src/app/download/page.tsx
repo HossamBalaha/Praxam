@@ -392,6 +392,14 @@ const VERIFY_WIRING_SNIPPET = `
 const FAQ_ITEMS = [
     {
         "@type": "Question",
+        name: "Why does the download show a generic icon while it is downloading?",
+        acceptedAnswer: {
+            "@type": "Answer",
+            text: "An in-progress download is an unfinished temporary file, and no browser reads inside an unfinished executable to find its icon — so Firefox, Chrome, Edge and Safari all show their own generic placeholder glyph for every app on every site, Praxam included. The moment the download completes, the operating system reads the icon that was embedded in the file at build time and the real Praxam icon replaces the placeholder automatically. The icon was never a sign of what the file contains: verify the download against the SHA-256 checksums published with each release instead.",
+        },
+    },
+    {
+        "@type": "Question",
         name: "Is there a portable version?",
         acceptedAnswer: {
             "@type": "Answer",
@@ -723,6 +731,52 @@ export default async function DownloadHubPage() {
                             </p>
                         </div>
                     </div>
+                </div>
+            </section>
+
+            {/* -- The download icon phases (browser behavior) -- */}
+            <section aria-label="What the download icon looks like at each phase" className="border-b border-border/60">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 lg:py-16">
+                    <h2 className="text-2xl font-bold tracking-tight">The icon while it downloads</h2>
+                    <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
+                        A download in progress is an unfinished file, and no browser reads inside a file it has not
+                        finished writing — so the placeholder icon you see during the download is the browser&apos;s
+                        own generic glyph, on every site, for every app. The real Praxam icon appears the moment the
+                        download completes.
+                    </p>
+                    <div className="mt-5 overflow-x-auto rounded-xl border border-border/60">
+                        <table className="w-full text-left text-[13px]">
+                            <thead className="bg-muted/60">
+                                <tr>
+                                    <th scope="col" className="px-4 py-2.5 font-semibold">Phase</th>
+                                    <th scope="col" className="px-4 py-2.5 font-semibold">What the download shows</th>
+                                    <th scope="col" className="px-4 py-2.5 font-semibold">Why it looks that way</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/60">
+                                <tr>
+                                    <td className="px-4 py-2.5 align-top font-medium">While it downloads</td>
+                                    <td className="px-4 py-2.5 align-top">The browser&apos;s own placeholder — a generic file/download glyph in Firefox, Chrome, Edge and Safari alike; not the Praxam icon</td>
+                                    <td className="px-4 py-2.5 align-top text-muted-foreground">The in-flight file is an incomplete temp file (<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">.part</code> in Firefox, <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">.crdownload</code> in Chrome/Edge) — it carries no embedded icon yet, and no browser reads inside an unfinished executable to look for one</td>
+                                </tr>
+                                <tr>
+                                    <td className="px-4 py-2.5 align-top font-medium">The moment it completes</td>
+                                    <td className="px-4 py-2.5 align-top">The real Praxam icon — the same mark as the installed app, its window, the taskbar entry and the shortcuts</td>
+                                    <td className="px-4 py-2.5 align-top text-muted-foreground">The finished <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">.exe</code> / <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">.dmg</code> / <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">.AppImage</code> is a complete file, so the operating system&apos;s icon service reads the icon embedded at build time — the placeholder is swapped automatically</td>
+                                </tr>
+                                <tr>
+                                    <td className="px-4 py-2.5 align-top font-medium">If it stays generic after</td>
+                                    <td className="px-4 py-2.5 align-top">An icon-association quirk of that machine&apos;s file explorer — the file itself is still the artifact</td>
+                                    <td className="px-4 py-2.5 align-top text-muted-foreground">How the OS <em>paints</em> a file says nothing about its <em>contents</em>: the SHA-256 checksum published with every release proves the file is the one CI built, regardless of what the icon looks like</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p className="mt-3 text-[12px] text-muted-foreground">
+                        The generic icon while downloading is expected — let the download finish and the Praxam icon
+                        appears, exactly as it does on the installed application. Verify against the release checksum
+                        before the first run either way: the checksum, never the icon, is the proof.
+                    </p>
                 </div>
             </section>
 

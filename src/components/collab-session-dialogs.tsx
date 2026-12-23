@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {useRouter} from "next/navigation";
-import {Check, Dices, KeyRound, Link2, LogIn, Share2, TriangleAlert, Users} from "lucide-react";
+import {Check, Dices, ExternalLink, Github, KeyRound, Link2, Loader2, LogIn, Share2, TriangleAlert, Users} from "lucide-react";
 
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
@@ -13,6 +13,13 @@ import {useToast} from "@/hooks/use-toast";
 import {loadCollabSettings, makeRoomCode, rememberLiveSession, roomInviteUrl, saveCollabSettings} from "@/lib/collab-store";
 import {COLLAB_MODE_META, type CollabInteractionMode} from "@/lib/collab-modes";
 import {encodeQr, qrMaxTextLength, qrToSvg} from "@/lib/qr";
+import {
+    BuildReviewThreadsMarkdown,
+    IsValidGitHubTokenShape,
+    ParseGitHubPrUrl,
+    type ReviewComment,
+    type ReviewPushThread,
+} from "@/lib/review-comments";
 
 /** The participant-cap range the server clamps to (2–16). */
 const CHOICES = Array.from({length: 15}, (_, i) => i + 2);
@@ -375,7 +382,7 @@ export function CollabSessionDialogs({
                                             "flex flex-col gap-1 rounded-lg border p-2.5 text-left transition-colors " +
                                             (createMode === m
                                                 ? m === "mirror"
-                                                    ? "border-sky-500/60 bg-sky-500/10"
+                                                    ? "border-icon-info/60 bg-icon-info/10"
                                                     : "border-violet-500/60 bg-violet-500/10"
                                                 : "border-border/70 hover:bg-muted/40")
                                         }
@@ -384,7 +391,7 @@ export function CollabSessionDialogs({
                                             <span
                                                 className={
                                                     "size-2 rounded-full " +
-                                                    (m === "mirror" ? "bg-sky-500" : "bg-violet-500")
+                                                    (m === "mirror" ? "bg-icon-info" : "bg-violet-500")
                                                 }
                                                 aria-hidden="true"
                                             />
@@ -519,7 +526,7 @@ export function CollabSessionDialogs({
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <LogIn className="size-4 text-sky-500"/>
+                            <LogIn className="size-4 text-icon-info"/>
                             Join a Live Session
                         </DialogTitle>
                         <DialogDescription>
@@ -563,7 +570,7 @@ export function CollabSessionDialogs({
                                 {probe.state === "checking" && <span className="text-muted-foreground">Checking the room…</span>}
                                 {probe.state === "remote" && (
                                     <>
-                                        <LogIn className="size-3.5 shrink-0 text-sky-500"/>
+                                        <LogIn className="size-3.5 shrink-0 text-icon-info"/>
                                         <span>
                                             This invite is hosted at <span className="font-mono text-foreground">{probe.origin}</span> — Join opens
                                             the owner's Praxam there and the remote display shows THEIR live screen
@@ -638,5 +645,271 @@ export function CollabSessionDialogs({
                 </DialogContent>
             </Dialog>
         </>
+    );
+}
+
+/* ── The REVIEWS' "Push to GitHub PR" popover ─────────────────────────
+ * The async review threads' export half: ONE consolidated GitHub PR
+ * comment built from the live session's threads (a section per
+ * UNRESOLVED thread — file:line, author, body), previewed here exactly
+ * as it will post, confirmed explicitly, and shipped through
+ * /api/github-pr-review (the token rides the request only — it is
+ * never persisted server-side). The host's Reviews dialog (in
+ * collab-session.tsx) renders this popover next to its thread list. */
+
+/** The localStorage key the GitHub token persists under — this browser
+ *  only, never any server. */
+const GITHUB_TOKEN_STORAGE_KEY = "praxam.githubToken";
+
+export interface ReviewGithubPushDialogProps {
+    /** The popover's open state (the Reviews dialog owns the button). */
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    /** The live review threads to push (the host's session list). */
+    threads: ReviewComment[];
+}
+
+/** Distill the live thread list into the wire shape the push route
+ *  accepts — the pure lib's own caps validate it again server-side. */
+function toPushThreads(threads: ReviewComment[]): ReviewPushThread[] {
+    return threads.map((c) => ({file: c.file, line: c.line, author: c.author.name, body: c.body, resolved: c.resolved}));
+}
+
+export function ReviewGithubPushDialog({open, onOpenChange, threads}: ReviewGithubPushDialogProps) {
+    const {toast} = useToast();
+
+    // ── The push state ───────────────────────────────────────────
+    const [prUrl, setPrUrl] = React.useState("");
+    const [token, setToken] = React.useState("");
+    // The EXPLICIT confirm arm — the first click arms ("Confirm — post
+    // the comment"), the second posts; any edit disarms again.
+    const [armed, setArmed] = React.useState(false);
+    const [busy, setBusy] = React.useState(false);
+    const [result, setResult] = React.useState<{ok: true; commentUrl: string} | {ok: false; error: string} | null>(null);
+
+    // Fresh state every time the popover opens: the remembered token
+    // (this browser's localStorage), never a stale verdict.
+    React.useEffect(() => {
+        if (!open) return;
+        setResult(null);
+        setArmed(false);
+        try {
+            setToken(window.localStorage.getItem(GITHUB_TOKEN_STORAGE_KEY) ?? "");
+        } catch {
+            setToken("");
+        }
+    }, [open]);
+
+    /** Persist the token locally (this browser only — it never leaves
+     *  except as the push request's own Authorization hop). */
+    const persistToken = (value: string) => {
+        try {
+            window.localStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, value);
+        } catch {
+            /* storage blocked — the typed value still pushes once */
+        }
+    };
+
+    // The distilled threads, the exact markdown body and the shape
+    // gates — the preview IS the post (BuildReviewThreadsMarkdown is
+    // the same pure builder the route runs).
+    const pushThreads = React.useMemo(() => toPushThreads(threads), [threads]);
+    const unresolvedCount = React.useMemo(() => pushThreads.filter((t) => !t.resolved).length, [pushThreads]);
+    const markdown = React.useMemo(
+        () => (unresolvedCount > 0 ? BuildReviewThreadsMarkdown(pushThreads) : ""),
+        [pushThreads, unresolvedCount]
+    );
+    const targetValid = ParseGitHubPrUrl(prUrl) !== null;
+    const tokenValid = IsValidGitHubTokenShape(token);
+    const canPush = (unresolvedCount > 0) && targetValid && tokenValid && !busy;
+
+    /** The two-click flow: arm on the first click, POST on the second —
+     *  a public GitHub comment is never posted off a single click. */
+    const pushToGithub = async () => {
+        if (!canPush) return;
+        if (!armed) {
+            setArmed(true);
+            return;
+        }
+        setBusy(true);
+        try {
+            persistToken(token);
+            const res = await fetch("/api/github-pr-review", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({prUrl, token, threads: pushThreads}),
+            });
+            const json = (await res.json()) as {ok?: boolean; commentUrl?: string; error?: string};
+            if (res.ok && json.ok && typeof json.commentUrl === "string" && json.commentUrl.length > 0) {
+                setResult({ok: true, commentUrl: json.commentUrl});
+                setArmed(false);
+                toast({
+                    variant: "success",
+                    title: "Reviews pushed to GitHub",
+                    description: "The consolidated review comment is live on the pull request.",
+                });
+            } else {
+                setResult({
+                    ok: false,
+                    error: typeof json.error === "string" && json.error.length > 0 ? json.error : `The push failed (HTTP ${res.status}).`,
+                });
+                setArmed(false);
+            }
+        } catch (err) {
+            setResult({
+                ok: false,
+                error: `The push could not reach this Praxam's server: ${(err as Error).message || "network error"}.`,
+            });
+            setArmed(false);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="gap-3 p-4 sm:max-w-md max-w-[calc(100vw-2rem)]">
+                <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2">
+                        <Github className="size-4"/>
+                        Push reviews to a GitHub PR
+                    </DialogTitle>
+                    <DialogDescription>
+                        Post this session&apos;s unresolved review threads as ONE consolidated comment on a GitHub
+                        pull request — the exact markdown below is what lands on the PR.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col gap-3">
+                    {/* The PR target — a GitHub pull-request web URL. */}
+                    <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs">Pull-request URL</Label>
+                        <Input
+                            value={prUrl}
+                            onChange={(e) => {
+                                setPrUrl(e.target.value);
+                                setArmed(false);
+                                setResult(null);
+                            }}
+                            placeholder="https://github.com/owner/repo/pull/123"
+                            className="h-8 font-mono text-xs"
+                            aria-label="The GitHub pull-request URL the reviews push to"
+                            autoFocus
+                        />
+                        {(prUrl.trim().length > 0 && !targetValid) && (
+                            <p className="text-[10px] text-amber-600 dark:text-amber-400" role="status">
+                                That is not a GitHub pull-request URL — it needs the github.com/owner/repo/pull/123 shape.
+                            </p>
+                        )}
+                    </div>
+                    {/* The token — a GitHub PAT with repo scope; password
+                        field, remembered in this browser's localStorage
+                        only (the tooltip says so), never any server. */}
+                    <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs">GitHub token</Label>
+                        <Input
+                            type="password"
+                            autoComplete="off"
+                            value={token}
+                            onChange={(e) => {
+                                setToken(e.target.value);
+                                setArmed(false);
+                                setResult(null);
+                            }}
+                            onBlur={() => persistToken(token)}
+                            placeholder="ghp_… (a PAT with repo access)"
+                            className="h-8 font-mono text-xs"
+                            aria-label="The GitHub personal access token for the push"
+                            title="Stored locally only (this browser's localStorage, key praxam.githubToken) — it never touches Praxam's server storage; it rides the one push request as its Authorization header."
+                        />
+                        <p className="text-[10px] leading-relaxed text-muted-foreground">
+                            Stored locally only (this browser&apos;s localStorage, key <span className="font-mono">praxam.githubToken</span>) —
+                            it is sent once with the push and never persisted on any server. Needs read/write access to
+                            the PR&apos;s repository (a classic PAT with repo scope, or a fine-grained token with pull-request
+                            write).
+                        </p>
+                        {(token.length > 0 && !tokenValid) && (
+                            <p className="text-[10px] text-amber-600 dark:text-amber-400" role="status">
+                                That does not look like a GitHub token (ghp_…, github_pat_… or a plain opaque token, no spaces).
+                            </p>
+                        )}
+                    </div>
+                    {/* The exact body preview — the route posts this verbatim. */}
+                    <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs">
+                            The comment that will be posted — {unresolvedCount} unresolved thread{unresolvedCount === 1 ? "" : "s"}
+                        </Label>
+                        <pre
+                            className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2 font-mono text-[10px] leading-relaxed"
+                            aria-label="The exact markdown body that will be posted to the pull request"
+                        >
+                            {markdown || "(no unresolved threads — resolve state is honored, nothing to post)"}
+                        </pre>
+                    </div>
+                    {/* The explicit confirm — armed state says what the
+                        second click does, a public post is never one
+                        accidental click. */}
+                    {armed && (
+                        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed" role="status">
+                            <TriangleAlert className="size-3.5 shrink-0 text-amber-500"/>
+                            <span>
+                                One consolidated comment ({unresolvedCount} thread section{unresolvedCount === 1 ? "" : "s"}) will be
+                                posted publicly on that pull request under your token&apos;s identity — Confirm posts it,
+                                editing anything above cancels.
+                            </span>
+                        </div>
+                    )}
+                    {result && !result.ok && (
+                        <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-2.5 text-[11px] leading-relaxed text-red-600 dark:text-red-400" role="alert">
+                            <TriangleAlert className="size-3.5 shrink-0"/>
+                            <span>{result.error}</span>
+                        </div>
+                    )}
+                    {result && result.ok && (
+                        <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-[11px] leading-relaxed text-emerald-700 dark:text-emerald-300" role="status">
+                            <Check className="size-3.5 shrink-0"/>
+                            <span className="min-w-0 break-all">
+                                Posted.{" "}
+                                <a
+                                    href={result.commentUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="font-medium underline underline-offset-2"
+                                >
+                                    Open the comment on GitHub <ExternalLink className="inline size-3"/>
+                                </a>
+                            </span>
+                        </div>
+                    )}
+                </div>
+                <DialogFooter className="gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                        Close
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="gap-1.5"
+                        // Unresolved threads + a parsed PR URL + a plausible
+                        // token gate the button; the SECOND click posts.
+                        disabled={!canPush}
+                        onClick={() => void pushToGithub()}
+                        title={
+                            unresolvedCount === 0
+                                ? "Nothing to push — every thread is resolved"
+                                : !targetValid
+                                    ? "A GitHub pull-request URL is required first"
+                                    : !tokenValid
+                                        ? "A GitHub token is required first"
+                                        : armed
+                                            ? "Post the consolidated comment to the pull request now"
+                                            : "Arm the push — one more click confirms and posts"
+                        }
+                    >
+                        {busy ? <Loader2 className="size-3.5 animate-spin"/> : <Github className="size-3.5"/>}
+                        {busy ? "Posting…" : armed ? "Confirm — post the comment" : "Push to GitHub"}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }

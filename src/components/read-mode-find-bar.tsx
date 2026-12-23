@@ -55,7 +55,7 @@ export function ReadModeFindBar({
         const targetY = measuredCodeTop + (m.row - 1) * measuredLineHeight;
         // Only scroll when the row is actually OUT of view, so stepping between
         // adjacent hits doesn't nudge the view on every arrow press. When it IS
-        // out of view, jump INSTANTLY (VSCode/Chrome find-bar behavior) — a
+        // out of view, jump INSTANTLY (classic find-bar behavior) — a
         // smooth animation across a long distance can visibly stall when the
         // user steps quickly, which reads as "the arrows don't scroll".
         const firstVisible = container.scrollTop + measuredLineHeight;

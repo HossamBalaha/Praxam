@@ -8,13 +8,17 @@ import {
     getTermSession,
     isWindows,
     killChildGroup,
+    listPersistedTermSessions,
     listTermSessions,
+    loadPtyModule,
     pruneTermSessions,
+    resizeTermSession,
     resolveCwd,
     shellCommand,
     signalTermSession,
     sseResponse,
     startTermSession,
+    writeTermSession,
 } from "@/lib/term-sessions";
 
 /**
@@ -35,10 +39,12 @@ import {
  *
  * Sessions are persistent child processes (cmd.exe / $SHELL, or
  * `python -i` for the REPL) registered in the shared lib registry so
- * /api/term/stream can attach to them. No PTY is involved — the
- * client renders its own prompt line — which keeps the feature
- * dependency-free and working under both the Node and Bun standalone
- * servers. Localhost IDE: same local trust level as /api/run.
+ * /api/term/stream can attach to them. When the OPTIONAL node-pty
+ * native module is installed the sessions run through a real
+ * pseudo-terminal instead (the PTY tier — interactive TUI programs
+ * work); without it the plain child_process behavior remains and
+ * every response says which tier is live via {pty: boolean} so the
+ * UI can state it honestly. Localhost IDE: same local trust level as /api/run.
  * Workspace trust: the client gates its Terminal surfaces on
  * useWorkspaceTrust; the server ALSO enforces an explicit
  * "Keep restricted" decision on the spawn-capable actions below
@@ -58,6 +64,10 @@ export async function POST(request: Request) {
         id?: string;
         input?: string;
         signal?: string;
+        cols?: number;
+        rows?: number;
+        // The per-session environment delta (validated in the start branch).
+        extraEnv?: Record<string, unknown>;
     };
     try {
         body = await request.json();
@@ -68,21 +78,25 @@ export async function POST(request: Request) {
     // ─── Action whitelist ───────────────────────────────────────────
     // An unrecognized action used to fall through to "start a new
     // session" — a client typo spawned an unrequested persistent shell.
-    const KNOWN_TERM_ACTIONS = ["start", "exec", "write", "signal", "list", "kill", "clear"];
+    // "persisted" belongs here too: the restart-restore reader below is
+    // a first-class action, and leaving it off the list made the whole
+    // branch unreachable (every persisted-contexts call answered 400).
+    const KNOWN_TERM_ACTIONS = ["start", "exec", "write", "signal", "list", "kill", "clear", "resize", "persisted"];
     if (typeof body.action !== "string" || !KNOWN_TERM_ACTIONS.includes(body.action)) {
         return NextResponse.json({error: "Unknown action."}, {status: 400});
     }
 
     // ── — server-side workspace-trust gate (fail-open mirror) ─
     // The spawn-capable actions only: start/exec spawn children,
-    // write/signal drive an existing one. list/clear/kill (and the
+    // write/signal/resize drive an existing one. list/clear/kill (and the
     // stream GET, a separate route) stay open so the panel keeps
     // working in restricted mode.
     if (
         body.action === "start" ||
         body.action === "exec" ||
         body.action === "write" ||
-        body.action === "signal"
+        body.action === "signal" ||
+        body.action === "resize"
     ) {
         const trustGate = workspaceTrustGate(getScriptsRoot());
         if (trustGate) return trustGate;
@@ -94,6 +108,14 @@ export async function POST(request: Request) {
     // the reload); "list" lets it validate which ids are still alive
     // before re-attaching. No child handles are exposed — ids + labels
     // + liveness only.
+    // ─── The persisted session contexts (restart-restore support) ──
+    // The .praxam/terminal-sessions.json record (written on every
+    // start/close/prune) carries each live session's kind + cwd +
+    // environment delta; the terminal panel reads this on a COLD start
+    // (no live ids) and re-creates every terminal in its exact context.
+    if (body.action === "persisted") {
+        return NextResponse.json({ok: true, records: listPersistedTermSessions()});
+    }
     if (body.action === "list") {
         const shellLabel = shellCommand().label;
         const live = listTermSessions().map((s) => ({
@@ -101,11 +123,17 @@ export async function POST(request: Request) {
             kind: s.kind,
             cwd: s.cwd,
             shell: s.kind === "shell" ? shellLabel : "python",
+            // The tier flag — true when node-pty owns the session.
+            pty: s.pty !== null,
             closed: s.closed,
             exitCode: s.exitCode,
             createdAt: s.createdAt,
         }));
-        return NextResponse.json({sessions: live});
+        // The PROCESS-level capability — whether the optional node-pty
+        // module is installed at all, so the panel can state honestly
+        // whether NEW sessions would get a real pseudo-terminal.
+        const ptyAvailable = (await loadPtyModule()) !== null;
+        return NextResponse.json({sessions: live, ptyAvailable});
     }
 
     // ─── One-shot exec → SSE stream ────────────────────────────────
@@ -157,7 +185,7 @@ export async function POST(request: Request) {
         });
     }
 
-    // ─── Write to a session's stdin ────────────────────────────────
+    // ─── Write to a session's stdin (or pty master) ───────────────
     if (body.action === "write") {
         const session = getTermSession(body.id ?? "");
         if (!session) {
@@ -170,12 +198,9 @@ export async function POST(request: Request) {
         if (!input) {
             return NextResponse.json({error: "Empty input."}, {status: 400});
         }
-        try {
-            // ACTIVITY — a stdin write refreshes the session's TTL clock
-            // (see TermSession.lastUsedAt).
-            session.lastUsedAt = Date.now();
-            session.child.stdin?.write(input);
-        } catch {
+        // writeTermSession picks the pty master or the child's stdin
+        // (whichever tier owns the session) and refreshes the TTL clock.
+        if (!writeTermSession(session, input)) {
             return NextResponse.json({error: "Write failed."}, {status: 500});
         }
         return NextResponse.json({ok: true});
@@ -223,12 +248,40 @@ export async function POST(request: Request) {
         return NextResponse.json({ok: true});
     }
 
+    // ─── Resize a session's PTY (the client's live geometry) ─────
+    // Only meaningful for PTY-tier sessions — the child_process
+    // fallback has no pty to resize, and the honest {applied: false}
+    // response says so instead of pretending success.
+    if (body.action === "resize") {
+        const session = getTermSession(body.id ?? "");
+        if (!session) {
+            return NextResponse.json({error: "Unknown session id."}, {status: 404});
+        }
+        const cols = typeof body.cols === "number" ? body.cols : NaN;
+        const rows = typeof body.rows === "number" ? body.rows : NaN;
+        if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 2 || rows < 2) {
+            return NextResponse.json({error: "Valid cols and rows (≥ 2) are required."}, {status: 400});
+        }
+        const applied = resizeTermSession(session, cols, rows);
+        return NextResponse.json({ok: true, applied, pty: session.pty !== null});
+    }
+
     // ─── Start a session (default action) ──────────────────────────
     pruneTermSessions();
     const kind: "shell" | "python" =
         body.kind === "python" ? "python" : "shell";
     const cwd = resolveCwd(body.cwd);
-    const session = await startTermSession(kind, cwd);
+    // The per-session environment DELTA — validated hard (identifier keys,
+    // short string values, a 32-key cap) so a hand-edited request can
+    // never smuggle anything but plain environment variables in.
+    let extraEnv: Record<string, string> | null = null;
+    if (body.extraEnv && typeof body.extraEnv === "object" && !Array.isArray(body.extraEnv)) {
+        const entries = Object.entries(body.extraEnv ?? {}).filter(
+            (pair): pair is [string, string] => /^[A-Za-z_][A-Za-z0-9_]*$/.test(pair[0]) && typeof pair[1] === "string" && pair[1].length <= 2048
+        );
+        if (entries.length > 0) extraEnv = Object.fromEntries(entries.slice(0, 32));
+    }
+    const session = await startTermSession(kind, cwd, extraEnv);
     if ("error" in session) {
         return NextResponse.json({error: session.error}, {status: 500});
     }
@@ -238,5 +291,7 @@ export async function POST(request: Request) {
         kind: session.kind,
         cwd: session.cwd,
         shell: kind === "python" ? "python" : shellCommand().label,
+        // The capability flag — the honest tier statement the UI shows.
+        pty: session.pty !== null,
     });
 }

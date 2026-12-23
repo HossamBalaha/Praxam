@@ -2,15 +2,11 @@
  * Praxam — verification probe: dynamic folder Format menu (issue 12),
  * markdown badge rendering (issue 7), folder-picker empty-state centering
  * (issue 4). Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/format-menu-badges-picker.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/format-menu-badges-picker.spec.ts
  */
 import {test, expect} from "@playwright/test";
 
 const slug = (s: string) => Buffer.from(s, "utf8").toString("base64url");
-
-async function api(page: import("@playwright/test").Page, path: string, body: unknown) {
-    return page.request.post(path, {data: body});
-}
 
 test("dynamic folder Format menu", async ({page, request}) => {
     test.setTimeout(150_000);

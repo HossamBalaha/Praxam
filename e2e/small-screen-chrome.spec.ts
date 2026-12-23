@@ -15,7 +15,7 @@
  *      and txt view/edit.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/small-screen-chrome.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/small-screen-chrome.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 

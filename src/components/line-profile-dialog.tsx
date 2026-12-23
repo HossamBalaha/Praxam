@@ -223,7 +223,7 @@ export function LineProfileDialog({
                             {hasMemory && (
                                 <div className="space-y-1.5">
                                     <p className="text-xs font-semibold flex items-center gap-1.5">
-                                        <MemoryStick className="size-3.5 text-sky-500"/>
+                                        <MemoryStick className="size-3.5 text-icon-info"/>
                                         Memory deltas (tracemalloc, per function)
                                     </p>
                                     {memory.length === 0 ? (

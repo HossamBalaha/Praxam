@@ -1,0 +1,20 @@
+{# The docs' shared layout override — broadcasts the SAME analytics
+   container the app site loads (src/components/broadcast-analytics.tsx)
+   onto EVERY rendered docs page. furo's page/search/genindex templates
+   all extend base.html, so this override (extending the theme's real
+   base through the "!" parent reference) reaches every rendered page
+   without touching a single .md source. The privacy page
+   (docs/privacy.md) discloses it; blocking it changes nothing
+   functional. #}
+{% extends "!base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N3HPSS2S"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin>
+{% endblock %}

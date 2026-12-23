@@ -2,6 +2,7 @@ import {NextRequest, NextResponse} from "next/server";
 import {spawn} from "node:child_process";
 import path from "node:path";
 import {getScriptsRoot} from "@/lib/scripts";
+import {hasHighConfidence, scanDiffAddedLines, scanText, type SecretFinding} from "@/lib/secret-detector";
 
 /**
  * POST /api/git-commit
@@ -23,6 +24,15 @@ import {getScriptsRoot} from "@/lib/scripts";
  *  - We run `git add` before `git commit` so NEW (untracked) files
  *    are included — `git commit -- <files>` alone would refuse to
  *    commit an untracked file.
+ *  - PRE-COMMIT SECRET GUARD: after staging, the STAGED DIFF
+ *    (`git diff --cached`, the + lines only) and the commit message
+ *    itself run through lib/secret-detector. ANY high-confidence hit
+ *    (PEM private keys, AWS/GitHub/GitLab/Slack/Google/Stripe/OpenAI
+ *    keys, JWTs, credential-bearing DB URLs, high-entropy assignments)
+ *    REFUSES the commit with { blocked: true, findings: [...] } — there
+ *    is deliberately NO bypass; the user must unstage or clean the
+ *    secret first. Medium-confidence findings ride the SUCCESS
+ *    response as `warnings` the dialog surfaces while committing.
  *  - Exit-code 1 from `git commit` means "nothing to commit" — we
  *    surface that as a soft error rather than a hard 500.
  */
@@ -30,6 +40,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 30_000;
+/** Cap on the staged-diff text fed to the secret detector — a
+ *  monstrous diff (a vendored folder, a data import) is truncated to
+ *  its HEAD for scanning; the guard is best-effort on the first 4 MB. */
+const MAX_DIFF_SCAN_CHARS = 4 * 1024 * 1024;
 
 interface CommitBody {
     message?: unknown;
@@ -144,6 +158,38 @@ export async function POST(request: NextRequest) {
         );
     }
 
+    // 1.5) PRE-COMMIT SECRET GUARD — scan the STAGED DIFF's added lines
+    //      (+ the commit message itself: a secret pasted into the message
+    //      lands in history just as permanently). A git-diff failure here
+    //      is NOT fatal — an empty/unstaged diff simply scans nothing.
+    const diffResult = await runGit(scriptsRoot, ["diff", "--cached", "--no-color", "--", ...pathspecs]);
+    const diffText = diffResult.code === 0 ? diffResult.stdout.slice(0, MAX_DIFF_SCAN_CHARS) : "";
+    const findings: SecretFinding[] = [
+        ...scanText(message, "(commit message)"),
+        ...scanDiffAddedLines(diffText),
+    ];
+    if (hasHighConfidence(findings)) {
+        // REFUSE — no bypass: the structured { blocked: true, findings }
+        // body carries file:line + MASKED previews so the UI can show
+        // exactly what to clean without ever echoing the secret back.
+        return NextResponse.json(
+            {
+                ok: false,
+                blocked: true,
+                error: `Commit refused — ${findings.filter((f) => f.confidence === "high").length} high-confidence secret${findings.filter((f) => f.confidence === "high").length === 1 ? "" : "s"} detected in what would be committed. Unstage or remove the secret, then commit again.`,
+                findings: findings
+                    .filter((f) => f.confidence === "high")
+                    .map((f) => ({file: f.file, line: f.line, kind: f.kind, label: f.label, maskedPreview: f.preview, confidence: f.confidence})),
+            },
+            {status: 400}
+        );
+    }
+    // Medium-confidence findings survive as warnings — the commit
+    // proceeds, the dialog surfaces them.
+    const warnings = findings
+        .filter((f) => f.confidence === "medium")
+        .map((f) => ({file: f.file, line: f.line, kind: f.kind, label: f.label, maskedPreview: f.preview, confidence: f.confidence}));
+
     // 2) Commit. Pass `-- <pathspecs>` so only the staged paths are
     // recorded (matches the selection). `-m` carries the
     //    message as a single argv element — no shell, no injection.
@@ -194,5 +240,6 @@ export async function POST(request: NextRequest) {
         ok: true,
         message: `Committed ${safePaths.length} file${safePaths.length === 1 ? "" : "s"}`,
         commit: sha,
+        ...(warnings.length > 0 ? {warnings} : {}),
     });
 }

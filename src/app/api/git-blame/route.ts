@@ -31,7 +31,7 @@ import {parseGitBlamePorcelain} from "@/lib/git-blame";
  * cwd = the repo root (resolved via rev-parse from the FILE's own
  * directory, so a folder that is its own repo inside the scripts root
  * is found). Flags:
- *   --line-porcelain  full header block per line — the most robust
+ *   --line-porcelain  full header block per line — the richest
  *                     machine format (the parser also handles the
  *                     incremental --porcelain reuse, but this is the
  *                     unambiguous one);

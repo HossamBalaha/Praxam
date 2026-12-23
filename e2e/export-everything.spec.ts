@@ -24,7 +24,7 @@
  *      download lands (the reported expanded-view export breakage).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/export-everything.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/export-everything.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 import * as fs from "node:fs";

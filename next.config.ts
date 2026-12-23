@@ -21,7 +21,7 @@ import pkg from "./package.json";
  *   - X-Frame-Options + frame-ancestors: the app may frame ITSELF
  *     (FileViewer HTML preview), but nobody else may frame it.
  *
- * If you expose Praxam on a LAN with PRAXAM_ACCESS_TOKEN set (see
+ * If you expose Praxam on a LAN with APP_ACCESS_TOKEN set (see
  * SECURITY.md), these headers are your second line of defense.
  */
 const securityHeaders = [
@@ -29,7 +29,12 @@ const securityHeaders = [
         key: "Content-Security-Policy",
         value: [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
+            // 'unsafe-inline' + the analytics container's origin: the
+            // GTM bootstrap (broadcast-analytics.tsx) loads
+            // googletagmanager.com and beacons to the analytics endpoints —
+            // the enforced policy is scoped to exactly those hosts, and the
+            // privacy pages disclose every one of them.
+            "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://www.googletagmanager.com",
             "style-src 'self' 'unsafe-inline'",
             // ANY https image source renders in Markdown previews — READMEs
             // carry shields.io badge rows ("[![Amazon Kindle](https://img.shields.io/badge/…)](…)")
@@ -38,7 +43,10 @@ const securityHeaders = [
             "img-src 'self' data: blob: https:",
             "media-src 'self' data: blob:",
             "font-src 'self' data:",
-            "connect-src 'self'",
+            // The analytics container's beacons (disclosed in the privacy
+            // pages) — scoped to exactly the measurement endpoints, nothing
+            // broader.
+            "connect-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://analytics.google.com",
             // External https frames are the "Open in modal" embedded
             // preview (Help ▸ View On GitHub / Read The Docs / any
             // destination). The old 'self' data: blob: list blocked
@@ -61,9 +69,11 @@ const securityHeaders = [
      * and the in-page run console need them), so violations of the
      * STRICTER policy were invisible: nothing reported, nothing could be
      * tightened safely. This report-only twin mirrors the enforced
-     * policy WITHOUT the unsafe escapes — browsers log every violation
-     * to the console (and to report-uri when one is configured) while
-     * nothing breaks; each logged violation is a concrete spot the
+     * policy WITHOUT the unsafe escapes — and WITHOUT the analytics
+     * hosts (so the measurement beacons stay logged as tightening
+     * candidates, never silently permitted) — browsers log every
+     * violation to the console (and to report-uri when one is configured)
+     * while nothing breaks; each logged violation is a concrete spot the
      * enforced policy can be tightened toward. */
     {
         key: "Content-Security-Policy-Report-Only",
@@ -88,7 +98,10 @@ const securityHeaders = [
     {key: "Referrer-Policy", value: "no-referrer"},
     {
         key: "Permissions-Policy",
-        value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        // microphone=(self) — the collab session's VOICE CHAT (guest
+        // microphones, getUserMedia) needs the mic on the app's own
+        // origin; every other powerful capability stays disabled.
+        value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
     },
     {key: "X-DNS-Prefetch-Control", value: "off"},
     // Only sent over HTTPS; harmless locally over http://localhost.
@@ -100,20 +113,20 @@ const securityHeaders = [
 
 /**
  * SITE-EXPORT MODE (the GitHub Pages build, scripts/build-site-export.mjs):
- * PRAXAM_SITE_EXPORT=1 flips the build from the standalone server bundle
+ * APP_SITE_EXPORT=1 flips the build from the standalone server bundle
  * to a fully STATIC export of the marketing site — the same view, minus
  * the IDE (every run/format/LSP feature is a localhost API call, so the
  * IDE cannot live on static hosting). GitHub Pages serves a project
  * site under /<repo-name>/, so the base path comes in through
- * PRAXAM_SITE_BASE_PATH (default "/Praxam") and every asset URL follows
+ * APP_SITE_BASE_PATH (default "/Praxam") and every asset URL follows
  * it; trailingSlash maps every route to a directory-style URL (no
  * .html suffixes on the Pages host); images ship unoptimized (the
  * optimizer needs the server).
  */
-const siteExport = process.env.PRAXAM_SITE_EXPORT === "1";
+const siteExport = process.env.APP_SITE_EXPORT === "1";
 const siteBasePath =
-    siteExport && process.env.PRAXAM_SITE_BASE_PATH && process.env.PRAXAM_SITE_BASE_PATH.trim() !== ""
-        ? process.env.PRAXAM_SITE_BASE_PATH.trim().replace(/\/+$/, "")
+    siteExport && process.env.APP_SITE_BASE_PATH && process.env.APP_SITE_BASE_PATH.trim() !== ""
+        ? process.env.APP_SITE_BASE_PATH.trim().replace(/\/+$/, "")
         : "";
 
 const nextConfig: NextConfig = {
@@ -173,9 +186,9 @@ const nextConfig: NextConfig = {
     // MEMORY NOTE: the Babel pass over the two 500KB+ components
     // (page.tsx, code-viewer.tsx) needs a LOT of RAM — a 4 GB machine
     // gets OOM-killed mid-compile. It is therefore OPT-IN through
-    // PRAXAM_REACT_COMPILER=1 (bun run build:compiler); machines with
+    // APP_REACT_COMPILER=1 (bun run build:compiler); machines with
     // 8 GB+ build fine with it and get the full auto-memoization.
-    ...(process.env.PRAXAM_REACT_COMPILER === "1" ? {reactCompiler: true} : {}),
+    ...(process.env.APP_REACT_COMPILER === "1" ? {reactCompiler: true} : {}),
     // Custom headers need the standalone server — the static export
     // build must not declare them (Next refuses headers with
     // output: "export").

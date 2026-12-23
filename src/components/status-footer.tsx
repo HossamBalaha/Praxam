@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * status-footer.tsx — the VSCode-style status bar (extracted from
+ * status-footer.tsx — the editor-conventional status bar (extracted from
  * src/app/page.tsx in the "start unloaded" change, where the
  * page hit its max-lines ratchet).
  *
@@ -25,12 +25,19 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import {Layers, Wifi} from "lucide-react";
+import {Layers, Timer, Wifi} from "lucide-react";
 import {footerStore} from "@/lib/footer-store";
 import {getExtensionState, subscribeExtensions} from "@/lib/extensions-registry";
+import {cn} from "@/lib/utils";
 import {OfflineIndicator} from "@/components/offline-indicator";
 import {TestStatusBadge} from "@/components/test-status-badge";
 import {EnvInterpreterPill} from "@/components/env-interpreter-pill";
+import {
+    formatFocusRemaining,
+    toggleFocusSession,
+    useFocusTimerState,
+} from "@/lib/focus-state";
+import {NotificationCenterBell} from "@/components/notification-center";
 
 // The branch picker is a code-split dialog host — same dynamic import
 // (ssr: false) the page used for it.
@@ -167,6 +174,62 @@ function VimModeChip() {
     );
 }
 
+/** The FOCUS chip — the shared focus session's status-bar twin. It
+ *  subscribes to the SAME external store the navbar's Focus menu reads
+ *  (lib/focus-state — the FocusSessions widget publishes every
+ *  mode/phase/clock change), so the live mm:ss here is exactly the
+ *  floating timer's. Clicking drives the SAME praxam:focus-command
+ *  events through toggleFocusSession — no timer logic is duplicated
+ *  here (idle click = arm + begin the default 25-minute pomodoro;
+ *  running/paused click = pause/resume).
+ *
+ *  FIXED WIDTH + tabular-nums so the countdown never shifts the
+ *  footer layout as the digits tick. */
+function FocusFooterChip() {
+    const snap = useFocusTimerState();
+    const active = snap.mode !== "idle";
+    // The clock: the live/paused remainder while a session exists; the
+    // default 25:00 hint while idle (what a click would start).
+    const clock = active
+        ? formatFocusRemaining(snap.remainingMs)
+        : formatFocusRemaining(25 * 60_000);
+    const phaseLabel = snap.phase === "focus" ? "Focus" : "Break";
+    const stateLabel =
+        snap.mode === "running"
+            ? `running — ${clock} of this ${snap.phase === "focus" ? "focus" : "break"} block left`
+            : snap.mode === "paused"
+                ? `paused — ${clock} held`
+                : snap.mode === "armed"
+                    ? `armed — ${clock} ready to start`
+                    : "idle — click to start a 25-minute focus session";
+    return (
+        <button
+            type="button"
+            onClick={() => toggleFocusSession()}
+            className={cn(
+                "hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded min-w-[4.75rem] justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                snap.mode === "running"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                    : snap.mode === "paused"
+                        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
+                        : snap.mode === "armed"
+                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                            : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+            )}
+            title={`Focus session — ${stateLabel}. Click to ${snap.mode === "running" ? "pause" : snap.mode === "paused" ? "resume" : snap.mode === "armed" ? "start the countdown" : "start a 25-minute pomodoro"} (the floating timer carries the full controls).`}
+            aria-label={`Focus timer: ${stateLabel}`}
+        >
+            <Timer className="size-3 shrink-0" aria-hidden="true"/>
+            {snap.mode === "running" && (
+                <span className="size-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true"/>
+            )}
+            <span className="font-mono text-[10px] tabular-nums">
+                {phaseLabel} {clock}
+            </span>
+        </button>
+    );
+}
+
 function FooterCursorChip({show}: { show: boolean }) {
     const cursorPos = React.useSyncExternalStore(
         footerStore.subscribe,
@@ -234,7 +297,7 @@ function FooterCountsChip({show}: { show: boolean }) {
 }
 
 /**
- * A VSCode-style status bar at the bottom of the screen.
+ * A editor-conventional status bar at the bottom of the screen.
  *
  * Always visible (regardless of `showCursorPositionInFooter` setting)
  * and shows a rich set of contextual information:
@@ -386,6 +449,12 @@ export function Footer({
                     {/* live word/char counts — same external-store
               pattern as the cursor chip. */}
                     <FooterCountsChip show={showCounts}/>
+
+                    {/* The shared focus session chip + the notification
+              center's bell — same self-sufficient chip pattern (their
+              own external stores / window events). */}
+                    <FocusFooterChip/>
+                    <NotificationCenterBell/>
 
                     {/* Running indicator */}
                     {running && (

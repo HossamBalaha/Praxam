@@ -10,7 +10,7 @@
  * Python-first (the primary language) plus one useful entry for the
  * most-used polyglot runtimes.
  *
- * Seeding rules (deliberately simple + robust):
+ * Seeding rules (deliberately simple + reliable):
  *   • seed ONLY when the snippets file is missing entirely — a user
  *     who deleted every snippet on purpose stays at zero;
  *   • the seeded rows are ordinary snippets (editable, deletable,

@@ -742,9 +742,11 @@ export function ImageStudio({toolId}: { toolId: string }) {
         };
     }, [file]);
 
-    // the crop tool starts as the full image
+    // the crop tool starts as the full image — the registry id is
+    // "img-crop", so the comparison has to use the full id (the
+    // defaults alone would leave w/h at 0 in the numeric fields).
     React.useEffect(() => {
-        if (img && toolId === "crop") {
+        if (img && toolId === "img-crop") {
             setParams((p) => ({...p, x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight}));
         }
     }, [img, toolId]);

@@ -732,7 +732,7 @@ describe "arithmetic" do
 end
 
 describe "strings" do
-  expect("praxam".upcase).to_eq "PRAXAM"
+  expect("sample".upcase).to_eq "SAMPLE"
   "done"
 end
 

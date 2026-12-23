@@ -122,7 +122,7 @@ export function parseGitBlamePorcelain(text: string): BlameLine[] {
 
 /** Collapse blame runs: consecutive lines from the same sha become one
  *  group so the gutter can render the annotation once (editors show
- *  the hash/author/date on the first line of each run, like VS Code). */
+ *  the hash/author/date on the first line of each run, like the desktop editor). */
 export interface BlameRun {
     sha: string;
     shortSha: string;

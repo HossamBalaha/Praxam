@@ -79,6 +79,23 @@ against the host origin — one level **above** the deployed root — even when 
 therefore rejects any root-absolute reference whenever the deployment base path is known, and every raw asset URL in
 the site's code is built deployment-relative instead.
 
+## Search engines & measurement
+
+The hosted site is meant to be FOUND — and to be honest about what it measures. The discovery surface, all in one
+place:
+
+| Surface               | What it is                                                                                                                       | Where it lives                                                     |
+|-----------------------|----------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------|
+| Structured data       | One `SoftwareApplication` JSON-LD entity (name, category, author, version, license) on every page — the rich-result card search engines read | `src/app/layout.tsx` (the root layout's head)                      |
+| Sitemap              | Every public route (14), written for the Pages origin and listed in robots.txt                                                   | `public/sitemap.xml`, generated from the same route list the site builds |
+| robots.txt           | Everything indexed except the API routes; the sitemap URL is declared                                                             | `public/robots.txt`                                                |
+| Canonical + OG       | One canonical origin, per-page titles, Open Graph and Twitter cards (every image URL deployment-relative — see the gate rule above) | `src/app/layout.tsx` and each page's metadata                      |
+| Release-notes feed    | `/release-notes.xml` — an RSS 2.0 feed of the changelog for readers and crawlers                                                   | the `/release-notes` route                                         |
+| Analytics            | The one disclosed GTM container (anonymous page views, public pages only — never the IDE's local runs); **a browser Do-Not-Track or Global Privacy Control signal suppresses it entirely** before the container ever fetches | `src/components/broadcast-analytics.tsx`; disclosed on [Privacy](../privacy.md) |
+
+The analytics line is the contract the privacy pages spell out: measurement exists, it is optional at the browser level
+(DNT/GPC or any blocker removes it with zero functional impact), and it never touches anything the IDE runs locally.
+
 ## Site surface map
 
 | Page               | Route                   | Purpose                           |

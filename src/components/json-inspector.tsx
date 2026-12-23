@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {AlertTriangle, Braces, ChevronDown, ChevronRight, Code2, FoldVertical, Search, UnfoldVertical} from "lucide-react";
+import {AlertTriangle, Braces, Check, ChevronDown, ChevronRight, Code2, Copy, FoldVertical, Search, UnfoldVertical} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {cn} from "@/lib/utils";
@@ -24,6 +24,12 @@ import {parseJsonOrRecords} from "@/lib/json-records";
  * {path, before} snapshot; the toolbar's Undo edit button pops one.
  * Editing is disabled for invalid JSON and NDJSON (a rewrite would
  * corrupt the line-delimited layout) and when onRewrite is absent.
+ *
+ * COPY JSON PATH: every tree row carries a small Copy button that
+ * writes the node's exact traversal path (the same JSONPath string
+ * the query box speaks, e.g. $.store.book[0].title) — the async
+ * clipboard API first, a hidden-textarea execCommand fallback when
+ * it is refused, and a brief "Copied" state on the button.
  */
 
 interface JsonInspectorProps {
@@ -72,6 +78,9 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
     const [query, setQuery] = React.useState("");
     const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set());
     const [edits, setEdits] = React.useState<Map<string, unknown>>(new Map());
+    // The copied-path flash: the path whose button currently reads "Copied".
+    const [copiedPath, setCopiedPath] = React.useState<string | null>(null);
+    const copyTimerRef = React.useRef<number | null>(null);
 
     const parse = React.useMemo(() => parseJsonOrRecords(content), [content]);
     // Normalized read-outs the toolbar / body branch on.
@@ -111,6 +120,48 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
             return next;
         });
     };
+
+    /** Copy one node's JSON path — the async clipboard API first, the
+     *  hidden-textarea execCommand fallback when it is refused — and
+     *  flash a brief "Copied" state on that row's button. */
+    const copyPath = React.useCallback(async (path: string): Promise<void> => {
+        let ok = false;
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+            try {
+                await navigator.clipboard.writeText(path);
+                ok = true;
+            } catch {
+                ok = false;
+            }
+        }
+        if (!ok) {
+            // The legacy fallback: a hidden textarea that selects itself and copies.
+            const ta = document.createElement("textarea");
+            ta.value = path;
+            ta.setAttribute("readonly", "true");
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                ok = document.execCommand("copy");
+            } catch {
+                ok = false;
+            }
+            ta.remove();
+        }
+        if (!ok) return;
+        setCopiedPath(path);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopiedPath(null), 1600);
+    }, []);
+
+    // Clear the pending copied-state timer when the viewer unmounts.
+    React.useEffect(() => {
+        return () => {
+            if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        };
+    }, []);
 
     /* ── Collapse-all / Expand-all ─────────────────────────────────
      * Every expandable node's path is collected from the FULL document
@@ -233,7 +284,7 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                 )}
                 {isRecordStream && !parseError && parseValue !== null && Array.isArray(parseValue) && (
                     <span
-                        className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium"
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-icon-info/10 text-icon-info dark:text-icon-info font-medium"
                         title={parse.kind === "ndjson"
                             ? "Newline-delimited JSON — each line is one record; the tree shows them as an array"
                             : "A stream of JSON records (multi-line / pretty-printed) — the tree shows them as an array"}>
@@ -341,11 +392,12 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                             const expandable = node.value !== null && typeof node.value === "object";
                             const isCollapsed = collapsed.has(node.path);
                             const hit = highlightPaths.has(node.path);
+                            const copied = copiedPath === node.path;
                             return (
                                 <div
                                     key={node.path}
                                     className={cn(
-                                        "flex items-start gap-1 px-2 py-0.5 hover:bg-muted/40",
+                                        "group flex items-start gap-1 px-2 py-0.5 hover:bg-muted/40",
                                         hit && "bg-emerald-500/15"
                                     )}
                                     style={{paddingLeft: `${node.depth * 16 + 8}px`}}
@@ -364,7 +416,7 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                                         <span className="w-3 shrink-0"/>
                                     )}
                                     <span
-                                        className={cn("shrink-0", node.depth === 0 ? "text-sky-600 dark:text-sky-400 font-semibold" : "text-sky-700 dark:text-sky-300")}>
+                                        className={cn("shrink-0", node.depth === 0 ? "text-icon-info dark:text-icon-info font-semibold" : "text-icon-info dark:text-icon-info")}>
                     {node.key}:
                   </span>
                                     <span className={cn("truncate", valueClass(node.value))}>
@@ -374,6 +426,23 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
                         safePreview(node.value)
                     )}
                   </span>
+                                    {/* Copy this node's exact JSON path (the query box's grammar). */}
+                                    <button
+                                        type="button"
+                                        onClick={() => void copyPath(node.path)}
+                                        title="Copy the JSON path of this node"
+                                        aria-label={`Copy the JSON path of this node — ${node.path}`}
+                                        className="ml-auto shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100"
+                                    >
+                                        {copied ? (
+                                            <>
+                                                <Check className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true"/>
+                                                <span className="sr-only">Copied.</span>
+                                            </>
+                                        ) : (
+                                            <Copy className="size-3" aria-hidden="true"/>
+                                        )}
+                                    </button>
                                 </div>
                             );
                         });
@@ -392,7 +461,7 @@ export function JsonInspector({content, contentTruncated, rawView, onRewrite, fo
 function valueClass(value: unknown): string {
     if (typeof value === "string") return "text-emerald-700 dark:text-emerald-300";
     if (typeof value === "number") return "text-amber-700 dark:text-amber-300";
-    if (typeof value === "boolean") return "text-indigo-600 dark:text-indigo-400";
+    if (typeof value === "boolean") return "text-icon-ai dark:text-icon-ai";
     if (value === null) return "text-muted-foreground italic";
     return "";
 }

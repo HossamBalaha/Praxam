@@ -561,7 +561,7 @@ function SeverityIcon({severity}: { severity: QuickFixDiagnostic["severity"] }) 
         case "warning":
             return <CircleAlert className="size-4 text-amber-500 shrink-0 mt-0.5"/>;
         case "info":
-            return <Info className="size-4 text-blue-500 shrink-0 mt-0.5"/>;
+            return <Info className="size-4 text-icon-info shrink-0 mt-0.5"/>;
         case "note":
             return <Info className="size-4 text-muted-foreground shrink-0 mt-0.5"/>;
         default:

@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     // .py, markdown for .md, …). The map grew the extensions
     // that fell to "text": .jsonl, .toml, .tsv, .sql, .r, .sh and the
     // code-extension family — the exported report now renders with the
-    // right highlighting on GitHub / VS Code instead of a plain block.
+    // right highlighting on GitHub / the desktop editor instead of a plain block.
     const ext = (resolved.fileName.match(/\.[^.]+$/)?.[0] ?? "").toLowerCase();
     const FENCE_LANGS: Record<string, string> = {
         ".py": "python", ".pyw": "python",

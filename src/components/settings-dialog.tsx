@@ -92,6 +92,7 @@ import {
     Package,
     Palette,
     Palette as PaletteIcon,
+    Paintbrush,
     PanelBottom,
     Percent,
     Play,
@@ -138,6 +139,20 @@ import {
 } from "lucide-react";
 import {playRunChime, requestRunNotifyPermission} from "@/lib/run-notify";
 import {applyUiTheme, UI_THEMES} from "@/lib/ui-themes";
+// the custom CSS snippets feature (Settings → Editor → Custom CSS).
+import {
+    applyUserCss,
+    clearUserCss,
+    loadUserCss,
+    saveUserCss,
+    validateUserCss,
+} from "@/lib/user-css";
+import {
+    LoadSemanticPalette,
+    SaveSemanticPalette,
+    SEMANTIC_PALETTE_CLASSES,
+    type SemanticPalette,
+} from "@/lib/semantic-palette";
 import {useTheme} from "next-themes";
 import {SHOT_PALETTES} from "@/lib/screenshot-render";
 import {STORAGE_PREFIX} from "@/lib/config";
@@ -583,6 +598,24 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "python"
     },
     {key: "runTimeoutSeconds", label: "Run timeout (seconds)", tab: "python"},
+    {
+        key: "preRunEnabled",
+        label: "Pre-run hook",
+        hint: "A shell command executed automatically BEFORE the main file runs. When the hook fails (non-zero exit), the run is aborted with the hook's output shown in the console.",
+        tab: "python"
+    },
+    {
+        key: "preRunCommand",
+        label: "Pre-run hook command",
+        hint: "The shell command the pre-run hook executes in the file's project root before the interpreter starts (lint, seed fixtures, warm caches…). A non-zero exit aborts the run.",
+        tab: "python"
+    },
+    {
+        key: "preRunFailureMode",
+        label: "Failing pre-run hook",
+        hint: "What a FAILING pre-run hook does: Abort blocks the run with the hook's output labeled in the console (the default); Warn but continue streams the same labeled block and runs the main file anyway — useful when the hook is advisory (formatting, metrics) rather than gating.",
+        tab: "python"
+    },
     {key: "maxOutputBytes", label: "Max output bytes per run", tab: "python"},
     {key: "confirmRunAll", label: "Confirm before Run All", tab: "python"},
     {
@@ -604,7 +637,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {
         key: "snapshotProvenance",
         label: "Snapshot provenance note",
-        hint: "Published snapshots carry a small PRAXAM-SNAPSHOT-INFO.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous.",
+        hint: "Published snapshots carry a small praxam-snapshot-info.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous.",
         tab: "capture"
     },
     // ─── Nav tab ─────────────────────────────────────────────
@@ -709,6 +742,12 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         key: "aiChatEnterToSend",
         label: "Enter sends the message",
         hint: "ON — Enter sends, Shift+Enter newline. OFF — Enter newline, Ctrl/Cmd+Enter sends.",
+        tab: "ai"
+    },
+    {
+        key: "aiChatCodebaseRag",
+        label: "Codebase context (RAG)",
+        hint: "Every chat message first searches the project's vector index (Tools ▸ Workbenches ▸ Vector Store) and injects the top-5 most similar code chunks as context. Needs a built index — without one the chat sends without it and says so.",
         tab: "ai"
     },
     {
@@ -1013,6 +1052,12 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "editor"
     },
     {
+        key: "pyrightDeferUntilSave",
+        label: "Defer type-check diagnostics until save (pyright)",
+        hint: "Diagnostics update when you save instead of while typing — for slower machines. Only the ACTIVE file is held back; other files keep updating live.",
+        tab: "editor"
+    },
+    {
         key: "lspGoServerEnabled",
         label: "Go language server (gopls)",
         hint: "Needs gopls on PATH — the Diagnostics panel's Language servers rows show the install hint when it is missing.",
@@ -1217,8 +1262,8 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     },
     {
         key: "colorBlindMode",
-        label: "Color-blind friendly palette",
-        hint: "Swaps red/green status colors for a color-blind-safe set.",
+        label: "Color-blind safe palette",
+        hint: "Three modes: Off keeps the stock palette; Red-green safe swaps the red/green status colors for blue/orange (deuteranopia/protanopia-friendly); Blue-yellow safe swaps them for dark green/magenta (tritanopia-friendly).",
         tab: "a11y"
     },
     {key: "reduceMotion", label: "Reduce motion", hint: "Disables animations and transitions.", tab: "a11y"},
@@ -1256,7 +1301,7 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
     {
         key: "outputWordWrap",
         label: "Output word wrap",
-        hint: "Soft-wrap long output lines (JetBrains \"Use Soft Wraps\"). Off = horizontal scrollbar. Also toggleable from the output panel's right-click menu.",
+        hint: "Soft-wrap long output lines (the classic soft-wraps behavior). Off = horizontal scrollbar. Also toggleable from the output panel's right-click menu.",
         tab: "editor"
     },
     {
@@ -1513,6 +1558,20 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         tab: "editor"
     },
     {
+        key: "userCss",
+        label: "Custom CSS",
+        hint: "Your own CSS rules, injected as one style element after the theme — @import and javascript: URLs are refused, everything else is plain inert CSS. Applied live and persisted under its own praxam.userCss.v1 key.",
+        tab: "editor",
+        valueFrom: () => undefined,
+    },
+    {
+        key: "semanticPalette",
+        label: "Semantic palette",
+        hint: "The colors of the semantic-highlighting fallback (the tints + underlines under functions, methods, classes, types, macros, variables and namespaces in files without a language server). Every class follows the active theme's accent by default; pick a color to override any class, clear it to follow the theme again.",
+        tab: "editor",
+        valueFrom: () => LoadSemanticPalette(),
+    },
+    {
         key: "shotTheme",
         label: "Screenshot theme",
         hint: "Palette of rendered code screenshots — Auto follows the app theme at shot time; every named palette is also selectable live in the Screenshot Composer.",
@@ -1576,6 +1635,27 @@ const SETTINGS_INDEX: SettingIndexEntry[] = [
         hint: "A guest click on a delete/remove/clear-styled control asks the host for confirmation before it is injected.",
         tab: "collaboration",
         valueFrom: () => loadCollabSettings().confirmDestructiveGuestClicks !== false,
+    },
+    {
+        key: "turnUrl",
+        label: "TURN relay server URL",
+        hint: "A TURN server (turn: or turns: scheme) appended to the P2P transport's ICE list after the STUN server — the fallback that lets one-on-one sessions establish a direct connection even behind strict symmetric NATs. Stored locally only; it rides the P2P handshake to your guest.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().turnUrl,
+    },
+    {
+        key: "turnUsername",
+        label: "TURN username",
+        hint: "The TURN server's username (leave empty for open relays). Stored locally only.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().turnUsername,
+    },
+    {
+        key: "turnCredential",
+        label: "TURN credential",
+        hint: "The TURN server's password/credential. Stored locally only and never sent anywhere except the TURN server itself during the P2P handshake.",
+        tab: "collaboration",
+        valueFrom: () => loadCollabSettings().turnCredential,
     },
     {
         key: "liveSessionsEnabled",
@@ -1942,7 +2022,7 @@ function DesktopConfigRows() {
                             size="sm"
                             variant="outline"
                             aria-pressed={channel === c}
-                            className={cn("h-6 px-2 text-[10.5px]", channel === c && "border-sky-500/50 bg-sky-500/10 text-sky-600 dark:text-sky-400")}
+                            className={cn("h-6 px-2 text-[10.5px]", channel === c && "border-icon-info/50 bg-icon-info/10 text-icon-info dark:text-icon-info")}
                             onClick={() => {
                                 setChannel(c);
                                 save({updateChannel: c}, "Update channel saved");
@@ -2125,13 +2205,73 @@ last. */
         }>
     >([]);
     // Confirmation dialog state for destructive actions (clear cache /
-    // clear history / the backup zip restore). null = dialog closed;
-    // string = which action is pending confirmation.
-    const [confirmClear, setConfirmClear] = React.useState<null | "cache" | "history" | "importBackup">(null);
+    // clear history / the backup zip restore / the custom-CSS reset).
+    // null = dialog closed; string = which action is pending confirmation.
+    const [confirmClear, setConfirmClear] = React.useState<null | "cache" | "history" | "importBackup" | "userCss">(null);
     // The backup zip the user picked — held until the Import-backup
     // confirmation resolves (the restore replaces the live settings,
     // so it must never fire from the file picker alone).
     const [pendingBackupFile, setPendingBackupFile] = React.useState<File | null>(null);
+    // The custom CSS snippet (Settings → Editor → Custom CSS) — its OWN
+    // persisted store (praxam.userCss.v1), NOT part of the Settings
+    // draft, so the dialog's Save/Cancel never touches it (Apply/Reset
+    // own the live <style> element + storage directly).
+    const [userCssDraft, setUserCssDraft] = React.useState<string>(() => loadUserCss());
+    // Stamp of the last successful Apply — drives the "Applied live"
+    // confirmation note next to the Apply button.
+    const [userCssAppliedAt, setUserCssAppliedAt] = React.useState<number | null>(null);
+    // The semantic-fallback palette overrides — their OWN persisted store
+    // (praxam.semantic.palette, NOT part of the Settings draft): every
+    // change applies live to the document root immediately, exactly like
+    // the custom CSS snippet's Apply path.
+    const [semanticPalette, setSemanticPalette] = React.useState<SemanticPalette>(() => LoadSemanticPalette());
+    /** Compute the THEME-DEFAULT hex a class resolves to right now — the
+     *  color input shows it whenever no override is set, so the picker
+     *  always previews a real color (the theme accent for function/method,
+     *  the fixed class hues otherwise). Resolved through a hidden span's
+     *  computed `color`, which expands the whole var() chain for us. */
+    const themeDefaultFor = React.useCallback((cls: string): string => {
+        try {
+            const probe = document.createElement("span");
+            probe.style.color = `var(--sem-${cls})`;
+            probe.style.display = "none";
+            document.body.appendChild(probe);
+            const resolved = getComputedStyle(probe).color;
+            probe.remove();
+            // rgb(r, g, b) → #rrggbb for the <input type="color"> value.
+            const match = resolved.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            if (match) {
+                const hex = (v: string) => Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, "0");
+                return `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+            }
+        } catch {
+            /* SSR / a detached body — the neutral grey fallback shows */
+        }
+        return "#64748b";
+    }, []);
+    /** Apply one class's picker change live (a per-class immediate save,
+    like the collab tab's rows). */
+    const updateSemanticClass = React.useCallback((cls: string, hex: string) => {
+        setSemanticPalette((prev) => {
+            const next = {...prev, [cls]: hex};
+            SaveSemanticPalette(next);
+            return next;
+        });
+    }, []);
+    /** Clear one class's override — the theme default takes over again. */
+    const clearSemanticClass = React.useCallback((cls: string) => {
+        setSemanticPalette((prev) => {
+            const next = {...prev};
+            delete next[cls as keyof SemanticPalette];
+            SaveSemanticPalette(next);
+            return next;
+        });
+    }, []);
+    /** Clear every override at once (the "follow the theme" reset). */
+    const clearSemanticPalette = React.useCallback(() => {
+        setSemanticPalette({});
+        SaveSemanticPalette({});
+    }, []);
 
     // Controlled tab state so search-result clicks can jump to a tab.
     // FIRST-TIME + LAST-TAB MEMORY: the very first open (no remembered
@@ -2185,6 +2325,11 @@ last. */
     // ("Chime volume" → the "Play a chime…" row) highlight their real
     // target even though the labels differ.
     const [highlightedRowId, setHighlightedRowId] = React.useState<string | null>(null);
+    // The DOM-poll interval the CURRENT search jump owns — cleared when a
+    // newer jump supersedes it (a stale poll expiring would clear the NEW
+    // jump's ring early) and when the dialog unmounts (the poll used to
+    // outlive the dialog by up to 2 s and setState after teardown).
+    const jumpPollRef = React.useRef<number | null>(null);
 
     /* ─── SECTION JUMP BAR ───────────────────────────────────────────
 * A jump strip ATTACHED TO THE TAB BAR (rendered directly under the
@@ -2266,6 +2411,16 @@ last. */
             cancelAnimationFrame(raf);
         };
     }, [open, jumpSections]);
+
+    // A search jump's DOM poll must never outlive the dialog — its 80 ms
+    // interval kept ticking (and its expiry kept calling setState) for up
+    // to 2 s after the content unmounted.
+    React.useEffect(() => () => {
+        if (jumpPollRef.current !== null) {
+            window.clearInterval(jumpPollRef.current);
+            jumpPollRef.current = null;
+        }
+    }, []);
 
     const jumpToSection = React.useCallback((el: HTMLElement) => {
         el.scrollIntoView({behavior: "smooth", block: "start"});
@@ -2443,7 +2598,7 @@ last. */
         // it"): the plain Save ALSO mirrors a copy of the draft into the
         // active project's .praxam/settings.json — the browser-local
         // store stays the instant cache, the project folder carries the
-        // durable copy (PyCharm .idea-style). Best-effort: a failure keeps
+        // durable copy (.idea-style project settings). Best-effort: a failure keeps
         // the local save + closes the dialog, with a soft notice.
         if (mirrorProjectSettings) {
             void mirrorProjectSettings(draft as Partial<Settings>)
@@ -3045,6 +3200,13 @@ last. */
      *  row is polled for up to 2 s; the first sighting scrolls it into
      *  view and arms the real 2 s clear. */
     const jumpToSetting = (entry: SettingIndexEntry) => {
+        // Only ONE poll may be live — drop the previous jump's before
+        // arming this one (its not-found expiry would otherwise wipe the
+        // highlight this jump just set).
+        if (jumpPollRef.current !== null) {
+            window.clearInterval(jumpPollRef.current);
+            jumpPollRef.current = null;
+        }
         setTab(entry.tab);
         setSearch("");
         // Highlight by the row's DOM id (entry.rowId ?? entry.key) so
@@ -3058,6 +3220,7 @@ last. */
             const el = document.getElementById(rowDomId);
             if (!el && Date.now() - startedAt < 2000) return; // still mounting
             window.clearInterval(poll);
+            if (jumpPollRef.current === poll) jumpPollRef.current = null;
             if (el) {
                 el.scrollIntoView({block: "center", behavior: "smooth"});
                 // The row is VISIBLE now — its full 2 s ring starts here.
@@ -3068,6 +3231,7 @@ last. */
                 setHighlightedRowId(null);
             }
         }, 80);
+        jumpPollRef.current = poll;
     };
 
     // Project settings: "Save as project settings" persists the current
@@ -3800,11 +3964,11 @@ pinned footer. Only the middle region scrolls. */}
                                                 "ml-1 inline-flex max-w-[26rem] items-start gap-1 rounded-full border px-2 py-0.5 text-left text-[10px] font-medium " +
                                                 (settingsSource === "project"
                                                     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                                    : "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400")
+                                                    : "border-icon-info/40 bg-icon-info/10 text-icon-info dark:text-icon-info")
                                             }
                                             title={
                                                 settingsSource === "project"
-                                                    ? `This project's settings load from ${filePath} (PyCharm .idea-style). Keys in that file override the browser-local values.`
+                                                    ? `This project's settings load from ${filePath} (.idea-style project settings). Keys in that file override the browser-local values.`
                                                     : `No .praxam/settings.json existed in this project — one was just created at ${filePath} with your current settings. Future opens load from it.`
                                             }
                                         >
@@ -4855,6 +5019,58 @@ misses (arbitrary locations — the Ubuntu report). */}
                                                 className="font-mono text-xs h-8 w-32"
                                             />
                                         </SettingRow>
+                                        {/* ─── PRE-RUN HOOK — a user-authored shell command that
+                runs BEFORE the interpreter spawns (lint, seed a fixture,
+                warm a cache…). Failure (a non-zero exit) ABORTS the run
+                with the hook's captured output shown in the console under
+                a "Pre-run hook" label — the main file never starts. */}
+                                        <SettingRow
+                                            icon={<Terminal className="size-3.5"/>}
+                                            label="Pre-run hook"
+                                            hint="Runs the command below in the file's project root BEFORE the interpreter starts. When the hook exits non-zero the run is aborted with the hook's output shown in the console — the main file never starts."
+                                        >
+                                            <Switch
+                                                checked={draft.preRunEnabled === true}
+                                                onCheckedChange={(v) => update("preRunEnabled", v)}
+                                            />
+                                        </SettingRow>
+                                        <SettingRow
+                                            icon={<Terminal className="size-3.5"/>}
+                                            label="Pre-run hook command"
+                                            hint="The shell command the pre-run hook executes before the main file runs (for example: ruff check --fix .). Blank or disabled = the run proceeds normally."
+                                        >
+                                            <Input
+                                                type="text"
+                                                value={draft.preRunCommand}
+                                                placeholder="e.g. ruff check --fix ."
+                                                onChange={(e) => update("preRunCommand", e.target.value)}
+                                                disabled={!draft.preRunEnabled}
+                                                aria-label="Pre-run hook command"
+                                                className="font-mono text-xs h-8 w-72"
+                                            />
+                                        </SettingRow>
+                                        {/* What a FAILING hook does — the "Warn but
+                continue" mode streams the labeled failure block and runs
+                the main file anyway (Settings → Python → Run). */}
+                                        <SettingRow
+                                            icon={<Terminal className="size-3.5"/>}
+                                            label="Failing pre-run hook"
+                                            hint="Abort blocks the run with the hook's output labeled in the console (the default). Warn but continue streams the same labeled block and runs the main file anyway — for advisory hooks."
+                                        >
+                                            <Select
+                                                value={draft.preRunFailureMode ?? "abort"}
+                                                onValueChange={(v) => update("preRunFailureMode", v === "warn" ? "warn" : "abort")}
+                                                disabled={!draft.preRunEnabled}
+                                            >
+                                                <SelectTrigger className="h-8 w-56" aria-label="Failing pre-run hook behavior">
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="abort" className="text-xs">Abort the run (default)</SelectItem>
+                                                    <SelectItem value="warn" className="text-xs">Warn but continue</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </SettingRow>
                                         {/* interactive stdin — keep the script's
                 stdin open so input() prompts can be answered LIVE from
                 the Output panel while the run streams. */}
@@ -5297,7 +5513,7 @@ about Python. ──────────────────────
                                         <SettingRow
                                             icon={<FileText className="size-3.5"/>}
                                             label="Snapshot provenance note"
-                                            hint="Published snapshots carry a small PRAXAM-SNAPSHOT-INFO.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous."
+                                            hint="Published snapshots carry a small praxam-snapshot-info.txt inside the payload naming the source project, the publish date and the app version. Off keeps snapshots anonymous."
                                         >
                                             <Switch
                                                 checked={draft.snapshotProvenance !== false}
@@ -6166,11 +6382,28 @@ anchor for its index entry. */}
                                         </SettingRow>
                                         <SettingRow
                                             icon={<Palette className="size-3.5"/>}
-                                            label="Color-blind friendly palette"
-                                            hint="Swaps red/green status colors for a color-blind-safe set."
+                                            label="Color-blind safe palette"
+                                            hint="Red-green safe swaps the red/green status colors for blue/orange (deuteranopia/protanopia-friendly); Blue-yellow safe swaps them for dark green/magenta with luminance separation (tritanopia-friendly)."
                                         >
-                                            <Switch checked={draft.colorBlindMode}
-                                                    onCheckedChange={(v) => update("colorBlindMode", v)}/>
+                                            <Select
+                                                value={draft.colorBlindMode ?? "off"}
+                                                onValueChange={(v) => update("colorBlindMode", v as "off" | "red-green" | "blue-yellow")}
+                                            >
+                                                <SelectTrigger
+                                                    className="h-8 w-44 text-xs"
+                                                    title="Which color-blind-safe palette the status colors use"
+                                                >
+                                                    <SelectValue/>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="off" className="text-xs">Off — stock
+                                                        palette</SelectItem>
+                                                    <SelectItem value="red-green" className="text-xs">Red-green
+                                                        safe</SelectItem>
+                                                    <SelectItem value="blue-yellow" className="text-xs">Blue-yellow
+                                                        safe</SelectItem>
+                                                </SelectContent>
+                                            </Select>
                                         </SettingRow>
                                         <SettingRow
                                             icon={<Zap className="size-3.5"/>}
@@ -6552,6 +6785,16 @@ anchor for its index entry. */}
                                                 onCheckedChange={(v) => update("aiChatEnterToSend", v)}
                                             />
                                         </SettingRow>
+                                        <SettingRow
+                                            icon={<Database className="size-3.5"/>}
+                                            label="Codebase context (RAG)"
+                                            hint="Chat with the codebase: every sent message first runs a semantic search over the project's vector index and injects the top-5 most similar code chunks as additional context. Build the index first (Tools ▸ Workbenches ▸ Vector Store) — without one the chat honestly says so and sends without it."
+                                        >
+                                            <Switch
+                                                checked={draft.aiChatCodebaseRag === true}
+                                                onCheckedChange={(v) => update("aiChatCodebaseRag", v)}
+                                            />
+                                        </SettingRow>
 
                                         {/* AI Chat system prompt — full-width textarea.
                                         Carries the search-jump anchor for its index entry. */}
@@ -6697,9 +6940,9 @@ anchor for its index entry. */}
                                                     placeholder="https://…"
                                                 />
                                                 <Button
-                                                    variant="ghost"
-                                                    size="icon"
+                                                    variant="ghost" size="icon"
                                                     className="size-8"
+                                                    aria-label={`Remove ${ep.name}`}
                                                     onClick={() => {
                                                         update("aiEndpoints", draft.aiEndpoints.filter((_, j) => j !== i));
                                                     }}
@@ -6807,6 +7050,149 @@ anchor for its index entry. */}
                                                 </SelectContent>
                                             </Select>
                                         </SettingRow>
+                                        {/* Custom CSS — full-width textarea + Apply/Reset (not in a
+                                SettingRow, which constrains the width — the AI question
+                                template block pattern). Carries the search-jump anchor
+                                for its index entry below. */}
+                                        <div className="space-y-1.5 pt-2 border-t" id="setting-row-userCss">
+                                            <Label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                                                <Paintbrush className="size-3.5"/>
+                                                Custom CSS
+                                            </Label>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Your own rules, injected as one style element after the theme — the
+                                                live preview is the whole app. @import and javascript: URLs are
+                                                refused; everything else is plain inert CSS.
+                                            </p>
+                                            <Textarea
+                                                value={userCssDraft}
+                                                onChange={(e) => setUserCssDraft(e.target.value)}
+                                                className="font-mono text-xs h-24 w-full"
+                                                placeholder={":root {\n    --radius: 0.5rem;\n}\n"}
+                                                aria-label="Custom CSS snippet"
+                                                spellCheck={false}
+                                            />
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    variant="default"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs"
+                                                    onClick={() => {
+                                                        const check = validateUserCss(userCssDraft);
+                                                        if (!check.ok) {
+                                                            toast({
+                                                                title: "Custom CSS refused",
+                                                                description: check.reason,
+                                                                variant: "destructive",
+                                                            });
+                                                            return;
+                                                        }
+                                                        saveUserCss(userCssDraft);
+                                                        applyUserCss(userCssDraft);
+                                                        setUserCssAppliedAt(Date.now());
+                                                        toast({
+                                                            title: "Custom CSS applied",
+                                                            description: userCssDraft.trim()
+                                                                ? "Your rules are live across the app now."
+                                                                : "The snippet is empty — the injected style element was removed.",
+                                                        });
+                                                    }}
+                                                    title="Validate the snippet, persist it and inject it live"
+                                                    aria-label="Apply the custom CSS snippet"
+                                                >
+                                                    <Paintbrush className="size-3.5"/>
+                                                    Apply
+                                                </Button>
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-8 gap-1.5 text-xs"
+                                                    onClick={() => setConfirmClear("userCss")}
+                                                    title="Remove the injected style element and delete the stored snippet"
+                                                    aria-label="Reset the custom CSS snippet"
+                                                >
+                                                    <RotateCcw className="size-3.5"/>
+                                                    Reset
+                                                </Button>
+                                                {userCssAppliedAt != null && (
+                                                    <span
+                                                        className="text-[10px] text-emerald-600 dark:text-emerald-400"
+                                                        role="status"
+                                                    >
+                                                        Applied live
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {/* Semantic fallback palette — the per-class color
+                                pickers of the no-LSP highlighting overlay; every
+                                change applies live (its own store, like the
+                                custom CSS block above). Carries the search-jump
+                                anchor for its index entry. */}
+                                        <div className="space-y-1.5 pt-2 border-t" id="setting-row-semanticPalette">
+                                            <Label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                                                <Palette className="size-3.5"/>
+                                                Semantic palette
+                                            </Label>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                The colors of the semantic-highlighting fallback — the tints and underlines under
+                                                functions, methods, classes, types, macros, variables and namespaces in files without
+                                                a language server. Every class follows the active theme's accent by default; pick a
+                                                color to override it, clear it to follow the theme again.
+                                            </p>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                {SEMANTIC_PALETTE_CLASSES.map((cls) => {
+                                                    // The override — or the theme-resolved default the picker previews.
+                                                    const overridden = typeof semanticPalette[cls] === "string";
+                                                    const value = overridden ? semanticPalette[cls]! : themeDefaultFor(cls);
+                                                    return (
+                                                        <div key={cls} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
+                                                            <span className="text-[11px] font-medium capitalize" title={`The ${cls} token class of the semantic fallback overlay`}>
+                                                                {cls}
+                                                            </span>
+                                                            <span className="flex items-center gap-1.5">
+                                                                <input
+                                                                    type="color"
+                                                                    value={value}
+                                                                    onChange={(e) => updateSemanticClass(cls, e.target.value)}
+                                                                    className="size-6 cursor-pointer rounded border border-border bg-transparent p-0.5"
+                                                                    title={overridden ? `Override: ${value} — click to change, ✕ to clear` : `Theme default: ${value} — pick a color to override`}
+                                                                    aria-label={`${cls} semantic class color${overridden ? " (custom override)" : " (theme default)"}`}
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => clearSemanticClass(cls)}
+                                                                    disabled={!overridden}
+                                                                    className={overridden ? "text-[10px] text-muted-foreground hover:text-foreground" : "text-[10px] text-muted-foreground/40"}
+                                                                    title={overridden ? "Clear the override — the theme default takes over" : "No override set (following the theme)"}
+                                                                    aria-label={`Reset the ${cls} class to the theme default`}
+                                                                >
+                                                                    ✕
+                                                                </button>
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                            {Object.keys(semanticPalette).length > 0 && (
+                                                <div className="flex items-center gap-2 pt-1">
+                                                    <span className="text-[10px] text-muted-foreground" role="status">
+                                                        {Object.keys(semanticPalette).length} of 7 classes overridden
+                                                    </span>
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-7 gap-1.5 text-xs"
+                                                        onClick={clearSemanticPalette}
+                                                        title="Clear every override — all classes follow the active theme again"
+                                                        aria-label="Reset all semantic palette overrides"
+                                                    >
+                                                        <RotateCcw className="size-3.5"/>
+                                                        Follow the theme for all
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
                                     </section>
                                     <section className="space-y-2.5">
                                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -6856,7 +7242,7 @@ anchor for its index entry. */}
                                                     <SelectItem value="one-light" className="text-xs">One
                                                         Light</SelectItem>
                                                     <SelectItem value="dracula" className="text-xs">Dracula</SelectItem>
-                                                    <SelectItem value="vsc-dark-plus" className="text-xs">VS Code
+                                                    <SelectItem value="vsc-dark-plus" className="text-xs">Studio
                                                         Dark+</SelectItem>
                                                     <SelectItem value="nord" className="text-xs">Nord</SelectItem>
                                                     <SelectItem value="night-owl" className="text-xs">Night
@@ -7561,7 +7947,7 @@ comment. */}
                                         <SettingRow
                                             icon={<WrapText className="size-3.5"/>}
                                             label="Output word wrap"
-                                            hint="Soft-wrap long output lines (JetBrains “Use Soft Wraps”). Off = horizontal scrollbar. Also toggleable from the output panel's right-click menu."
+                                            hint="Soft-wrap long output lines (the classic soft-wraps behavior). Off = horizontal scrollbar. Also toggleable from the output panel's right-click menu."
                                         >
                                             <Switch
                                                 checked={draft.outputWordWrap}
@@ -7618,6 +8004,20 @@ comment. */}
                                                 onCheckedChange={(v) => update("lspPythonServerEnabled", v)}
                                             />
                                         </SettingRow>
+                                        {/* ── defer-until-save — hold the ACTIVE file's
+                pyright diagnostics back until save (slower machines). The
+                pending batch flushes on the editor's save event; other
+                files keep updating live. */}
+                                        <SettingRow
+                                            icon={<Languages className="size-3.5"/>}
+                                            label="Defer type-check diagnostics until save (pyright)"
+                                            hint="Diagnostics update when you save instead of while typing — for slower machines. Only the ACTIVE file is held back; other files keep updating live."
+                                        >
+                                            <Switch
+                                                checked={draft.pyrightDeferUntilSave === true}
+                                                onCheckedChange={(v) => update("pyrightDeferUntilSave", v)}
+                                            />
+                                        </SettingRow>
                                         <SettingRow
                                             icon={<Languages className="size-3.5"/>}
                                             label="Go language server (gopls)"
@@ -7669,7 +8069,7 @@ comment. */}
                                         <SettingRow
                                             icon={<Eye className="size-3.5"/>}
                                             label="Sticky scroll (headers pin while scrolling)"
-                                            hint="The def/class header of the block you scroll through sticks to the top of the code viewer, VS Code style."
+                                            hint="The def/class header of the block you scroll through sticks to the top of the code viewer."
                                         >
                                             <Switch
                                                 checked={draft.stickyScroll}
@@ -7812,7 +8212,7 @@ configurable but the hairline's thickness was hardcoded
                                         <SettingRow
                                             icon={<MousePointerClick className="size-3.5"/>}
                                             label="Multi-cursor modifier"
-                                            hint={"The mouse modifier that places extra carets in the editor. Alt is the classic VS Code / Sublime gesture; Ctrl swaps it (then go-to-definition rides Alt) — useful on layouts where the window manager takes Alt+Click. Config key: multiCursorModifier."}
+                                            hint={"The mouse modifier that places extra carets in the editor. Alt is the classic editor gesture; Ctrl swaps it (then go-to-definition rides Alt) — useful on layouts where the window manager takes Alt+Click. Config key: multiCursorModifier."}
                                         >
                                             <Select
                                                 value={draft.multiCursorModifier ?? "alt"}
@@ -8061,7 +8461,7 @@ length and the app-copy switch.
                                         <SettingRow
                                             icon={<History className="size-3.5"/>}
                                             label="Multi-cursor undo granularity"
-                                            hint="While several cursors are active: Grouped records ONE undo group for the whole batch (a single Ctrl+Z reverts every cursor at once, VS Code semantics); Per-cursor records one group PER cursor, so each Ctrl+Z steps back through the batch one cursor's edit at a time (the caret lands on the reverted cursor's row)."
+                                            hint="While several cursors are active: Grouped records ONE undo group for the whole batch (a single Ctrl+Z reverts every cursor at once); Per-cursor records one group PER cursor, so each Ctrl+Z steps back through the batch one cursor's edit at a time (the caret lands on the reverted cursor's row)."
                                         >
                                             <div className="flex gap-1.5">
                                                 <Button
@@ -8541,7 +8941,7 @@ survives even if the dialog is dismissed with Escape. */}
                                                 title="Learning-friendly: inline AI help, autosave + auto-format, jump to errors, notes + symbol outline, bigger code"
                                             >
                 <span className="flex items-center gap-1.5 font-semibold text-xs">
-                  <GraduationCap className="size-3.5 text-sky-500"/>
+                  <GraduationCap className="size-3.5 text-icon-info"/>
                   Student
                 </span>
                                                 <span
@@ -8616,7 +9016,7 @@ survives even if the dialog is dismissed with Escape. */}
                                                 title="Distraction-free: no completion popups, no inline diagnostics, no minimap/outline/recents/git chips, icon-only tabs, quiet toasts"
                                             >
                 <span className="flex items-center gap-1.5 font-semibold text-xs">
-                  <Moon className="size-3.5 text-indigo-500"/>
+                  <Moon className="size-3.5 text-icon-ai"/>
                   Minimal
                 </span>
                                                 <span
@@ -9054,7 +9454,7 @@ survives even if the dialog is dismissed with Escape. */}
                   of your settings to <code className="font-mono">.praxam/settings.json</code> (AI provider keys stay
                   browser-local) — the folder always holds the current settings, never sits empty. The
                   file is created with your settings the first time a project opens, and loaded from
-                  there on every later open (PyCharm .idea-style).
+                  there on every later open (.idea-style project settings).
                 </span>
                                         </p>
                                         <div className="flex flex-wrap gap-2">
@@ -9399,14 +9799,18 @@ survives even if the dialog is dismissed with Escape. */}
                                     ? "Clear output cache?"
                                     : confirmClear === "history"
                                         ? "Clear run history?"
-                                        : "Import backup?"}
+                                        : confirmClear === "userCss"
+                                            ? "Reset custom CSS?"
+                                            : "Import backup?"}
                             </AlertDialogTitle>
                             <AlertDialogDescription>
                                 {confirmClear === "cache"
                                     ? "This will permanently delete all cached run outputs stored in your browser's localStorage. The scripts themselves are not affected. This action cannot be undone."
                                     : confirmClear === "history"
                                         ? "This will permanently delete all entries in the run history drawer. The scripts themselves are not affected. This action cannot be undone."
-                                        : "This replaces your current settings (and saved profiles) with the backup's contents."}
+                                        : confirmClear === "userCss"
+                                            ? "This removes the injected style element and deletes the stored snippet — the app returns to the theme's own styling. This action cannot be undone."
+                                            : "This replaces your current settings (and saved profiles) with the backup's contents."}
                             </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -9420,6 +9824,14 @@ survives even if the dialog is dismissed with Escape. */}
                                     } else if (confirmClear === "history") {
                                         const {saveHistory} = await import("@/components/run-history");
                                         saveHistory([]);
+                                    } else if (confirmClear === "userCss") {
+                                        clearUserCss();
+                                        setUserCssDraft("");
+                                        setUserCssAppliedAt(null);
+                                        toast({
+                                            title: "Custom CSS reset",
+                                            description: "The injected style element was removed and the stored snippet deleted.",
+                                        });
                                     } else if (confirmClear === "importBackup") {
                                         // Runs the EXISTING restore unchanged once the
                                         // user confirmed the replacement.
@@ -9434,7 +9846,9 @@ survives even if the dialog is dismissed with Escape. */}
                                     ? "Clear cache"
                                     : confirmClear === "history"
                                         ? "Clear history"
-                                        : "Import backup"}
+                                        : confirmClear === "userCss"
+                                            ? "Reset CSS"
+                                            : "Import backup"}
                             </AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
@@ -9709,7 +10123,13 @@ function NamedProfilesBlock({draft, onApplied}: {draft: Settings; onApplied: (ap
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
                     onKeyDown={(e) => {
-                        if (e.key === "Enter") save();
+                        // Mirror the Save button's empty-name guard — Enter
+                        // used to bypass it and fire the failing save toast
+                        // on an empty field.
+                        if (e.key === "Enter" && nameInput.trim()) {
+                            e.preventDefault();
+                            save();
+                        }
                     }}
                     placeholder="Profile name (e.g. Teaching, Dark-focus, Screencast)"
                     className="h-8 text-xs flex-1"

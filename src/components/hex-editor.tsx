@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {Binary, Loader2, RotateCcw, Search, TriangleAlert, Undo2,} from "lucide-react";
+import {Binary, Loader2, ReplaceAll, RotateCcw, Search, TriangleAlert, Undo2,} from "lucide-react";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Card} from "@/components/ui/card";
@@ -24,7 +24,10 @@ import {cn} from "@/lib/utils";
  * digits commits the byte locally, queues the patch, and the flush runs
  * 500 ms after the last keystroke, grouping CONTIGUOUS pending bytes into
  * one PATCH request. An in-session undo stack plus "Revert all" patches
- * old values back the same debounced way.
+ * old values back the same debounced way. Whole-file REPLACE rewrites
+ * every occurrence of the search pattern with the replacement bytes
+ * through that same patch/undo path (same length only — the bytes API
+ * overwrites in place), scanning chunked like the whole-file search.
  */
 
 const CHUNK = 64 * 1024;
@@ -32,6 +35,8 @@ const ROW_H = 24;
 const OVERSCAN = 8;
 const VIEWPORT_H = 480;
 const SCAN_CAP = 50 * 1024 * 1024;
+/** The per-run cap on whole-file replacements — every scattered match costs one patch request on the flush. */
+const MAX_REPLACE_MATCHES = 5000;
 
 interface HexEditorProps {
     folderSlug: string;
@@ -149,6 +154,9 @@ export function HexEditor({folderSlug, fileSlug, fileName, totalSize}: HexEditor
     const [chunkNote, setChunkNote] = React.useState<string | null>(null);
     const [pendingCount, setPendingCount] = React.useState(0);
     const [undoCount, setUndoCount] = React.useState(0);
+    // The whole-file replace controls: the replacement bytes and the last status line.
+    const [replaceText, setReplaceText] = React.useState("");
+    const [replaceStatus, setReplaceStatus] = React.useState<string | null>(null);
 
     const containerRef = React.useRef<HTMLDivElement | null>(null);
     const pendingRef = React.useRef<Map<number, number>>(new Map());
@@ -479,6 +487,146 @@ export function HexEditor({folderSlug, fileSlug, fileName, totalSize}: HexEditor
         }
     }, [searchPattern, folderSlug, fileSlug, goTo, toast]);
 
+    // ── whole-file replace ───────────────────────────────────────────────
+
+    /** Parse the replacement field the same way as the search pattern: hex bytes first, then the plain ASCII encoding. */
+    const replacementPattern = React.useCallback((): Uint8Array | null => {
+        const q = replaceText.trim();
+        if (!q) return null;
+        const hex = parseHexPattern(q);
+        if (hex) return hex;
+        return new TextEncoder().encode(q);
+    }, [replaceText]);
+
+    /** Replace EVERY whole-file occurrence of the search pattern with the
+     *  replacement bytes: scan chunked exactly like searchWholeFile (the
+     *  carry across chunk edges, the progress badge, the abort flag and
+     *  its Stop button), then rewrite each matched byte through the same
+     *  debounced patch queue and undo stack the interactive edits use.
+     *  The bytes API overwrites in place, so the replacement must be
+     *  exactly as long as the search pattern. */
+    const replaceAll = React.useCallback(async (): Promise<void> => {
+        const pat = searchPattern();
+        const rep = replacementPattern();
+        const total = sizeRef.current;
+        if (!pat || !rep || total === null) {
+            setReplaceStatus("Type a search pattern and a replacement first.");
+            return;
+        }
+        if (rep.length !== pat.length) {
+            setReplaceStatus(`The replacement must be exactly ${pat.length} byte${pat.length === 1 ? "" : "s"} — the editor rewrites in place.`);
+            return;
+        }
+        if (total > SCAN_CAP) {
+            toast({
+                title: "File too large to scan",
+                description: "Whole-file replace caps at 50 MB.",
+                variant: "destructive",
+            });
+            return;
+        }
+        abortScanRef.current = false;
+        setSearchProgress(0);
+        setReplaceStatus(null);
+        const matches: number[] = [];
+        let aborted = false;
+        let capped = false;
+        try {
+            // The last (patLen-1) bytes carry across chunk edges so a match
+            // spanning two fetches is still found; minStart keeps the
+            // collected matches non-overlapping across those windows.
+            let carry: Uint8Array | null = null;
+            let minStart = 0;
+            for (let off = 0; off < total; off += CHUNK) {
+                if (abortScanRef.current) {
+                    aborted = true;
+                    break;
+                }
+                const len = Math.min(CHUNK, total - off);
+                const res = await fetch(
+                    `/api/bytes?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}&offset=${off}&length=${len}`
+                );
+                const data = (await res.json()) as BytesGetResponse;
+                if (!res.ok || !data.ok || typeof data.bytes !== "string") {
+                    throw new Error(data.error ?? `HTTP ${res.status}`);
+                }
+                const bytes = base64ToBytes(data.bytes);
+                const carryLen = carry ? carry.length : 0;
+                const combined = carry
+                    ? (() => {
+                        const c = new Uint8Array(carry.length + bytes.length);
+                        c.set(carry);
+                        c.set(bytes, carry.length);
+                        return c;
+                    })()
+                    : bytes;
+                let from = Math.max(0, minStart - (off - carryLen));
+                for (;;) {
+                    const idx = findPattern(combined, pat, from);
+                    if (idx === -1) break;
+                    const absolute = off - carryLen + idx;
+                    if (absolute >= minStart) {
+                        matches.push(absolute);
+                        minStart = absolute + pat.length;
+                    }
+                    from = idx + pat.length;
+                    if (matches.length >= MAX_REPLACE_MATCHES) {
+                        capped = true;
+                        break;
+                    }
+                }
+                if (capped) break;
+                carry = bytes.slice(Math.max(0, bytes.length - (pat.length - 1)));
+                setSearchProgress(Math.min(100, Math.round(((off + len) / total) * 100)));
+            }
+            if (aborted) {
+                setReplaceStatus("Replace cancelled — nothing was written.");
+                return;
+            }
+            if (matches.length === 0) {
+                setReplaceStatus("No whole-file matches to replace.");
+                return;
+            }
+            // Reflect the replacements inside the loaded window first, in one state update.
+            setChunk((prev) => {
+                if (!prev) return prev;
+                let next: Uint8Array | null = null;
+                for (const start of matches) {
+                    for (let i = 0; i < rep.length; i += 1) {
+                        const idx = start + i - chunkStartRef.current;
+                        if (idx < 0 || idx >= prev.length) continue;
+                        if (!next) {
+                            next = new Uint8Array(prev.length);
+                            next.set(prev);
+                        }
+                        next[idx] = rep[i]!;
+                    }
+                }
+                return next ?? prev;
+            });
+            // Each matched byte WAS the pattern byte, so the undo entries can patch the old values back.
+            for (const start of matches) {
+                for (let i = 0; i < rep.length; i += 1) {
+                    undoRef.current.push({offset: start + i, old: pat[i]!, value: rep[i]!});
+                    queuePatch(start + i, rep[i]!);
+                }
+            }
+            setUndoCount(undoRef.current.length);
+            const byteCount = matches.length * rep.length;
+            setReplaceStatus(
+                `Replaced ${matches.length} occurrence${matches.length === 1 ? "" : "s"} — ${byteCount} byte${byteCount === 1 ? "" : "s"} queued for write${capped ? ` (stopped at the ${MAX_REPLACE_MATCHES}-match cap)` : ""}.`
+            );
+        } catch (err) {
+            toast({
+                title: "Replace failed",
+                description: err instanceof Error ? err.message : "Could not scan the file.",
+                variant: "destructive",
+            });
+        } finally {
+            setSearchProgress(null);
+        }
+    }, [searchPattern, replacementPattern, folderSlug, fileSlug, queuePatch, toast]);
+
     // ── keyboard ──────────────────────────────────────────────────────────
 
     const onGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -643,6 +791,41 @@ export function HexEditor({folderSlug, fileSlug, fileName, totalSize}: HexEditor
                         >
                             Stop
                         </Button>
+                    )}
+                </div>
+
+                {/* The replace row — rewrites every whole-file match through the patch queue, with the count reported inline. */}
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Input
+                        value={replaceText}
+                        onChange={(e) => setReplaceText(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter") void replaceAll();
+                        }}
+                        placeholder="Replace with (hex or text)"
+                        aria-label="Replacement bytes, hex or plain text"
+                        title="The bytes every match is rewritten to — hex (DE AD) or plain text, exactly as long as the search pattern."
+                        className="h-8 w-48 font-mono text-xs"
+                    />
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void replaceAll()}
+                        disabled={!editing || searchProgress !== null || loading || size === null}
+                        aria-label="Replace every match in the whole file"
+                        title="Scan the whole file like Find and rewrite every match (same byte length), through the same undo-able patch path. Requires editing on, and waits while a scan runs."
+                    >
+                        <ReplaceAll className="size-3.5" aria-hidden="true"/>
+                        Replace all
+                    </Button>
+                    {replaceStatus && (
+                        <span
+                            className="min-w-0 flex-1 basis-40 truncate text-xs text-muted-foreground"
+                            role="status"
+                            title={replaceStatus}
+                        >
+                            {replaceStatus}
+                        </span>
                     )}
                 </div>
 

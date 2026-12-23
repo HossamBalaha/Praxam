@@ -17,6 +17,16 @@ import {APP_VERSION} from "@/lib/config";
  * "which files regress duration", "which runtime fails most" — without
  * loading a single run body.
  *
+ * INTERACTIVE INPUT REPLAY: an entry may also carry `stdinLines` — the
+ * stdin lines the client sent while the run was live, in order — so a
+ * "Replay input" affordance can re-run the file and feed the exact
+ * same answers (src/lib/replay-input.ts builds the timed plan;
+ * src/components/run-history.tsx renders the action). Lines are
+ * recorded through the in-memory accumulator below
+ * ({@link recordRunStdinLine}) — /api/run-input calls it for every line
+ * it writes, /api/run/route.ts drains it into the journal at finalize
+ * ({@link takeRunStdinLines}) — never through the JSONL file itself.
+ *
  * Bounded: the file is trimmed (oldest first) once it grows past
  * MAX_JOURNAL_LINES + a 10% hysteresis margin, so a long-lived project
  * keeps a steady window between MAX and MAX + 10% lines (the trim
@@ -55,6 +65,11 @@ export interface RunJournalEntry {
     StderrBytes: number;
     /** How many figures the run captured. */
     Figures: number;
+    /** INTERACTIVE INPUT REPLAY — every stdin line the client sent while
+     *  the run was live, in order, without the trailing newline
+     *  (/api/run-input appends one on write; the journal keeps the raw
+     *  answer text). Absent on runs without interactive input. */
+    stdinLines?: string[];
     /** The app version that produced the run (schema drift context). */
     AppVersion: string;
 }
@@ -164,5 +179,86 @@ export async function appendRunJournal(entry: Omit<RunJournalEntry, "AppVersion"
         }
     } catch {
         // Read-only project / disk full — the run stands, the journal skips.
+    }
+}
+
+/* ── INTERACTIVE INPUT REPLAY — the per-run stdin-line accumulator ───
+ * The client answers an interactive run's prompts through
+ * POST /api/run-input (one call per line). Those lines arrive DURING
+ * the run — before any journal entry exists — so they are buffered in
+ * this module-scoped Map keyed by runId: /api/run-input records each
+ * line as it writes it, and /api/run/route.ts's finalize drains the
+ * buffer into the journal entry's `stdinLines`. The buffer lives on
+ * globalThis (same trick as lib/run-registry.ts) so dev-mode module
+ * reloads never orphan a live run's lines, and it is bounded — a run
+ * that never finalizes (killed server) leaves at most
+ * MAX_RECORDED_STDIN_LINES behind, and the next runId's drain cannot
+ * grow it further. */
+
+/** Cap on the lines buffered per run — an interactive session answering
+ *  hundreds of prompts is a script asking for a file replay, not a
+ *  journal use case; the cap keeps a wedged run's memory bounded. */
+export const MAX_RECORDED_STDIN_LINES = 200;
+
+/** The global accumulator handle (see the block comment above). */
+const STDIN_LINES_KEY = "__statcomp_run_stdin_lines__";
+
+type StdinLinesRegistry = Map<string, string[]>;
+
+function getStdinLinesRegistry(): StdinLinesRegistry {
+    const g = globalThis as unknown as {[k: string]: unknown};
+    if (!g[STDIN_LINES_KEY] || !(g[STDIN_LINES_KEY] instanceof Map)) {
+        g[STDIN_LINES_KEY] = new Map<string, string[]>();
+    }
+    return g[STDIN_LINES_KEY] as StdinLinesRegistry;
+}
+
+/** Record ONE stdin line a client sent to a live run (the raw answer
+ *  text — the newline /api/run-input appends on write is NOT part of
+ *  the journal). Best-effort and bounded per run; extra lines past the
+ *  cap are counted with a final "(N more input lines were not
+ *  recorded)" marker so the journal stays honest. Never throws. */
+export function recordRunStdinLine(runId: string, line: string): void {
+    try {
+        if (typeof runId !== "string" || runId.length === 0) return;
+        const registry = getStdinLinesRegistry();
+        const existing = registry.get(runId) ?? [];
+        if (existing.length < MAX_RECORDED_STDIN_LINES) {
+            registry.set(runId, [...existing, String(line)]);
+            return;
+        }
+        // Past the cap — keep ONE honest marker instead of growing forever.
+        const markerIndex = existing.findIndex((l) => l.startsWith("("));
+        if (markerIndex === -1) {
+            registry.set(runId, [...existing, "(input lines past the first 200 were not recorded)"]);
+        }
+    } catch {
+        // A journal nicety must never break a run's input path.
+    }
+}
+
+/** Drain the lines recorded for a run and drop the buffer entry — the
+ *  run route calls this at finalize so the journal entry carries the
+ *  replayable record exactly once. Returns an empty array for runs
+ *  without interactive input (the caller then omits the field). */
+export function takeRunStdinLines(runId: string): string[] {
+    try {
+        const registry = getStdinLinesRegistry();
+        const lines = registry.get(runId);
+        registry.delete(runId);
+        return lines ?? [];
+    } catch {
+        return [];
+    }
+}
+
+/** Drop a run's buffered lines WITHOUT reading them — the run route's
+ *  cancel path uses this so a disconnected run leaves no buffer entry
+ *  behind (takeRunStdinLines covers the normal finalize drain). */
+export function clearRunStdinLines(runId: string): void {
+    try {
+        getStdinLinesRegistry().delete(runId);
+    } catch {
+        // ignore — never throw on cleanup
     }
 }

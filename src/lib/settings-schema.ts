@@ -75,6 +75,21 @@ const aiChatProvidersSchema = z.array(z.unknown()).transform((rows) => {
 /** The spell dictionary language. */
 const spellLanguageSchema = z.enum(["auto", "english", "spanish", "french", "german", "italian", "portuguese", "russian"]).catch("auto");
 
+/** The failing pre-run hook's behavior — "abort" blocks the run, "warn"
+ *  streams the labeled failure block and continues. Anything unreadable
+ *  falls back to the safe default (abort). */
+const preRunFailureModeSchema = z.enum(["abort", "warn"]).catch("abort");
+
+/** The color-blind-safe palette mode — a three-way enum ("off" /
+ *  "red-green" / "blue-yellow"); a legacy boolean (the pre-
+ *  tritanopia-safe builds' on/off toggle) folds into the enum by the
+ *  transform so the sanitize path alone also heals a raw boolean,
+ *  and anything unreadable falls back to "off". */
+const colorBlindModeSchema = z
+    .union([z.boolean(), z.enum(["off", "red-green", "blue-yellow"])])
+    .transform((v) => (typeof v === "boolean" ? (v ? "red-green" : "off") : v))
+    .catch("off");
+
 /* ── The derived per-key schema ───────────────────────────────────── */
 
 /** One zod primitive for a default value, by its runtime type. */
@@ -102,6 +117,8 @@ function buildSchema(): z.ZodType<Record<string, unknown>> {
     shape.exportSections = exportSectionsSchema.catch(DEFAULT_SETTINGS.exportSections ?? {});
     shape.aiChatProviders = aiChatProvidersSchema.catch(DEFAULT_SETTINGS.aiChatProviders ?? []);
     shape.spellLanguage = spellLanguageSchema.catch(DEFAULT_SETTINGS.spellLanguage ?? "auto");
+    shape.colorBlindMode = colorBlindModeSchema;
+    shape.preRunFailureMode = preRunFailureModeSchema.catch(DEFAULT_SETTINGS.preRunFailureMode ?? "abort");
     // STRIP semantics (z.object's default): unknown keys are silently
     // REMOVED from the parse output — the stale-key fix. (.strict()
     // would REJECT the whole blob over one unknown key, the opposite

@@ -94,16 +94,25 @@ function loadBox(
         if (
             Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.w) && Number.isFinite(b.h)
         ) {
+            // A remembered size from a LARGER viewport (big monitor → laptop)
+            // must re-clamp to the CURRENT one — an unclamped 2560px width on
+            // a 1280px screen made every open land pinned at the left edge
+            // (Math.max(8, negative-center) = 8) with the window overflowing
+            // right, reading as "the modal never opens centered".
+            const maxW = Math.round(Math.max(320, window.innerWidth * 0.94));
+            const maxH = Math.round(Math.max(240, window.innerHeight * 0.88));
+            const clampedW = Math.max(320, Math.min(Math.round(b.w as number), maxW));
+            const clampedH = Math.max(240, Math.min(Math.round(b.h as number), maxH));
             // h === 0 is the fit-content sentinel: position/width remembered,
             // height follows the content.
             if (b.h === FIT_H_SENTINEL && (b.w ?? 0) >= 320) {
-                const box = {x: b.x as number, y: b.y as number, w: b.w as number, h: Math.round(h)};
+                const box = {x: b.x as number, y: b.y as number, w: clampedW, h: Math.round(h)};
                 box.x = Math.min(Math.max(8 - box.w + 96, box.x), Math.max(8, window.innerWidth - 96));
                 box.y = Math.min(Math.max(0, box.y), Math.max(8, window.innerHeight - 48));
                 return {box, fitH: true};
             }
             if ((b.w ?? 0) >= 320 && (b.h ?? 0) >= 240) {
-                const box = {x: b.x as number, y: b.y as number, w: b.w as number, h: b.h as number};
+                const box = {x: b.x as number, y: b.y as number, w: clampedW, h: clampedH};
                 // Re-clamp a persisted off-screen box (viewport shrank since).
                 box.x = Math.min(Math.max(8 - box.w + 96, box.x), Math.max(8, window.innerWidth - 96));
                 box.y = Math.min(Math.max(0, box.y), Math.max(8, window.innerHeight - 48));
@@ -136,14 +145,17 @@ export function FloatingDialogContent({
         defaultH >= 9000 && typeof window !== "undefined"
             ? Math.round(window.innerHeight * 0.88)
             : defaultH;
-    /* The centered variant of a box: same size, viewport-center position
-     * (≥8px margins). Applied on every open while centerOnOpen is set —
-     * horizontal AND vertical center, per the modal centering contract. */
-    const centerBox = (b: Box): Box => ({
-        ...b,
-        x: Math.max(8, Math.round((window.innerWidth - b.w) / 2)),
-        y: Math.max(8, Math.round((window.innerHeight - b.h) / 2)),
-    });
+    /* The centered variant of a box: same size clamped to the CURRENT
+     * viewport (≥8px margins) — a size remembered on a bigger screen must
+     * not push the centering math negative, or the window lands pinned at
+     * the left/top edge instead of the center. */
+    const centerBox = (b: Box): Box => {
+        const maxW = Math.round(Math.max(320, window.innerWidth * 0.94));
+        const maxH = Math.round(Math.max(240, window.innerHeight * 0.88));
+        const w = Math.max(320, Math.min(b.w, maxW));
+        const h = Math.max(240, Math.min(b.h, maxH));
+        return {...b, w, h, x: Math.max(8, Math.round((window.innerWidth - w) / 2)), y: Math.max(8, Math.round((window.innerHeight - h) / 2))};
+    };
     /* CENTER ON EVERY OPEN — the mount-time initializer alone is not
      * enough: React state (and the radix portal subtree) can SURVIVE a
      * close → reopen cycle within a session, so a dialog dragged to a
@@ -427,7 +439,7 @@ export function FloatingDialogContent({
             <div
                 role="separator"
                 aria-label="Drag to move the window"
-                title="Drag to move this window anywhere on screen (position remembered)"
+                title="Drag to move this window anywhere on screen (it re-lands in the viewport center on the next open)"
                 onPointerDown={onPointerDown("move")}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}

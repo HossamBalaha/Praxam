@@ -318,7 +318,7 @@ export default function ArchitecturePage() {
                         </div>
                         <p className="text-[13px] leading-relaxed text-muted-foreground">
                             Localhost needs no wall — but the moment the port is exposed, set{" "}
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">PRAXAM_ACCESS_TOKEN</code> and
+                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">APP_ACCESS_TOKEN</code> and
                             every <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">/api</code> route
                             requires an Authorization bearer header, with per-IP rate limiting
                             always on. The health probe stays open for uptime checks, and the
@@ -329,7 +329,7 @@ export default function ArchitecturePage() {
                             aria-label="Enabling the API access token"
                             className="overflow-x-auto rounded-xl border border-border/60 bg-muted/40 p-4 font-mono text-[12px] leading-relaxed"
                         >{`# expose the port? wall the API first
-PRAXAM_ACCESS_TOKEN=<long-random-string>`}</pre>
+APP_ACCESS_TOKEN=<long-random-string>`}</pre>
                         <p className="text-[13px] leading-relaxed text-muted-foreground">
                             The full policy — rate classes, headers, keyring — is on the{" "}
                             <Link

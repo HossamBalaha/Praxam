@@ -14,16 +14,13 @@
 ; is downloaded but is not starting" report. The Portable target
 ; never runs NSIS code, which is why it kept working.
 ;
-; The port choice the old advanced page made at INSTALL time now
-; happens at APP time: electron-main.js's MaybeShowFirstRunPortPrompt
-; asks ONCE at the first launch through the IDE-styled in-app modal
-; (window.praxamDesktopPortPrompt — the same AlertDialog family as the
-; desktop exit prompt), with inline validation (1024–65535) and the
-; validated pick persisted to the USER-DATA praxam-desktop.json, read
-; first at every launch. One themed prompt on every target (NSIS,
-; portable, dmg, AppImage, deb) instead of an NSIS-only native page
-; that could not legally exist at .onInit. Changing it later stays in
-; Settings → Advanced → Desktop server port.
+; No port question is asked anywhere — not here (impossible at
+; .onInit) and not in the app (a first launch is never interrupted).
+; The embedded server starts on the default port 3333 and, when that
+; port is busy, increments by one until a free port is found; the
+; footer's SERVER PORT chip shows the live port. A pinned base port
+; comes from the APP_PORT environment variable, and changing the
+; port later stays in Settings → Advanced → Desktop server port.
 ;
 ; ── WHAT REMAINS: the upgrade notice ───────────────────────────────
 ; "installer upgrades announce what they replace": electron-builder

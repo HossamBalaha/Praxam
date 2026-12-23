@@ -236,7 +236,7 @@ export const PROVISION_PLANS: Readonly<Record<string, ProvisionPlan>> = {
         why: "Swift scripts run with swift.",
         commands: {
             windows: "winget install -e --id Swift.Toolchain",
-            macos: "swift ships with Xcode (xcode-select --install)",
+            macos: "swift ships with the macOS command-line tools (xcode-select --install)",
             linux: "see swift.org/install for the distro package",
         },
         docsUrl: "https://www.swift.org/install/",

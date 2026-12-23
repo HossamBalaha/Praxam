@@ -31,8 +31,8 @@ const SURROUND_PAIRS: Record<SurroundKind, [string, string]> = {
     braces: ["{", "}"],
 };
 
-/** The case styles of Convert Case (the IntelliJ CamelCase plugin /
- *  Sublime Convert Case family). */
+/** The case styles of Convert Case (the classic editor
+ *  Convert Case family). */
 export type CaseKind =
     | "upper"
     | "lower"
@@ -238,7 +238,7 @@ export function enterScopeAdjustment(lineText: string): number {
  *   comments): the caller applies its normal Enter auto-indent.
  * - `""`     — an EMPTY comment line (token + whitespace only): pressing
  *   Enter EXITS the comment run (plain indent), the standard escape
- *   hatch so a stray `# ` can always be dropped (VS Code parity).
+ *   hatch so a stray `# ` can always be dropped (the desktop editor parity).
  * - `"# "`   — the prefix to append after the new line's indent so the
  *   comment run continues at the same depth.
  *
@@ -608,7 +608,7 @@ export function lineTextAt(src: string, offset: number): string {
 
 /**
  * The code "Run Selection" should execute: the live selection when
- * one exists, else the caret's whole line (PyCharm behavior), trimmed.
+ * one exists, else the caret's whole line (a full Python IDE behavior), trimmed.
  * Empty string means there is nothing to run.
  */
 export function runSelectionText(src: string, start: number, end: number): string {

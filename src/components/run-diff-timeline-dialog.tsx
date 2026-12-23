@@ -296,7 +296,7 @@ export function RunDiffTimelineDialog({
                                                 isLatest
                                                     ? "border-emerald-500/50 bg-emerald-500/10"
                                                     : isBase
-                                                        ? "border-sky-500/50 bg-sky-500/10"
+                                                        ? "border-icon-info/50 bg-icon-info/10"
                                                         : "border-border/60 hover:bg-muted/40"
                                             )}
                                             title={
@@ -336,7 +336,7 @@ export function RunDiffTimelineDialog({
                                                     className={cn(
                                                         "shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold",
                                                         isLatest && "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400",
-                                                        isBase && "bg-sky-500/20 text-sky-600 dark:text-sky-400"
+                                                        isBase && "bg-icon-info/20 text-icon-info dark:text-icon-info"
                                                     )}
                                                 >
                                                     {isLatest ? "latest" : "baseline"}

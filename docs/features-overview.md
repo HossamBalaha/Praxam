@@ -8,7 +8,21 @@ Praxam is the browser & desktop polyglot IDE — Python first, plus 29 more runt
 every section ends with the guide page that covers the workflow in depth.
 
 ```{note}
-Numbers that look counted are counted: 30 language runtimes (29 detected runtimes plus Python), 121 ambient tracks, 38 one-click blends, 10 wave styles, 3,700 examples across 27 language groups, 609 Developer Toolbox tools in 20 categories, 39 pure-SVG chart types, 47 interface themes, 232 indexed settings across 17 tabs, 52 rebindable keyboard shortcuts, 61 file templates.
+Numbers that look counted are counted — each figure below is derived from the tree by `docs/CountDocsStats.py` and its sibling checkers:
+
+| Counted                       | Value                                              |
+|-------------------------------|----------------------------------------------------|
+| Language runtimes             | 30 (29 detected + Python)                          |
+| Ambient tracks                | 121                                                |
+| One-click blends              | 38                                                 |
+| Wave styles                   | 10                                                 |
+| Ready-to-run examples         | 3,700 across 27 language groups                    |
+| Developer Toolbox tools       | 615 in 20 categories                               |
+| Pure-SVG chart types          | 39                                                 |
+| Interface themes              | 50                                                 |
+| Indexed settings              | 300 across 17 tabs                                 |
+| Rebindable keyboard shortcuts | 56                                                 |
+| File templates                | 61                                                 |
 ```
 
 ## Core browsing & files
@@ -26,7 +40,7 @@ Numbers that look counted are counted: 30 language runtimes (29 detected runtime
   back to the registered list only before the first open) for one-click switching.
 - **Examples preview without a project**: with no project loaded, opening an example lands in an editable, unsaved draft
   tab — Run asks you to save it first; with a project loaded, examples are still created as real files.
-- 46 file kinds open in purpose-built viewers: Python, Markdown (studio with synced preview), notebooks (`.ipynb`), HTML
+- 49 file kinds open in purpose-built viewers: Python, Markdown (studio with synced preview), notebooks (`.ipynb`), HTML
   (sandboxed preview that loads linked stylesheets), CSS, JSON/NDJSON (inspector tree), CSV/TSV/XLSX (grid editor with
   formulas), YAML/TOML/INI (with validation), SQL (ER diagram + ORM tabs), SQLite `.db` (schema + CRUD), images, audio,
   video, PDFs, archives, hex, diffs and patches — 40 extensionless file names (Makefile, Dockerfile, LICENSE…) classify
@@ -51,7 +65,8 @@ Numbers that look counted are counted: 30 language runtimes (29 detected runtime
 ## Editor & diagnostics
 
 - View/Edit modes per file, split panes (`Ctrl+\`), multi-caret editing, block insert menus, format/auto-indent across
-  34 formattable languages, find & replace, symbol outline, go-to-symbol, sticky headers, code folding.
+  38 formattable languages (37 offline + Python via black/ruff), find & replace, symbol outline, go-to-symbol, sticky
+  headers, code folding.
 - Diagnostics from ruff + mypy with inline squiggles, a Diagnostics tab and click-to-line jumps; type inlay hints and
   quick-fixes under the type-checking power mode.
 - Editor-managed undo history shared across both editors, plus a visual undo timeline (Edit ▸ Undo History…): every
@@ -207,7 +222,7 @@ Numbers that look counted are counted: 30 language runtimes (29 detected runtime
   it yours" scene and aria-live narration.
 - Update checks against the GitHub releases with startup/daily/weekly reminders.
 - Full accessibility suite (high contrast, large text, dyslexia-friendly font, color-blind mode, reduce motion, screen
-  reader mode, wrap Tab navigation…), i18n (English/Arabic with full RTL), the 47-theme engine, a draggable performance
+  reader mode, wrap Tab navigation…), i18n (English/Arabic with full RTL), the 50-theme engine, a draggable performance
   HUD, and a menu-tooltips on/off setting.
 - **Output sanitization**: run output is stripped of every non-SGR escape sequence before rendering, so hostile or
   colorized output can never corrupt the IDE's DOM.
@@ -224,7 +239,7 @@ item still maps to a real component or route.
 Every feature below maps to a real component or route. **Full detail, per category, lives
 in [docs/features-overview.md](https://praxam.readthedocs.io/en/latest/features-overview/).**
 
-### 🛠️ Analysis & workflow tools
+### Analysis & workflow tools
 
 **Semantic Snippet Search** (Tools → Snippets & Library → Snippets…, type `shape:` + a fragment) — find the snippet that
 LOOKS like this: shape tokens (keywords, punctuation, nesting — identifiers/literals/comments collapsed) matched by
@@ -249,7 +264,7 @@ every artifact name, checksum row and verify command automatically · **the Tool
 dependency graph redesigned** (pan/zoom, centered layered layout, import-cycle flagging, real relative-import
 resolution, the node-click file-mapping bug fixed).
 
-### 🧩 The ecosystem surfaces
+### The ecosystem surfaces
 
 **Regex Lab** (Tools → Regex Lab…) — live-highlight match groups against the current buffer or selection, per-group
 chips, flag toggles and one-click copy of the equivalent Python `re` snippet · **Visual Dependency Graph** (Tools →
@@ -279,7 +294,7 @@ the **Git Blame Lens** and the **Keyboard Shortcut Visualizer** (searchable chea
 the seventeen. On the website, the landing page carries the **Community Plugin Spotlight** (one example plugin
 deterministically highlighted per ISO week).
 
-### 📚 Core browsing
+### Core browsing
 
 Virtualized multi-project file tree (fuzzy filter, favorites, git badges, `#tags`, Recent section) · **explorer
 search** — an extension query (`.csv` / `*.csv`) switches to strict extension-only matching, an X button + Esc clear the
@@ -325,7 +340,7 @@ deliberately opened (a menu selection, a create, an upload, an import or a deep 
 item — and File ▸ Open Project lists the same recents (never the raw registered scan and never a server-side adoption;
 **Open Folder…** browses anywhere).
 
-### ▶️ Code execution
+### Code execution
 
 SSE-streamed runs (60 s default timeout, 2 MB cap, interactive stdin) · the Python prelude: live figures, DataFrame
 tables, variables, coverage, test discovery · 29 more runtimes with install hints · Run All / Run Queue / Run Configs /
@@ -340,7 +355,7 @@ chip** (Layers glyph, pulsing dot, live counter) that reopens the dialog at any 
 **the moment it finishes** (so opening any finished file mid-batch auto-loads its fresh result; the open file's panel is
 also refreshed once more at batch completion — no switching away and back to see it).
 
-### 🛠️ Editor & diagnostics
+### Editor & diagnostics
 
 Line numbers, word wrap, indent guides, column ruler, rainbow brackets, sticky scroll, minimap, Code Lens, Vim mode,
 multi-caret editing, snippets with tabstops · **unified diff (`.diff` / `.patch`) files open, edit and visualize like
@@ -358,7 +373,7 @@ recorded, deduped and filterable; click an entry to paste it at the caret of the
 window in the ambient-mixer model: drag it anywhere by the header (position persisted), keep editing underneath, copy
 more (entries appear live), ↑/↓/Enter/Delete drive the list, Esc closes — the editor and the history work TOGETHER ·
 **Enter inside a line comment continues the comment at the same indentation** (`# Define the function to compute ⏎` →
-`# descriptive summary statistics.` — in Python and all 29+ languages, preserving your `#comment`/`# comment` style; an
+`# descriptive summary statistics.` — in Python and all 29 other languages, preserving your `#comment`/`# comment` style; an
 empty comment line exits the run) · worker-thread highlighting + progressive rendering for huge files · **flicker-free,
 persistent-color typing in EVERY editor and EVERY language** — the Python editor, the Markdown studio AND the
 multi-language file viewer (JS / TS / JSON / YAML / TOML / SQL / R / shell / HTML / Ruby / PHP / Go / Rust / Lua / …)
@@ -462,19 +477,19 @@ with persisted manual widths — and the same HTML/PNG/PDF/MD/CSV/JSON export fa
 control like the Tutor tab; opened automatically by Run ▸ Line & Memory Profile) · pytest with watch mode, Hypothesis
 property-based tests, pip-audit scans.
 
-### 🔍 Navigation & discoverability
+### Navigation & discoverability
 
 ⌘K script search + full-text mode · ⌘T project symbols · ⌘R file symbols · ⌘P quick-open · F12 definition · ⇧F12 peek
 references · ⌥F7 usages · ⇧F6 rename · Back/Forward history · jump list overlay · bookmarks · TODO scanner · command
 palette · in-editor find/replace with regex.
 
-### 📜 Run management
+### Run management
 
 Tabbed output panel (Output / Figures / DataFrames / Vars / Coverage / Tests) with baseline-pin +
 diff-against-previous · persistent figure gallery · run history with exact rerun context · cached output on re-select ·
 background runs with their own sinks · Run Queue with per-run Stop · offline write queue for saves.
 
-### 📤 Sharing & export
+### Sharing & export
 
 11 export formats (MD / ipynb / HTML / TXT / JSON / PDF-print / session report / LaTeX / reST / copy-as-MD /
 GitHub-ready zip) — and every report format bundles **EVERY bottom-panel tab at once** (Notes, TODOs, Tasks, Variables,
@@ -484,20 +499,21 @@ pack the workspace into the URL hash — published through the IDE-styled share 
 the full self-contained link kept as the offline fallback · the Screenshot Studio (window/code/region… shots, DPI-aware,
 PNG/JPEG/WebP) · compress-to-ZIP · snapshot / diff / compare tools.
 
-### 🧱 Editor building blocks & examples
+### Editor building blocks & examples
 
 61-file templates manifest (8 file kinds) · Insert blocks · snippet library (palette + manager + packs) · **3,700
-ready-to-run examples** across 27 language groups — Python 2,150, every other language exactly 50 — validated by a
+ready-to-run examples** across 27 language groups — Python 2,150, Markdown and Text 150 each, Web 100, every other
+group exactly 50 — validated by a
 contract test that compiles and executes every body · six project-scaffold blueprints.
 
-### 🤖 AI integration
+### AI integration
 
 OpenAI-compatible chat (Ollama/LM Studio/vLLM/llama.cpp/Z.AI/OpenRouter presets, server-side keyring so keys never touch
 localStorage) · ghost-text completion · inline ⌘I chat with diff-apply · Explain/Improve · AI test generation · **Agent
 Mode** (multi-file edit plans with per-file approval and drift checks) · AI code review of git diffs · external Ask-AI
 endpoints · full sampling controls.
 
-### 🧘 Focus & ambience
+### Focus & ambience
 
 Floating focus timer with presets + session stats · the **ambient mixer**: 121 locally-synthesized sounds in 8
 categories, 38 one-click blends, 10 wave styles, master volume — a container-query grid that re-flows instead of
@@ -506,7 +522,7 @@ is always adjustable (moving one above zero enables the sound on the spot) and t
 while the mix still matches it exactly, so any manual adjustment deselects it · both panels float non-modally, remember
 their position and never trap focus.
 
-### 🧰 Non-.py studio & workspace power tools
+### Non-.py studio & workspace power tools
 
 Markdown studio (split editor + GFM preview + outline) — GitHub-grade rendering whose README **badge rows** (shields.io
 et al.) load eagerly over a preconnected host, shimmer while they stream and fall back to a text pill when offline, so a
@@ -514,34 +530,34 @@ badge never renders as a blank gap · notebook view with a persistent kernel · 
 engine · pandas sheet save-back · DuckDB + SQLite workbenches (ER diagrams, ORM export, one-click `pip install` cards
 for missing packages) · API client (`.http`) · JSON inspector with JSONPath and record-stream parsing (`.jsonl` /
 `.ndjson` — both one-record-per-line AND pretty-printed multi-line records) · hex editor · log viewer · PDF toolbar ·
-media studios (image/audio/video/PDF — 609 offline Developer Toolbox tools in all) · dependency manager + env sync ·
+media studios (image/audio/video/PDF — 615 offline Developer Toolbox tools in all) · dependency manager + env sync ·
 task runner · AST explorer · bytecode inspector · docstring studio · transform pipeline · chart preview (39 SVG chart
 types) · scaffold dialog.
 
-### 🌗 Polish & accessibility
+### Polish & accessibility
 
-47 interface themes · EN + AR (RTL) interface language · high contrast, large text, dyslexia-friendly, color-blind
+50 interface themes · EN + AR (RTL) interface language · high contrast, large text, dyslexia-friendly, color-blind
 palettes, reduce motion, screen reader mode, focus rings, sticky cursor, shortcut hints, wrap Tab navigation — applied
 pre-paint with no flash · **every modal opens centered** (shadcn dialogs via CSS; floating tool windows like the
 Developer Toolbox re-land in the true horizontal + vertical center on every open — size persisted, drag within the
 session) · the bottom dock's vertical tab rail keeps a thin styled scrollbar whenever its tab column overflows ·
 drag/float/resize dialogs with persisted geometry · legacy-browser gate.
 
-### ⚡ Performance & resilience
+### Performance & resilience
 
 Web-worker tokenization (96-entry LRU + fallback) · progressive 200-line chunk rendering · click-time prefetching ·
 `praxam:*` event bus + ref-backed fast state · per-panel error boundaries (a crashing panel never takes the IDE down) ·
 offline app shell + write queue · performance HUD (FPS, keystroke→paint, SSE throughput) · warning-budget and file-size
 ratchets.
 
-### 🧠 Language intelligence (Python)
+### Language intelligence (Python)
 
 Pyright sidecar (F12 / hovers / ⇧F12 / F2-rename / live diagnostics, crash-budgeted with a full fallback ladder) ·
 ruff + mypy + docstring coverage · AST explorer · bytecode disasm · refactor palette (8 AST transforms) · rename with
 symbol-aware previews · the persistent console with magics and a live variable explorer · completions with auto-import ·
 signature help.
 
-### 🤝 Collaboration & Git
+### Collaboration & Git
 
 Live collaboration as a **true remote-desktop-style remote display** — the owner's actually running application is
 captured as a live stream of frames and rendered inside every guest's own draggable popup, and the guests' clicks and
@@ -572,7 +588,7 @@ private LAN address warns with the same tunnel/external-host guidance · the ful
 commit, history + patches, branches, stashes, per-file diffs with gutter markers, blame gutter,
 push/pull/merge/rebase/clone escape hatch, the editable diff view, AI review, and a merge editor.
 
-### 🕸 Data & web workbenches
+### Data & web workbenches
 
 Data file gallery + text/binary previews · sheet previews (xlsx/parquet/feather) · editable grids with column-stat
 bands · SQLite + DuckDB SQL · chart preview · transform pipeline (**auto-height** — the dialog grows with its content,
@@ -602,7 +618,7 @@ they operate on is actually active (a text CSV / TSV table for the chart + pipel
 the navbar chart button follows the same gate, and a stale invocation exits silently instead of firing the irrelevant
 "needs a CSV or TSV file open" warning while you are working on a spreadsheet or a database.
 
-### 🧩 Extensions & platform
+### Extensions & platform
 
 Permission-scoped, Worker-sandboxed mini-plugins under a top-level **Extensions** menu with six destinations ordered by
 the plugin lifecycle (Manage Extensions — the built-ins; the Examples Gallery with 12 installable example plugins whose
@@ -634,7 +650,7 @@ marker — so huge outputs never stall the explorer anywhere (collapse/expand ke
 throttle) · the **settings dialog reopens on your last visited tab** · **menu tooltips can be switched off** (Settings →
 Nav) for clean, tooltip-free menus · the **performance HUD is draggable** (viewport-clamped, position persisted).
 
-### 🌐 Public website
+### Public website
 
 - **Public website** — the landing page with the live read-only demo at `/`, the tour, download hub, templates gallery,
   extensions gallery, collaboration explainer, release notes feed (RSS), architecture & safety, privacy, accessibility
@@ -654,7 +670,7 @@ Settings → Pages → Source: GitHub Actions). The IDE itself cannot run on sta
 
 | Area          | Highlights                                                                                 | Entry points                              |
 |---------------|--------------------------------------------------------------------------------------------|-------------------------------------------|
-| Editor        | 30+ languages, LSP hover/definition/rename, rainbow brackets, minimap, vim mode            | `src/components/code-viewer.tsx`          |
+| Editor        | 30 languages, LSP hover/definition/rename, rainbow brackets, minimap, vim mode            | `src/components/code-viewer.tsx`          |
 | Execution     | Python first-class (venv + pip), Node/C/C++/Go/Rust via tasks, run queue with per-run stop | `/api/run`, Run menu                      |
 | Data          | CSV/TSV grid editor, DuckDB + SQLite workbenches, data profiler                            | `src/components/duckdb-workbench.tsx`     |
 | Collaboration | Remote display (DOM frames + screen video), guest input injection, door-password rooms     | `src/components/collab-session.tsx`       |

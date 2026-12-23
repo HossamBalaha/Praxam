@@ -1,7 +1,7 @@
 /**
  * fzy-score.ts — the fzy substring-scoring algorithm (pure, ported to
  * the app's conventions) behind the command palette's fuzzy parity
- * (VS Code/Sublime-style matching): consecutive-character runs, word
+ * (classic editor matching): consecutive-character runs, word
  * boundaries and path-segment starts all earn bonuses; a gap between
  * matched characters costs. Returns a NEGATIVE score for "no match"
  * (the caller drops the entry), higher is better, 0 = exact empty

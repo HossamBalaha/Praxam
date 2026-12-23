@@ -10,6 +10,7 @@ import {
     BarChart3,
     Binary,
     Braces,
+    Boxes,
     CalendarClock,
     CaseSensitive,
     Clock3,
@@ -29,15 +30,18 @@ import {
     Layers,
     Link2,
     Music,
+    Network,
     Palette,
     Regex,
     RotateCw,
     Ruler,
     Scissors,
+    ShieldAlert,
     ShieldCheck,
     Shuffle,
     Sigma,
     Sparkles,
+    SquareTerminal,
     Sun,
     Table,
     Table2,
@@ -153,7 +157,7 @@ import {
 // Formatters, Security, Validators, Text Analysis. Every tool is a
 // real transform declared as data and rendered by the shared factory
 // (toolbox/tool-factory.tsx). Count-agnostic: the registry + the
-// wrap-and-toolbox unit test own the live numbers (609 tools / 20
+// wrap-and-toolbox unit test own the live numbers (615 tools / 20
 // categories, every category ≥ 30).
 import {DATA_TOOL_ENTRIES} from "@/components/toolbox/tool-data";
 import {MATH_TOOL_ENTRIES} from "@/components/toolbox/tool-math";
@@ -182,9 +186,13 @@ import {
     EXTRA_VALIDATE_TOOLS,
 } from "@/components/toolbox/tool-extra";
 import {audioFxTool, imageTextTool, pdfPageTool, pdfStampTool} from "@/components/toolbox/tool-extra-media";
+// the six devops tools — regex→code, the CLI builder, the sanitizer
+// parser, the compose visualizer, the native-deps graphs and the
+// offline advisory scanner (one barrel import to keep this tidy).
+import {CliBuilderTool, ComposeGraphTool, NativeDepsTool, RegexToCodeTool, SanitizerOutputTool, VulnScanTool} from "@/components/toolbox/tool-devops";
 
 /**
- * 609 offline tools organized into 20 categories (each ≥ 30 — guarded
+ * 615 offline tools organized into 20 categories (each ≥ 30 — guarded
  * by the wrap-and-toolbox unit test). Pick a category, then a tool —
  * the dialog spans 80% of the window and the Tools ▸
  * Developer Toolbox… menu opens it (Data ▸ Convert… opens the
@@ -304,6 +312,17 @@ const TOOLS: ToolDef[] = [
     { id: "nato", label: "NATO Alphabet", category: "Reference", icon: Users, component: NatoTool},
     { id: "http-ref", label: "HTTP Status Codes", category: "Reference", icon: Link2, component: HttpStatusTool},
     { id: "mime-ref", label: "MIME Types", category: "Reference", icon: Table, component: MimeTool},
+
+    /* the six devops additions — regex→code, the CLI builder, the
+      * sanitizer parser, the compose visualizer and the native-deps
+      * graphs land in Reference; the offline advisory scanner
+      * lands in Security. */
+    { id: "regex-code", label: "Regex → Code (Py/JS/Go/Java)", category: "Reference", icon: Regex, component: RegexToCodeTool },
+    { id: "cli-builder", label: "CLI Command Builder (curl/tar/ffmpeg)", category: "Reference", icon: SquareTerminal, component: CliBuilderTool },
+    { id: "sanitizer-parse", label: "ASan/TSan Output Parser", category: "Reference", icon: ShieldAlert, component: SanitizerOutputTool },
+    { id: "compose-graph", label: "Docker Compose Visualizer", category: "Reference", icon: Boxes, component: ComposeGraphTool },
+    { id: "native-deps", label: "Native Deps Graph (CMake/Make/Cargo/Go)", category: "Reference", icon: Network, component: NativeDepsTool },
+    { id: "vuln-scan", label: "Dependency Vulnerability Scan (offline)", category: "Security", icon: ShieldCheck, component: VulnScanTool },
 
     /* Image studio — real pixel editing (canvas filters +
       * convolution kernels + drawImage transforms; 30 tools with the

@@ -1,7 +1,7 @@
 # LOOPBACK WARNING (0.4.0): this file binds :81 on ALL interfaces.
-# /api/run and /api/term are unauthenticated unless PRAXAM_ACCESS_TOKEN is set —
+# /api/run and /api/term are unauthenticated unless APP_ACCESS_TOKEN is set —
 # publishing this listener to the LAN/Internet exposes them. Keep the bind on a
-# private interface, or set PRAXAM_ACCESS_TOKEN before sharing. See docs/security.md.
+# private interface, or set APP_ACCESS_TOKEN before sharing. See docs/security.md.
 # Praxam — reverse-proxy example (Caddy 2).
 #
 # Put this in front of a self-hosted Praxam instance when you want to
@@ -50,7 +50,7 @@
         #}
 
         handle {
-                # SINGLE-INSTANCE ONLY (#89): the app's API rate limiter lives
+                # SINGLE-INSTANCE ONLY: the app's API rate limiter lives
                 # IN-PROCESS (src/proxy.ts) — do not load-balance this upstream
                 # across multiple Praxam replicas. Each replica carries its own
                 # limiter budget (N replicas = N× the per-client limits) and its

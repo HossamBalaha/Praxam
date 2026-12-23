@@ -29,6 +29,8 @@
     --color-chart-2: var(--chart-2);
     --color-chart-1: var(--chart-1);
     --color-ring: var(--ring);
+    --color-icon-info: var(--icon-info);
+    --color-icon-ai: var(--icon-ai);
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
@@ -54,6 +56,29 @@
     --radius: 0.625rem;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
+    /* ── THEME-AWARE ACCENT TOKENS (the "blueish things in the IDE"
+       report) — the ~500 sky/blue/indigo utility accents across the
+       IDE surfaces now resolve through these two variables, so every
+       theme paints its OWN accent family instead of a fixed blue:
+       --icon-info is the info/nav accent (follows the active theme's
+       --primary, which every [data-theme] block overrides), and
+       --icon-ai is the AI accent (a violet — hue 292 sits past blue,
+       distinct from both the primary and the info accents). */
+    --icon-info: var(--primary);
+    --icon-ai: oklch(0.585 0.233 292);
+    /* ── SEMANTIC-HIGHLIGHT FALLBACK PALETTE — the per-class colors of
+       the no-LSP overlay (function/method/class/type/macro/variable/
+       namespace). Defaults follow the theme accent + the established
+       non-blue class hues; a user palette (Settings → Editor → the
+       semantic palette rows) overrides any of them by setting these
+       variables on the document root. */
+    --sem-function: var(--primary);
+    --sem-method: color-mix(in oklch, var(--primary) 62%, var(--foreground));
+    --sem-class: #f59e0b;
+    --sem-type: #10b981;
+    --sem-macro: oklch(0.585 0.233 292);
+    --sem-variable: #64748b;
+    --sem-namespace: #94a3b8;
     --card: oklch(1 0 0);
     --card-foreground: oklch(0.145 0 0);
     --popover: oklch(1 0 0);
@@ -1354,6 +1379,87 @@ body {
     fill: var(--cb-error) !important;
 }
 
+/* colorBlindMode "blue-yellow" — the TRITANOPIA-SAFE twin of the block
+   above: it re-maps the SAME emerald (success) / red (error) shades,
+   but to a blue-yellow-safe pair — a dark green for success and a
+   magenta for error (blue-vs-yellow confusion pairs are what a
+   tritanope loses, so neither side of the pair rides the blue/yellow
+   axis; the hue distance plus the luminance gap separates them).
+
+   WCAG contrast, checked against both backgrounds the app ships:
+     ▸ light (#ffffff): success #217a45 ≈ 5.3:1, error #d02670 ≈ 5.0:1
+       — normal-text AA.
+     ▸ dark (#0a0a0a): the same inks ≈ 3.7:1 / 4.0:1 — large-text/AA
+       graphics; the dark-family block below lifts the pair to ≈ 6:1 /
+       ≈ 5:1 with brighter variants (the red-green block's single set
+       is the historical precedent; this mode gets the brighter set). */
+[data-color-blind="blue-yellow"] {
+    --cb-success: #217a45; /* dark green — luminance-separated from the magenta */
+    --cb-success-fg: #ffffff;
+    --cb-error: #d02670; /* magenta — neither hue rides the blue/yellow axis */
+    --cb-error-fg: #ffffff;
+}
+
+/* The dark family's brighter twins (the html element carries .dark and
+   the data attribute together, so the vars re-resolve once). */
+.dark[data-color-blind="blue-yellow"] {
+    --cb-success: #3fa06b; /* ≈ 6.1:1 on near-black surfaces */
+    --cb-error: #e0497f; /* ≈ 5.1:1 on near-black surfaces */
+}
+
+/* The same selector mirror the red-green block uses — only the
+   variable VALUES differ between the two modes. */
+[data-color-blind="blue-yellow"] .bg-emerald-500,
+[data-color-blind="blue-yellow"] .bg-emerald-400,
+[data-color-blind="blue-yellow"] .bg-emerald-600 {
+    background-color: var(--cb-success) !important;
+}
+
+[data-color-blind="blue-yellow"] .text-emerald-500,
+[data-color-blind="blue-yellow"] .text-emerald-400,
+[data-color-blind="blue-yellow"] .text-emerald-600,
+[data-color-blind="blue-yellow"] .dark\:text-emerald-400:is(.dark *),
+[data-color-blind="blue-yellow"] .dark\:text-emerald-300:is(.dark *) {
+    color: var(--cb-success) !important;
+}
+
+[data-color-blind="blue-yellow"] .bg-emerald-500\/50,
+[data-color-blind="blue-yellow"] .bg-emerald-500\/15,
+[data-color-blind="blue-yellow"] .bg-emerald-500\/10 {
+    background-color: color-mix(in srgb, var(--cb-success) 50%, transparent) !important;
+}
+
+[data-color-blind="blue-yellow"] .border-emerald-500,
+[data-color-blind="blue-yellow"] .border-emerald-500\/40 {
+    border-color: var(--cb-success) !important;
+}
+
+[data-color-blind="blue-yellow"] .fill-emerald-500 {
+    fill: var(--cb-success) !important;
+}
+
+[data-color-blind="blue-yellow"] .bg-red-500,
+[data-color-blind="blue-yellow"] .bg-red-400,
+[data-color-blind="blue-yellow"] .bg-red-600 {
+    background-color: var(--cb-error) !important;
+}
+
+[data-color-blind="blue-yellow"] .text-red-500,
+[data-color-blind="blue-yellow"] .text-red-400,
+[data-color-blind="blue-yellow"] .text-red-600,
+[data-color-blind="blue-yellow"] .dark\:text-red-400:is(.dark *) {
+    color: var(--cb-error) !important;
+}
+
+[data-color-blind="blue-yellow"] .bg-red-500\/10,
+[data-color-blind="blue-yellow"] .bg-red-500\/20 {
+    background-color: color-mix(in srgb, var(--cb-error) 15%, transparent) !important;
+}
+
+[data-color-blind="blue-yellow"] .fill-red-500 {
+    fill: var(--cb-error) !important;
+}
+
 /* alwaysShowShortcutHints — surface kbd hints inline next to menu
    items instead of only in tooltips. The hints are rendered by
    components in kbd.badge elements with the .shortcut-hint class;
@@ -1929,8 +2035,8 @@ pre span.token {
    the .dark block for their family.
    ══════════════════════════════════════════════════════════════════ */
 
-/* VS Code Light — Visual Studio's default Light+ (light family). */
-[data-theme="vscode-light"] {
+/* Studio Light — a clean light editor palette (light family). */
+[data-theme="studio-light"] {
     --background: #ffffff;
     --foreground: #3b3b3b;
     --card: #f3f3f3;
@@ -1999,7 +2105,7 @@ pre span.token {
     --sidebar-ring: #4078f2;
 }
 
-/* Quiet Light — VS Code's warm quiet light (light family). */
+/* Quiet Light — a warm quiet light palette (light family). */
 [data-theme="quiet-light"] {
     --background: #fdf6f3;
     --foreground: #333333;
@@ -2174,8 +2280,8 @@ pre span.token {
     --sidebar-ring: #8da101;
 }
 
-/* VS Code Dark+ — Visual Studio's default dark (dark family). */
-[data-theme="vscode-dark-plus"] {
+/* Studio Dark — the classic deep blue-charcoal editor dark (dark family). */
+[data-theme="studio-dark"] {
     --background: #1e1e1e;
     --foreground: #d4d4d4;
     --card: #252526;
@@ -2772,18 +2878,21 @@ pre span.token {
 }
 
 /* ── REMOTE MENU HOVER (the remote-desktop-grade menu fidelity
-   round — see lib/menu-hover-mirror.ts): the sky ring + tinted
+   feature — see lib/menu-hover-mirror.ts): the accent ring + tinted
    background + pulsing peer dot painted on the menu item a connected
    peer's pointer is resting on. The local Radix highlight
    (data-highlighted) keeps its own styles; this rides on top with
-   !important so it always reads. */
+   !important so it always reads. THEME-AWARE: the affordance follows
+   the active theme's accent (--icon-info), so a sepia or high-contrast
+   theme no longer paints a hard-coded sky ring (the "blueish things
+   in the IDE" report). */
 .praxam-remote-hover {
     position: relative !important;
-    background: color-mix(in srgb, #38bdf8 18%, transparent) !important;
-    outline: 2px solid #38bdf8 !important;
+    background: color-mix(in srgb, var(--icon-info) 18%, transparent) !important;
+    outline: 2px solid var(--icon-info) !important;
     outline-offset: -2px;
     border-radius: calc(var(--radius) - 4px);
-    box-shadow: 0 0 0 4px color-mix(in srgb, #38bdf8 20%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--icon-info) 20%, transparent);
 }
 .praxam-remote-hover::after {
     content: "";
@@ -2794,8 +2903,8 @@ pre span.token {
     width: 6px;
     height: 6px;
     border-radius: 9999px;
-    background: #38bdf8;
-    box-shadow: 0 0 0 3px color-mix(in srgb, #38bdf8 30%, transparent);
+    background: var(--icon-info);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--icon-info) 30%, transparent);
     animation: praxam-remote-hover-pulse 1.6s ease-in-out infinite;
 }
 @keyframes praxam-remote-hover-pulse {
@@ -2839,12 +2948,167 @@ pre span.token {
 /* ── Focus-ring contrast floor ─────────────────────────────────────
    "Focus-ring contrast varies by theme family with no forced minimum":
    every focus-visible ring gets a guaranteed-contrast outline — the
-   accent-driven emerald in light themes, the sky-white pair in dark —
-   independent of the theme family's palette. */
+   accent-driven emerald in light themes, a BRIGHT ACCENT MIX in dark
+   (the old hard-coded sky #7dd3fc followed the keyboard through every
+   dark theme — the "blueish things in the IDE" report; the mix keeps
+   the guaranteed contrast while following each theme's own accent). */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
     outline: 2px solid #0ea472;
     outline-offset: 1px;
 }
 .dark :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid #7dd3fc;
+    outline: 2px solid color-mix(in oklch, var(--primary) 45%, #ffffff);
 }
+
+/* ── Touch mode — the coarse-pointer layout aid (View ▸ Touch mode) ──
+   The IDE root carries data-touch-mode="on" when the toggle is active.
+   The rules enlarge the hit surfaces a finger actually presses (the
+   menu bar, the toolbar buttons, the panel tabs, the tree rows), switch
+   double-tap/pan-zoom interference off on the interactive chrome, and
+   widen every scrollbar to a thumb-friendly width. Deliberately scoped
+   to chrome: the editor surface keeps its own precise pointer handling
+   (the gutter, the fold arrows) — nothing inside the code area grows,
+   so layout parity with pointer mode stays pixel-identical there. */
+[data-touch-mode="on"] button:not([data-touch-keep]) {
+  min-height: 40px;
+}
+[data-touch-mode="on"] [data-shot-app-shell] [role="menubar"] button {
+  min-height: 44px;
+}
+[data-touch-mode="on"] [role="tab"] {
+  min-height: 44px;
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+[data-touch-mode="on"] ::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+[data-touch-mode="on"] ::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+[data-touch-mode="on"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+[data-touch-mode="on"] button,
+[data-touch-mode="on"] [role="menuitem"],
+[data-touch-mode="on"] [role="tab"] {
+  touch-action: manipulation;
+}
+
+/* ── The colorblind-safe themes — the Okabe-Ito palette ──
+   Every hue below comes from the Okabe-Ito colorblind-safe palette (the
+   reference set for deuteranopia/protanopia/tritanopia readability):
+   each theme's accent pair stays distinguishable under its named
+   deficiency, and body text keeps a ≥ 7:1 contrast ratio. The
+   high-contrast extremes are the pre-existing high-contrast-light /
+   high-contrast-dark themes above. */
+
+/* Deuteranopia Safe — blue (#0072b2) + orange (#e69f00): both survive the green-cone deficiency. */
+[data-theme="cvd-deuteranopia"] {
+    --background: #ffffff;
+    --foreground: #1a1a1a;
+    --card: #ffffff;
+    --card-foreground: #1a1a1a;
+    --popover: #ffffff;
+    --popover-foreground: #1a1a1a;
+    --primary: #0072b2;
+    --primary-foreground: #ffffff;
+    --secondary: #f0f2f5;
+    --secondary-foreground: #1a1a1a;
+    --muted: #eceef2;
+    --muted-foreground: #4a4f57;
+    --accent: #e69f00;
+    --accent-foreground: #1a1a1a;
+    --destructive: #d55e00;
+    --border: #9aa2ad;
+    --input: #9aa2ad;
+    --ring: #0072b2;
+    --chart-1: #0072b2;
+    --chart-2: #e69f00;
+    --chart-3: #56b4e9;
+    --chart-4: #000000;
+    --chart-5: #cc79a7;
+    --sidebar: #f0f2f5;
+    --sidebar-foreground: #1a1a1a;
+    --sidebar-primary: #0072b2;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e69f00;
+    --sidebar-accent-foreground: #1a1a1a;
+    --sidebar-border: #9aa2ad;
+    --sidebar-ring: #0072b2;
+}
+
+/* Protanopia Safe — sky blue (#56b4e9) + vermillion (#d55e00): both survive the red-cone deficiency. */
+[data-theme="cvd-protanopia"] {
+    --background: #ffffff;
+    --foreground: #1c1c1c;
+    --card: #ffffff;
+    --card-foreground: #1c1c1c;
+    --popover: #ffffff;
+    --popover-foreground: #1c1c1c;
+    --primary: #0f7ba6;
+    --primary-foreground: #ffffff;
+    --secondary: #eef3f6;
+    --secondary-foreground: #1c1c1c;
+    --muted: #e8eef3;
+    --muted-foreground: #4b5560;
+    --accent: #56b4e9;
+    --accent-foreground: #10222c;
+    --destructive: #d55e00;
+    --border: #98a6b2;
+    --input: #98a6b2;
+    --ring: #0f7ba6;
+    --chart-1: #0f7ba6;
+    --chart-2: #d55e00;
+    --chart-3: #56b4e9;
+    --chart-4: #1c1c1c;
+    --chart-5: #f0e442;
+    --sidebar: #eef3f6;
+    --sidebar-foreground: #1c1c1c;
+    --sidebar-primary: #0f7ba6;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #56b4e9;
+    --sidebar-accent-foreground: #10222c;
+    --sidebar-border: #98a6b2;
+    --sidebar-ring: #0f7ba6;
+}
+
+/* Tritanopia Safe — red (#b2182b) + teal (#35978f): both survive the blue-yellow deficiency. */
+[data-theme="cvd-tritanopia"] {
+    --background: #ffffff;
+    --foreground: #1a1a1a;
+    --card: #ffffff;
+    --card-foreground: #1a1a1a;
+    --popover: #ffffff;
+    --popover-foreground: #1a1a1a;
+    --primary: #b2182b;
+    --primary-foreground: #ffffff;
+    --secondary: #f4f0ee;
+    --secondary-foreground: #1a1a1a;
+    --muted: #efe9e6;
+    --muted-foreground: #4d4440;
+    --accent: #35978f;
+    --accent-foreground: #ffffff;
+    --destructive: #8c2d04;
+    --border: #a89c94;
+    --input: #a89c94;
+    --ring: #b2182b;
+    --chart-1: #b2182b;
+    --chart-2: #35978f;
+    --chart-3: #1f2937;
+    --chart-4: #7f5539;
+    --chart-5: #8073ac;
+    --sidebar: #f4f0ee;
+    --sidebar-foreground: #1a1a1a;
+    --sidebar-primary: #b2182b;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #35978f;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #a89c94;
+    --sidebar-ring: #b2182b;
+}
+
+

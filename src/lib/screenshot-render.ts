@@ -146,17 +146,18 @@ export function jpegEmbedDpi(dataUrl: string, dpi: number): string {
         const raw = atob(dataUrl.slice(PREFIX.length));
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        // SOI (2) + APP0 marker (2) + length (2); the JFIF ident + version
-        // occupy bytes 6..11, units byte 12, densities 13..16.
+        // SOI (2) + APP0 marker (2) + length (2); the JFIF ident sits at
+        // bytes 6..10, version at 11..12, then units byte 13, Xdensity
+        // 14..15 and Ydensity 16..17.
         if (bytes.length < 18) return dataUrl;
         if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return dataUrl;
         if (bytes[2] !== 0xff || bytes[3] !== 0xe0) return dataUrl;
         const ident = String.fromCharCode(bytes[6], bytes[7], bytes[8], bytes[9], bytes[10]);
         if (ident !== "JFIF\0") return dataUrl;
         const dv = new DataView(bytes.buffer);
-        bytes[12] = 1; // units = dots per inch
-        dv.setUint16(13, safeDpi);
-        dv.setUint16(15, safeDpi);
+        bytes[13] = 1; // units = dots per inch
+        dv.setUint16(14, safeDpi);
+        dv.setUint16(16, safeDpi);
         let bin = "";
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         return PREFIX + btoa(bin);
@@ -176,7 +177,10 @@ export function encodeCanvas(
     let dataUrl = canvas.toDataURL(mime, quality);
     if (format === "png") dataUrl = pngEmbedDpi(dataUrl, opts.dpi);
     else if (format === "jpeg") dataUrl = jpegEmbedDpi(dataUrl, opts.dpi);
-    return {dataUrl, bytes: Math.round((dataUrl.length - 22) * 0.75)};
+    // The byte estimate strips the data-URL header — its length differs
+    // per format ("data:image/png;base64," is 22 chars, the jpeg one 23).
+    const headerLen = `data:image/${format};base64,`.length;
+    return {dataUrl, bytes: Math.round((dataUrl.length - headerLen) * 0.75)};
 }
 
 /** Clamp a user-supplied JPEG/WebP quality into the safe 0.5–1 band. */

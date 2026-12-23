@@ -3,7 +3,7 @@
  * languages added alongside). Bodies are script-style Swift
  * (top-level code allowed in a main file), created as .swift files
  * and runnable through the `swift` interpreter the moment it is
- * installed (Xcode on macOS / swift.org builds elsewhere).
+ * installed (the macOS command-line tools / swift.org builds elsewhere).
  */
 import type {FileExample} from "@/lib/examples";
 import {mkExample} from "./_helpers";

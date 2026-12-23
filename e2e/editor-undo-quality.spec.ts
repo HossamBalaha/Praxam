@@ -21,7 +21,7 @@
  *      contamination behind the "hallucinate" sightings).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/editor-undo-quality.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/editor-undo-quality.spec.ts
  */
 import {test, expect, type Page, type Locator} from "@playwright/test";
 

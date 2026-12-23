@@ -1071,7 +1071,7 @@ export function LineProfilePanel({
                                                         </td>
                                                         <td className="px-2 py-1" role="cell">
                         <span className="flex items-center gap-1.5">
-                          <span className="h-1.5 rounded-full bg-sky-500/70"
+                          <span className="h-1.5 rounded-full bg-icon-info/70"
                                 style={{width: `${Math.max(3, (m.bytes / maxBytes) * 100)}%`}} aria-hidden/>
                         </span>
                                                         </td>

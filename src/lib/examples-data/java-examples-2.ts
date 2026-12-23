@@ -581,7 +581,7 @@ public class Lambdas {
         Consumer<String> printer = System.out::println;              // existing object
 
         System.out.println(sq.apply(9));
-        System.out.println(eq.apply("PRAXAM", "praxam"));
+        System.out.println(eq.apply("SAMPLE", "sample"));
         System.out.println(maker.get());
         printer.andThen(s -> {}).accept("printed via consumer");
 

@@ -19,7 +19,7 @@
  *
  * Scope note: this is a single-user, localhost-first tool — the
  * keyring is not multi-tenant. If you expose Praxam on a LAN with
- * PRAXAM_ACCESS_TOKEN set, the token protects the keyring route too.
+ * APP_ACCESS_TOKEN set, the token protects the keyring route too.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -27,7 +27,7 @@ import path from "node:path";
 
 /** Directory that holds the keyring (~/.praxam). */
 function keyringDir(): string {
-    const override = process.env.PRAXAM_KEYRING_DIR;
+    const override = process.env.APP_KEYRING_DIR;
     if (override && override.trim()) return override.trim();
     return path.join(os.homedir(), ".praxam");
 }

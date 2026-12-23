@@ -4,8 +4,9 @@ import * as React from "react";
 import {ClipboardPaste, FileSpreadsheet, Braces, Link2, Loader2, Quote, Send} from "lucide-react";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+import {Switch} from "@/components/ui/switch";
 import {cn} from "@/lib/utils";
-import {detectPasteKind, smartPasteOffers, type SmartPasteOffer} from "@/lib/smart-paste";
+import {ApplyPasteContext, detectPasteKind, smartPasteOffers, type SmartPasteOffer} from "@/lib/smart-paste";
 
 /**
  * SmartPasteDialog — the context-aware paste surface. When a paste
@@ -21,6 +22,16 @@ import {detectPasteKind, smartPasteOffers, type SmartPasteOffer} from "@/lib/sma
  * Insertion lands at the caret through the same
  * document.execCommand("insertText") path the extension-insert
  * watchdog uses — the editor's native undo stack stays intact.
+ *
+ * CONTEXT AWARENESS: with the "Match the file's context" toggle on
+ * (the default), the chosen conversion is adapted to the buffer it
+ * lands in before insertion (lib/smart-paste's ApplyPasteContext):
+ * imports the buffer already declares are dropped, top-level names
+ * the buffer already declares get a numeric suffix inside the pasted
+ * snippet, and the block re-indents to the insertion line's leading
+ * whitespace. The caller supplies the buffer text and the caret's
+ * 1-based line; without them the toggle idles and the paste lands
+ * exactly as converted.
  */
 
 /** The icon of one offer kind. */
@@ -39,11 +50,17 @@ export function SmartPasteDialog({
     initialText,
     /** Insert the chosen text at the editor caret. */
     onInsert,
+    /** The buffer the paste lands in — powers the context behaviors. */
+    bufferText,
+    /** The caret's 1-based line in that buffer (the insertion line). */
+    cursorLine,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     initialText?: string;
     onInsert: (text: string) => void;
+    bufferText?: string;
+    cursorLine?: number;
 }) {
     // The clipboard text being considered.
     const [text, setText] = React.useState(initialText ?? "");
@@ -74,6 +91,19 @@ export function SmartPasteDialog({
     const stats = React.useMemo(() => (text.trim() ? detectPasteKind(text) : null), [text]);
     const offers = React.useMemo(() => (text.trim() ? smartPasteOffers(text) : []), [text]);
     const [picked, setPicked] = React.useState<string | null>(null);
+    // The "Match the file's context" toggle — on by default, inert without a buffer.
+    const [matchContext, setMatchContext] = React.useState(true);
+
+    /** Adapt a conversion to the buffer when the toggle is on: dedup the
+     *  imports, rename clashing top-level names, re-indent to the
+     *  insertion line. */
+    const contextualize = React.useCallback(
+        (converted: string): string => {
+            if (!matchContext || !bufferText) return converted;
+            return ApplyPasteContext(converted, bufferText, cursorLine ?? 1);
+        },
+        [matchContext, bufferText, cursorLine]
+    );
 
     // Reset the pick when the offers change.
     React.useEffect(() => {
@@ -184,14 +214,34 @@ export function SmartPasteDialog({
                         </div>
                     )}
 
-                    {/* The conversion preview. */}
+                    {/* The conversion preview — shown with the file's context applied. */}
                     {chosen && (
                         <div className="flex min-h-0 flex-col gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                Preview — lands at the caret
-                            </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                    Preview — lands at the caret
+                                </span>
+                                {/* The context toggle: dedup + renames + re-indent. */}
+                                <label
+                                    className="flex items-center gap-2 text-[11.5px] font-medium"
+                                    title="Adapt the paste to the file it lands in: reuse the buffer's imports, rename clashing top-level names, and re-indent to the insertion line."
+                                >
+                                    <Switch
+                                        checked={matchContext && !!bufferText}
+                                        onCheckedChange={setMatchContext}
+                                        disabled={!bufferText}
+                                        aria-label="Match the file's context"
+                                    />
+                                    <span>Match the file&apos;s context</span>
+                                </label>
+                            </div>
+                            {!bufferText && (
+                                <span className="text-[11px] text-muted-foreground">
+                                    No buffer context available — paste from inside the editor to match the file's imports, names and indentation.
+                                </span>
+                            )}
                             <pre className="max-h-52 overflow-auto rounded-xl border border-border/60 bg-muted/20 p-3 font-mono text-[11.5px] leading-relaxed">
-                                {chosen.converted}
+                                {contextualize(chosen.converted)}
                             </pre>
                         </div>
                     )}
@@ -203,7 +253,8 @@ export function SmartPasteDialog({
                         size="sm"
                         className="gap-1.5"
                         disabled={!chosen}
-                        onClick={() => chosen && apply(chosen.converted)}
+                        onClick={() => chosen && apply(contextualize(chosen.converted))}
+                        title="Insert the conversion, adapted to the file's context when the toggle is on."
                     >
                         <Send className="size-3.5" aria-hidden="true"/>
                         Insert {chosen ? chosen.label.toLowerCase() : "…"}

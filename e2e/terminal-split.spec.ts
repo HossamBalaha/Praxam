@@ -19,7 +19,7 @@
  * keeps it enabled for this spec.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/terminal-split.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/terminal-split.spec.ts
  */
 import {expect, test, type Page} from "@playwright/test";
 

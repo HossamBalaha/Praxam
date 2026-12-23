@@ -33,10 +33,10 @@
  *      references/peek, the sidecar feature the UI actually exposes.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/lsp-language-servers.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/lsp-language-servers.spec.ts
  */
 import {spawnSync} from "node:child_process";
-import {expect, test, type APIRequestContext, type Page} from "@playwright/test";
+import {expect, test, type Page} from "@playwright/test";
 
 /* ────────────────────────────────────────────────────────────────── */
 /* The tsserver availability probe (the gate for test 2)              */
@@ -84,16 +84,20 @@ async function openFileByFilter(page: Page, fileName: string): Promise<void> {
 async function createProbeFile(page: Page, fileName: string, body: string): Promise<void> {
     const folderSlug = await slugOf(page, "Getting Started");
     const fileSlug = await slugOf(page, fileName);
-    await page.evaluate(async ({folder, file, content}) => {
+    await page.evaluate(async ({folder, file, name, content}) => {
         await fetch("/api/file-delete", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
+            // The delete API takes the file SLUG — passing the raw name
+            // decodes to garbage in deslugify and the self-heal delete
+            // 404s, so a leftover from a failed earlier run survives and
+            // the create below hits its 409 no-overwrite refusal.
             body: JSON.stringify({folder, file}),
         }).catch(() => null);
         await fetch("/api/file-create", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({folder, fileName: file, content}),
+            body: JSON.stringify({folder, fileName: name, content}),
         }).catch(() => null);
         const deadline = Date.now() + 20_000;
         for (;;) {
@@ -101,13 +105,13 @@ async function createProbeFile(page: Page, fileName: string, body: string): Prom
             const data = await res.json();
             const found = (data.folders ?? []).some(
                 (f: {slug?: string; files?: Array<{name?: string}>}) =>
-                    f.slug === folder && (f.files ?? []).some((x) => x.name === file)
+                    f.slug === folder && (f.files ?? []).some((x) => x.name === name)
             );
             if (found || Date.now() > deadline) break;
             await new Promise((r) => setTimeout(r, 1_000));
         }
         window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
-    }, {folder: folderSlug, file: fileName, content: body});
+    }, {folder: folderSlug, file: fileSlug, name: fileName, content: body});
 }
 
 /** Delete a probe file and refresh the tree (spec cleanup). */

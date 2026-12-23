@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * workspace-trust-dialog.tsx — the Workspace Trust gate (VS Code parity).
+ * workspace-trust-dialog.tsx — the Workspace Trust gate (the desktop editor parity).
  *
  * A workspace starts RESTRICTED: every code-execution surface (Run,
  * Debug, the console kernel, pip install) checks

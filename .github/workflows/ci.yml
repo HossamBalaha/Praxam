@@ -78,14 +78,14 @@ jobs:
       # The suite boots the PRODUCTION standalone build (the exact
       # artifact users run; a cold dev server can transiently need ~2 GB
       # RSS compiling the IDE page, which OOMs CI runners next to
-      # Chromium) — see the PRAXAM_E2E_SERVER switch in playwright.config.ts.
+      # Chromium) — see the APP_E2E_SERVER switch in playwright.config.ts.
       - name: Build the standalone bundle
         run: bun run build
 
       - name: Run the Playwright suite
         run: bun run test:e2e
         env:
-          PRAXAM_E2E_SERVER: prod
+          APP_E2E_SERVER: prod
 
   # the LSP spec's semantic check (tsserver references for a .ts
   # file) is gated on typescript-language-server being on PATH: the
@@ -126,7 +126,7 @@ jobs:
       - name: Run the LSP spec
         run: bunx playwright test e2e/lsp-language-servers.spec.ts
         env:
-          PRAXAM_E2E_SERVER: prod
+          APP_E2E_SERVER: prod
 
   # the standalone live-verify scripts (the collab relay probe +
   # the real-refresh/menus browser check) were never referenced by any

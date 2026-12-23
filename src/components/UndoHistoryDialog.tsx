@@ -87,7 +87,7 @@ function HistoryRow({
                 {isCurrent ? (
                     <CornerDownRight className="size-3.5 text-emerald-500"/>
                 ) : (
-                    <Clock className={"size-3.5 " + (stack === "undo" ? "text-sky-500" : "text-violet-500")}/>
+                    <Clock className={"size-3.5 " + (stack === "undo" ? "text-icon-info" : "text-violet-500")}/>
                 )}
             </span>
             {/* The group's sequence number (blank for the live row). */}
@@ -194,7 +194,7 @@ export function UndoHistoryDialog({
             <ResizableDialogContent id="undo-history" defaultW={720} defaultH={560}>
                 <DialogHeader className="shrink-0 pb-2.5">
                     <DialogTitle className="flex items-center gap-2 text-base">
-                        <History className="size-4 text-sky-500"/>
+                        <History className="size-4 text-icon-info"/>
                         Undo History
                         {fileName ? (
                             <span className="truncate font-mono text-xs text-muted-foreground">

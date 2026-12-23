@@ -83,6 +83,46 @@ function openStream(room: string, uid: string, guest: boolean): Promise<Response
     return GET(fakeGet(url)) as unknown as Promise<Response>;
 }
 
+/** Open a stream AND capture its SERVER-ISSUED identity token (the
+ *  hello frame's `token` field — every POST from this user must present
+ *  it while the connection is live; see the route's anti-spoofing
+ *  gate). The reader is RELEASED, never cancelled, so the connection
+ *  stays live for the rest of the test and the response body remains
+ *  cancelable by the existing cleanup lines. Any events that arrived in
+ *  the same chunk after the hello are irrelevant — callers only use
+ *  this for POSTing users, never for assertion streams. */
+async function openStreamWithToken(room: string, uid: string, guest: boolean): Promise<{res: Response; token: string}> {
+    const res = (await openStream(room, uid, guest)) as unknown as Response;
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let token = "";
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline && !token) {
+        const r = await Promise.race([
+            reader.read(),
+            new Promise<{done: true}>((resolve) => setTimeout(() => resolve({done: true as const}), 200)),
+        ]);
+        if (r.done) break;
+        buffer += decoder.decode(r.value, {stream: true});
+        let sep: number;
+        while ((sep = buffer.indexOf("\n\n")) >= 0) {
+            const chunk = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            const dataLine = chunk.split("\n").find((l) => l.startsWith("data: "));
+            if (!dataLine) continue;
+            try {
+                const event = JSON.parse(dataLine.slice(6)) as SseEvent;
+                if (event.kind === "hello" && typeof event.token === "string") token = event.token;
+            } catch {
+                /* non-JSON event line — skip */
+            }
+        }
+    }
+    reader.releaseLock();
+    return {res, token};
+}
+
 afterEach(() => {
     vi.useRealTimers();
 });
@@ -90,12 +130,15 @@ afterEach(() => {
 describe("relay at-rest frame storage", () => {
     it("a late-joining guest receives the stored frame right after hello", async () => {
         const room = "atrest-a1b2c3d";
-        // 1. The host opens the room (their stream creates it).
-        const hostRes = (await openStream(room, "host-1", false)) as unknown as Response;
-        // 2. The host POSTs one VALID frame op.
+        // 1. The host opens the room (their stream creates it) — the
+        //    token the hello carries authorizes the host's POSTs.
+        const host = await openStreamWithToken(room, "host-1", false);
+        const hostRes = host.res;
+        // 2. The host POSTs one VALID frame op (presenting the token).
         const posted = await POST(fakePost({
             room,
             password: room,
+            token: host.token,
             action: "op",
             user: {id: "host-1", name: "N host-1", color: "#10b981"},
             payload: {kind: "frame", data: "sealed-frame-payload", fmt: "svg", enc: "p", w: 800, h: 600, seq: 1, engine: "dom"},
@@ -123,10 +166,11 @@ describe("relay at-rest frame storage", () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-12-12T10:00:00Z"));
         const room = "atrest-e4f5g6h";
-        const hostRes = (await openStream(room, "host-2", false)) as unknown as Response;
+        const host = await openStreamWithToken(room, "host-2", false);
         await POST(fakePost({
             room,
             password: room,
+            token: host.token,
             action: "op",
             user: {id: "host-2", name: "N host-2", color: "#10b981"},
             payload: {kind: "frame", data: "stale-frame", fmt: "svg", enc: "p", w: 800, h: 600, seq: 1, engine: "dom"},
@@ -136,17 +180,19 @@ describe("relay at-rest frame storage", () => {
         const guestRes = (await openStream(room, "guest-2", true)) as unknown as Response;
         const events = await pumpUntil(guestRes, (ev) => ev.some((e) => e.kind === "hello"));
         expect(events.some((e) => e.kind === "op")).toBe(false);
-        void (hostRes as unknown as Response).body!.cancel().catch(() => undefined);
+        void host.res.body!.cancel().catch(() => undefined);
         void (guestRes as unknown as Response).body!.cancel().catch(() => undefined);
     });
 
     it("a newer frame replaces the stored one (last-state wins)", async () => {
         const room = "atrest-i7j8k9l";
-        const hostRes = (await openStream(room, "host-3", false)) as unknown as Response;
+        const host = await openStreamWithToken(room, "host-3", false);
+        const hostRes = host.res;
         for (const seq of [1, 2]) {
             await POST(fakePost({
                 room,
                 password: room,
+                token: host.token,
                 action: "op",
                 user: {id: "host-3", name: "N host-3", color: "#10b981"},
                 payload: {kind: "frame", data: `frame-${seq}`, fmt: "svg", enc: "p", w: 800, h: 600, seq, engine: "dom"},
@@ -164,47 +210,54 @@ describe("relay at-rest frame storage", () => {
 });
 
 describe("presence validation at the POST door (plus telemetry kinds)", () => {
-    const presence = (kind: string, payload: Record<string, unknown>) =>
+    // The POSTing user's identity token rides every body (the relay's
+    // anti-spoofing gate demands it once the room holds a live stream).
+    const presence = (token: string, kind: string, payload: Record<string, unknown>) =>
         POST(fakePost({
             room: "presence-vld",
             password: "presence-vld",
+            token,
             action: "presence",
             user: {id: "host-p", name: "N host-p", color: "#10b981"},
             payload: {kind, ...payload},
         }) as never);
 
     it("validates the live-POINTER branch (coordinates clamped + inside flag normalized).", async () => {
-        // The room must exist for the POST to relay (create via a stream).
-        const hostRes = (await openStream("presence-vld", "host-p", false)) as unknown as Response;
+        // The room must exist for the POST to relay (create via a stream)
+        // — and the hello's token authorizes host-p's POSTs.
+        const host = await openStreamWithToken("presence-vld", "host-p", false);
+        const hostRes = host.res;
         // A VALID pointer op relays fine.
-        const ok = await presence("pointer", {x: 100, y: 200, inside: true});
+        const ok = await presence(host.token, "pointer", {x: 100, y: 200, inside: true});
         expect(ok.status).toBe(200);
         // Out-of-range coordinates are refused at the door.
-        const badX = await presence("pointer", {x: 99_999, y: 10});
+        const badX = await presence(host.token, "pointer", {x: 99_999, y: 10});
         expect(badX.status).toBe(400);
-        const badY = await presence("pointer", {x: 10, y: -5});
+        const badY = await presence(host.token, "pointer", {x: 10, y: -5});
         expect(badY.status).toBe(400);
-        const nonFinite = await presence("pointer", {x: Number.NaN, y: 10});
+        const nonFinite = await presence(host.token, "pointer", {x: Number.NaN, y: 10});
         expect(nonFinite.status).toBe(400);
         void hostRes.body!.cancel().catch(() => undefined);
     });
 
     it("validates the ping/pong telemetry kinds (bounded timestamps only).", async () => {
-        const hostRes = (await openStream("presence-vld", "host-p", false)) as unknown as Response;
-        const ok = await presence("ping", {t: Date.now()});
+        const host = await openStreamWithToken("presence-vld", "host-p", false);
+        const hostRes = host.res;
+        const ok = await presence(host.token, "ping", {t: Date.now()});
         expect(ok.status).toBe(200);
-        const bad = await presence("ping", {t: Number.NaN});
+        const bad = await presence(host.token, "ping", {t: Number.NaN});
         expect(bad.status).toBe(400);
-        const badPong = await presence("pong", {t: -1});
+        const badPong = await presence(host.token, "pong", {t: -1});
         expect(badPong.status).toBe(400);
         void hostRes.body!.cancel().catch(() => undefined);
     });
 
     it("validates the scopereq kind (content|app only).", async () => {
-        const hostRes = (await openStream("presence-vld", "host-p", false)) as unknown as Response;
-        const ok = await presence("scopereq", {scope: "app"});
+        const host = await openStreamWithToken("presence-vld", "host-p", false);
+        const hostRes = host.res;
+        const ok = await presence(host.token, "scopereq", {scope: "app"});
         expect(ok.status).toBe(200);
-        const bad = await presence("scopereq", {scope: "everything"});
+        const bad = await presence(host.token, "scopereq", {scope: "everything"});
         expect(bad.status).toBe(400);
         void hostRes.body!.cancel().catch(() => undefined);
     });
@@ -222,7 +275,9 @@ function openSidecarStream(room: string, uid: string): Promise<Response> {
 describe("the screen-share audio op channel", () => {
     it("reaches the audio sidecars only, never the main connections, and never the at-rest cache", async () => {
         const room = "atrest-audio01";
-        const hostRes = (await openStream(room, "host-a", false)) as unknown as Response;
+        // The host's stream — its hello token authorizes the two POSTs below.
+        const host = await openStreamWithToken(room, "host-a", false);
+        const hostRes = host.res;
         const guestRes = (await openStream(room, "guest-a1", true)) as unknown as Response;
         const sidecarRes = (await openSidecarStream(room, "guest-a1")) as unknown as Response;
 
@@ -239,6 +294,7 @@ describe("the screen-share audio op channel", () => {
         const framePost = await POST(fakePost({
             room,
             password: room,
+            token: host.token,
             action: "op",
             user: {id: "host-a", name: "N host-a", color: "#10b981"},
             payload: {kind: "frame", data: "sealed-frame", fmt: "jpeg", enc: "p", w: 800, h: 600, seq: 1, engine: "screen"},
@@ -249,6 +305,7 @@ describe("the screen-share audio op channel", () => {
         const audioPost = await POST(fakePost({
             room,
             password: room,
+            token: host.token,
             action: "op",
             user: {id: "host-a", name: "N host-a", color: "#10b981"},
             payload: {Kind: "audio", Mime: "audio/webm;codecs=opus", Seq: 1, Data: "sealed-chunk"},
@@ -297,14 +354,21 @@ describe("the screen-share audio op channel", () => {
     it("refuses a non-host audio op at the door (403).", async () => {
         const room = "atrest-audio02";
         const hostRes = (await openStream(room, "host-b", false)) as unknown as Response;
+        // The SPOOFING-RESISTANT variant: guest-b1 holds a LIVE stream
+        // and presents THEIR OWN valid token — the identity gate passes
+        // (so the assertion below pins the HOST-ONLY audio rule, not the
+        // token wall) and the audio op is still refused as non-host.
+        const guest = await openStreamWithToken(room, "guest-b1", true);
         const res = await POST(fakePost({
             room,
             password: room,
+            token: guest.token,
             action: "op",
             user: {id: "guest-b1", name: "N guest-b1", color: "#10b981"},
             payload: {Kind: "audio", Mime: "audio/webm", Seq: 1, Data: "sealed-chunk"},
         }) as never);
         expect(res.status).toBe(403);
         void hostRes.body!.cancel().catch(() => undefined);
+        void guest.res.body!.cancel().catch(() => undefined);
     });
 });

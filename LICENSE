@@ -1,36 +1,21 @@
-Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
-===========================================================
+Praxam — the browser and desktop polyglot IDE
+================================================
 
-Praxam — Browser and desktop polyglot IDE for Python and 29+ languages.
-Copyright (c) 2026 Hossam Magdy Balaha. All rights reserved.
+Copyright (c) 2026-2027 Hossam Magdy Balaha.
 
-The idea, concept, design, source code, documentation, and all other
-content of this project are owned by the author. This project is made
-available for public, NON-COMMERCIAL use under the terms of the
-Creative Commons Attribution-NonCommercial 4.0 International license
-below. Commercial use is NOT permitted without separate written
-permission from the author (h3ossam@gmail.com).
+The source code and documentation of this project are licensed under the
+Creative Commons Attribution-NonCommercial 4.0 International Public
+License (CC BY-NC 4.0). The complete legal code of that license follows
+below, verbatim and unmodified.
 
-This license governs the SOURCE CODE AND DOCUMENTATION as shipped. It
-does NOT license the ideas behind them: the concepts, architectures,
-interaction models, workflows, naming, trade dress and design language
-remain the exclusive intellectual property of the author — see
-IP_NOTICE.md (the Intellectual Property & Ideas Protection Notice)
-for the full statement. In particular:
+In plain terms: you may use, share and adapt this work for
+NON-COMMERCIAL purposes, you must give appropriate credit, and you may
+not use it commercially without separate written permission from the
+author (h3ossam@gmail.com).
 
-  • NO PATENT LICENSE IS GRANTED. All patent, utility-model and design
-    rights owned or licensable by the author are expressly reserved;
-    nothing in this repository or its communications shall be read as
-    a license, assignment, covenant or waiver of them.
-
-  • The project name, wordmark, logo, favicon set and trade dress are
-    trademarks of the author and may be used only for identification,
-    review, teaching and citation — never in or on a product of your
-    own, and never in redistributed modified builds.
-
-  • Implementing, imitating or re-deriving the reserved ideas into
-    any competing or commercial work — even with the code rewritten —
-    requires prior written permission.
+Statements that are separate from — and add nothing to — the license
+grant (trademark identification, the absence of any patent license, and
+the contribution terms) are collected in IP_NOTICE.md.
 
 -----------------------------------------------------------------------
 

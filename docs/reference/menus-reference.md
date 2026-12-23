@@ -4,28 +4,15 @@
 The complete map of every menu surface in the app, in tables: all 16 top menus with every group, item, submenu (down 3 levels), checkbox toggle and dynamic row (labels verbatim, shortcuts exactly as displayed); the quick-actions strip on the menu bar's right edge (13 always-on buttons + 19 opt-in); every right-click context menu (explorer file single + multi-selection, folder, blank area, editor edit mode, editor read-only mode, editor tab); and the command palette's full command list with its conditional entries. Use it to find where an action lives or exactly what a menu contains before clicking through.
 ```
 
-The menu bar is one Radix `Menubar`: 16 menus, hover-to-switch while open, real arrow-key navigation (←/→ between
-top-level menus), submenus up to 3 levels deep (the Examples cascade), checkbox items with `Check` indicators, and a
-native tooltip on every item (the styled 250 ms card plus the `title` fallback, rendered on disabled items too; both
-layers follow the Settings → Nav → "Menu tooltips" switch). The bar's open dropdown is **controlled state**, so in a
-collaboration session in **Mirror mode** a peer's menu open, hover-switch and close lands in every popup window live —
-the mirroring carries every nested submenu chain as well. On narrow screens the menu row itself pans horizontally
-(wheel, drag, Shift+wheel) instead of cutting menus off, and trigger badges summarize live state: **Terminal** shows a
-live session-count pill, **Git** an amber dirty-count pill (capped "99+"), **Collaborate** a Users icon + live "N peers"
-badge with a pulsing dot.
+The menu bar is one Radix `Menubar`: 16 menus, hover-to-switch while open, real arrow-key navigation (←/→ between top-level menus), submenus up to 3 levels deep (the Examples cascade), checkbox items with `Check` indicators, and a native tooltip on every item (the styled 250 ms card plus the `title` fallback, rendered on disabled items too; both layers follow the Settings → Nav → "Menu tooltips" switch). The bar's open dropdown is **controlled state**, so in a collaboration session in **Mirror mode** a peer's menu open, hover-switch and close lands in every popup window live — the mirroring carries every nested submenu chain as well. On narrow screens the menu row itself pans horizontally (wheel, drag, Shift+wheel) instead of cutting menus off, and trigger badges summarize live state: **Terminal** shows a live session-count pill, **Git** an amber dirty-count pill (capped "99+"), **Collaborate** a Users icon + live "N peers" badge with a pulsing dot.
 
-Menu labels follow the UI language (English/Arabic). Kind gating uses the capability engine with the concrete file types
-named in the tooltips (e.g. "Runs need a runnable file (.py, or an installed runtime's own extension…)"). In the tables
-below "☑ toggle" marks a checkbox item (the description says what the checked state means), "▸" marks a submenu opener,
-"—" means no shortcut is displayed, and items whose labels are built at runtime are described by their shape.
+Menu labels follow the UI language (English/Arabic). Kind gating uses the capability engine with the concrete file types named in the tooltips (e.g. "Runs need a runnable file (.py, or an installed runtime's own extension…)"). In the tables below "☑ toggle" marks a checkbox item (the description says what the checked state means), "▸" marks a submenu opener, "—" means no shortcut is displayed, and items whose labels are built at runtime are described by their shape.
 
 ## The 16 top menus
 
 ### File
 
-The File menu groups creation, opening, saving and publishing actions. Its Open group is the project-switching surface:
-the trigger rows show the active project's name, and the recent list only contains projects Praxam itself opened through
-a deliberate action.
+The File menu groups creation, opening, saving and publishing actions. Its Open group is the project-switching surface: the trigger rows show the active project's name, and the recent list only contains projects Praxam itself opened through a deliberate action.
 
 **New**
 
@@ -75,8 +62,7 @@ a deliberate action.
 
 ### Edit
 
-The Edit menu serves both editors (the Python editor and the file viewer's editor) — Undo/Redo route by kind — and
-collects the clipboard, find/replace, formatting, line utilities and screenshots.
+The Edit menu serves both editors (the Python editor and the file viewer's editor) — Undo/Redo route by kind — and collects the clipboard, find/replace, formatting, line utilities and screenshots.
 
 **Undo & Clipboard**
 
@@ -157,8 +143,7 @@ collects the clipboard, find/replace, formatting, line utilities and screenshots
 
 ### View
 
-The View menu holds the layout toggles, the editor-appearance submenu, the zoom trio and the project refresh. Its
-Navigate section is gone by design — one navigation surface lives in Run & Go.
+The View menu holds the layout toggles, the editor-appearance submenu, the zoom trio and the project refresh. Its Navigate section is gone by design — one navigation surface lives in Run & Go.
 
 **Layout**
 
@@ -171,6 +156,7 @@ Navigate section is gone by design — one navigation surface lives in Run & Go.
 | AI Chat Sidebar ☑ toggle             | ⌘⇧L      | ON: the AI chat sidebar is shown.                                                                        |
 | Tabs On Top Of Bottom Panel ☑ toggle | —        | ON: the bottom panel's tabs sit in a horizontal row on top of the panel (left rail when OFF).            |
 | Distraction-Free Mode ☑ toggle       | ⇧F11     | ON: header, menu bar, sidebar and bottom panel are hidden — just the editor.                             |
+| Touch Mode ☑ toggle                  | —        | ON: bigger touch targets and wider scrollbars for tablet and phone screens (composes with distraction-free mode). |
 | Fullscreen                            | F11      | Toggles the browser's fullscreen API — the whole page fills the screen (distinct from distraction-free). |
 
 **Editor**
@@ -187,7 +173,7 @@ Navigate section is gone by design — one navigation surface lives in Run & Go.
 | Minimap ☑ toggle                | —        | ON: a scaled-down minimap overview renders beside the code.                                                     |
 | Line Numbers ☑ toggle           | —        | ON: line numbers render in the code viewer.                                                                     |
 | Indent Guides ☑ toggle          | —        | ON: thin vertical guide lines appear at each indent level.                                                      |
-| Sticky Scroll ☑ toggle          | —        | ON: the innermost def/class header stays pinned at the top of the code pane while scrolling (VS Code behavior). |
+| Sticky Scroll ☑ toggle          | —        | ON: the innermost def/class header stays pinned at the top of the code pane while scrolling (the sticky-scroll behavior). |
 | Typewriter Scrolling ☑ toggle   | —        | ON: the caret stays vertically centered while typing (writers' mode).                                           |
 | Code Folding ☑ toggle           | —        | ON: def/class blocks can be collapsed with the fold chevrons.                                                   |
 | Whitespace Characters ☑ toggle  | —        | ON: trailing spaces and tabs become visible markers.                                                            |
@@ -210,8 +196,7 @@ Navigate section is gone by design — one navigation surface lives in Run & Go.
 
 ### Window
 
-The Window menu applies the nine named layout presets (the active one carries the ✓), saves and restores named workspace
-sessions, and toggles the split pane and AI chat panel.
+The Window menu applies the nine named layout presets (the active one carries the ✓), saves and restores named workspace sessions, and toggles the split pane and AI chat panel.
 
 **Layout Presets**
 
@@ -240,8 +225,7 @@ sessions, and toggles the split pane and AI chat panel.
 
 ### Terminal
 
-The Terminal menu manages the integrated terminal's sessions — new shell or Python REPL, clear, kill, send-selection —
-reaching the panel via the praxam:terminal-command event. The trigger carries a live session-count pill.
+The Terminal menu manages the integrated terminal's sessions — new shell or Python REPL, clear, kill, send-selection — reaching the panel via the praxam:terminal-command event. The trigger carries a live session-count pill.
 
 **Sessions**
 
@@ -265,10 +249,17 @@ reaching the panel via the praxam:terminal-command event. The trigger carries a 
 | Send Selection To Terminal | —        | Sends the editor's current selection (or line) to the active terminal. |
 | Focus Terminal             | ⌘`       | Focuses the terminal input.                                            |
 
+**Remote & containers**
+
+| Item                | Shortcut | What it does                                                                                                                                                             |
+|---------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Docker Containers…  | —        | The local daemon's containers through a strict-allowlist docker CLI bridge — list, tail-100 logs, and start / stop / restart with confirmation (read-only first).         |
+| SSH Remote…         | —        | Run commands on a remote host over SSH (key or agent auth — no passwords stored), stream the output, and scp the current file. The IDE itself stays local.                |
+
+
 ### Bookmarks
 
-The Bookmarks menu is one jump surface for the favorites (starred files) and the editor line bookmarks; the full
-management dialog is All Bookmarks….
+The Bookmarks menu is one jump surface for the favorites (starred files) and the editor line bookmarks; the full management dialog is All Bookmarks….
 
 **Jump To**
 
@@ -286,8 +277,7 @@ management dialog is All Bookmarks….
 
 ### Run & Go
 
-The former separate Run and Go menus are one menu now: Execution on top, Navigation below — every option appears exactly
-once.
+The former separate Run and Go menus are one menu now: Execution on top, Navigation below — every option appears exactly once.
 
 **Execution**
 
@@ -316,6 +306,7 @@ once.
 | Go To Line…              | ⌘G       | Jumps to a line number in the current file (works in the code editor — .py and the runnable code kinds). |
 | Go To Symbol…            | ⌘R       | Jumps to any function/class definition in the current file (the .py symbol index).                       |
 | Go To Symbol In Project… | —        | Searches symbols across the WHOLE project (functions, classes, methods).                                 |
+| Toggle Header / Source (C/C++) | ⌘⌥O  | Opens the same-stem .h/.hh/.hpp header or .c/.cc/.cpp/.cxx source of the current file (active folder first, then the project). |
 | Back                     | ⌃-       | Goes back to the previously viewed file (enabled when the nav history has an earlier entry).             |
 | Forward                  | ⌃⇧-      | Redoes a Back — returns to the file you left.                                                            |
 | Recent Files…            | —        | Reopens a recently viewed file.                                                                          |
@@ -323,8 +314,7 @@ once.
 
 ### AI
 
-The AI menu opens the chat, routes explain/improve questions to the integrated assistant or any enabled external
-endpoint, and holds the test generator and the multi-file agent.
+The AI menu opens the chat, routes explain/improve questions to the integrated assistant or any enabled external endpoint, and holds the test generator and the multi-file agent.
 
 **Chat**
 
@@ -358,8 +348,7 @@ endpoint, and holds the test generator and the multi-file agent.
 
 ### Data
 
-The Data menu is the home of the data tools: the column-stats band, the full profiler deck, chart preview, the transform
-pipeline and the SQL workbench.
+The Data menu is the home of the data tools: the column-stats band, the full profiler deck, chart preview, the transform pipeline and the SQL workbench.
 
 **Profile**
 
@@ -378,9 +367,7 @@ pipeline and the SQL workbench.
 
 ### Tools
 
-The Tools menu is organized as submenus (the flat list had grown past forty rows) — nothing removed, nothing duplicated.
-Kind gating applies inside: linting targets .py, the Python workbenches need a .py file, Export filters by the open
-file's kind.
+The Tools menu is organized as submenus (the flat list had grown past forty rows) — nothing removed, nothing duplicated. Kind gating applies inside: linting targets .py, the Python workbenches need a .py file, Export filters by the open file's kind.
 
 **Code**
 
@@ -419,7 +406,7 @@ file's kind.
 
 | Item                 | Shortcut | What it does                                                                                      |
 |----------------------|----------|---------------------------------------------------------------------------------------------------|
-| Code Analysis ▸      | —        | The dependency graph, the regex lab, the notebook refinery and file comparison — opens ▸ submenu. |
+| Code Analysis ▸      | —        | The dependency graph, the regex lab, the notebook refinery, file comparison and the CI log visualizer — opens ▸ submenu. |
 | Snippets & Library ▸ | —        | The snippet palette, the snippet manager and the project dictionary — opens ▸ submenu.            |
 
 **Code Analysis — submenu**
@@ -432,6 +419,7 @@ file's kind.
 | Dependency Graph…           | —        | An interactive, node-based map of this project's file imports and module dependencies.                                                                             |
 | Notebook ⇄ Script Refinery… | —        | Converts notebooks into sectioned scripts (markdown cells as docstrings) and scripts back into notebooks.                                                          |
 | Compare Two Files…          | —        | Compares any two files side by side (line diff with +/- markers).                                                                                                  |
+| CI Log Visualizer…          | —        | Paste a GitHub Actions run's plain-text log (or drop the .txt export) — jobs, steps, statuses, durations and failure excerpts rendered as a vertical pipeline, parsed locally with no network calls. |
 | Cancel Compare              | —        | Closes every open comparison dialog (files / clipboard / folders); dimmed while none is open.                                                                      |
 
 **Snippets & Library — submenu**
@@ -444,21 +432,24 @@ file's kind.
 
 **Workbenches**
 
-| Item          | Shortcut | What it does                                                                                    |
-|---------------|----------|-------------------------------------------------------------------------------------------------|
-| Workbenches ▸ | —        | The SQL workbench, the API client, the hex editor and the Python workbenches — opens ▸ submenu. |
+| Item          | Shortcut | What it does                                                                                                                     |
+|---------------|----------|-----------------------------------------------------------------------------------------------------------------------------------|
+| Workbenches ▸ | —        | The data and Python workbenches — SQL engines, the API client, the hex editor, the smell scan, the Schema Designer and the anonymizer — opens ▸ submenu. |
 
 **Workbenches — submenu**
 
-| Item                | Shortcut | What it does                                                                                                                                                                           |
-|---------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| DuckDB Workbench…   | —        | SQL over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid; targets the active analytical file or opens a picker. |
-| API Client (.http)… | —        | Postman-style REST client — opens an untitled in-memory .http draft (nothing written to disk until an explicit Save As); fully active whenever a .http/.rest file is open.             |
-| Hex Editor…         | —        | Binary inspector — hex + ASCII columns, offset navigation, search, guarded in-place byte editing.                                                                                      |
-| AST Explorer…       | —        | Side panel with the file's abstract syntax tree — collapsible nodes with line spans; click a node to highlight its exact source range (Python files).                                  |
-| Bytecode Inspector… | —        | Shows what CPython actually executes — dis output aligned with the source, plus a diff mode after edits (Python files).                                                                |
-| Docstring Studio…   | —        | Generates or repairs docstrings (Google / NumPy / Sphinx) with AI enrichment, plus a project-wide docstring coverage report (Python files).                                            |
-| Task Runner Panel…  | —        | Auto-detected npm scripts, Makefile / justfile targets and pyproject tasks — one-click run, pinned favorites, per-task output channels.                                                |
+| Item                  | Shortcut | What it does                                                                                                                                                                           |
+|-----------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| DuckDB Workbench…    | —        | SQL over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) under a SELECT-only gate; targets the active analytical file or opens a picker.   |
+| API Client (.http)…  | —        | A full REST client — opens an untitled in-memory .http draft (nothing written to disk until an explicit Save As); fully active whenever a .http/.rest file is open.                      |
+| Hex Editor…          | —        | Binary inspector — hex + ASCII columns, offset navigation, search, guarded in-place byte editing.                                                                                      |
+| AST Explorer…        | —        | Side panel with the file's abstract syntax tree — collapsible nodes with line spans; click a node to highlight its exact source range (Python files).                                  |
+| Bytecode Inspector…  | —        | Shows what CPython actually executes — dis output aligned with the source, plus a diff mode after edits (Python files).                                                                |
+| Docstring Studio…    | —        | Generates or repairs docstrings (Google / NumPy / Sphinx) with AI enrichment, a project-wide docstring coverage report, and the project-level README/documentation generator (Python files). |
+| Code Smell Detector… | —        | The heuristic smell scan (any runnable language, no parser) — each row jumps to the smell's line and carries a "Suggest refactor with AI" button into the integrated AI chat.            |
+| Task Runner Panel…   | —        | Auto-detected npm scripts, Makefile / justfile targets and pyproject tasks — one-click run, pinned favorites, per-task output channels.                                                 |
+| Schema Designer…     | —        | The drag-and-drop ER canvas — draggable table cards, FK bezier edges (drag a column onto a column), the SQLite ⇄ DuckDB dialect toggle, DDL import + export.                            |
+| Anonymize Data…      | —        | The PII workbench — paste or upload a CSV / SQL dump, the detector proposes the PII columns (email / phone / card / IP / date / name), and you pick a masking strategy per column.         |
 
 **Utilities**
 
@@ -482,7 +473,7 @@ file's kind.
 | Item              | Shortcut | What it does                                                                                                          |
 |-------------------|----------|-----------------------------------------------------------------------------------------------------------------------|
 | Accessibility ▸   | —        | The accessibility option set (high contrast, font size, screen reader, motion, and the rest below) — opens ▸ submenu. |
-| Interface Theme ▸ | —        | The full interface-theme picker; the trigger shows the active theme's label — opens ▸ submenu (47 themes below).      |
+| Interface Theme ▸ | —        | The full interface-theme picker; the trigger shows the active theme's label — opens ▸ submenu (50 themes below).      |
 
 **Accessibility — submenu**
 
@@ -504,15 +495,15 @@ file's kind.
 | Show Whitespace Characters ☑ toggle     | —        | ON: trailing whitespace and tab/space differences surface in the code viewer.           |
 | Open Full Settings…                      | —        | Opens the full Settings dialog (⌘,).                                                    |
 
-**Interface Theme — submenu (all 47 themes; the active one carries the ✓, every row shows a bg/accent swatch)**
+**Interface Theme — submenu (all 50 themes; the active one carries the ✓, every row shows a bg/accent swatch)**
 
 | Item                                                | Shortcut | What it does                                                   |
 |-----------------------------------------------------|----------|----------------------------------------------------------------|
 | Praxam Light (`light`)                              | —        | The classic light workspace — clean paper white.               |
-| VS Code Light (`vscode-light`)                      | —        | Visual Studio's default Light+ — blue links, soft greys.       |
+| Studio Light (`studio-light`)                       | —        | A calm default light — blue links, soft greys.                 |
 | GitHub Light (`github-light`)                       | —        | GitHub's clean light interface — familiar and neutral.         |
-| One Light (`one-light`)                             | —        | Atom's balanced light — warm grey surfaces, blue accent.       |
-| Quiet Light (`quiet-light`)                         | —        | VS Code's warm quiet light — rose-tinted paper for prose.      |
+| One Light (`one-light`)                             | —        | The classic balanced light — warm grey surfaces, blue accent.       |
+| Quiet Light (`quiet-light`)                         | —        | A warm quiet light — rose-tinted paper for prose.              |
 | Nord Light (`nord-light`)                           | —        | Nord's snowstorm side — frosty blues, cool and calm.           |
 | Material Lighter (`material-lighter`)               | —        | Material Theme's lightest — pale blue panels, teal accent.     |
 | Ayu Light (`ayu-light`)                             | —        | Ayu's daylight side — soft orange on cream greys.              |
@@ -528,9 +519,12 @@ file's kind.
 | Rosé Pine Dawn (`rose-pine-dawn`)                   | —        | The Rosé Pine sunrise — warm dawn cream with rose accents.     |
 | Winter Is Coming (Light) (`winter-is-coming-light`) | —        | Crisp pale frost — cool greys and an icy blue accent.          |
 | Blueprint (`blueprint`)                             | —        | Engineering drafting paper — pale blue sheet, deep ink lines.  |
+| Deuteranopia Safe (`cvd-deuteranopia`)              | —        | Blue/orange Okabe-Ito palette readable under deuteranopia.      |
+| Protanopia Safe (`cvd-protanopia`)                  | —        | Sky-blue/vermillion Okabe-Ito palette readable under protanopia. |
+| Tritanopia Safe (`cvd-tritanopia`)                  | —        | Red/teal Okabe-Ito palette readable under tritanopia.          |
 | Praxam Dark (`dark`)                                | —        | The classic dark workspace — charcoal surfaces.                |
-| One Dark (`one-dark`)                               | —        | Atom's beloved balanced dark — soft blue-grey surfaces.        |
-| VS Code Dark+ (`vscode-dark-plus`)                  | —        | Visual Studio's default dark — deep blue-charcoal.             |
+| One Dark (`one-dark`)                               | —        | The classic balanced dark — soft blue-grey surfaces.        |
+| Studio Dark+ (`studio-dark`)                   | —        | A deep blue-charcoal dark.                                       |
 | Monokai (`monokai`)                                 | —        | The classic warm dark with olive-brown editor vibes.           |
 | Dracula (`dracula`)                                 | —        | The famous purple-tinted dark palette.                         |
 | Nord (`nord`)                                       | —        | Blustery cold blues — calm, low-contrast arctic dark.          |
@@ -558,8 +552,7 @@ file's kind.
 
 ### Extensions
 
-The Extensions menu deep-links the six surfaces of the Extensions center dialog (in the panel's tab order), then lists
-the installed plugins live — one runnable item per contributed command.
+The Extensions menu deep-links the six surfaces of the Extensions center dialog (in the panel's tab order), then lists the installed plugins live — one runnable item per contributed command.
 
 **Extensions center**
 
@@ -582,10 +575,7 @@ the installed plugins live — one runnable item per contributed command.
 
 ### Git
 
-The Git menu is the dedicated version-control tab; while the scripts folder is not inside a repository every repository
-action stays disabled with an honest hint, and an amber notice row explains: "No git repository detected — the actions
-below need one. Open a project inside a repository (or run git init in the scripts folder); they enable the moment a
-repository is found." The trigger carries the amber dirty-count pill.
+The Git menu is the dedicated version-control tab; while the scripts folder is not inside a repository every repository action stays disabled with an honest hint, and an amber notice row explains: "No git repository detected — the actions below need one. Open a project inside a repository (or run git init in the scripts folder); they enable the moment a repository is found." The trigger carries the amber dirty-count pill.
 
 **Repository**
 
@@ -615,33 +605,29 @@ repository is found." The trigger carries the amber dirty-count pill.
 
 ### Collaborate
 
-The Collaborate menu holds the Live Share-style session controls (room-based presence + ops over SSE: guest cursors,
-selections, presence avatars, follow mode, live mouse pointers, shared terminal output). While a session is live the
-trigger shows the Users icon + a "N peers" badge with a pulsing dot, and Create/Join disable themselves.
+The Collaborate menu holds the Live Share-style session controls over the remote display — the owner hosts a room, guests join on the thin `/join` page and watch the owner's live screen in their own draggable popups. While a session is live the trigger shows the Users icon + a "N peers" badge with a pulsing dot, and Create/Join disable themselves; a Session Replay recording swaps the trigger's icon for a camcorder with a pulsing red dot and a REC pill.
 
 **Live session**
 
-| Item             | Shortcut | What it does                                                                                                                                                                                 |
-|------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Create Session…  | —        | Opens the Create Session dialog — room code, door password, max participants (2–16) and the invite link, then starts hosting. Disabled while a session is live.                              |
+| Item             | Shortcut | What it does                                                                                                                                                  |
+|------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Create Session…  | —        | Opens the Create Session dialog — room code, door password, max participants (2–16) and the invite link, then starts hosting. Disabled while a session is live. |
 | Join Session…    | —        | Joins an existing session — paste the invite link or room code; the dialog verifies the room, the password and the participant capacity before connecting. Disabled while a session is live. |
-| Copy Invite Link | —        | Copies the invite link for the active session to the clipboard.                                                                                                                              |
-| End Session      | —        | Ends the live session and disconnects every guest.                                                                                                                                           |
+| Copy Invite Link | —        | Copies the invite link for the active session to the clipboard.                                                                                               |
+| End Session      | —        | Ends the live session and disconnects every guest.                                                                                                            |
+| Reviews…         | —        | The session's async review threads — PR-style file:line comments over the workspace (persisted with the room, every participant sees them live). Enabled only while a session is live. |
 
 **Tools & Settings**
 
-| Item                    | Shortcut | What it does                                                                                                                                                                                                                                                      |
-|-------------------------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| How It Works…           | —        | The step-by-step tutor: what a session is, hosting, joining, what syncs live, the see-or-behind-the-scenes switches and the privacy model.                                                                                                                        |
-| Voice channel           | —        | The built-in WebRTC voice channel — talk while coding; each voice is placed at its speaker's pointer and the volume follows cursor proximity (spatial audio). Carries an "on" chip while the panel is mounted; enabled only while a session is live.              |
-| Session Replay Studio…  | —        | Records the live session as an encrypted event log and replays it later — timeline scrubbing, per-participant tracks, export sealed with a passphrase; shows a pulsing REC chip while the recorder is capturing (it keeps running with the studio dialog closed). |
-| Collaboration Settings… | —        | Display name, cursor color and guest permissions (read-only vs edit) — the Settings dialog on its Collaboration tab.                                                                                                                                              |
+| Item                    | Shortcut | What it does                                                                                                                                                                                   |
+|-------------------------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| How It Works…           | —        | The step-by-step tutor: what a session is, hosting, joining, what syncs live, the see-or-behind-the-scenes switches and the privacy model.                                                     |
+| Session Replay Studio…  | —        | Records the live session as an encrypted event log and replays it later — timeline scrubbing, per-participant tracks, export sealed with a passphrase; shows a pulsing REC chip while the recorder is capturing (it keeps running when the studio dialog is closed). |
+| Collaboration Settings… | —        | Display name, cursor color, the DOM mirror scope, stream defaults and guest permissions (read-only vs edit) — the Settings dialog on its Collaboration tab.                                    |
 
 ### Focus
 
-The Focus menu arms and controls the concentration timers, drives the shared ambient-sounds engine (which plays with or
-without a timer), and opens the floating widget's settings and the study statistics. Every item here is dynamic — the
-labels and chips follow the live timer state.
+The Focus menu arms and controls the concentration timers, drives the shared ambient-sounds engine (which plays with or without a timer), and opens the floating widget's settings and the study statistics. Every item here is dynamic — the labels and chips follow the live timer state.
 
 **Arm A Session (Starts On Your Click)**
 
@@ -679,14 +665,7 @@ labels and chips follow the live timer state.
 
 ### Examples
 
-The Examples menu creates complete, runnable example files into the selected folder (or the first folder) — file names
-and identifiers honor Settings → Editor → Naming style, and a disabled footer row states it: "Created in the selected
-folder · names follow your naming style". The structure is static: one submenu per language group (each trigger carrying
-its example count), cascading category → subcategory → example — submenus up to 3 levels deep. Single-category groups
-(R, SQL, JSON, YAML, Shell, Config, Data, Project Files, MATLAB and every registry language) skip the redundant category
-level and list their subcategories one level shallower; the multi-category groups (Python, Markdown, Text, Web) keep the
-full cascade. Every leaf list is 3–28 items, every submenu is capped-height scrollable, and every example row's tooltip
-repeats its description.
+The Examples menu creates complete, runnable example files into the selected folder (or the first folder) — file names and identifiers honor Settings → Editor → Naming style, and a disabled footer row states it: "Created in the selected folder · names follow your naming style". The structure is static: one submenu per language group (each trigger carrying its example count), cascading category → subcategory → example — submenus up to 3 levels deep. Single-category groups (R, SQL, JSON, YAML, Shell, Config, Data, Project Files, MATLAB and every registry language) skip the redundant category level and list their subcategories one level shallower; the multi-category groups (Python, Markdown, Text, Web) keep the full cascade. Every leaf list is 3–28 items, every submenu is capped-height scrollable, and every example row's tooltip repeats its description.
 
 **Browse By Language — the 27 groups**
 
@@ -722,8 +701,7 @@ repeats its description.
 
 ### Help
 
-The Help menu holds the shortcuts reference and trainer, the tutorial, the PWA install offer, the update check, and the
-about links.
+The Help menu holds the shortcuts reference and trainer, the tutorial, the PWA install offer, the update check, and the about links.
 
 **Getting Started**
 
@@ -734,6 +712,8 @@ about links.
 | Show Tutorial…      | —        | Re-shows the first-launch tutorial walkthrough (5 steps).                                                                                                                                                                              |
 | Install As App…     | —        | Shows the browser's PWA install dialog (own window, own taskbar entry, offline-capable; needs a Chromium-family browser — for a desktop window on any browser use: bun run desktop). Rendered only while the install offer is pending. |
 | Check for Updates…  | —        | Checks the GitHub releases for a newer version of Praxam (cadence configurable in Settings → Advanced).                                                                                                                                |
+| Environment Doctor…  | —        | A local health check of python3, git, node, docker, bun, curl and make — detects, reports, and suggests per-OS fix commands; never installs anything itself.                                                                        |
+| Workspace Stats…     | —        | The local-only dashboard of your coding activity (languages, lines, runs, AI interactions) — stored on this device, never uploaded.                                                                                                  |
 
 **About**
 
@@ -743,13 +723,11 @@ about links.
 | View On GitHub ↗         | —        | Opens the project's GitHub repository in a new tab.                                                                    |
 | Read The Docs ↗          | —        | Opens the full documentation (readthedocs.io) — guides, settings, shortcuts and the whole reference set, in a new tab. |
 | Support The Project ☕ ↗ | —        | The optional, one-click way to say thanks on Buy Me A Coffee (the app is free and stays free).                         |
+| Support QR (Scan On Phone) | —     | The local coffee-QR dialog — scan it with a phone camera to reach the support page; nothing is embedded, the dialog's own button opens the external page. |
 
 ## The quick-actions strip (the menu bar's right edge)
 
-Always-on buttons first (13), then the opt-in extras (19) configured in Settings ▸ Nav ▸ Top-right quick actions — the
-opt-in switches default to OFF, and while off the button is completely hidden from the bar (its action stays reachable
-from the menus). The whole strip pans horizontally (wheel / middle-drag / Shift+wheel) and is width-capped at half the
-bar, so the cluster can never crowd out the menus.
+Always-on buttons first (13), then the opt-in extras (19) configured in Settings ▸ Nav ▸ Top-right quick actions — the opt-in switches default to OFF, and while off the button is completely hidden from the bar (its action stays reachable from the menus). The whole strip pans horizontally (wheel / middle-drag / Shift+wheel) and is width-capped at half the bar, so the cluster can never crowd out the menus.
 
 | Button                           | Shortcut     | What it does                                                                                                                                                                                                                                                   |
 |----------------------------------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -783,15 +761,12 @@ bar, so the cluster can never crowd out the menus.
 | Run history (badge)              | ⌘⇧H          | "Run history (⌘⇧H)"; carries an emerald run-count badge (capped "99+").                                                                                                                                                                                        |
 | Refresh                          | ⌘⇧R          | "Refresh project (⌘⇧R)"; the icon spins while refreshing.                                                                                                                                                                                                      |
 | Settings                         | ⌘,           | "Settings (⌘,)".                                                                                                                                                                                                                                               |
-| Interface theme (dropdown)       | —            | "Interface theme: {label} — click to pick a theme": lists all 47 themes with swatches (dark-family rows carry a moon glyph), the active one checked.                                                                                                           |
+| Interface theme (dropdown)       | —            | "Interface theme: {label} — click to pick a theme": lists all 50 themes with swatches (dark-family rows carry a moon glyph), the active one checked.                                                                                                           |
 | Active-project chip              | —            | "Active project: {name}" — a passive indicator chip, not a button.                                                                                                                                                                                             |
 
 ## Right-click context menus
 
-Every right-click menu below is data-driven: the group set and its order come from the kind/surface spec
-(src/lib/context-menu-spec.ts via MenuGroups), so a group renders only when the right-clicked thing's kind allows it —
-the surviving groups keep the canonical relative order. The header row always shows the file's name (or the selection
-count).
+Every right-click menu below is data-driven: the group set and its order come from the kind/surface spec (src/lib/context-menu-spec.ts via MenuGroups), so a group renders only when the right-clicked thing's kind allows it — the surviving groups keep the canonical relative order. The header row always shows the file's name (or the selection count).
 
 ### Explorer — a file (single selection)
 
@@ -941,8 +916,7 @@ count).
 
 ### Explorer — a multi-selection
 
-While the right-clicked file is part of a multi-selection (Ctrl/⇧ click), ONLY the batch actions below show — the
-single-file items stay hidden until the selection is cleared. The header reads "N files selected".
+While the right-clicked file is part of a multi-selection (Ctrl/⇧ click), ONLY the batch actions below show — the single-file items stay hidden until the selection is cleared. The header reads "N files selected".
 
 **Batch actions**
 
@@ -985,8 +959,7 @@ single-file items stay hidden until the selection is cleared. The header reads "
 
 ### Explorer — a folder or subfolder
 
-One menu serves the root folder rows and the nested subfolder rows (the nested scope narrows every count). The synthetic
-project-root row hides Rename, the zip exports and Delete; its header shows the project name.
+One menu serves the root folder rows and the nested subfolder rows (the nested scope narrows every count). The synthetic project-root row hides Rename, the zip exports and Delete; its header shows the project name.
 
 **Top-level groups & items**
 
@@ -1091,8 +1064,7 @@ project-root row hides Rename, the zip exports and Delete; its header shows the 
 
 ### Explorer — the blank area
 
-Right-clicking the explorer's blank bottom area shows the IDE's folder actions instead of the browser's default menu,
-under an "Explorer" header label.
+Right-clicking the explorer's blank bottom area shows the IDE's folder actions instead of the browser's default menu, under an "Explorer" header label.
 
 **Top-level groups & items**
 
@@ -1126,9 +1098,7 @@ under an "Explorer" header label.
 
 ### Editor — edit mode
 
-The edit-mode menu keeps the browser's native clipboard and undo/redo actions (so replacing its menu loses nothing) and
-adds the line utilities, refactors, AI group and the file-type-aware Insert Block submenu. The header shows the file's
-name.
+The edit-mode menu keeps the browser's native clipboard and undo/redo actions (so replacing its menu loses nothing) and adds the line utilities, refactors, AI group and the file-type-aware Insert Block submenu. The header shows the file's name.
 
 **Top-level groups & items**
 
@@ -1296,8 +1266,7 @@ name.
 
 ### Editor — read-only view mode
 
-The view-mode menu mirrors the edit menu's structure (the cell view and the large-file fallback show it too). The header
-shows the file's name.
+The view-mode menu mirrors the edit menu's structure (the cell view and the large-file fallback show it too). The header shows the file's name.
 
 **Top-level groups & items**
 
@@ -1417,10 +1386,7 @@ shows the file's name.
 
 ## The command palette (⌘⇧P)
 
-The palette lists every action in one searchable, grouped list (Run / File / View / Tools / AI), tracks the last five
-invoked commands in a "Recently used" section at the top (persisted to localStorage, entries that no longer exist are
-skipped), and grows conditionally: the file commands need a file open, the AST/bytecode/Hypothesis trio needs a Python
-file, and the export trio appears only after a completed run (runResult present, nothing running).
+The palette lists every action in one searchable, grouped list (Run / File / View / Tools / AI), tracks the last five invoked commands in a "Recently used" section at the top (persisted to localStorage, entries that no longer exist are skipped), and grows conditionally: the file commands need a file open, the AST/bytecode/Hypothesis trio needs a Python file, and the export trio appears only after a completed run (runResult present, nothing running).
 
 **Run**
 

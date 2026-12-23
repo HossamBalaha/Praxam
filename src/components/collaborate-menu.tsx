@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {GraduationCap, History, Link2, PhoneOff, SettingsIcon, Share2, UserPlus, Users, Video} from "lucide-react";
+import {GraduationCap, History, Link2, MessageSquare, PhoneOff, SettingsIcon, Share2, UserPlus, Users, Video} from "lucide-react";
 
 import {Button} from "@/components/ui/button";
 import {MenubarContent, MenubarItem, MenubarLabel, MenubarMenu, MenubarSeparator, MenubarTrigger} from "@/components/ui/menubar";
@@ -107,7 +107,7 @@ export function CollaborateMenu({
                     className="gap-2 cursor-pointer"
                     title="Join an existing session — paste the invite link or room code; the dialog verifies the room, the password and the participant capacity before connecting"
                 >
-                    <UserPlus className="size-3.5 text-sky-500"/>
+                    <UserPlus className="size-3.5 text-icon-info"/>
                     <span className="flex-1">Join Session…</span>
                 </MenubarItem>
                 <MenubarItem
@@ -116,7 +116,7 @@ export function CollaborateMenu({
                     className="gap-2 cursor-pointer"
                     title="Copy the invite link for the active session to the clipboard"
                 >
-                    <Link2 className="size-3.5 text-sky-500"/>
+                    <Link2 className="size-3.5 text-icon-info"/>
                     <span className="flex-1">Copy Invite Link</span>
                 </MenubarItem>
                 <MenubarItem
@@ -128,6 +128,21 @@ export function CollaborateMenu({
                     <PhoneOff className="size-3.5 text-red-500"/>
                     <span className="flex-1">End Session</span>
                 </MenubarItem>
+                <MenubarItem
+                    onClick={() => {
+                        // The host's review panel lives in the CollabSession
+                        // component — the window event opens it (the same
+                        // praxam:collab-* CustomEvent pattern the session
+                        // card's other controls use).
+                        window.dispatchEvent(new CustomEvent("praxam:collab-open-reviews"));
+                    }}
+                    disabled={!collabActive}
+                    className="gap-2 cursor-pointer"
+                    title="The session's async review threads — PR-style comments over the workspace (persisted with the room, every participant sees them live)"
+                >
+                    <MessageSquare className="size-3.5 text-violet-500"/>
+                    <span className="flex-1">Reviews…</span>
+                </MenubarItem>
                 <MenubarSeparator/>
                 <MenubarItem
                     onClick={onOpenCollabHowItWorks}
@@ -135,7 +150,7 @@ export function CollaborateMenu({
                     className="gap-2 cursor-pointer"
                     title="A step-by-step tutor: what a session is, hosting, joining, what syncs live, the see-or-behind-the-scenes switches and the privacy model"
                 >
-                    <GraduationCap className="size-3.5 text-sky-500"/>
+                    <GraduationCap className="size-3.5 text-icon-info"/>
                     <span className="flex-1">How It Works…</span>
                 </MenubarItem>
                 <MenubarSeparator/>

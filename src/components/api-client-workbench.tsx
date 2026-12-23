@@ -255,7 +255,7 @@ function extForContentType(contentType: string): string {
 
 function statusChipClass(status: number): string {
     if (status >= 200 && status < 300) return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
-    if (status >= 300 && status < 400) return "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30";
+    if (status >= 300 && status < 400) return "bg-icon-info/15 text-icon-info dark:text-icon-info border-icon-info/30";
     if (status >= 400 && status < 500) return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
     if (status >= 500) return "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30";
     return "bg-muted text-muted-foreground border-border";
@@ -365,6 +365,11 @@ export function ApiClientWorkbench({
     const [ready, setReady] = React.useState(false);
     const [envs, setEnvs] = React.useState<HttpEnv[]>([]);
     const [activeEnv, setActiveEnv] = React.useState("local");
+    // THE SSRF ESCAPE HATCH'S UI HALF — false (default): the relay refuses
+    // private/loopback targets; true: the user explicitly opted into testing
+    // local APIs. Persisted per session (not across reloads — the safe default
+    // must be what a fresh session starts with).
+    const [allowPrivateHosts, setAllowPrivateHosts] = React.useState(false);
     const [requests, setRequests] = React.useState<HttpRequest[]>([defaultRequest()]);
     const [activeIdx, setActiveIdx] = React.useState(0);
     const [response, setResponse] = React.useState<ProxyResponse | null>(null);
@@ -566,6 +571,8 @@ export function ApiClientWorkbench({
                     headers,
                     body: hasBody ? substituteVars(r.body ?? "", activeEnvVars) : undefined,
                     timeoutMs: 15_000,
+                    // The visible toggle's flag — the relay's SSRF guard honors it.
+                    allowPrivateHosts,
                 }),
             });
             const json = await res.json();
@@ -794,6 +801,21 @@ export function ApiClientWorkbench({
                         {sending ? <Loader2 className="size-3.5 animate-spin"/> : <Send className="size-3.5"/>}
                         Send
                     </Button>
+                    {/* THE SSRF OPT-IN — the relay refuses private/loopback targets by
+                        default; testing a localhost API is this one deliberate toggle. */}
+                    <label
+                        className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50"
+                        title="Off (default): the relay refuses loopback, private and link-local targets (SSRF protection). On: local and private hosts are deliberately testable for this session."
+                    >
+                        <input
+                            type="checkbox"
+                            checked={allowPrivateHosts}
+                            onChange={(e) => setAllowPrivateHosts(e.target.checked)}
+                            className="size-3 accent-emerald-600"
+                            aria-label="Allow local and private hosts for this session"
+                        />
+                        local hosts
+                    </label>
                     {/* The auto-mock — fabricate a plausible response locally
                         (deterministic per request; nothing leaves the machine). */}
                     <Button

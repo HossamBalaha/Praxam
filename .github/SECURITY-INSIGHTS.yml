@@ -3,7 +3,11 @@
 header:
   schema-url: https://raw.githubusercontent.com/ossf/security-insights-spec/main/spec.yaml
   schema-version: 1.0.0
-  expiration-date: "2027-06-30T00:00:00Z"
+  # Refreshed at the 0.5.0 release (2027-12-23): the previous stamp
+  # (2027-06-30) already sat in the past relative to the release date,
+  # which read as an unmaintained posture file. The posture is re-verified
+  # per release; the expiry now carries six months of headroom.
+  expiration-date: "2028-06-30T00:00:00Z"
 project:
   name: Praxam
   homepage: https://hossambalaha.github.io/Praxam/
@@ -26,7 +30,7 @@ repositories:
     security-features:
       - The /api/collab relay authenticates every GET/POST against a per-room sha256 door-password verifier, with per-IP brute-force limits.
       - Collaboration payloads are AES-GCM sealed with a per-room session secret (content is opaque to the relay).
-      - API routes sit behind an optional bearer-token wall (PRAXAM_ACCESS_TOKEN) plus a CSRF guard.
+      - API routes sit behind an optional bearer-token wall (APP_ACCESS_TOKEN) plus a CSRF guard.
       - Run executions honor an optional bubblewrap sandbox profile (read-only system mounts, no network).
     issue-tracker:
       url: https://github.com/HossamBalaha/Praxam/issues

@@ -2,7 +2,7 @@
 
 /**
  * the notebook view, redesigned like modern IDE notebooks
- * (VS Code / JupyterLab).
+ * (the desktop editor / notebook IDEs).
  *
  * What changed vs the View:
  * ▸ MODERN CELL CHROME: the old LEFT hover icon rail is
@@ -628,7 +628,15 @@ export function NotebookView({
 
     const cellUndoRef = React.useRef<CellEditSnapshot[]>([]);
     const cellRedoRef = React.useRef<CellEditSnapshot[]>([]);
-    const cellEditorRef = React.useRef<HTMLTextAreaElement | null>(null);
+    /* Per-cell editors — SEVERAL cells can be edited at once (the per-cell
+     * model), so ONE shared ref can't hold "the" editor: the undo stack's
+     * caret reads and restores must target the cell whose snapshot is being
+     * pushed/popped, not whichever editor mounted last. */
+    const cellEditorsRef = React.useRef<Map<string, HTMLTextAreaElement>>(new Map());
+    const trackCellEditor = (cellId: string) => (el: HTMLTextAreaElement | null) => {
+        if (el) cellEditorsRef.current.set(cellId, el);
+        else cellEditorsRef.current.delete(cellId);
+    };
     const currentCellText = (cellId: string): string => {
         if (cellId in drafts) return drafts[cellId];
         const idx = cellIds.indexOf(cellId);
@@ -637,7 +645,7 @@ export function NotebookView({
         return Array.isArray(src) ? src.join("") : (src ?? "");
     };
     const pushCellUndo = (cellId: string, before: string) => {
-        const ta = cellEditorRef.current;
+        const ta = cellEditorsRef.current.get(cellId) ?? null;
         cellUndoRef.current.push({
             cellId,
             before,
@@ -656,7 +664,7 @@ export function NotebookView({
         }
         if (snap.cellId in drafts) {
             requestAnimationFrame(() => {
-                const ta = cellEditorRef.current;
+                const ta = cellEditorsRef.current.get(snap.cellId);
                 if (ta) ta.setSelectionRange(snap.selStart, snap.selEnd);
             });
         }
@@ -664,7 +672,7 @@ export function NotebookView({
     const popCellUndo = (): boolean => {
         const snap = cellUndoRef.current.pop();
         if (!snap) return false;
-        const ta = cellEditorRef.current;
+        const ta = cellEditorsRef.current.get(snap.cellId) ?? null;
         cellRedoRef.current.push({
             cellId: snap.cellId,
             before: currentCellText(snap.cellId),
@@ -677,7 +685,7 @@ export function NotebookView({
     const popCellRedo = (): boolean => {
         const snap = cellRedoRef.current.pop();
         if (!snap) return false;
-        const ta = cellEditorRef.current;
+        const ta = cellEditorsRef.current.get(snap.cellId) ?? null;
         cellUndoRef.current.push({
             cellId: snap.cellId,
             before: currentCellText(snap.cellId),
@@ -739,6 +747,13 @@ export function NotebookView({
 
     // ── Cell execution (persistent kernel, one at a time) ────────────
 
+    /* The in-flight execution's stream controller — the view can unmount
+     * mid-run (file switch away from the .ipynb); the reader loop and its
+     * setRuns writes must stop with the component instead of pumping a
+     * dead stream until the kernel happens to finish. */
+    const streamAbortRef = React.useRef<AbortController | null>(null);
+    React.useEffect(() => () => streamAbortRef.current?.abort(), []);
+
     const execInKernel = React.useCallback(
         async (id: string, code: string): Promise<CellRun> => {
             let sid = sessionIdRef.current;
@@ -757,11 +772,17 @@ export function NotebookView({
             const started = performance.now();
             const run: CellRun = {status: "running", stdout: "", stderr: "", figures: [], durationMs: null};
             setRuns((prev) => ({...prev, [id]: {...run}}));
+            // One stream at a time (busyRef serializes submissions); the
+            // controller is swapped so the unmount abort hits the live one.
+            streamAbortRef.current?.abort();
+            const ctrl = new AbortController();
+            streamAbortRef.current = ctrl;
             try {
                 const res = await fetch("/api/console", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({action: "exec", id: sid, code, mode: "eval"}),
+                    signal: ctrl.signal,
                 });
                 if (!res.ok || !res.body) {
                     const data = (await res.json().catch(() => null)) as { error?: string; dead?: boolean } | null;
@@ -787,6 +808,18 @@ export function NotebookView({
                 while (true) {
                     const {done, value} = await reader.read();
                     if (done) break;
+                    if (ctrl.signal.aborted) {
+                        // The view went away mid-stream — release the body and
+                        // stop consuming (the catch below skips state writes).
+                        void reader.cancel().catch(() => undefined);
+                        return {
+                            status: "error",
+                            stdout,
+                            stderr,
+                            figures: [...figures],
+                            durationMs: Math.round(performance.now() - started),
+                        };
+                    }
                     buffer += decoder.decode(value, {stream: true});
                     const parts = buffer.split("\n\n");
                     buffer = parts.pop() ?? "";
@@ -1152,8 +1185,13 @@ export function NotebookView({
         };
         window.addEventListener("praxam:notebook-save", onSaveRequest);
         return () => window.removeEventListener("praxam:notebook-save", onSaveRequest);
+        // The states below are listed on purpose: save() folds every
+        // open draft and the settled run outputs into the written .ipynb —
+        // without them the listener kept the render-time save() closure and
+        // the page's dirty-switch flush silently DROPPED the newest edits
+        // (draft changes alone re-render without touching cells/content).
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [onSaveEdit, dirty, content, cells, folderSlug, fileSlug]);
+    }, [onSaveEdit, dirty, content, cells, folderSlug, fileSlug, drafts, runs, execCounts]);
 
     const kernelDot =
         kernel === "busy"
@@ -1161,7 +1199,7 @@ export function NotebookView({
             : kernel === "idle"
                 ? "bg-emerald-500"
                 : kernel === "starting"
-                    ? "bg-sky-500 animate-pulse"
+                    ? "bg-icon-info animate-pulse"
                     : kernel === "dead"
                         ? "bg-red-500"
                         : "bg-muted-foreground/40";
@@ -1447,7 +1485,7 @@ export function NotebookView({
                                                         ? "text-orange-600 dark:text-orange-400 bg-orange-500/10"
                                                         : cell.cell_type === "raw"
                                                             ? "text-violet-600 dark:text-violet-400 bg-violet-500/10"
-                                                            : "text-sky-600 dark:text-sky-400 bg-sky-500/10"
+                                                            : "text-icon-info dark:text-icon-info bg-icon-info/10"
                                                 )}
                                                 title={`Cycle this cell's type: code → markdown → raw (currently ${isCode ? "code" : cell.cell_type === "raw" ? "raw" : "markdown"})`}
                                             >
@@ -1791,7 +1829,7 @@ instead of a 16-button strip. */}
                                                             </div>
                                                         )}
                                                         <textarea
-                                                            ref={cellEditorRef}
+                                                            ref={trackCellEditor(id)}
                                                             value={draft}
                                                             onChange={(e) => setDraftFor(id, e.target.value)}
                                                             rows={Math.max(3, draft.split("\n").length)}
@@ -2104,7 +2142,7 @@ instead of a 16-button strip. */}
 /** Small inline marker used for markdown cells. */
 function Badge() {
     return (
-        <span className="text-[10px] text-sky-500 shrink-0 select-none" aria-hidden>
+        <span className="text-[10px] text-icon-info shrink-0 select-none" aria-hidden>
       <SquareSlash className="size-3"/>
     </span>
     );

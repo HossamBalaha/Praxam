@@ -70,6 +70,7 @@ import type {DataFileInfo} from "@/lib/data-file-types";
 import {getExtensionState, loadInstalledPlugins, runCommand, setDocumentProvider, setEditorAvailabilityProvider, startEnabled, subscribeExtensions} from "@/lib/extensions-registry";
 import {
     Activity,
+    Bell,
     Bookmark,
     BookmarkPlus,
     BookOpen,
@@ -86,6 +87,7 @@ import {
     Crosshair,
     Database,
     Download,
+    Eraser,
     FileCode2,
     FilePlus2,
     FileSearch,
@@ -94,17 +96,19 @@ import {
     FolderPlus,
     FolderSearch,
     FolderTree as FolderTreeIcon,
+    GitBranch,
     GitCompare,
     Globe,
     HardDrive,
     History,
     Layers,
-    ListTodo,
+  ListTodo,
     ListTree,
     Loader2,
     Minimize2,
     MoreVertical,
     Package,
+    Paintbrush,
     Palette,
     PanelBottomClose,
     PanelLeft,
@@ -113,20 +117,27 @@ import {
   Play,
     RefreshCw,
     Search,
+    SearchCheck,
+    ScrollText,
     Settings as SettingsIcon,
     Sparkles,
     Square,
     SquareTerminal,
     Star,
     StickyNote,
+    Stethoscope,
+    TabletSmartphone,
     Terminal,
     TerminalSquare,
+    Timer,
     Trash2,
     Upload,
     Variable,
     Wrench,
     X,
     Zap,
+    ArrowRightLeft,
+    BarChart3,
 } from "lucide-react";
 
 import {Button} from "@/components/ui/button";
@@ -206,9 +217,9 @@ import {deslugifyClient, saveDiffFileWrite} from "@/lib/diff-file-save";
 // record-stream parsing for .jsonl / .ndjson sources (both layouts —
 // one record per line AND pretty-printed multi-line records).
 import {parseJsonOrRecords} from "@/lib/json-records";
-// VS Code-style Ctrl+Tab switcher overlay + its key state machine.
+// editor-conventional Ctrl+Tab switcher overlay + its key state machine.
 import {TabSwitcherOverlay, useTabSwitcherKeys} from "@/components/tab-switcher-overlay";
-// console variable → grid viewer host (claims PRAXAM_OPEN_VARIABLE_GRID).
+// console variable → grid viewer host (claims APP_OPEN_VARIABLE_GRID).
 import {VariableGridDialogHost} from "@/components/variable-grid-dialog";
 // template gallery picker + manifest (replaces the window.prompt flow).
 import {TemplatePickerDialog} from "@/components/template-picker-dialog";
@@ -362,6 +373,23 @@ import {
 // the app-wide interface-theme registry (Light / Dark + the extended
 // families) — applies data-theme + resolves the next-themes family.
 import {applyUiTheme} from "@/lib/ui-themes";
+import {BootSemanticPalette} from "@/lib/semantic-palette";
+// the custom CSS snippets (Settings → Editor → Custom CSS) — the boot
+// hook injects the stored snippet next to the theme application point.
+import {useUserCssBoot} from "@/lib/user-css";
+// the shared focus-session store + the one-click toggle the status-bar
+// chip and the command palette share (same praxam:focus-command API).
+import {toggleFocusSession} from "@/lib/focus-state";
+// the persisted recent-queries list (the search dialog's chips) — the
+// palette's clear-history entry drives the same store.
+import {clearSearchHistory} from "@/lib/search-history";
+// the notification center's open event (the palette pops the bell's
+// panel the same way the git branch picker opens).
+import {NOTIFICATIONS_OPEN_EVENT} from "@/components/notification-center";
+// the Log Analyzer's open event — the editors' right-click "Analyze
+// log" items dispatch it; the page-level listener below opens the
+// (page-mounted) dialog.
+import {ANALYZE_LOG_EVENT, type AnalyzeLogEventDetail} from "@/components/log-analyzer-dialog";
 // Client-safe AI helpers — the persisted chat Tuning knobs (sampling)
 // are read at request time so test generation honors them too.
 import {readPersistedSampling} from "@/lib/ai-shared";
@@ -376,6 +404,14 @@ import {pyInlineCommentSpacing} from "@/lib/format-post";
 import {footerStore} from "@/lib/footer-store";
 import {cacheRun, getCachedRun,} from "@/lib/output-cache";
 import {type EstimateResult, estimateRunDuration, formatDuration,} from "@/lib/estimate-runtime";
+// The failing pre-run hook's mode (Settings → Python → Run) — resolved
+// client-side and carried on every run POST.
+import {PreRunFailureModeFromSettings} from "@/lib/pre-run";
+// The effective run-duration warning threshold — the per-file override
+// (Run history) wins over the global setting.
+import {EffectiveRunDurationWarningMs} from "@/lib/run-configs";
+// Interactive-input replay — the recorded stdin plan feeds the replayed run.
+import {FeedReplayPlan, REPLAY_INPUT_EVENT, type ReplayInputEventDetail} from "@/lib/replay-input";
 import {
     FOCUS_RUN_EVENT,
     notifyRunFinished,
@@ -393,6 +429,8 @@ import {batchRunNotifyInfo, isTimeoutRun} from "@/lib/run-format";
 import {parseCoverageValue, partialBranchLines} from "@/lib/branch-coverage";
 import {FILE_EXPORT_EVENT, type FileExportDetail} from "@/lib/export-events";
 import {requestCompress} from "@/components/compress-dialog";
+import {FindHeaderSourcePartner} from "@/lib/header-source-toggle";
+import {RecordLanguageTouch, RecordLinesWritten, RecordRunStarted} from "@/components/workspace-stats-collector";
 // ─── toolbox & workbench dialogs ─────────────
 // PERF: DevToolbox statically pulled ~5,000 toolbox lines into the
 // main JS chunk; it is a dialog nobody needs on first paint, so it
@@ -439,6 +477,17 @@ const SnippetPalette = dynamic(
 );
 const CommandPalette = dynamic(
     () => import("@/components/command-palette").then((m) => m.CommandPalette),
+    {ssr: false, loading: () => <DialogLoadingFallback/>}
+);
+// ─── Environment Doctor + Workspace Stats — two lightweight dialogs ──
+// PERF: both load on first open (their own async chunks) like every
+// other dialog above; neither belongs in the first-paint bundle.
+const EnvDoctorDialog = dynamic(
+    () => import("@/components/env-doctor-dialog").then((m) => m.EnvDoctorDialog),
+    {ssr: false, loading: () => <DialogLoadingFallback/>}
+);
+const WorkspaceStatsDialog = dynamic(
+    () => import("@/components/workspace-stats-dialog").then((m) => m.WorkspaceStatsDialog),
     {ssr: false, loading: () => <DialogLoadingFallback/>}
 );
 const RunHistory = dynamic(
@@ -505,6 +554,9 @@ const AiTestPreviewDialog = dynamic(() => import("@/components/ai-test-preview-d
 // ── the new feature surfaces (all code-split, mounted on demand) ──
 const AstExplorerPanel = dynamic(() => import("@/components/ast-explorer-panel").then((m) => m.AstExplorerPanel), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const BytecodeInspector = dynamic(() => import("@/components/bytecode-inspector").then((m) => m.BytecodeInspector), {ssr: false, loading: () => <PanelLoadingFallback/>});
+// Code Smell Detector — the heuristic analysis dialog (Tools ▸ Workbenches
+// and the command palette's "Detect code smells").
+const CodeSmellsDialog = dynamic(() => import("@/components/code-smells-dialog").then((m) => m.CodeSmellsDialog), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const DocstringStudio = dynamic(() => import("@/components/docstring-studio").then((m) => m.DocstringStudio), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const RefactorPalette = dynamic(() => import("@/components/refactor-palette").then((m) => m.RefactorPalette), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const VariableExplorer = dynamic(() => import("@/components/variable-explorer").then((m) => m.VariableExplorer), {ssr: false, loading: () => <PanelLoadingFallback/>});
@@ -519,6 +571,10 @@ const DuckDBWorkbench = dynamic(() => import("@/components/duckdb-workbench").th
 const ApiClientWorkbench = dynamic(() => import("@/components/api-client-workbench").then((m) => m.ApiClientWorkbench), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const LivePreviewPanel = dynamic(() => import("@/components/live-preview-panel").then((m) => m.LivePreviewPanel), {ssr: false, loading: () => <PanelLoadingFallback/>});
 const AiReviewDialog = dynamic(() => import("@/components/ai-review-dialog").then((m) => m.AiReviewDialog), {ssr: false, loading: () => <DialogLoadingFallback/>});
+// The Log Analyzer (command palette + the editors' right-click "Analyze
+// log" on .log/.txt files) — pure heuristics with an optional AI
+// explanation, so it loads like the other feature dialogs.
+const LogAnalyzerDialog = dynamic(() => import("@/components/log-analyzer-dialog").then((m) => m.LogAnalyzerDialog), {ssr: false, loading: () => <DialogLoadingFallback/>});
 // The feature dialogs (the ecosystem additions: the Regex Lab, the
 // dependency graph, the workspace sessions, the static gallery publish,
 // the session replay studio, the data profiler, the notebook refinery,
@@ -905,6 +961,16 @@ Rapid clicking coalesces into one tree update too. */
     // --- Run state ---
     const [runResult, setRunResult] = React.useState<RunResult | null>(null);
     const [isRunning, setIsRunning] = React.useState(false);
+    /* ── STOPPING… ── the Stop button's in-flight state: true from the
+     * moment a stop request leaves until its confirmation lands. While
+     * true the button reads "Stopping…" and IGNORES further clicks (no
+     * double-kill — the /api/stop SIGTERM→SIGKILL ladder needs no help),
+     * and the console keeps the partial output the run already streamed
+     * (the SSE sink retains it through the abort path in doRun). A ref
+     * mirror keeps the async handler's guard fresh without re-creating
+     * the callback on every flip. */
+    const [isStopping, setIsStopping] = React.useState(false);
+    const stoppingRef = React.useRef(false);
     const [currentRunId, setCurrentRunId] = React.useState<string | null>(null);
     const [previousRunResult, setPreviousRunResult] = React.useState<RunResult | null>(null);
     /* ─── coverage → editor gutter mapping ──────────────────────
@@ -1150,6 +1216,11 @@ Rapid clicking coalesces into one tree update too. */
     React.useEffect(() => {
         currentRunIdRef.current = currentRunId;
     }, [currentRunId]);
+    // INTERACTIVE-INPUT REPLAY — the stdin lines answered per run id (the
+    // client mirror of the server journal's accumulator; stamped onto the
+    // run-history entry when the run ends so the "Replay input" action
+    // appears). Cleared per run id; never persisted on its own.
+    const perRunStdinLinesRef = React.useRef<Map<string, string[]>>(new Map());
     // per-run AbortControllers — lets Stop break an
     // in-flight fetch that is stuck BEFORE the "start" SSE event (no
     // runId yet → the old Stop button didn't even render, and /api/stop
@@ -1343,6 +1414,9 @@ Rapid clicking coalesces into one tree update too. */
     // ─── the new feature surfaces' open state ─────────────────────
     const [astExplorerOpen, setAstExplorerOpen] = React.useState(false);
     const [bytecodeOpen, setBytecodeOpen] = React.useState(false);
+    // Code Smell Detector (Tools ▸ Workbenches + the command palette's
+    // "Detect code smells") — pure heuristics over the active buffer.
+    const [codeSmellsOpen, setCodeSmellsOpen] = React.useState(false);
     const [docstringStudioOpen, setDocstringStudioOpen] = React.useState(false);
     const [refactorPaletteOpen, setRefactorPaletteOpen] = React.useState(false);
     // The transform the context menu NAMED when it opened the palette
@@ -1446,6 +1520,67 @@ Rapid clicking coalesces into one tree update too. */
     const [, setAiReviewApplying] = React.useState(false);
     // Agent Mode (AI ▸ Agent Mode…) — the multi-file AI edit planner.
     const [agentModeOpen, setAgentModeOpen] = React.useState(false);
+    // ─── the Log Analyzer (Tools ▸ the palette + right-click "Analyze
+    // log" on .log/.txt files) — the file it opened on + its text. The
+    // context-menu surfaces dispatch ANALYZE_LOG_EVENT; the listener
+    // below resolves the text (the event detail's content when the
+    // surface had it, /api/file otherwise) and opens this state.
+    const [logAnalyzerState, setLogAnalyzerState] = React.useState<{
+        open: boolean;
+        fileName: string | null;
+        content: string;
+        loading: boolean;
+    }>({open: false, fileName: null, content: "", loading: false});
+    // ── The listener: the context-menu surfaces dispatch the event with
+    // the file identity (their buffer text when they had it); this
+    // resolves the text — /api/file otherwise — and opens the dialog.
+    // The fetch-in-flight window renders the dialog's reading skeleton
+    // (loading: true), so every async path stays visibly busy.
+    React.useEffect(() => {
+        const onAnalyzeLog = (e: Event) => {
+            const detail = (e as CustomEvent<AnalyzeLogEventDetail>).detail;
+            const fileName =
+                detail && typeof detail.fileName === "string" && detail.fileName
+                    ? detail.fileName
+                    : null;
+            const carried =
+                detail && typeof detail.content === "string" ? detail.content : "";
+            if (carried.trim()) {
+                setLogAnalyzerState({open: true, fileName, content: carried, loading: false});
+                return;
+            }
+            const folderSlug = detail?.folderSlug ?? selectedFolderSlug;
+            const fileSlug = detail?.fileSlug ?? selectedFileSlug;
+            if (!folderSlug || !fileSlug) {
+                toast({
+                    title: "Nothing to analyze",
+                    description: "Open a .log or .txt file first, then right-click it and choose Analyze log…",
+                    variant: "destructive",
+                });
+                return;
+            }
+            setLogAnalyzerState({open: true, fileName, content: "", loading: true});
+            void (async () => {
+                try {
+                    const res = await fetch(
+                        `/api/file?folder=${encodeURIComponent(folderSlug)}&file=${encodeURIComponent(fileSlug)}`
+                    );
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const text = await res.text();
+                    setLogAnalyzerState({open: true, fileName, content: text, loading: false});
+                } catch (err) {
+                    setLogAnalyzerState({open: false, fileName, content: "", loading: false});
+                    toast({
+                        title: "Could not read the file",
+                        description: (err as Error).message,
+                        variant: "destructive",
+                    });
+                }
+            })();
+        };
+        window.addEventListener(ANALYZE_LOG_EVENT, onAnalyzeLog);
+        return () => window.removeEventListener(ANALYZE_LOG_EVENT, onAnalyzeLog);
+    }, [selectedFolderSlug, selectedFileSlug, toast]);
     // ─── the v0.4.0 feature dialogs ────────────────────────────────
     // The Regex Lab (Tools ▸ Regex Lab…) + the text it opened on.
     const [regexLabOpen, setRegexLabOpen] = React.useState(false);
@@ -1465,22 +1600,6 @@ Rapid clicking coalesces into one tree update too. */
     // user's answer back to the desktop shell's promise.
     const [desktopExitPrompt, setDesktopExitPrompt] = React.useState(false);
     const pendingExitResolveRef = React.useRef<((exit: boolean) => void) | null>(null);
-    // ── DESKTOP FIRST-RUN PORT PROMPT — the IDE-styled port choice ──
-    // The desktop shell's MaybeShowFirstRunPortPrompt asks the renderer
-    // through window.praxamDesktopPortPrompt() (the "choose-the-server
-    // popup should be the same theme as Praxam's modal" report — the
-    // same AlertDialog family as the exit prompt above, replacing the
-    // OS-styled native box). The answer resolves "defer" (pick later in
-    // Settings) or a validated port NUMBER — the capability the old NSIS
-    // advanced page owned (it could not legally run at .onInit; see
-    // build/installer.nsh). pendingPortResolveRef hands the answer back.
-    const [desktopPortPrompt, setDesktopPortPrompt] = React.useState(false);
-    const pendingPortResolveRef = React.useRef<((choice: "defer" | number) => void) | null>(null);
-    // The port field's live value + its inline validation error (the
-    // same empty / not-a-number / below-1024 / above-65535 reasons the
-    // removed NSIS page reported; nothing silently falls back).
-    const [desktopPortValue, setDesktopPortValue] = React.useState("3333");
-    const [desktopPortError, setDesktopPortError] = React.useState<string | null>(null);
     // The Publish Snapshot share sheet payload (null = closed). The
     // shortUrl is the server-backed <origin>/s/<code> link (null when the
     // snapshot could not be stored — static hosting, offline server) —
@@ -1892,6 +2011,35 @@ Rapid clicking coalesces into one tree update too. */
     // Distraction-free mode (Shift+F11) — hides BrandHeader, MenuBar,
     // sidebar, and bottom panel so only the code viewer is visible.
     const [distractionFree, setDistractionFree] = React.useState(false);
+    /* ── Touch mode — a coarse-pointer layout aid (the View ▸ Touch mode
+     * toggle + the palette command). The root shell carries the state as
+     * data-touch-mode="on" and globals.css enlarges hit targets, adds
+     * touch-action manipulation and widens scrollbars under it. Persisted
+     * locally so a tablet keeps the preference across reloads. */
+    const [touchMode, setTouchMode] = React.useState(false);
+    React.useEffect(() => {
+        try {
+            setTouchMode(window.localStorage.getItem("praxam.touchMode") === "on");
+        } catch {
+            /* private mode — the toggle still works per session */
+        }
+    }, []);
+    const toggleTouchMode = useStableEvent(() => {
+        setTouchMode((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem("praxam.touchMode", next ? "on" : "off");
+            } catch {
+                /* private mode — the in-session toggle still applies */
+            }
+            toast({title: next ? "Touch mode on" : "Touch mode off", description: next ? "Bigger touch targets and wider scrollbars for tablet and phone screens." : "The layout returns to the pointer-optimized sizing."});
+            return next;
+        });
+    });
+    /* ── Environment Doctor + Workspace Stats — the two local-only
+     * health/telemetry dialogs (View/Help menu + palette). */
+    const [envDoctorOpen, setEnvDoctorOpen] = React.useState(false);
+    const [workspaceStatsOpen, setWorkspaceStatsOpen] = React.useState(false);
     const preDfStateRef = React.useRef<{ sidebar: boolean; bottom: boolean } | null>(null);
     // Sidebar width + code/output split — persisted to localStorage so
     // the layout survives page reloads. Hydrated on mount.
@@ -2604,6 +2752,25 @@ Rapid clicking coalesces into one tree update too. */
         setTheme(family);
     }, [settings.uiTheme, setTheme]);
 
+    /* ─── Custom CSS boot ──────────────────────────────────────────
+     * The stored snippet (praxam.userCss.v1 — Settings → Editor →
+     * Custom CSS) is injected ONCE per mount, next to the theme
+     * application point above, so the user's rules ride AFTER the
+     * theme variables in the cascade. Apply/Reset (in the settings
+     * dialog) own the live element afterwards; this only seeds it. */
+    useUserCssBoot();
+
+    /* ─── Semantic-palette boot ────────────────────────────────────
+     * The user's fallback-highlight palette overrides (Settings →
+     * Editor → the semantic palette rows) set their --sem-* variables
+     * on the document root once per mount and follow cross-tab edits
+     * through the storage event (see lib/semantic-palette.ts). An
+     * empty palette — the default — keeps every class on its
+     * theme-accent default. */
+    React.useEffect(() => {
+        return BootSemanticPalette();
+    }, []);
+
     /** Switch the interface theme from the menu-bar dropdown (or the
      * View ▸ Interface Theme submenu): persist the id, apply it to the
      * document, and flip next-themes to the family.
@@ -2768,7 +2935,7 @@ Rapid clicking coalesces into one tree update too. */
     const clearedProjectSettingsRef = React.useRef<Set<string>>(new Set());
 
     /** Seed `<project-root>/.praxam/settings.json` with the browser's
-     * CURRENT settings when the project has no file yet — the PyCharm
+     * CURRENT settings when the project has no file yet — the a full Python IDE
      * .idea-style "created by default, loaded from there" behavior. The
      * file is written once (the first time the project is opened); every
      * later open GETs it back as project overrides.
@@ -2991,7 +3158,7 @@ Rapid clicking coalesces into one tree update too. */
                         <span className="mt-0.5 block break-all rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">
                             {(praxamDir ?? "the project root") + "/.praxam"}
                         </span>
-                        This project now loads its settings from that file, PyCharm .idea-style.
+                        This project now loads its settings from that file, a full Python IDE .idea-style.
                     </>
                 ),
             });
@@ -3135,7 +3302,18 @@ Rapid clicking coalesces into one tree update too. */
         apply("data-enhanced-focus", settings.enhancedFocusIndicators);
         // Extended accessibility modes.
         apply("data-dyslexia-friendly", settings.dyslexiaFriendlyMode);
-        apply("data-color-blind", settings.colorBlindMode);
+        // colorBlindMode is a THREE-WAY mode, not a boolean: "red-green"
+        // keeps the historical data-color-blind="true" attribute (the
+        // blue/orange remap), "blue-yellow" sets the tritanopia-safe
+        // value (the magenta/dark-green remap), "off" removes it.
+        if (settings.colorBlindMode === "off") {
+            html.removeAttribute("data-color-blind");
+        } else {
+            html.setAttribute(
+                "data-color-blind",
+                settings.colorBlindMode === "blue-yellow" ? "blue-yellow" : "true"
+            );
+        }
         apply("data-always-show-shortcuts", settings.alwaysShowShortcutHints);
         apply("data-sticky-cursor", settings.stickyCursorIndicator);
         apply("data-wrap-tab", settings.wrapTabNavigation);
@@ -4156,7 +4334,7 @@ Rapid clicking coalesces into one tree update too. */
     /*  Multi-project support                                            */
     /* ---------------------------------------------------------------- */
     // ─── Recent projects (File ▸ Recent Projects) — the MRU of
-    // projects PRAXAM itself opened, read once on mount and pushed on
+    // projects Praxam itself opened, read once on mount and pushed on
     // every open path (select / create / upload / restore / adopt).
     const [recentProjects, setRecentProjects] = React.useState<Array<{ path: string; name: string; at: number }>>([]);
     React.useEffect(() => {
@@ -5319,7 +5497,7 @@ Rapid clicking coalesces into one tree update too. */
 
     // SMART PASTE — the hook owns the interceptor + insert (hooks/
     // use-smart-paste.ts); the dialog renders the conversion offers.
-    const {smartPasteOpen, setSmartPasteOpen, smartPasteText, setSmartPasteText, applySmartPaste} = useSmartPaste({
+    const {smartPasteOpen, setSmartPasteOpen, smartPasteText, setSmartPasteText, smartPasteContext, applySmartPaste} = useSmartPaste({
         isPythonFile,
         // MANUAL-OPEN FALLBACK: dispatching praxam:editor-insert-text
         // was a WIRING BREAK — no listener exists for that event name;
@@ -5331,7 +5509,9 @@ Rapid clicking coalesces into one tree update too. */
     });
 
     /** Manual Smart Paste open (the Tools menu item): clear any
-     *  intercepted clipboard so the dialog reads the live one. */
+     *  intercepted clipboard so the dialog reads the live one. The
+     *  context stays null — a manual open has no held caret, so the
+     *  context-aware behaviors render disabled (the honest state). */
     const openSmartPaste = React.useCallback(() => {
         setSmartPasteText("");
         setSmartPasteOpen(true);
@@ -5708,6 +5888,11 @@ Rapid clicking coalesces into one tree update too. */
 
         setIsRunning(true);
         runEpochRef.current++; // see runEpochRef — stop safety-timer guard
+        // A fresh run always starts with the Stop button in its normal
+        // (idle) state — a stale STOPPING… flag from a previous stop must
+        // not disable the new run's Stop button.
+        stoppingRef.current = false;
+        setIsStopping(false);
         if (sinkBox.fileKey === selectedFileKeyRef.current) {
             setRunResult({
                 ok: false,
@@ -5781,11 +5966,24 @@ Rapid clicking coalesces into one tree update too. */
                 // answer input prompts live (Settings → Advanced → Run).
                 interactive: settings.interactiveStdin !== false,
                 // Real per-run sandbox profile (Settings → Run → "Run in
-                // sandbox (Linux bubblewrap)") — read via loadSettings()
-                // so a mid-session toggle applies to the NEXT run without
-                // waiting for the settings state to propagate. The server
-                // fail-safes: an unavailable profile rejects the run.
-                sandbox: loadSettings().runSandboxMode === "linux-bwrap",
+                // sandbox (Linux bubblewrap)") plus the PRE-RUN HOOK — both
+                // read via one loadSettings() call so a mid-session edit
+                // applies to the NEXT run without waiting for the settings
+                // state to propagate. The server fail-safes: an unavailable
+                // sandbox profile rejects the run; a failing hook aborts it
+                // with the hook's output labeled in the console.
+                ...(() => {
+                    const persisted = loadSettings();
+                    return {
+                        sandbox: persisted.runSandboxMode === "linux-bwrap",
+                        preRunEnabled: persisted.preRunEnabled === true,
+                        preRunCommand: persisted.preRunCommand || undefined,
+                        // The failing-hook behavior ("Warn but continue") —
+                        // resolved client-side because settings live in the
+                        // browser; the server enforces the mode on its stream.
+                        preRunFailureMode: PreRunFailureModeFromSettings(persisted),
+                    };
+                })(),
                 // one-shot run overrides — {interpreter} from
                 // "Run with…" and {code} from "Run Selection". Cleared as
                 // soon as the body is serialized.
@@ -5936,7 +6134,12 @@ Rapid clicking coalesces into one tree update too. */
                             startedAt: runStartedAt,
                             folder: selectedFolder?.name ?? "",
                             file: selectedFile?.name ?? "",
-                            // ── rerun context (the ▶ button / PRAXAM_RERUN_RUN read
+                            // ── INTERACTIVE-INPUT REPLAY — the stdin lines the user
+                            // sent during THIS run (the mirror of the server
+                            // journal's accumulator): an entry that carries them
+                            // shows the "Replay input" action in the history.
+                            ...(runId ? (perRunStdinLinesRef.current.get(runId)?.length ? {stdinLines: perRunStdinLinesRef.current.get(runId)} : {}) : {}),
+                            // ── rerun context (the ▶ button / APP_RERUN_RUN read
                             // these; older entries without them fall back to the
                             // name lookup) ──
                             folderSlug: selectedFolderSlug,
@@ -6089,6 +6292,10 @@ Rapid clicking coalesces into one tree update too. */
                 setIsRunning(false);
                 setCurrentRunId(null);
                 stopInitiatedRef.current = false;
+                // The run is over — the Stop button unmounts anyway, but a
+                // stuck STOPPING… flag must never leak into the next one.
+                stoppingRef.current = false;
+                setIsStopping(false);
             }
         }
     }, [
@@ -6147,6 +6354,14 @@ Rapid clicking coalesces into one tree update too. */
         // <file>" is one of the actions peers see mirrored (no session
         // live → the dispatch is a no-op).
         if (selectedFile?.name) collabAction(`ran ${selectedFile.name}`);
+        // LOCAL-ONLY STATS — the Workspace Stats dashboard's data source:
+        // every started run + the file's language touch count land in
+        // localStorage (nothing leaves the device; no network, no beacons).
+        RecordRunStarted();
+        if (selectedFile?.name) {
+            const languageTag = selectedFile.name.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
+            if (languageTag) RecordLanguageTouch(languageTag);
+        }
         // Mirror the run itself: peers in "mirror" mode run the file on
         // THEIR machine (their own copy of this server); "individual"
         // mode only shares the executed output (the completion tail
@@ -6165,7 +6380,10 @@ Rapid clicking coalesces into one tree update too. */
             setBottomTab("output");
             setBottomPanelOpen(true);
         }
-        const threshold = settings.runDurationWarningThreshold;
+        // The EFFECTIVE threshold — the per-file override (Run history ▸ the
+        // file's "+ Threshold" popover) wins over the global setting, both
+        // clamped 1 s … 1 h (0 stays the disabled sentinel).
+        const threshold = EffectiveRunDurationWarningMs(selectedFile?.name ?? "", settings.runDurationWarningThreshold);
         if (threshold <= 0) {
             // Warning disabled — run immediately.
             void doRun();
@@ -6179,7 +6397,7 @@ Rapid clicking coalesces into one tree update too. */
             source: code?.content ?? "",
             pastDurationsMs,
         });
-        if (estimate.estimatedMs > threshold * 1000) {
+        if (estimate.estimatedMs > threshold) {
             // Show the warning dialog. The actual run is deferred to the
             // dialog's "Proceed" button.
             setDurationWarning(estimate);
@@ -6332,6 +6550,9 @@ Rapid clicking coalesces into one tree update too. */
             };
             setIsRunning(true);
             runEpochRef.current++; // see runEpochRef — stop safety-timer guard
+            // Same fresh-run reset as doRun — no stale STOPPING… state.
+            stoppingRef.current = false;
+            setIsStopping(false);
             if (sinkBox.fileKey === selectedFileKeyRef.current) {
                 setRunResult({
                     ok: false,
@@ -6573,6 +6794,8 @@ Rapid clicking coalesces into one tree update too. */
                     setIsRunning(false);
                     setCurrentRunId(null);
                     stopInitiatedRef.current = false;
+                    stoppingRef.current = false;
+                    setIsStopping(false);
                 }
             }
         },
@@ -6599,6 +6822,12 @@ Rapid clicking coalesces into one tree update too. */
     /* ---------------------------------------------------------------- */
     const handleStop = React.useCallback(
         async (runId: string) => {
+            // STOPPING… guard — a stop request is already in flight for a
+            // previous click: ignore this one entirely (no double-kill; the
+            // server-side SIGTERM→SIGKILL ladder handles the rest).
+            if (stoppingRef.current) return;
+            stoppingRef.current = true;
+            setIsStopping(true);
             // Mirror the stop: every "mirror" window stops with us (a
             // stopped run is part of the shared view).
             collabMirror({kind: "stopRun"});
@@ -6619,6 +6848,13 @@ Rapid clicking coalesces into one tree update too. */
                     description: (err as Error).message,
                     variant: "destructive",
                 });
+            } finally {
+                // The confirmation landed — the normal (idle) button state
+                // returns. isRunning may still be true for the beat until
+                // the killed run's end event arrives; the button simply
+                // reads "Stop" again for that window.
+                stoppingRef.current = false;
+                setIsStopping(false);
             }
             // if this is the PRIMARY run, ALSO abort its SSE
             // fetch so the UI recovers instantly — even when the server is
@@ -7535,6 +7771,94 @@ Rapid clicking coalesces into one tree update too. */
         [toast, guardedSelectFile, selectedFolderSlug]
     );
 
+    /* INTERACTIVE-INPUT REPLAY HOST TAKEOVER — the run-history's
+     * "Replay input" dispatches the cancelable praxam:replay-input event
+     * (lib/replay-input.ts); preventDefault() routes the replay through
+     * the page's own run machinery: switch to the recorded file, launch
+     * it with the entry's one-shot overrides (interpreter + args), wait
+     * for the new run's id, then feed the recorded lines on the plan's
+     * timing. A poll (not a fixed wait) bridges the run's SSE start; a
+     * 20 s ceiling gives up honestly. */
+    React.useEffect(() => {
+        const onReplayInput = (event: Event) => {
+            const custom = event as CustomEvent<ReplayInputEventDetail>;
+            const detail = custom.detail;
+            if (!detail || !detail.entry || !Array.isArray(detail.stdinLines)) return;
+            event.preventDefault();
+            const {entry, plan} = detail;
+            // The recorded launch context rides the one-shot override — the
+            // same mechanism "Run with…" uses.
+            runOverrideRef.current = {
+                ...(entry.interpreter ? {interpreter: entry.interpreter} : {}),
+                ...(Array.isArray(entry.args) && entry.args.length > 0 ? {args: entry.args} : {}),
+            };
+            guardedSelectFile(entry.folderSlug ?? selectedFolderSlug, entry.fileSlug ?? "", {
+                afterSwitch: () => {
+                    void doRun();
+                    // Wait for the new run's id, then feed the recorded input plan.
+                    const startedAt = Date.now();
+                    const poll = window.setInterval(async () => {
+                        const runId = currentRunIdRef.current;
+                        if (runId) {
+                            window.clearInterval(poll);
+                            const outcome = await FeedReplayPlan(runId, plan);
+                            if (!outcome.ok && !outcome.aborted) {
+                                toast({
+                                    title: "Input replay stopped early",
+                                    description: outcome.error ?? "the run stopped accepting input."
+                                });
+                            }
+                            return;
+                        }
+                        if (Date.now() - startedAt > 20_000) {
+                            window.clearInterval(poll);
+                            toast({
+                                title: "Input replay did not start",
+                                description: "The replayed run never reported an id — the input lines were not fed."
+                            });
+                        }
+                    }, 300);
+                },
+            });
+        };
+        window.addEventListener(REPLAY_INPUT_EVENT, onReplayInput);
+        return () => window.removeEventListener(REPLAY_INPUT_EVENT, onReplayInput);
+    }, [doRun, guardedSelectFile, selectedFolderSlug, toast]);
+
+    /* RUN-ALL PROGRESS DEEP LINKING — the Run-All dialog's LIVE progress
+     * rows dispatch praxam:focus-batch-output with {batchId, fileName};
+     * the page focuses that file's live output stream: the file is
+     * switched to (guarded, like a finished-result row) and the Output
+     * panel opens on it, whose sink renders the in-flight run. When the
+     * file cannot be resolved (a subfolder batch path the tree does not
+     * carry, a foreign root), an honest toast says it stays in the
+     * dialog. */
+    React.useEffect(() => {
+        const onFocusBatchOutput = (event: Event) => {
+            const detail = (event as CustomEvent).detail as {batchId: string; fileName: string} | null;
+            if (!detail || typeof detail.fileName !== "string" || detail.fileName === "") return;
+            const baseName = detail.fileName.split("/").pop() ?? detail.fileName;
+            const hit = folders
+                .flatMap((c) => c.files.map((f) => ({folderSlug: c.slug, fileSlug: f.slug, name: f.name})))
+                .find((entry) => entry.name === detail.fileName || entry.name === baseName);
+            if (!hit) {
+                toast({
+                    title: "Still streaming in the Run-All dialog",
+                    description: `${detail.fileName} is not open in the workspace tree — its live output stays in the dialog.`
+                });
+                return;
+            }
+            guardedSelectFile(hit.folderSlug, hit.fileSlug, {
+                afterSwitch: () => {
+                    setBottomTab("output");
+                    setBottomPanelOpen(true);
+                },
+            });
+        };
+        window.addEventListener("praxam:focus-batch-output", onFocusBatchOutput);
+        return () => window.removeEventListener("praxam:focus-batch-output", onFocusBatchOutput);
+    }, [folders, guardedSelectFile, toast]);
+
     /* ---------------------------------------------------------------- */
     /* — code font zoom (⌘= / ⌘- / ⌘0 + Ctrl+wheel). The */
     /*  editor-tab shortcuts (⌘PageUp/Down + Alt+1…9) are wired after  */
@@ -7834,7 +8158,7 @@ Rapid clicking coalesces into one tree update too. */
     const [commitDialogOpen, setCommitDialogOpen] = React.useState(false);
 
     // AI chat sidebar — a right-side panel that streams completions from
-    // /api/ai-chat (z-ai-web-dev-sdk). Toggled from the Sparkles button
+    // /api/ai-chat. Toggled from the Sparkles button
     // in the menu bar's right-side actions, the AI menu, or ⌘⇧L.
     const [aiChatOpen, setAiChatOpen] = React.useState(false);
 
@@ -8165,6 +8489,12 @@ Rapid clicking coalesces into one tree update too. */
             const data = await res.json().catch(() => ({}));
             throw new Error(data.error ?? `HTTP ${res.status}`);
         }
+        // INTERACTIVE-INPUT REPLAY — the client stamps the sent line so the
+        // run-history entry can offer "Replay input" (the server journal
+        // records it too; this mirror makes the entry self-contained).
+        const lines = perRunStdinLinesRef.current.get(runId) ?? [];
+        lines.push(text);
+        perRunStdinLinesRef.current.set(runId, lines);
     }, []);
     const handleSendStdinEof = React.useCallback(async () => {
         const runId =
@@ -8455,7 +8785,7 @@ Rapid clicking coalesces into one tree update too. */
                 setJumpListOpen(true);
             }
             // Ctrl/Cmd + Minus / Ctrl/Cmd + Shift + Minus —
-            // editor-history Back / Forward (VS Code's bindings for
+            // editor-history Back / Forward (the desktop editor's bindings for
             // workbench.action.navigateBack / navigateForward). The Navigate
             // menu already displayed "⌃-" as the Back hint, but no handler
             // existed — the hint was a lie. Gated on not-typing so pressing
@@ -8505,7 +8835,7 @@ Rapid clicking coalesces into one tree update too. */
                 }
             }
             // ─── ──────────────────────────────────────────────
-            // Ctrl/Cmd+T — Go to Symbol in project (VS Code's "Go to Symbol
+            // Ctrl/Cmd+T — Go to Symbol in project (the desktop editor's "Go to Symbol
             // in Workspace"). Server-side search over every folder's
             // def/class/method via /api/project-symbols.
             if (mod && !e.shiftKey && !e.altKey && (e.key === "t" || e.key === "T")) {
@@ -8527,7 +8857,7 @@ Rapid clicking coalesces into one tree update too. */
             // own tab strip in a normal page — the overlay still opens under
             // the same conditions (fullscreen / PWA / forwarding browsers)
             // plus the always-available Ctrl+Alt+Tab twin.
-            // Ctrl/Cmd+P — fuzzy OPEN FILE (VS Code's binding): the same
+            // Ctrl/Cmd+P — fuzzy OPEN FILE (the desktop editor's binding): the same
             // file picker the menu bar's Go to file (⌘T) opens. preventDefault
             // keeps the browser's Print dialog out of the way; skipped while
             // typing so Ctrl+P inside a text field stays harmless.
@@ -8541,7 +8871,7 @@ Rapid clicking coalesces into one tree update too. */
                     setSearchOpen(true);
                 }
             }
-            // Ctrl/Cmd+Shift+O — Go to Symbol in the CURRENT file (VS Code's
+            // Ctrl/Cmd+Shift+O — Go to Symbol in the CURRENT file (the desktop editor's
             // binding; ⌘R stays as the alternative). The project-wide symbol
             // search keeps its own ⌘T.
             if (mod && e.shiftKey && !e.altKey && (e.key === "o" || e.key === "O")) {
@@ -8556,7 +8886,7 @@ Rapid clicking coalesces into one tree update too. */
                     }
                 }
             }
-            // Ctrl/Cmd+` — toggle the integrated Terminal panel (VS Code's
+            // Ctrl/Cmd+` — toggle the integrated Terminal panel (the desktop editor's
             // terminal binding). Hides the bottom panel when the Terminal
             // tab is already frontmost; re-opens + focuses it otherwise.
             if (mod && !e.shiftKey && !e.altKey && e.key === "`") {
@@ -8649,7 +8979,7 @@ Rapid clicking coalesces into one tree update too. */
             });
         };
         // ─── listeners ─────────────────────────────────────
-        // Rerun from history (the entry's ▶ button and the PRAXAM_RERUN_RUN
+        // Rerun from history (the entry's ▶ button and the APP_RERUN_RUN
         // window event — run-history dispatches both). Resolves the target
         // exactly like handleHistorySelect (recorded slugs first, then the
         // name lookup), replays the recorded args into the args input (the
@@ -8795,7 +9125,7 @@ Rapid clicking coalesces into one tree update too. */
         window.addEventListener("praxam:open-tasks", onOpenTasks);
         window.addEventListener("praxam:term-cd", onTermCd);
         window.addEventListener("praxam:console-run", onConsoleRun);
-        window.addEventListener("PRAXAM_RERUN_RUN", onRerunRun);
+        window.addEventListener("APP_RERUN_RUN", onRerunRun);
         window.addEventListener("praxam:open-reference", onOpenReference);
         window.addEventListener("keydown", onKey);
         return () => {
@@ -8818,7 +9148,7 @@ Rapid clicking coalesces into one tree update too. */
             window.removeEventListener("praxam:open-tasks", onOpenTasks);
             window.removeEventListener("praxam:term-cd", onTermCd);
             window.removeEventListener("praxam:console-run", onConsoleRun);
-            window.removeEventListener("PRAXAM_RERUN_RUN", onRerunRun);
+            window.removeEventListener("APP_RERUN_RUN", onRerunRun);
             window.removeEventListener("praxam:open-reference", onOpenReference);
             window.removeEventListener("keydown", onKey);
         };
@@ -10961,7 +11291,7 @@ Rapid clicking coalesces into one tree update too. */
         // trigger save on the active CodeViewer (which saves the current
         // file), and announce the action. A full multi-tab save would
         // require lifting editContent for every tab into page.tsx — out
-        // of scope for this pass.
+        // of scope here.
         if (codeViewerRef.current) {
             await codeViewerRef.current.save();
             announceAction({title: "Saved", description: "The current file has been saved.", variant: "success"});
@@ -11779,6 +12109,7 @@ Rapid clicking coalesces into one tree update too. */
             collabMirror({kind: "bottomPanel", open: next});
         },
         onToggleAiChat: () => setAiChatOpenLive(!aiChatOpenMirrorRef.current),
+        onToggleHeaderSource: () => handleToggleHeaderSource(),
         onRefresh: refreshFolders,
         // per-file output — the Stop button acts on the run
         // shown in the Output panel (the selected file's), and only shows
@@ -11968,7 +12299,7 @@ Rapid clicking coalesces into one tree update too. */
 * the File menu's "Close all editors" item, and the command
 * palette). After this the workspace renders as a SOLID BLANK area
 * (see `workspaceBlank`): no output panel, no README card, no
-* empty-state — until the user opens another file. VS Code's
+* empty-state — until the user opens another file. the desktop editor's
 * workbench.action.closeAllEditors equivalent. */
     const handleCloseAllEditors = React.useCallback(() => {
         // Stash the closed tabs into the closed-history (newest-first, so
@@ -12799,9 +13130,13 @@ Rapid clicking coalesces into one tree update too. */
         }
         if (route === "file-viewer") {
             window.dispatchEvent(new Event("praxam:file-viewer-save"));
+            RecordLinesWritten(code?.content ? code.content.split("\n").length : 1);
             return;
         }
         void codeViewerRef.current?.save();
+        // LOCAL-ONLY STATS — a save is the honest "lines written" signal
+        // (the buffer that reached disk), counted locally only.
+        RecordLinesWritten(code?.content ? code.content.split("\n").length : 1);
     });
     /* ---------------------------------------------------------------- */
     /*  Export run as HTML                                         */
@@ -12810,6 +13145,46 @@ Rapid clicking coalesces into one tree update too. */
     /* ---------------------------------------------------------------- */
     /*  Command palette actions                                     */
     /* ---------------------------------------------------------------- */
+    /* ── Header ↔ Source toggle (C/C++) — the FindHeaderSourcePartner
+     * pure pairing over the ACTIVE project's file list (the active
+     * folder first, then the whole project), opening the partner in
+     * place. Not a C/C++ file or no partner → an honest toast instead
+     * of a silent no-op. */
+    const handleToggleHeaderSource = useStableEvent(() => {
+        const activeName = selectedFile?.name;
+        if (!activeName || !selectedFolderSlug) {
+            toast({title: "No file open", description: "Open a C/C++ header or source file first, then toggle.", variant: "default"});
+            return;
+        }
+        // Build the project-wide candidate list: name or path per file, with
+        // its owning folder slug for the open call. The active folder's files
+        // ride FIRST so same-project-area pairs resolve before distant ones.
+        const candidates: Array<{ref: string; folderSlug: string; fileSlug: string}> = [];
+        for (const folder of folders) {
+            for (const file of folder.files) {
+                const reference = file.path || file.name;
+                candidates.push({ref: (folder.slug === selectedFolderSlug ? "0/" : "1/") + reference, folderSlug: folder.slug, fileSlug: file.slug});
+            }
+        }
+        const sorted = candidates.slice().sort((a, b) => a.ref.localeCompare(b.ref));
+        const partner = FindHeaderSourcePartner(activeName, sorted.map((c) => c.ref.slice(2)));
+        if (!partner) {
+            const isCFile = /\.(c|cc|cpp|cxx|c\+\+|h|hh|hpp)$/i.test(activeName);
+            toast({
+                title: isCFile ? "No paired file found" : "Not a C/C++ file",
+                description: isCFile ? `No header/source partner for ${activeName} exists in this project.` : "The toggle pairs .h/.hh/.hpp headers with .c/.cc/.cpp/.cxx sources of the same stem.",
+                variant: "default",
+            });
+            return;
+        }
+        const targetIndex = sorted.findIndex((c) => c.ref.slice(2) === partner.partner);
+        const target = targetIndex >= 0 ? sorted[targetIndex] : null;
+        if (!target || !target.folderSlug || !target.fileSlug) {
+            toast({title: "No paired file found", description: `The partner file ${partner.partner} could not be resolved in the Explorer.`, variant: "default"});
+            return;
+        }
+        handleOpenFileAt(target.folderSlug, target.fileSlug);
+    });
     // The extension-registered commands (manifest-declared + runtime
     // registerCommand calls) — the FUZZY ACTION API's data source: every
     // entry becomes a command-palette action under the Extensions group.
@@ -12859,6 +13234,36 @@ Rapid clicking coalesces into one tree update too. */
             actions.push({
                 id: "close-all-editors", label: "Close all editors", group: "File",
                 icon: <X className="size-3.5"/>, action: handleCloseAllEditors,
+            });
+        }
+        // ── Header ↔ Source (C/C++) — the pairing command (⌘⌥O).
+        actions.push({
+            id: "toggle-header-source", label: "Toggle header / source (C/C++)", group: "File",
+            icon: <ArrowRightLeft className="size-3.5"/>, action: handleToggleHeaderSource, shortcut: "⌘⌥O",
+        });
+        // ── Touch mode — the coarse-pointer layout toggle.
+        actions.push({
+            id: "touch-mode", label: touchMode ? "Touch mode: turn off" : "Touch mode: turn on", group: "View",
+            icon: <TabletSmartphone className="size-3.5"/>, action: toggleTouchMode,
+        });
+        // ── Environment Doctor — the local health check (Help ▸ too).
+        actions.push({
+            id: "env-doctor", label: "Open the Environment Doctor", group: "Tools",
+            icon: <Stethoscope className="size-3.5"/>, action: () => setEnvDoctorOpen(true),
+        });
+        // ── Workspace Stats — the local-only telemetry dashboard (Help ▸ too).
+        actions.push({
+            id: "workspace-stats", label: "Open workspace stats (local-only)", group: "View",
+            icon: <BarChart3 className="size-3.5"/>, action: () => setWorkspaceStatsOpen(true),
+        });
+        // ── Code Smell Detector — the same dialog Tools ▸ Workbenches ▸
+        // "Code Smell Detector…" opens (heuristic scan of the active
+        // buffer; rows jump to their line).
+        if (selectedFileSlug) {
+            actions.push({
+                id: "code-smells", label: "Detect code smells", group: "Tools",
+                icon: <SearchCheck className="size-3.5"/>, action: () => setCodeSmellsOpen(true),
+                hint: "Heuristic scan of the active file — god files, long functions, deep nesting, long parameter lists, magic numbers",
             });
         }
         actions.push({
@@ -12928,6 +13333,27 @@ Rapid clicking coalesces into one tree update too. */
                     }));
                 },
             });
+            // ── The Log Analyzer — the same window event the editors'
+            // right-click "Analyze log" items dispatch; the listener
+            // resolves the current file's text via /api/file and opens
+            // the page-mounted dialog (pure heuristics; the optional AI
+            // explanation rides the configured provider).
+            if (selectedFile?.name && selectedFolderSlug && selectedFileSlug) {
+                actions.push({
+                    id: "log-analyzer", label: "Analyze the current log file", group: "Tools",
+                    icon: <ScrollText className="size-3.5"/>,
+                    action: () => {
+                        window.dispatchEvent(new CustomEvent<AnalyzeLogEventDetail>(ANALYZE_LOG_EVENT, {
+                            detail: {
+                                fileName: selectedFile.name,
+                                folderSlug: selectedFolderSlug,
+                                fileSlug: selectedFileSlug,
+                            },
+                        }));
+                    },
+                    hint: "pure heuristics — level counts, top error signatures, format + time span",
+                });
+            }
             // ── The inspect trio from the editor's right-click menu, in the
             // palette too (Python files).
             if (isPythonFile) {
@@ -12958,9 +13384,72 @@ Rapid clicking coalesces into one tree update too. */
                 collabMirror({kind: "openDialog", dialogId: "settings"});
             }, shortcut: "⌘,",
         });
+        // ── The new surfaces' entries (same registration pattern as every
+        // action above): the focus session, the notification center, the
+        // search-history clear and the custom CSS editor.
+        actions.push({
+            id: "focus-toggle", label: "Focus: start or pause a 25-minute session", group: "View",
+            icon: <Timer className="size-3.5"/>, action: () => toggleFocusSession(),
+            hint: "the same toggle the status bar's focus chip uses",
+        });
+        actions.push({
+            id: "notifications", label: "Notifications: open the notification center", group: "View",
+            icon: <Bell className="size-3.5"/>, action: () => {
+                window.dispatchEvent(new Event(NOTIFICATIONS_OPEN_EVENT));
+            },
+            hint: "errors, run completions and background tasks",
+        });
+        actions.push({
+            id: "custom-css", label: "Open custom CSS settings", group: "View",
+            icon: <Paintbrush className="size-3.5"/>, action: () => {
+                // The same open-settings path the "Open settings" entry
+                // above uses, pinned to the Editor tab the Custom CSS
+                // block lives in (menuOpenSettings is declared later in
+                // the component body, so the memo closes over the raw
+                // setters instead — no TDZ, same behavior).
+                setSettingsTab("editor");
+                setSettingsOpen(true);
+                collabMirror({kind: "openDialog", dialogId: "settings", tabId: "editor"});
+            },
+            hint: "your own rules, injected after the theme",
+        });
+        actions.push({
+            id: "search-history-clear", label: "Search: clear recent query history", group: "File",
+            icon: <Eraser className="size-3.5"/>, action: () => {
+                clearSearchHistory();
+                toast({title: "Search history cleared"});
+            },
+        });
         actions.push({
             id: "ai-chat", label: "Open AI chat assistant", group: "AI",
             icon: <Sparkles className="size-3.5"/>, action: () => setAiChatOpenLive(!aiChatOpenMirrorRef.current), shortcut: "⌘⇧L",
+        });
+        // ── Git entries — the diff panel's compare/apply surfaces and the
+        // branch picker's cleanup wizard, opened through the same window
+        // events their own menus dispatch (the palette cannot reach their
+        // state directly; the surfaces stay mounted and listen).
+        actions.push({
+            id: "git-compare-refs", label: "Compare two git refs…", group: "Git",
+            icon: <GitCompare className="size-3.5"/>,
+            action: () => {
+                setBottomTab("gitdiff");
+                setBottomPanelOpen(true);
+                window.dispatchEvent(new Event("praxam:git-compare-open"));
+            },
+        });
+        actions.push({
+            id: "git-apply-patch", label: "Apply a git patch…", group: "Git",
+            icon: <Upload className="size-3.5"/>,
+            action: () => {
+                setBottomTab("gitdiff");
+                setBottomPanelOpen(true);
+                window.dispatchEvent(new Event("praxam:git-apply-patch"));
+            },
+        });
+        actions.push({
+            id: "git-cleanup-branches", label: "Clean up merged git branches…", group: "Git",
+            icon: <GitBranch className="size-3.5"/>,
+            action: () => window.dispatchEvent(new Event("praxam:git-cleanup-open")),
         });
         if (runResult && !isRunning) {
             actions.push({
@@ -13015,13 +13504,16 @@ Rapid clicking coalesces into one tree update too. */
         return actions;
     }, [
         collabMirror,
-        selectedFileSlug, isRunning, selectedFolderSlug, selectedFolder,
+        selectedFileSlug, isRunning, selectedFolderSlug, selectedFolder, selectedFile,
         handleRun, handleRunAll, handleReopenClosedTab, resolvedTheme, setTheme,
         openTabs.length, handleCloseAllEditors,
         runResult, handleExportMd, handleExportIpynb, handleExportHtml, closedTabHistory.length,
         toggleSidebarVisible, handleSaveAll, handleStopPrimary, isPythonFile, saveActiveFile,
         setAiChatOpenLive, setSidebarVisibleLive, // stable useStableEvents — identities never change
         extensionCommands,
+        toast, // the search-history-clear entry's confirmation
+        setSettingsOpen, setSettingsTab,
+        handleToggleHeaderSource, toggleTouchMode, touchMode, // stable events + the touch label flip
     ]);
 
     // The command palette's #-mode quick-open entries — every project
@@ -13949,6 +14441,8 @@ Rapid clicking coalesces into one tree update too. */
     // refactoring) — open-on-demand dialogs for the ACTIVE python file.
     const menuOpenAstExplorer = useStableEvent(() => setAstExplorerOpen(true));
     const menuOpenBytecodeInspector = useStableEvent(() => setBytecodeOpen(true));
+    // Code Smell Detector — Tools ▸ Workbenches (any runnable language).
+    const menuOpenCodeSmells = useStableEvent(() => setCodeSmellsOpen(true));
     const menuOpenDocstringStudio = useStableEvent(() => setDocstringStudioOpen(true));
 
     // Run modes that render in the bottom panel.
@@ -14145,7 +14639,7 @@ Rapid clicking coalesces into one tree update too. */
             if (settings.snapshotProvenance !== false) {
                 try {
                     files.push({
-                        path: "PRAXAM-SNAPSHOT-INFO.txt",
+                        path: "praxam-snapshot-info.txt",
                         content: [
                             "This snapshot was published from Praxam (the browser & desktop polyglot IDE).",
                             `Source project: ${folder.name}`,
@@ -14365,7 +14859,7 @@ Rapid clicking coalesces into one tree update too. */
         setCollabMaxUsers(Math.max(2, Math.min(16, maxParticipants)));
         setCollabRoom(room);
         setCollabRoomPassword(roomPassword);
-        // Remember the session for a seamless same-tab rejoin — the host's
+        // Remember the session so rejoining happens in the same tab — the host's
         // refresh used to drop the whole room (no ?collab= in the address
         // bar, the door password only in React state). The door + role ride
         // sessionStorage; the ?collab= param rides the address bar so the
@@ -14555,28 +15049,6 @@ Rapid clicking coalesces into one tree update too. */
         };
         return () => {
             delete host.praxamDesktopClosePrompt;
-        };
-    }, []);
-
-    // ── DESKTOP FIRST-RUN PORT PROMPT CONTRACT ── the desktop shell's
-    //    MaybeShowFirstRunPortPrompt (electron-main.js) asks the renderer
-    //    through window.praxamDesktopPortPrompt() — a
-    //    Promise<"defer" | number> the IDE-styled AlertDialog below
-    //    resolves. The field re-arms fresh (value 3333, no error) on
-    //    every ask; a page that cannot show it never registers the
-    //    prompt, and the desktop shell falls back to its native dialog.
-    React.useEffect(() => {
-        const host = window as unknown as {praxamDesktopPortPrompt?: () => Promise<"defer" | number | null>};
-        host.praxamDesktopPortPrompt = () => {
-            setDesktopPortValue("3333");
-            setDesktopPortError(null);
-            setDesktopPortPrompt(true);
-            return new Promise<"defer" | number | null>((resolve) => {
-                pendingPortResolveRef.current = resolve;
-            });
-        };
-        return () => {
-            delete host.praxamDesktopPortPrompt;
         };
     }, []);
 
@@ -15128,7 +15600,19 @@ Rapid clicking coalesces into one tree update too. */
     });
     const menuToggleColorBlind = useStableEvent(() => {
         setSettings((prev) => {
-            const next = {...prev, colorBlindMode: !prev.colorBlindMode};
+            // CYCLE the three-way mode (off → red-green → blue-yellow →
+            // off) — the checkbox row reads as checked whenever any
+            // color-blind palette is active; the full picker lives in
+            // Settings → Accessibility.
+            const next: Settings = {
+                ...prev,
+                colorBlindMode:
+                    prev.colorBlindMode === "off"
+                        ? "red-green"
+                        : prev.colorBlindMode === "red-green"
+                            ? "blue-yellow"
+                            : "off",
+            };
             saveSettings(next);
             return next;
         });
@@ -15879,6 +16363,11 @@ Rapid clicking coalesces into one tree update too. */
                 onOpenLocalHistory={menuOpenLocalHistory}
                 onToggleDistractionFree={menuToggleDistractionFree}
                 distractionFree={distractionFree}
+                onToggleTouchMode={toggleTouchMode}
+                touchMode={touchMode}
+                onToggleHeaderSource={handleToggleHeaderSource}
+                onOpenEnvDoctor={() => setEnvDoctorOpen(true)}
+                onOpenWorkspaceStats={() => setWorkspaceStatsOpen(true)}
                 onToggleFullscreen={menuToggleFullscreen}
                 onToggleTerminalPanel={menuToggleTerminalPanel}
                 terminalPanelOpen={bottomPanelOpen && bottomTab === "terminal"}
@@ -15936,6 +16425,7 @@ Rapid clicking coalesces into one tree update too. */
                 onOpenHexEditor={menuOpenHexEditor}
                 onOpenAstExplorer={menuOpenAstExplorer}
                 onOpenBytecodeInspector={menuOpenBytecodeInspector}
+                onOpenCodeSmells={menuOpenCodeSmells}
                 onOpenDocstringStudio={menuOpenDocstringStudio}
                 onOpenExtensions={menuOpenExtensions}
                 extensionsInstalledCount={extensionsInstalledCount}
@@ -15981,7 +16471,7 @@ Rapid clicking coalesces into one tree update too. */
                     largeText: settings.largeTextMode,
                     enhancedFocus: settings.enhancedFocusIndicators,
                     dyslexiaFriendly: settings.dyslexiaFriendlyMode,
-                    colorBlind: settings.colorBlindMode,
+                    colorBlind: settings.colorBlindMode !== "off",
                     alwaysShowShortcuts: settings.alwaysShowShortcutHints,
                     stickyCursor: settings.stickyCursorIndicator,
                     wrapTab: settings.wrapTabNavigation,
@@ -16103,6 +16593,9 @@ Rapid clicking coalesces into one tree update too. */
             bottomTab,
             menuCheckUpdates,
             distractionFree,
+            // the touch-mode checkmark value + the two stable toggles the
+            // new View/Help items call (stable events never change identity).
+            touchMode, handleToggleHeaderSource, toggleTouchMode,
             // the new menus' value props + the v0.4.0 feature handlers.
             layoutPresetId,
             openSmartPaste,
@@ -16182,7 +16675,7 @@ Rapid clicking coalesces into one tree update too. */
             menuInstallApp, menuNavBack, menuNavForward, menuNewFile,
             menuNewFolder, menuOpenAgentMode, menuOpenAiChat, menuOpenAiReview,
             menuOpenApiClient, menuOpenAstExplorer, menuOpenBookmarks, menuOpenBranchPicker,
-            menuOpenBytecodeInspector, menuOpenCommandPalette, menuOpenCommit, menuOpenCompareFiles,
+            menuOpenBytecodeInspector, menuOpenCodeSmells, menuOpenCommandPalette, menuOpenCommit, menuOpenCompareFiles,
             menuOpenDependencyManager, menuOpenDocstringStudio, menuOpenDuckdbWorkbench, menuOpenExtensions,
             menuOpenFromUrl, menuOpenGitDiff, menuOpenGitLog, menuOpenHexEditor,
             menuOpenHistory, menuOpenJumpList, menuOpenLocalHistory, menuOpenMergeEditor,
@@ -16246,6 +16739,7 @@ Rapid clicking coalesces into one tree update too. */
     return (
         <div
             data-shot-app-shell="true"
+            data-touch-mode={touchMode ? "on" : "off"}
             className="h-screen flex flex-col bg-gradient-to-b from-background to-muted/30 overflow-hidden"
             /* font-variant-ligatures is inherited, so setting it
          once on the app root covers every code surface (view + edit
@@ -16443,7 +16937,7 @@ when the user isn't looking at the toast viewport. */}
                 </Button>
             )}
 
-            {/* VSCode-style layout: sidebar (file tree) + main area (toolbar +
+            {/* editor-conventional layout: sidebar (file tree) + main area (toolbar +
 resizable code/output split). The sidebar is visible on desktop
 (lg+) when `sidebarVisible` is true (toggled by View → Toggle
 sidebar / ⌘B); on mobile it's toggled by a hamburger button
@@ -16628,7 +17122,7 @@ width is user-resizable via a drag handle. */}
                 {/* Collapsed sidebar rail — when `sidebarVisible` is false on
 desktop, show a thin vertical bar with an expand button so
 the user always has a visible way to bring the sidebar back
-(VSCode-style activity bar). Hidden on mobile (mobile uses
+(editor-conventional activity bar). Hidden on mobile (mobile uses
 the hamburger button in the main toolbar). */}
                 {!sidebarVisible && (
                     <div className="hidden lg:flex shrink-0 w-7 border-r bg-card/60 flex-col items-center py-2 gap-2">
@@ -16788,12 +17282,26 @@ popovers. */}
                             <Button
                                 onClick={handleStopPrimary}
                                 size="sm"
+                                disabled={isStopping}
                                 className="h-8 px-4 gap-1.5 bg-red-500 hover:bg-red-600 text-white shrink-0 rounded-r-none"
-                                title="Stop the running script (SIGTERM → SIGKILL server-side; aborts the stream locally if the run is still starting)"
+                                title={isStopping
+                                    ? "Stopping the run — the stop request is already in flight"
+                                    : "Stop the running script (SIGTERM → SIGKILL server-side; aborts the stream locally if the run is still starting)"}
+                                aria-label={isStopping ? t("stoppingButton") : t("stopButton")}
                             >
-                                <span className="size-2.5 bg-current rounded-sm"/>
-                                {/* translated label (i18n: stopButton) — English fallback. */}
-                                {t("stopButton")}
+                                {isStopping ? (
+                                    <>
+                                        {/* translated label (i18n: stoppingButton) — English fallback. */}
+                                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true"/>
+                                        {t("stoppingButton")}
+                                    </>
+                                ) : (
+                                    <>
+                                        <span className="size-2.5 bg-current rounded-sm"/>
+                                        {/* translated label (i18n: stopButton) — English fallback. */}
+                                        {t("stopButton")}
+                                    </>
+                                )}
                             </Button>
                         ) : null}
                         {/* the Run button + its options arrow are ONE
@@ -17241,7 +17749,7 @@ restores the full layout. */}
 so the CodeViewer's own body wrapper (inside
 code-viewer.tsx) becomes the sole scroll container.
 This is what makes the CodeViewer's header stay fixed
-while only the code body scrolls — the VSCode pattern.
+while only the code body scrolls — the the desktop editor pattern.
 The CodeViewer fills this pane's height; its internal
 flex column has header (shrink-0) + body (flex-1
 overflow-auto) + footer (shrink-0). */}
@@ -17562,7 +18070,7 @@ overflow-auto) + footer (shrink-0). */}
                                                     letterSpacing={settings.codeLetterSpacing}
                                                     rainbowBrackets={settings.rainbowBrackets}
                                                     // Multi-cursor modifier (Settings → Editor): "alt"
-                                                    // (classic VS Code/Sublime gesture) or "ctrl" for
+                                                    // (the classic desktop-editor gesture) or "ctrl" for
                                                     // layouts where the window manager takes Alt+Click
                                                     // (go-to-definition then rides Alt). Previously
                                                     // never passed — the Settings row was dead.
@@ -19278,10 +19786,10 @@ bring the panel back. */}
                 onSelect={handleHistorySelect}
                 onClear={handleHistoryClear}
                 // The ▶ button's prop route — routes through the same listener
-                // the PRAXAM_RERUN_RUN event takes (one implementation, two
+                // the APP_RERUN_RUN event takes (one implementation, two
                 // entry points).
                 onRerun={(entry) =>
-                    window.dispatchEvent(new CustomEvent("PRAXAM_RERUN_RUN", {detail: entry}))
+                    window.dispatchEvent(new CustomEvent("APP_RERUN_RUN", {detail: entry}))
                 }
                 // The project archive section — the .praxam/outputs/ runs that
                 // live IN the project (travel with the folder). Clicking one
@@ -19291,7 +19799,7 @@ bring the panel back. */}
             />
 
             {/* Console variable → grid viewer host — claims the
-          PRAXAM_OPEN_VARIABLE_GRID event so the console panel skips its
+          APP_OPEN_VARIABLE_GRID event so the console panel skips its
           own fallback dialog and the sheet-grade grid opens here. */}
             <VariableGridDialogHost/>
 
@@ -19860,6 +20368,11 @@ bring the panel back. */}
                 onOpenChange={setSmartPasteOpen}
                 initialText={smartPasteText}
                 onInsert={applySmartPaste}
+                // The interception-time editor context — the context-aware
+                // behaviors (indent adaptation, import dedupe, collision
+                // renames) apply against this snapshot.
+                bufferText={smartPasteContext?.bufferText}
+                cursorLine={smartPasteContext?.cursorLine}
             />
             <RunDiffTimelineDialog
                 open={runDiffOpen}
@@ -19929,6 +20442,32 @@ bring the panel back. */}
                     fileName={selectedFile?.name ?? ""}
                     code={codeViewerRef.current?.getBuffer()}
                     savedCode={code?.content}
+                />
+            )}
+
+            {/* Code Smell Detector — Tools ▸ Workbenches ▸ Code Smell
+          Detector… and the command palette's "Detect code smells". Runs
+          the pure heuristic detector over the LIVE editor buffer (any
+          runnable language; python indent rules vs JS brace rules are
+          picked by the language id). */}
+            {selectedFileSlug && (
+                <CodeSmellsDialog
+                    open={codeSmellsOpen}
+                    onOpenChange={setCodeSmellsOpen}
+                    fileName={selectedFile?.name ?? ""}
+                    source={codeViewerRef.current?.getBuffer() ?? code?.content ?? ""}
+                    language={runLanguageForKind(selectedFileKind) ?? "python"}
+                    onJumpToLine={(line) => codeViewerRef.current?.jumpToLine(line)}
+                    // "Preview & apply": the AI refactor's region spliced into the
+                    // full buffer — the same replaceBuffer route the chat's
+                    // apply-to-file uses (deep undo preserved; ⌘Z steps back).
+                    onApplyRefactor={(newSource) => {
+                        codeViewerRef.current?.replaceBuffer(newSource);
+                        toast({
+                            title: "AI refactor applied to the editor",
+                            description: "Review the buffer and save when you're happy — ⌘Z undoes."
+                        });
+                    }}
                 />
             )}
 
@@ -20154,6 +20693,19 @@ bring the panel back. */}
                 fileName="working tree"
                 diff={aiReviewDiff}
                 onApplyFix={handleAiReviewApply}
+            />
+
+            {/* Log Analyzer — the palette entry + the editors' right-click
+          "Analyze log" items; the ANALYZE_LOG_EVENT listener above
+          resolves the target file's text and drives this state. */}
+            <LogAnalyzerDialog
+                open={logAnalyzerState.open}
+                onOpenChange={(o) => {
+                    if (!o) setLogAnalyzerState((s) => ({...s, open: false}));
+                }}
+                fileName={logAnalyzerState.fileName}
+                content={logAnalyzerState.content}
+                loading={logAnalyzerState.loading}
             />
 
             {/* Agent Mode (AI ▸ Agent Mode…) — the multi-file AI edit
@@ -20392,11 +20944,11 @@ bring the panel back. */}
             )}
             {dragZone === "preview" && (
                 <div className="fixed inset-0 z-[100] pointer-events-none flex items-center justify-center">
-                    <div className="absolute inset-0 bg-sky-500/10"/>
+                    <div className="absolute inset-0 bg-icon-info/10"/>
                     <div
                         data-dropzone="preview"
-                        className="relative rounded-2xl border-2 border-dashed border-sky-500 bg-background/90 px-10 py-7 text-center shadow-xl max-w-[320px]">
-                        <FileSearch className="size-10 mx-auto text-sky-500 mb-2"/>
+                        className="relative rounded-2xl border-2 border-dashed border-icon-info bg-background/90 px-10 py-7 text-center shadow-xl max-w-[320px]">
+                        <FileSearch className="size-10 mx-auto text-icon-info mb-2"/>
                         <p className="text-sm font-medium">Drop files to preview</p>
                         <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                             opens in the editor — nothing is imported or written to the project until you save
@@ -20977,7 +21529,7 @@ is on. */}
             {booted && <Tutorial blocked={workspaceTrust.dialogOpen}/>}
 
             {/* API access-token prompt. Only appears when the
-          server runs with PRAXAM_ACCESS_TOKEN set and an API call is
+          server runs with APP_ACCESS_TOKEN set and an API call is
           rejected with 401 tokenRequired — see src/lib/api-auth.tsx
           and src/proxy.ts. */}
             <ApiTokenPrompt/>
@@ -21035,6 +21587,12 @@ is on. */}
           Color / Cron / Regex / Diff / Escape / Faker. */}
             <DevToolbox open={toolboxOpen} onOpenChange={setToolboxOpen} initialTab={toolboxTab}
                         preload={toolboxPreload}/>
+            {/* Environment Doctor — the local tools health check (Help ▸ Environment
+                Doctor… + the palette). Loads on first open. */}
+            <EnvDoctorDialog open={envDoctorOpen} onOpenChange={setEnvDoctorOpen}/>
+            {/* Workspace Stats — the local-only telemetry dashboard (Help ▸ Workspace
+                stats… + the palette). Loads on first open; nothing leaves the device. */}
+            <WorkspaceStatsDialog open={workspaceStatsOpen} onOpenChange={setWorkspaceStatsOpen}/>
             {/* Performance HUD — Settings → Advanced → performance HUD. */}
             <PerfHud open={settings.showPerfHud}/>
 
@@ -21197,107 +21755,6 @@ is on. */}
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-            {/* The DESKTOP first-run port prompt — the IDE-styled port
-                choice (the desktop shell asks through
-                window.praxamDesktopPortPrompt; the old NSIS advanced
-                page's capability, re-homed in the app with the same
-                inline validation it had). */}
-            <AlertDialog
-                open={desktopPortPrompt}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        // A dismissal (Esc / the X / a cancel click) — the
-                        // pick is deferred to Settings, never dropped.
-                        pendingPortResolveRef.current?.("defer");
-                        pendingPortResolveRef.current = null;
-                        setDesktopPortPrompt(false);
-                    }
-                }}
-            >
-                <AlertDialogContent className="sm:max-w-md">
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Choose the server port</AlertDialogTitle>
-                        <AlertDialogDescription asChild>
-                            <div className="space-y-3 text-left">
-                                <p>
-                                    Praxam serves this IDE from a local port on your machine.
-                                    The default (3333) works everywhere — this launch already
-                                    uses it, and the pick applies on the next launch. You can
-                                    change it any time in Settings → Advanced → Desktop server
-                                    port.
-                                </p>
-                                <div className="space-y-1.5">
-                                    <label htmlFor="praxam-desktop-port" className="text-sm font-medium leading-none">
-                                        Port
-                                    </label>
-                                    <Input
-                                        id="praxam-desktop-port"
-                                        className="w-40 tabular-nums"
-                                        inputMode="numeric"
-                                        autoComplete="off"
-                                        placeholder="3333"
-                                        value={desktopPortValue}
-                                        onChange={(event) => {
-                                            setDesktopPortValue(event.target.value);
-                                            setDesktopPortError(null);
-                                        }}
-                                    />
-                                    {desktopPortError !== null && (
-                                        <p className="text-xs text-red-500" role="alert">
-                                            {desktopPortError}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel
-                            onClick={() => {
-                                pendingPortResolveRef.current?.("defer");
-                                pendingPortResolveRef.current = null;
-                                setDesktopPortPrompt(false);
-                            }}
-                        >
-                            Pick later in Settings
-                        </AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={(event) => {
-                                // Validate INLINE — an invalid entry stays in
-                                // the dialog with the reason under the field
-                                // (preventDefault keeps the modal open).
-                                const entered = desktopPortValue.trim();
-                                const port = Number(entered);
-                                if (entered === "") {
-                                    event.preventDefault();
-                                    setDesktopPortError("The port field is empty.");
-                                    return;
-                                }
-                                if (!Number.isInteger(port)) {
-                                    event.preventDefault();
-                                    setDesktopPortError(`“${entered}” is not a number.`);
-                                    return;
-                                }
-                                if (port < 1024) {
-                                    event.preventDefault();
-                                    setDesktopPortError(`Port ${port} is too low — ports below 1024 need administrator rights.`);
-                                    return;
-                                }
-                                if (port > 65535) {
-                                    event.preventDefault();
-                                    setDesktopPortError(`Port ${port} is above the 65535 maximum.`);
-                                    return;
-                                }
-                                pendingPortResolveRef.current?.(port);
-                                pendingPortResolveRef.current = null;
-                                setDesktopPortPrompt(false);
-                            }}
-                        >
-                            Save port
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
             {/* The Session Replay Studio — record + replay collab. The
                 local actor name is memoized once (the identity reads
                 localStorage — evaluating it per render cost a JSON
@@ -21378,8 +21835,7 @@ is on. */}
                 onDone={() => void refreshFolders()}
             />
 
-            {/* AI chat sidebar — streams completions from /api/ai-chat
-(z-ai-web-dev-sdk). Includes the current file's content as
+            {/* AI chat sidebar — streams completions from /api/ai-chat. Includes the current file's content as
 context with each message and persists history to
 localStorage under `${STORAGE_PREFIX}-ai-chat`. */}
             <PanelErrorBoundary label="AI chat">

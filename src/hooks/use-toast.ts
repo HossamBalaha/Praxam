@@ -206,6 +206,28 @@ function dispatch(action: Action) {
 type Toast = Omit<ToasterToast, "id">
 
 /* ------------------------------------------------------------------ */
+/* Toast emission tap (the notification center's mirror)              */
+/* ------------------------------------------------------------------ */
+/* The EXACT emission point is the toast() function below — every
+ * toast the app fires funnels through it before any rendering. This
+ * optional tap lets an outside module (the notification center)
+ * mirror each emitted toast into its own persisted store WITHOUT the
+ * rendering pipeline here changing in any way: taps are invoked after
+ * the dispatch, a broken tap is swallowed, and with no taps
+ * registered the module behaves exactly as before. */
+type ToastEmissionTap = (toast: ToasterToast) => void
+
+const toastTaps = new Set<ToastEmissionTap>()
+
+/** Register an emission tap. Returns the unregister function. */
+export function subscribeToToastEmissions(tap: ToastEmissionTap): () => void {
+    toastTaps.add(tap)
+    return () => {
+        toastTaps.delete(tap)
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Auto variant inference */
 /* ------------------------------------------------------------------ */
 /* Call sites that don't pass an explicit `variant` still get a colored
@@ -246,22 +268,35 @@ function toast({...props}: Toast) {
         })
     const dismiss = () => dispatch({type: "DISMISS_TOAST", toastId: id})
 
+    // The fully-resolved toast (auto variant inference included) —
+    // dispatched for rendering AND handed to the emission taps so the
+    // notification center mirrors exactly what appeared on screen.
+    const emitted: ToasterToast = {
+        ...props,
+        // Auto-color when the call site didn't pick a variant (explicit
+        // variants — including "default" — are preserved).
+        ...(props.variant
+            ? {}
+            : {variant: inferToastVariant(props.title)}),
+        id,
+        open: true,
+        onOpenChange: (open) => {
+            if (!open) dismiss()
+        },
+    }
+
     dispatch({
         type: "ADD_TOAST",
-        toast: {
-            ...props,
-            // Auto-color when the call site didn't pick a variant (explicit
-            // variants — including "default" — are preserved).
-            ...(props.variant
-                ? {}
-                : {variant: inferToastVariant(props.title)}),
-            id,
-            open: true,
-            onOpenChange: (open) => {
-                if (!open) dismiss()
-            },
-        },
+        toast: emitted,
     })
+
+    for (const tap of toastTaps) {
+        try {
+            tap(emitted)
+        } catch {
+            /* a broken tap never breaks the toast pipeline */
+        }
+    }
 
     return {
         id: id,

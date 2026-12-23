@@ -91,7 +91,7 @@ import {findInterpreter} from "@/lib/python-interpreter";
  * process exit, client disconnect (the stream's cancel()), the `quit`
  * command, and every timeout below.
  *
- * ── Robustness ─────────────────────────────────────────────────────
+ * ── Reliability ─────────────────────────────────────────────────────
  *
  * - TOTAL_TIMEOUT_MS: hard cap on a whole session (script + waiting).
  * - IDLE_TIMEOUT_MS: cap on sitting at a stop with no user command —

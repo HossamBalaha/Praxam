@@ -630,10 +630,14 @@ export const VALIDATE_TOOLS: TextToolSpec[] = [
             const groupCount = (new RegExp(`${pattern}|`).exec("")?.length ?? 1) - 1;
             const lines = body.split(/\r?\n/).filter((l) => l !== "");
             const verdicts = lines.map((l) => {
+                // a shared /g regex carries lastIndex across exec calls —
+                // reset it or every line after the first match is tested
+                // from a stale offset and can report a false ✗.
+                re.lastIndex = 0;
                 const m = re.exec(l);
                 return `${m ? "✓" : "✗"} ${l}${m && m.length > 1 ? `   groups: ${m.slice(1).map((g) => String(g)).join(" | ")}` : ""}`;
             });
-            return `pattern /${pattern}/${String(o.flags ?? "")} · ${Math.max(0, groupCount - 1)} capture group(s)\n${verdicts.join("\n")}`;
+            return `pattern /${pattern}/${String(o.flags ?? "")} · ${Math.max(0, groupCount)} capture group(s)\n${verdicts.join("\n")}`;
         },
     },
 ];

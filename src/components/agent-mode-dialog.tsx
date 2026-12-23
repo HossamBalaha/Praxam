@@ -146,7 +146,7 @@ async function fetchCurrentContent(
 
 /** Badge classes per action (mirrors ai-review-dialog's severity styles). */
 const ACTION_STYLES: Record<AgentEditAction, string> = {
-    modify: "border-transparent bg-sky-500/15 text-sky-600 dark:text-sky-400",
+    modify: "border-transparent bg-icon-info/15 text-icon-info dark:text-icon-info",
     create: "border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
 };
 

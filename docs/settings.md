@@ -1,38 +1,31 @@
 # Settings Reference
 
 ```{admonition} TL;DR
-This page catalogs EVERY setting in the Praxam Settings dialog — all 17 tabs and all 232 entries in the dialog's search index — with each control's shape, options and default. Use it to find where a knob lives (search this page, or the dialog's own search box, which jumps straight to the row), what the default was before you changed it, and which settings also exist as per-project overrides in `.praxam/settings.json`.
+This page catalogs EVERY setting in the Praxam Settings dialog — all 17 tabs and all 300 entries in the dialog's search index — with each control's shape, options and default. Use it to find where a knob lives (search this page, or the dialog's own search box, which jumps straight to the row), what the default was before you changed it, and which settings also exist as per-project overrides in `.praxam/settings.json`.
 ```
 
-Open the dialog with **⌘,** (Ctrl/Cmd+Comma), the gear button on the menu bar's right edge, or Tools → Appearance &
-Access ▸ Open Full Settings…. The tabs render as a vertical rail (Editor, History, Formatting, Python, Collaboration,
-Focus, AI, Nav, Accessibility, Capture, Media, Export, Backup, Cache, Advanced, Project, Shortcuts); the search box at
-the top matches on setting names AND descriptions, jumps to the right tab and flashes the row with an emerald highlight.
-The footer carries **Reset To Defaults**, **Cancel** and **Save** — Save also mirrors a copy (secrets stripped) into the
-active project's `.praxam/settings.json` when one exists.
+Open the dialog with **⌘,** (Ctrl/Cmd+Comma), the gear button on the menu bar's right edge, or Tools → Appearance & Access ▸ Open Full Settings…. The tabs render as a vertical rail (Editor, History, Formatting, Python, Collaboration, Focus, AI, Nav, Accessibility, Capture, Media, Export, Backup, Cache, Advanced, Project, Shortcuts); the search box at the top matches on setting names AND descriptions, jumps to the right tab and flashes the row with an emerald highlight. The footer carries **Reset To Defaults**, **Cancel** and **Save** — Save also mirrors a copy (secrets stripped) into the active project's `.praxam/settings.json` when one exists.
 
-Three settings families live OUTSIDE this dialog and persist immediately: **Collaboration** (its own store,
-`praxam.collab.settings`), **Focus** (the timer + ambient engine, `praxam.focus-settings` / `praxam.ambient`), and
-**custom keyboard shortcuts** (`praxam-custom-shortcuts`). They are included here so the catalog is complete.
+Three settings families live OUTSIDE this dialog and persist immediately: **Collaboration** (its own store, `praxam.collab.settings`), **Focus** (the timer + ambient engine, `praxam.focus-settings` / `praxam.ambient`), and **custom keyboard shortcuts** (`praxam-custom-shortcuts`). They are included here so the catalog is complete.
 
 ```{note}
-Every row in the dialog is also listed in its search index — 232 entries — so the dialog's own search finds anything below. A handful of index entries point at a shared row (e.g. the three screenshot-kind rows share one key); those are marked below.
+Every row in the dialog is also listed in its search index — 300 entries — so the dialog's own search finds anything below. A handful of index entries point at a shared row (e.g. the three screenshot-kind rows share one key); those are marked below.
 ```
 
-## Editor (61 rows)
+## Editor (62 rows)
 
-The largest tab: interface, code viewer, typography, naming style, editor assistance, prose features, data tables and
-testing.
+The largest tab: interface, code viewer, typography, naming style, editor assistance, prose features, data tables and testing.
 
 ### Interface
 
 | Setting         | Control | Options / values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Default      |
 |-----------------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|
-| Interface theme | Select  | 47 themes — 20 light (Praxam Light, VS Code Light, GitHub Light, One Light, Quiet Light, Nord Light, Material Lighter, Ayu Light, Everforest Light, Catppuccin Latte, Solarized Light, Gruvbox Light, Paper Sepia, High Contrast Light, Alabaster, Tomorrow, Horizon, Rosé Pine Dawn, Winter Is Coming (Light), Blueprint) and 27 dark (Praxam Dark, One Dark, VS Code Dark+, Monokai, Dracula, Nord, Gruvbox Dark, Solarized Dark, Tokyo Night, Rosé Pine, GitHub Dark, Catppuccin Mocha, Catppuccin Frappé, Ayu Dark, Everforest Dark, Kanagawa Wave, Moonlight, Shades of Purple, Vesper, Synthwave '84, High Contrast Dark, Night Owl, Material Ocean, Arc Dark, Rosé Pine Moon, Panda Syntax, Terminal Green) | Praxam Light |
+| Interface theme | Select  | 50 themes — 23 light (Praxam Light, Studio Light, GitHub Light, One Light, Quiet Light, Nord Light, Material Lighter, Ayu Light, Everforest Light, Catppuccin Latte, Solarized Light, Gruvbox Light, Paper Sepia, High Contrast Light, Alabaster, Tomorrow, Horizon, Rosé Pine Dawn, Winter Is Coming (Light), Blueprint, Deuteranopia Safe, Protanopia Safe, Tritanopia Safe) and 27 dark (Praxam Dark, One Dark, Studio Dark+, Monokai, Dracula, Nord, Gruvbox Dark, Solarized Dark, Tokyo Night, Rosé Pine, GitHub Dark, Catppuccin Mocha, Catppuccin Frappé, Ayu Dark, Everforest Dark, Kanagawa Wave, Moonlight, Shades of Purple, Vesper, Synthwave '84, High Contrast Dark, Night Owl, Material Ocean, Arc Dark, Rosé Pine Moon, Panda Syntax, Terminal Green) | Praxam Light |
 | Modal resizing  | Select  | Free — independent edges · Ratio — proportional                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Free         |
+| Custom CSS      | Textarea | your own CSS rules, injected as one style element after the theme; `@import` and `javascript:` URLs are refused, everything else is inert; Applied live and persisted under its own key; Reset clears it | (empty)      |
+| Semantic palette | 7 color pickers | the per-class colors of the semantic-highlighting fallback (function · method · class · type · macro · variable · namespace) for files without a language server; every class follows the active theme's accent by default — pick a color to override, ✕ to follow the theme again, "Follow the theme for all" clears every override | Follow the theme |
 
-The interface theme applies live as you pick (restored if you cancel); the same picker lives on the menu bar's right
-edge. Modal resizing controls how resizable dialogs (Chart Preview, Transform Pipeline, the workbenches) resize.
+The interface theme applies live as you pick (restored if you cancel); the same picker lives on the menu bar's right edge. Modal resizing controls how resizable dialogs (Chart Preview, Transform Pipeline, the workbenches) resize.
 
 ### Code viewer
 
@@ -40,7 +33,7 @@ edge. Modal resizing controls how resizable dialogs (Chart Preview, Transform Pi
 |---------------------------------------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|
 | Show the per-run Capture picker             | Switch      | on / off                                                                                                                                                                                                                                                                                                                          | on           |
 | Default sort mode                           | Select      | Alphabetical · Modification time                                                                                                                                                                                                                                                                                                  | Alphabetical |
-| Code syntax theme                           | Select      | Follow global theme, One Dark, One Light, Dracula, VS Code Dark+, Nord, Night Owl, Material Oceanic, Material Dark, Material Light, Gruvbox Dark, Gruvbox Light, Tomorrow, Twilight, Atom Dark, GitHub Colors, Solarized Light, Duotone Dark, Duotone Light, Duotone Sea, Duotone Space, Duotone Forest, Duotone Earth, A11y Dark | One Light    |
+| Code syntax theme                           | Select      | Follow global theme, One Dark, One Light, Dracula, Studio Dark+, Nord, Night Owl, Material Oceanic, Material Dark, Material Light, Gruvbox Dark, Gruvbox Light, Tomorrow, Twilight, Atom Dark, GitHub Colors, Solarized Light, Duotone Dark, Duotone Light, Duotone Sea, Duotone Space, Duotone Forest, Duotone Earth, A11y Dark | One Light    |
 | Show line numbers                           | Switch      | on / off                                                                                                                                                                                                                                                                                                                          | on           |
 | Vim mode                                    | Switch      | on / off                                                                                                                                                                                                                                                                                                                          | off          |
 | Default output theme                        | Select      | Midnight, Daylight, Dracula, Solarized Dark, Solarized Light, Monokai, Matrix, GitHub Dark                                                                                                                                                                                                                                        | Daylight     |
@@ -64,9 +57,7 @@ edge. Modal resizing controls how resizable dialogs (Chart Preview, Transform Pi
 | Warn when Python is missing                 | Switch      | on / off                                                                                                                                                                                                                                                                                                                          | on           |
 | Enable per-script notes                     | Switch      | on / off                                                                                                                                                                                                                                                                                                                          | on           |
 
-Vim mode enables modal editing in the Python editor — normal / insert / visual modes, counts, operators, registers,
-marks, dot-repeat, `q` macros and `:commands` (`:w`, `:%s/a/b/`); the mode indicator sits in the status bar, relative
-line numbers follow `:set rnu`.
+Vim mode enables modal editing in the Python editor — normal / insert / visual modes, counts, operators, registers, marks, dot-repeat, `q` macros and `:commands` (`:w`, `:%s/a/b/`); the mode indicator sits in the status bar, relative line numbers follow `:set rnu`.
 
 ### Typography
 
@@ -79,8 +70,7 @@ line numbers follow `:set rnu`.
 
 ### Naming style
 
-Generated code (inserted blocks, examples, templates) follows these conventions — snake_case (`process_data`), camelCase
-(`processData`), PascalCase (`ProcessData`), kebab-case (`process-data`), UPPER_SNAKE (`PROCESS_DATA`):
+Generated code (inserted blocks, examples, templates) follows these conventions — snake_case (`process_data`), camelCase (`processData`), PascalCase (`ProcessData`), kebab-case (`process-data`), UPPER_SNAKE (`PROCESS_DATA`):
 
 | Setting                 | Default    |
 |-------------------------|------------|
@@ -124,8 +114,7 @@ Generated code (inserted blocks, examples, templates) follows these conventions 
 | Suggestions shown                                 | Number   | 3 (1–8)                                                                               |
 | Dictionary                                        | Select   | Auto-detect · English · Español · Français · Deutsch · Italiano · Português · Русский |
 
-The spell checker auto-detects the file's language from its prose; misspelled words get a wavy red underline and a click
-offers near-matches and the project dictionary.
+The spell checker auto-detects the file's language from its prose; misspelled words get a wavy red underline and a click offers near-matches and the project dictionary.
 
 ### Data file tables
 
@@ -160,9 +149,7 @@ Undo history and the clipboard, in one place.
 | Record tool-button copies        | Switch  | on / off                                  | on          |
 | Clear clipboard history          | Buttons | Clear now · Open panel…                   | —           |
 
-The timeline modal lists every recorded state (typing bursts, structural edits, programmatic rewrites — AI edits,
-completions, formats, spell replaces) and jumps backward or forward to any of them. The clipboard history panel is the
-Win+V-style floating panel (**Ctrl/Cmd+Shift+V**), stored in local storage, text only.
+The timeline modal lists every recorded state (typing bursts, structural edits, programmatic rewrites — AI edits, completions, formats, spell replaces) and jumps backward or forward to any of them. The clipboard history panel is the Win+V-style floating panel (**Ctrl/Cmd+Shift+V**), stored in local storage, text only.
 
 ## Formatting (35 rows + 37 language blocks)
 
@@ -196,24 +183,17 @@ The offline formatters for every language, plus the per-language runtime status 
 | Python: spaces before inline comments      | Select — 1 / 2 / 3 / 4                                   | 2              |
 | Python: blank lines after the import block | Select — 0 / 1 / 2 / 3 / 4                               | 2              |
 
-The inline-comment spacing also applies to **Auto-Indent** (`reindentPython` + the spacing pass):
-`df = len(observed) - 1# Calculate the DOF.` becomes `df = len(observed) - 1  # Calculate the DOF.` with the default two
-spaces.
+The inline-comment spacing also applies to **Auto-Indent** (`reindentPython` + the spacing pass): `df = len(observed) - 1# Calculate the DOF.` becomes `df = len(observed) - 1  # Calculate the DOF.` with the default two spaces.
 
 Docstrings (triple-quoted) and comments are never touched; strings never re-escape.
 
 ### Language runtimes — installed & detected
 
-A live status list (green/gray dot, version, per-language intro, install hints) plus a **Check again** button that
-re-probes every runtime. See {doc}`File Types & Languages <reference/file-types-and-languages>` for the full runtime
-table.
+A live status list (green/gray dot, version, per-language intro, install hints) plus a **Check again** button that re-probes every runtime. See {doc}`File Types & Languages <reference/file-types-and-languages>` for the full runtime table.
 
 ### The 37 per-language blocks
 
-Every block (Markdown, HTML, TOML, JSON, YAML, CSS, SQL, JavaScript, TypeScript, MATLAB, Java, C, C++, R, Shell, Ruby,
-PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift, PowerShell, Batch, Zig, Dart, Groovy, Scala, Elixir, Haskell, Erlang,
-Clojure, OCaml, F#, GraphQL) shows its runtime status and carries an **Indent width** select (Default / 2 / 4 / 8) and a
-**Format on save** select (Default / On / Off). Blocks with extra settings:
+Every block (Markdown, HTML, TOML, JSON, YAML, CSS, SQL, JavaScript, TypeScript, MATLAB, Java, C, C++, R, Shell, Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift, PowerShell, Batch, Zig, Dart, Groovy, Scala, Elixir, Haskell, Erlang, Clojure, OCaml, F#, GraphQL) shows its runtime status and carries an **Indent width** select (Default / 2 / 4 / 8) and a **Format on save** select (Default / On / Off). Blocks with extra settings:
 
 | Language                | Extra settings                                                                                                                                                                          |
 |-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -228,7 +208,7 @@ Clojure, OCaml, F#, GraphQL) shows its runtime status and carries an **Indent wi
 | YAML                    | Indent-only (tabs are never emitted for YAML)                                                                                                                                           |
 | All others              | Indent + format-on-save only                                                                                                                                                            |
 
-## Python (20 rows)
+## Python (22 rows)
 
 The interpreter, run behavior, type checking, profiling, docstrings and testing.
 
@@ -254,39 +234,46 @@ The interpreter, run behavior, type checking, profiling, docstrings and testing.
 | Coverage fail-under threshold            | Number                        | 0–100 (0 = off)                                                                                                                           | 0                |
 | Property-based tests (Hypothesis)        | Switch                        | on / off                                                                                                                                  | on               |
 | Tutor view suggestions                   | Switch                        | on / off                                                                                                                                  | on               |
+| Pre-run hook                             | Switch                        | on / off — a shell command runs in the file's project root BEFORE the interpreter starts; a non-zero exit aborts the run and the console shows the hook's labeled output block | off              |
+| Pre-run hook command                     | Text                          | the shell command the hook executes (lint, seed fixtures, warm caches…)                                                                | (empty)         |
+| Failing pre-run hook                     | Select                         | Abort the run (default) · Warn but continue — the labeled failure block still streams, and "Warn but continue" runs the main file anyway, for advisory hooks | Abort the run |
+| Defer type-check diagnostics until save (pyright) | Switch             | on / off — the ACTIVE file's diagnostics update on save instead of while typing (for slower machines); other files stay live | off          |
 
-Interactive stdin keeps runs' stdin open so `input()` prompts answer from the "stdin ▸" row under the Output panel; Off
-closes stdin at spawn. Type checking power mode adds type inlay hints, quick-fixes in Problems and the strictness
-profiles; the mypy daemon makes re-checks milliseconds instead of a cold run.
+Interactive stdin keeps runs' stdin open so `input()` prompts answer from the "stdin ▸" row under the Output panel; Off closes stdin at spawn. Type checking power mode adds type inlay hints, quick-fixes in Problems and the strictness profiles; the mypy daemon makes re-checks milliseconds instead of a cold run.
 
-## Collaboration (16 rows)
+## Collaboration (17 rows)
 
-Owns its own store and persists immediately (no Save button). See {doc}`Collaboration <guide/collaboration>` for the
-full mechanics.
+Owns its own store and persists immediately (no Save button). See {doc}`Collaboration <guide/collaboration>` for the full mechanics.
 
-| Setting                                      | Control                                     | Options / values                                                   | Default                |
-|----------------------------------------------|---------------------------------------------|--------------------------------------------------------------------|------------------------|
-| Display name                                 | Text input                                  | —                                                                  | (generated Guest-NNNN) |
-| Cursor color                                 | Select                                      | 8 palette colors                                                   | identity fallback      |
-| Guest permission                             | Select                                      | read-only · edit                                                   | edit                   |
-| Default interaction mode                     | Select                                      | Mirror — one shared view · Individual — own views                  | Mirror                 |
-| Show guest input cursors (watch their hands) | Switch                                      | on / off                                                           | on                     |
-| Capture engine                               | Select                                      | DOM frames — on change · Screen video — live capture               | DOM frames             |
-| Default stream targets — resolution          | Select                                      | Auto (viewport) · 640–1920 px                                      | Auto (viewport)        |
-| Default stream targets — frame rate          | Select                                      | Auto (engine) · 2–30 fps                                           | Auto (engine)          |
-| Default quality tier                         | Buttons                                     | Auto · Sharp · Balanced · Fast                                     | Auto                   |
-| Enable live sessions                         | Switch                                      | on / off                                                           | on                     |
-| Allow access from                            | Select                                      | This machine / LAN only · External networks too                    | Local only             |
-| External host URL                            | Text + Test button + "Use device public IP" | placeholder `https://praxam.example.com · http://203.0.113.7:3333` | (empty)                |
-| Room password                                | Select                                      | Room code is the password · Custom password                        | Room code              |
-| Custom password                              | Text                                        | —                                                                  | (empty)                |
-| Max participants per session                 | Select                                      | 2–16                                                               | 8                      |
-| Rotate password every                        | Presets                                     | Off (0) / 15m / 30m / 1h / 6h                                      | Off                    |
+| Setting                                       | Control                                     | Options / values                                                                        | Default                        |
+|-----------------------------------------------|---------------------------------------------|-----------------------------------------------------------------------------------------|--------------------------------|
+| Display name                                  | Text input                                  | —                                                                                       | (generated Guest-NNNN)         |
+| Cursor color                                  | Select                                      | 10 palette colors                                                                       | identity fallback             |
+| Guest permission                              | Select                                      | read-only · edit                                                                        | edit                           |
+| Default interaction mode                      | Select                                      | Mirror — one shared view · Individual — own views                                       | Mirror                         |
+| Show guest input cursors (watch their hands)  | Switch                                      | on / off                                                                                | on                             |
+| Capture engine                                | Select                                      | DOM frames — on change · Screen video — live capture                                    | DOM frames                     |
+| DOM mirror scope                              | Select                                      | Workspace content — themeless · Whole app — remote desktop                              | Workspace content             |
+| Confirm destructive guest actions             | Switch                                      | on / off — a guest click on a delete/remove/clear-styled control asks the host first    | on                             |
+| TURN relay server URL                          | Text                                        | a TURN server (turn:/turns: with a host) appended to the P2P transport's ICE list after STUN — the fallback that establishes direct connections behind strict symmetric NATs; stored locally, rides the handshake | (empty)                         |
+| TURN username                                   | Text                                        | the TURN server's username (empty for open relays); stored locally only                  | (empty)                         |
+| TURN credential                                 | Password                                    | the TURN server's credential; stored locally, sent nowhere but the TURN server          | (empty)                         |
+| Default stream targets — resolution           | Select                                      | Auto (viewport) · 640 / 960 / 1280 / 1600 / 1920 px wide                                 | Auto (viewport)                |
+| Default stream targets — frame rate           | Select                                      | Auto (engine) · 2 / 5 / 10 / 15 / 20 / 30 fps                                           | Auto (engine)                 |
+| Default quality tier                          | Buttons                                     | Auto · Sharp · Balanced · Fast                                                         | Auto                           |
+| Enable live sessions                          | Switch                                      | on / off                                                                                | on                             |
+| Allow access from                             | Select                                      | This machine / LAN only · External networks too                                         | Local only                     |
+| External host URL (external access only)      | Text + Test button + "Use device public IP" | placeholder `https://praxam.example.com · http://203.0.113.7:3333`                      | (empty)                        |
+| Room password                                 | Select                                      | Room code is the password · Custom password                                            | Room code                      |
+| Custom password (custom mode only)            | Text                                        | —                                                                                       | (empty)                        |
+| Max participants per session                  | Select                                      | 2–16                                                                                    | 8                              |
+| Rotate password every (minutes)               | Presets                                     | Off (0) / 15m / 30m / 1h / 6h                                                           | Off                            |
+
+The tab also carries the under-development notice and the honest closer: rooms are password-gated, every relayed payload is AES-GCM encrypted, the relay only ever forwards ciphertext, and external sharing needs a tunnel or reverse proxy whose public address goes in the external host field.
 
 ## Focus (14 rows + the 121 ambient tracks)
 
-Writes straight to the focus/ambient stores. See {doc}`Focus & Ambient <guide/focus-ambient>` for the exhaustive sound
-catalog.
+Writes straight to the focus/ambient stores. See {doc}`Focus & Ambient <guide/focus-ambient>` for the exhaustive sound catalog.
 
 | Setting                                  | Control    | Options / values                                   | Default       |
 |------------------------------------------|------------|----------------------------------------------------|---------------|
@@ -305,9 +292,7 @@ catalog.
 | Ambient sounds (master switch)           | Switch     | on / off                                           | off           |
 | Master volume                            | Slider + % | 0–100                                              | 70            |
 
-The 121 per-track switches and sliders (all defaulting to 0/off, 45 when toggled on) render below, grouped by the eight
-ambient categories — Rain & Water, Fire & Air, Nature, Places, Urban & Machines, Noise & Tones, Space & Sci-Fi,
-Rhythmic & Tonal — with an **Open ambient mixer…** button.
+The 121 per-track switches and sliders (all defaulting to 0/off, 45 when toggled on) render below, grouped by the eight ambient categories — Rain & Water, Fire & Air, Nature, Places, Urban & Machines, Noise & Tones, Space & Sci-Fi, Rhythmic & Tonal — with an **Open ambient mixer…** button.
 
 ## AI (6 rows + provider editors)
 
@@ -325,9 +310,7 @@ Rhythmic & Tonal — with an **Open ambient mixer…** button.
 | External AI endpoints                 | Dynamic list + Add                                                                                                 | enabled switch, name, URL per row                                                      | Gemini, Claude, ChatGPT (all enabled) |
 | AI question template                  | Textarea                                                                                                           | variables `{script_name}` `{source_code}` `{output}` `{error_or_success}` `{question}` | the template shown in the dialog      |
 
-"Store on server" moves an API key to `~/.praxam/ai-keys.json` (mode 0600) so it never rides in browser storage; keys
-are never echoed raw. The verification probe pings the active provider with a trivial message when chat opens — an
-unreachable model disables the composer and shows the setup helper.
+"Store on server" moves an API key to `~/.praxam/ai-keys.json` (mode 0600) so it never rides in browser storage; keys are never echoed raw. The verification probe pings the active provider with a trivial message when chat opens — an unreachable model disables the composer and shows the setup helper.
 
 ## Nav (10 rows + 32 quick-action switches)
 
@@ -344,11 +327,7 @@ unreachable model disables the composer and shows the setup helper.
 | Restore the last session on reload         | Select — Restore automatically · Ask on the welcome card · Never restore | Restore automatically |
 | Word count in the footer                   | Switch                                                                   | on                    |
 
-**Top-right quick actions** — 13 default-on (Run, Jump to anything, Screenshots, Developer Toolbox, Layout presets,
-Terminal toggle, Search, AI chat, Run history, Refresh, Settings, Theme picker, Active-project chip) and 19 opt-in
-extras (Command palette, Distraction-free, Run queue, Scheduled runs, Go to file, Bookmarks, Dependency Manager, Jump
-list, Go to symbol in project, Snippets palette, Snippet Manager, Local file history, Commit history, Git changes, Chart
-preview, SQLite workbench, Fullscreen, Shortcut trainer, Keyboard shortcuts).
+**Top-right quick actions** — 13 default-on (Run, Jump to anything, Screenshots, Developer Toolbox, Layout presets, Terminal toggle, Search, AI chat, Run history, Refresh, Settings, Theme picker, Active-project chip) and 19 opt-in extras (Command palette, Distraction-free, Run queue, Scheduled runs, Go to file, Bookmarks, Dependency Manager, Jump list, Go to symbol in project, Snippets palette, Snippet Manager, Local file history, Commit history, Git changes, Chart preview, SQLite workbench, Fullscreen, Shortcut trainer, Keyboard shortcuts).
 
 ## Accessibility (11 rows)
 
@@ -358,7 +337,7 @@ preview, SQLite workbench, Fullscreen, Shortcut trainer, Keyboard shortcuts).
 | High contrast mode                                              | off     |
 | Large text mode                                                 | off     |
 | Dyslexia-friendly mode                                          | off     |
-| Color-blind friendly palette                                    | off     |
+| Color-blind friendly palette                                    | off · Red-green safe (deuteranopia/protanopia) · Blue-yellow safe (tritanopia) |
 | Reduce motion                                                   | off     |
 | Screen reader mode                                              | off     |
 | Enhanced focus indicators                                       | off     |
@@ -383,8 +362,7 @@ The same switches are mirrored in Help ▸ Accessibility and Tools ▸ Appearanc
 | Screenshot storage DPI                | Select                | 72, 96, 120, 144, 192, 220, 300, 400, 600                                                                                                                                                                                  | 300     |
 | Screenshot file extension             | Select                | .png — lossless · .jpg — smaller · .webp — smallest                                                                                                                                                                        | .png    |
 
-All three screenshot-kind rows write the one `defaultCaptureMode` key (the index carries a single entry covering them).
-Captures stay inside the app — no OS window picker.
+All three screenshot-kind rows write the one `defaultCaptureMode` key (the index carries a single entry covering them). Captures stay inside the app — no OS window picker.
 
 ## Media (8 rows)
 
@@ -405,20 +383,16 @@ Captures stay inside the app — no OS window picker.
 |----------------------------------------------------|-------------------------------------------------|
 | Export sections (choose what every export bundles) | all included (an unchecked section is excluded) |
 
-The eleven sections: Source code, Run output (stdout / stderr), Figures, Notes, TODOs / FIXMEs, Tasks (task runner),
-Variables (kernel namespace), Async tasks, Replay (time-travel trace), Tutor (step-through walkthrough), Line & Memory
-Profile runs. The toast after each export lists exactly what shipped.
+The eleven sections: Source code, Run output (stdout / stderr), Figures, Notes, TODOs / FIXMEs, Tasks (task runner), Variables (kernel namespace), Async tasks, Replay (time-travel trace), Tutor (step-through walkthrough), Line & Memory Profile runs. The toast after each export lists exactly what shipped.
 
 ## Backup (actions only)
 
 - **Clear Output Cache** / **Clear Run History** — destructive, with confirmation dialogs.
 - **Export settings** — downloads the active project's `.praxam` folder as `praxam-settings-backup.zip` (settings.json,
-  appearance.json, notes.json, spell-ignore.json).
+appearance.json, notes.json, spell-ignore.json).
 - **Import settings** — restores a previously exported backup into the project's `.praxam` folder.
 - **Profiles** — three one-click setting patches: **Student** (inline AI help, autosave + auto-format, jump to errors,
-  bigger code), **Pro** (five-minute runs, no duration warnings, variable inspection + DataFrame capture, sticky scroll,
-  minimap), **Minimal** (distraction-free: no completion popups, no inline diagnostics, no minimap/outline/recents/git
-  chips, icon-only tabs, quiet toasts).
+bigger code), **Pro** (five-minute runs, no duration warnings, variable inspection + DataFrame capture, sticky scroll, minimap), **Minimal** (distraction-free: no completion popups, no inline diagnostics, no minimap/outline/recents/git chips, icon-only tabs, quiet toasts).
 
 ## Cache (5 rows)
 
@@ -460,16 +434,11 @@ Profile runs. The toast after each export lists exactly what shipped.
 - **Clear All Project Settings** — deletes the file (disabled at zero overrides).
 - **Active overrides (N)** — each key shows its value, a "project" badge and a **Reset To Global** button.
 
-Rows overridden by the project show a "project" badge throughout the dialog; the header shows the live source (
-"project — <path>" or "browser-local"). Secrets (`aiChatProviders` / `aiChatProviderId`) are always stripped from
-project files.
+Rows overridden by the project show a "project" badge throughout the dialog; the header shows the live source ( "project — <path>" or "browser-local"). Secrets (`aiChatProviders` / `aiChatProviderId`) are always stripped from project files.
 
-## Shortcuts (52 rebindable bindings)
+## Shortcuts (56 rebindable bindings)
 
-Every entry shows the action, a rebind button ("Press keys…", Esc cancels), a "custom" badge when rebound, and a
-per-item reset; a conflict banner appears when a combo is already owned. Stored in local storage as
-`praxam-custom-shortcuts`. The complete registry — all seven groups and every default key — is the {doc}
-`Shortcuts <shortcuts>` page.
+Every entry shows the action, a rebind button ("Press keys…", Esc cancels), a "custom" badge when rebound, and a per-item reset; a conflict banner appears when a combo is already owned. Stored in local storage as `praxam-custom-shortcuts`. The complete registry — all seven groups and every default key — is the {doc} `Shortcuts <shortcuts>` page.
 
 ## Storage model — settings stored outside the dialog
 

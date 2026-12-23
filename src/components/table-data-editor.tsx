@@ -19,6 +19,7 @@ import {Badge} from "@/components/ui/badge";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
+import {nextAriaGridCell} from "@/lib/aria-grid-nav";
 import {configuredInterpreter} from "@/lib/settings";
 import type {TableInfo} from "@/components/sqlite-workbench";
 
@@ -147,6 +148,53 @@ export function TableDataEditor({
     const [ddlText, setDdlText] = React.useState<string | null>(null);
     const [ddlLoading, setDdlLoading] = React.useState(false);
 
+    /* ── ARIA GRID KEYBOARD NAVIGATION (the CSV editor's roving-tabindex
+     * pattern, plus a browse/edit split): exactly ONE data cell is the
+     * grid's tab stop (the focused cell, or the first cell when nothing
+     * is focused yet) so Tab enters/leaves the grid once while the
+     * arrows roam inside it. Cells have two modes —
+     *   · BROWSE: the <td> itself is focusable; arrows / Home / End /
+     *     PageUp / PageDown / Ctrl+Home / Ctrl+End move the focus;
+     *   · EDIT: Enter / F2 / double-click / a plain click opens the
+     *     cell's input (autofocused, text selected); Enter commits and
+     *     steps DOWN (spreadsheet convention), Escape reverts the cell
+     *     to its original value and closes, Tab moves naturally, and
+     *     Left / Right / Home / End respect the in-cell caret first. */
+    const gridRef = React.useRef<HTMLTableElement | null>(null);
+    const [focusCellIdx, setFocusCellIdx] = React.useState<{ r: number; c: number } | null>(null);
+    const [editingCell, setEditingCell] = React.useState<{ r: number; c: number } | null>(null);
+
+    /** Move the DOM focus to a cell (and scroll it into view) — the
+     *  imperative half of the roving tabindex. */
+    const focusGridCell = (r: number, c: number) => {
+        const table = gridRef.current;
+        if (!table) return;
+        const el = table.querySelector<HTMLElement>(`[data-grid-r="${r}"][data-grid-c="${c}"]`);
+        if (el) {
+            el.focus();
+            el.scrollIntoView({block: "nearest", inline: "nearest"});
+        }
+    };
+
+    /** Begin editing a cell — referentially stable so a click on the
+     *  already-open input (placing the caret) never re-triggers the
+     *  focus+select effect below. */
+    const beginEdit = (r: number, c: number) => {
+        setEditingCell((prev) => (prev && prev.r === r && prev.c === c ? prev : {r, c}));
+    };
+
+    /** Autofocus + select the freshly opened editing input. */
+    React.useEffect(() => {
+        if (!editingCell) return;
+        const table = gridRef.current;
+        if (!table) return;
+        const input = table.querySelector<HTMLInputElement>(`input[data-grid-r="${editingCell.r}"][data-grid-c="${editingCell.c}"]`);
+        if (input) {
+            input.focus();
+            input.select();
+        }
+    }, [editingCell]);
+
     /** The active table's column types from the schema list. */
     React.useEffect(() => {
         const info = editableTables.find((t) => t.name === table);
@@ -191,6 +239,10 @@ export function TableDataEditor({
         if (!table) return;
         setLoading(true);
         setGridError(null);
+        // the cell focus / open editor belong to the PREVIOUS table's
+        // geometry — drop both so the roving tabindex re-anchors.
+        setFocusCellIdx(null);
+        setEditingCell(null);
         // First attempt WITH rowid — the editable path.
         const withRowid = await runStatement(
             `SELECT rowid AS "__rowid__", * FROM ${sqlIdent(table)} LIMIT 200`,
@@ -285,6 +337,8 @@ export function TableDataEditor({
 
     /** Toggle row deletion (deleted rows stay visible, struck through). */
     const toggleRowDeleted = (rowIndex: number) => {
+        // a deleted row's cells are no longer editable — close the editor.
+        setEditingCell(null);
         setRows((prev) =>
             prev.map((row, i) => {
                 if (i !== rowIndex) return row;
@@ -315,6 +369,97 @@ export function TableDataEditor({
     };
 
     const changedCount = rows.filter((r) => r.status !== "unchanged").length;
+
+    /** The grid's shared keydown handler — browse-mode movement, the
+     *  Ctrl/Cmd table corners, and the edit-mode Enter / Escape contract
+     *  (see the ARIA block above the state). Non-cell targets (toolbar
+     *  controls, the row-delete buttons) fall through untouched. */
+    const handleGridKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
+        const el = e.target as HTMLElement;
+        const rAttr = el.getAttribute("data-grid-r");
+        const cAttr = el.getAttribute("data-grid-c");
+        if (rAttr === null || cAttr === null) return;
+        const r = parseInt(rAttr, 10);
+        const c = parseInt(cAttr, 10);
+        const inEditingInput = el.tagName === "INPUT";
+        const cellEditable = editable && rows[r]?.status !== "deleted";
+        // Ctrl/Cmd+Home / Ctrl/Cmd+End — the table corners (works in both
+        // modes; the caret never owns a MODIFIED Home/End).
+        if ((e.ctrlKey || e.metaKey) && (e.key === "Home" || e.key === "End")) {
+            e.preventDefault();
+            const next = nextAriaGridCell(e.key === "Home" ? "tableHome" : "tableEnd", r, c, rows.length, columns.length, false);
+            if (next) {
+                setEditingCell(null);
+                setFocusCellIdx(next);
+                focusGridCell(next.r, next.c);
+            }
+            return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        // ── EDIT MODE: the input owns printable keys and its caret.
+        if (inEditingInput) {
+            if (e.key === "Enter") {
+                // commit (values are live) and step DOWN, spreadsheet-style.
+                e.preventDefault();
+                setEditingCell(null);
+                const next = nextAriaGridCell("ArrowDown", r, c, rows.length, columns.length, false);
+                if (next) {
+                    setFocusCellIdx(next);
+                    focusGridCell(next.r, next.c);
+                }
+                return;
+            }
+            if (e.key === "Escape") {
+                // revert this cell to its loaded value and close the editor.
+                e.preventDefault();
+                const original = rows[r]?.original[c] ?? "";
+                if (rows[r]) editCell(r, c, original);
+                setEditingCell(null);
+                focusGridCell(r, c);
+                return;
+            }
+            if (e.key === "Tab") return; // natural — never intercepted
+            const input = el as HTMLInputElement;
+            const len = input.value.length;
+            const next = nextAriaGridCell(
+                e.key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageUp" | "PageDown",
+                r,
+                c,
+                rows.length,
+                columns.length,
+                true,
+                {atStart: input.selectionStart === 0 && input.selectionEnd === 0, atEnd: input.selectionStart === len && input.selectionEnd === len}
+            );
+            if (next) {
+                e.preventDefault();
+                setEditingCell(null);
+                setFocusCellIdx(next);
+                focusGridCell(next.r, next.c);
+            }
+            return;
+        }
+        // ── BROWSE MODE: the focused td.
+        if (e.key === "Enter" || e.key === "F2") {
+            if (cellEditable) {
+                e.preventDefault();
+                beginEdit(r, c);
+            }
+            return;
+        }
+        const next = nextAriaGridCell(
+            e.key as "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageUp" | "PageDown",
+            r,
+            c,
+            rows.length,
+            columns.length,
+            false
+        );
+        if (next) {
+            e.preventDefault();
+            setFocusCellIdx(next);
+            focusGridCell(next.r, next.c);
+        }
+    };
 
     /** Compile the diff into SQL statements (edits, inserts, deletes). */
     const buildStatements = (): string[] => {
@@ -592,14 +737,19 @@ export function TableDataEditor({
                 </p>
             )}
 
-            {/* The grid — inline cell inputs, per-row delete, change marks. */}
+            {/* The grid — ARIA grid roles with the roving-tabindex cell
+                navigation (see handleGridKeyDown above): browse-mode
+                cells are the focusable <td>s, the open editor is an
+                input carrying the SAME data-grid coordinates. */}
             <div className="min-h-0 flex-1 overflow-auto rounded-md border">
-                <table className="w-full text-[13px] font-mono" role="grid">
+                <table className="w-full text-[13px] font-mono" role="grid" aria-label={`${table} data grid`}
+                       aria-rowcount={rows.length} ref={gridRef} onKeyDown={handleGridKeyDown}>
                     <thead className="sticky top-0 bg-muted">
-                        <tr className="[&>th]:border-b">
-                            <th className="w-10 text-right font-normal text-muted-foreground px-2 py-1 border-b">#</th>
-                            {columns.map((c) => (
-                                <th key={c} className="text-left font-medium px-2 py-1 border-b whitespace-nowrap">
+                        <tr className="[&>th]:border-b" role="row">
+                            <th className="w-10 text-right font-normal text-muted-foreground px-2 py-1 border-b" aria-colindex={1}>#</th>
+                            {columns.map((c, colIdx) => (
+                                <th key={c} role="columnheader" aria-colindex={colIdx + 2}
+                                    className="text-left font-medium px-2 py-1 border-b whitespace-nowrap">
                                     {c}
                                     <span className="ml-1 text-[10px] font-normal italic text-muted-foreground">
                                         {columnTypes[c] || ""}
@@ -613,37 +763,72 @@ export function TableDataEditor({
                         {rows.map((row, i) => (
                             <tr
                                 key={row.rowid !== null ? `r-${row.rowid}` : `n-${i}`}
+                                role="row"
+                                aria-rowindex={i + 1}
                                 className={cn(
                                     i % 2 === 1 && "bg-muted/30",
                                     row.status === "deleted" && "opacity-50 line-through",
                                     row.status === "new" && "bg-emerald-500/5"
                                 )}
                             >
-                                <td className="text-right text-muted-foreground tabular-nums select-none px-2 py-1 border-b border-border/40">
+                                <td role="gridcell" aria-colindex={1}
+                                    className="text-right text-muted-foreground tabular-nums select-none px-2 py-1 border-b border-border/40">
                                     {row.rowid !== null ? row.rowid : "+"}
                                 </td>
-                                {columns.map((c, j) => (
-                                    <td key={c} className="px-1 py-0.5 border-b border-border/40">
-                                        {editable && row.status !== "deleted" ? (
-                                            <input
-                                                value={row.values[j]}
-                                                onChange={(e) => editCell(i, j, e.target.value)}
-                                                className={cn(
-                                                    "w-full min-w-24 rounded border-0 bg-transparent px-1 py-0.5 font-mono text-[13px] outline-none",
-                                                    "focus:bg-background focus:ring-1 focus:ring-emerald-500/50",
-                                                    row.values[j] !== row.original[j] && "bg-amber-500/10",
-                                                    row.wasNull[j] && row.values[j] === row.original[j] && "italic text-muted-foreground"
-                                                )}
-                                                placeholder={row.wasNull[j] ? "NULL" : ""}
-                                                aria-label={`${table} row ${row.rowid ?? "new"} column ${c}`}
-                                            />
-                                        ) : (
-                                            <span className={cn("px-1", row.wasNull[j] && "italic text-muted-foreground")}>
-                                                {row.wasNull[j] ? "NULL" : row.values[j]}
-                                            </span>
-                                        )}
-                                    </td>
-                                ))}
+                                {columns.map((c, j) => {
+                                    const cellEditable = editable && row.status !== "deleted";
+                                    const isEditing = editingCell !== null && editingCell.r === i && editingCell.c === j;
+                                    const isFocusStop = editingCell === null &&
+                                        ((focusCellIdx !== null && focusCellIdx.r === i && focusCellIdx.c === j) ||
+                                            (focusCellIdx === null && i === 0 && j === 0));
+                                    return (
+                                        <td
+                                            key={c}
+                                            role="gridcell"
+                                            aria-colindex={j + 2}
+                                            aria-selected={isFocusStop || isEditing}
+                                            data-grid-r={i}
+                                            data-grid-c={j}
+                                            tabIndex={isEditing || isFocusStop ? 0 : -1}
+                                            onFocus={() => setFocusCellIdx({r: i, c: j})}
+                                            onClick={() => (cellEditable ? beginEdit(i, j) : undefined)}
+                                            className={cn(
+                                                "border-b border-border/40 px-1 py-0.5 outline-none",
+                                                isFocusStop && "ring-1 ring-inset ring-emerald-500/50"
+                                            )}
+                                        >
+                                            {cellEditable && isEditing ? (
+                                                <input
+                                                    value={row.values[j]}
+                                                    onChange={(e) => editCell(i, j, e.target.value)}
+                                                    onBlur={() => setEditingCell(null)}
+                                                    data-grid-r={i}
+                                                    data-grid-c={j}
+                                                    className={cn(
+                                                        "w-full min-w-24 rounded border-0 bg-transparent px-1 py-0.5 font-mono text-[13px] outline-none",
+                                                        "focus:bg-background focus:ring-1 focus:ring-emerald-500/50",
+                                                        row.values[j] !== row.original[j] && "bg-amber-500/10",
+                                                        row.wasNull[j] && row.values[j] === row.original[j] && "italic text-muted-foreground"
+                                                    )}
+                                                    placeholder={row.wasNull[j] ? "NULL" : ""}
+                                                    aria-label={`${table} row ${row.rowid ?? "new"} column ${c}`}
+                                                />
+                                            ) : (
+                                                <span
+                                                    className={cn(
+                                                        "block px-1",
+                                                        row.wasNull[j] && "italic text-muted-foreground",
+                                                        cellEditable && "cursor-text",
+                                                        row.values[j] !== row.original[j] && "bg-amber-500/10"
+                                                    )}
+                                                    title={row.wasNull[j] && row.values[j] === row.original[j] ? "NULL — press Enter to edit" : undefined}
+                                                >
+                                                    {row.wasNull[j] && row.values[j] === row.original[j] ? "NULL" : row.values[j]}
+                                                </span>
+                                            )}
+                                        </td>
+                                    );
+                                })}
                                 {editable && (
                                     <td className="border-b border-border/40 text-center">
                                         <button

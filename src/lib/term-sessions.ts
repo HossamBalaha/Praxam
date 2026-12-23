@@ -1,9 +1,85 @@
-import {type ChildProcess, spawn} from "node:child_process";
+import {ChildProcess, spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {getScriptsRoot} from "@/lib/scripts";
 import {findInterpreter} from "@/lib/python-interpreter";
+
+/* ──────────────────────────────────────────────────────────────────
+ * The PTY TIER — an OPTIONAL upgrade of the persistent sessions.
+ *
+ * node-pty (a native module) gives the session a REAL pseudo-terminal,
+ * so interactive TUI programs (vim, htop, piped REPLs, full-screen
+ * curses apps) render and respond exactly like they do in a desktop
+ * terminal. It is deliberately NOT a package.json dependency: the app
+ * must keep working without it, so the module is loaded at runtime
+ * through a guarded dynamic import — when the probe fails the sessions
+ * keep today's child_process behavior and the /api/term responses say
+ * so honestly ({pty: false}).
+ * ────────────────────────────────────────────────────────────────── */
+
+/** The minimal node-pty spawn handle surface this module consumes. */
+export interface PtyHandle {
+    pid: number;
+    cols: number;
+    rows: number;
+    write(data: string): void;
+    resize(cols: number, rows: number): void;
+    kill(signal?: string): void;
+    on(event: "data", listener: (data: string) => void): unknown;
+    on(event: "exit", listener: (exitCode: number, signal: number) => void): unknown;
+}
+
+/** The minimal node-pty module surface this module consumes. */
+export interface PtyModule {
+    spawn(
+        file: string,
+        args: string[],
+        options: {name?: string; cols?: number; rows?: number; cwd?: string; env?: Record<string, string>}
+    ): PtyHandle;
+}
+
+/** Structural guard for the optional module — PURE so the unit tests
+ *  can feed it fakes without installing node-pty. */
+export function isPtyModule(mod: unknown): mod is PtyModule {
+    return (
+        typeof mod === "object" &&
+        mod !== null &&
+        typeof (mod as PtyModule).spawn === "function"
+    );
+}
+
+/** Probe a module loader for node-pty — PURE (the loader is injected),
+ *  the cached production wrapper below delegates here. Returns null for
+ *  a rejected import (module not installed), a garbage module, or a
+ *  loader that throws synchronously. */
+export async function probePtyModule(loader: (id: string) => Promise<unknown>): Promise<PtyModule | null> {
+    try {
+        const mod = await loader("node-pty");
+        return isPtyModule(mod) ? mod : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Cached probe result — undefined = not probed yet, null = probed and
+ *  absent (the honest degraded mode), otherwise the live module. */
+let cachedPtyModule: PtyModule | null | undefined;
+
+/** Load node-pty ONCE per process (guarded, cached). The magic comments
+ *  tell BOTH bundlers (webpack + turbopack) to leave this runtime-only
+ *  import out of the server bundle. */
+export async function loadPtyModule(): Promise<PtyModule | null> {
+    if (cachedPtyModule !== undefined) return cachedPtyModule;
+    cachedPtyModule = await probePtyModule((id) =>
+        import(/* webpackIgnore: true */ /* turbopackIgnore: true */ id)
+    );
+    return cachedPtyModule;
+}
+
+/** Default pty geometry until the client reports its real size. */
+export const PTY_DEFAULT_COLS = 80;
+export const PTY_DEFAULT_ROWS = 24;
 
 /**
  * Shared state for the integrated terminal's persistent sessions —
@@ -15,11 +91,22 @@ export interface TermSession {
     id: string;
     kind: "shell" | "python";
     child: ChildProcess;
+    /** The node-pty handle when the session runs through the PTY tier,
+     *  or null when the optional module is absent and `child` (the
+     *  plain child_process fallback) owns the session. */
+    pty: PtyHandle | null;
     /** POSIX: spawned detached, so the child leads its OWN process group —
      *  group-wide signals then reach foreground commands (real Ctrl+C
-     *  semantics) without touching the Next.js server's group. */
+     *  semantics) without touching the Next.js server's group. Always
+     *  false for pty sessions (the pty owns the process group). */
     detached: boolean;
     cwd: string;
+    /** Per-session environment DELTA merged over process.env at spawn
+     *  (the "PTY terminal session persistence" contract: the record
+     *  round-trips through the terminal-sessions persistence file so a
+     *  restarted server re-creates the SAME environment). Null = the
+     *  plain inherited environment (today's behavior). */
+    extraEnv: Record<string, string> | null;
     createdAt: number;
     /** LAST-ACTIVITY stamp (output chunk, stdin write or reader attach) —
      *  the TTL pruner used to measure from createdAt, so an hour-old but
@@ -43,6 +130,98 @@ const MAX_HISTORY_CHARS = 200_000;
 export const SESSION_TTL_MS = 30 * 60_000;
 /** Hard silence cap for one-shot exec (12 min). */
 export const EXEC_TIMEOUT_MS = 12 * 60_000;
+
+/* ── TERMINAL SESSION PERSISTENCE (across SERVER restarts) ────────
+ * The live sessions die with the server process; the persistence
+ * record (the workspace's .praxam/terminal-sessions.json) carries each
+ * session's CONTEXT — kind, working directory (probed LIVE on Linux
+ * via /proc/<pid>/cwd so a `cd` survives too) and the per-session
+ * environment delta — so a restarted Praxam re-creates every terminal
+ * in its exact context. The client re-attaches by id after a plain
+ * page reload (the module map survives that); THIS record covers the
+ * restart the map cannot. */
+/** The persistence record's file name (inside the workspace .praxam/). */
+export const TERM_SESSIONS_PERSIST_NAME = "terminal-sessions.json";
+
+/** One persisted session context. */
+export interface PersistedTermSession {
+    kind: "shell" | "python";
+    cwd: string;
+    extraEnv: Record<string, string> | null;
+    savedAt: number;
+}
+
+/** The persistence file's absolute path (the workspace .praxam/ dir). */
+function persistedTermSessionsPath(): string {
+    return path.join(getScriptsRoot(), ".praxam", TERM_SESSIONS_PERSIST_NAME);
+}
+
+/** The session's LIVE working directory — probed through /proc/<pid>/cwd
+ *  on Linux (a `cd` mid-session is captured); other platforms fall back
+ *  to the spawn cwd. PURE over an injected prober for the tests. */
+export function liveCwdOfSession(s: {child: {pid?: number}; pty: {pid: number} | null; cwd: string}, readlink: (p: string) => string | null = defaultProcCwdProbe): string {
+    const pid = s.pty?.pid ?? s.child.pid;
+    if (pid && process.platform === "linux") {
+        const probed = readlink(`/proc/${pid}/cwd`);
+        if (probed) return probed;
+    }
+    return s.cwd;
+}
+
+/** The production /proc readlink (null on any failure). */
+function defaultProcCwdProbe(p: string): string | null {
+    try {
+        return fs.readlinkSync(p);
+    } catch {
+        return null;
+    }
+}
+
+/** Write the live sessions' contexts to the persistence record — called
+ *  on every start, close and prune so the file always mirrors the live
+ *  set (a dead record is as harmful as none). Best-effort: a read-only
+ *  workspace keeps the feature silently off. */
+export function persistTermSessions(): void {
+    try {
+        const records: PersistedTermSession[] = [...sessions.values()]
+            .filter((s) => !s.closed)
+            .map((s) => ({kind: s.kind, cwd: liveCwdOfSession(s), extraEnv: s.extraEnv, savedAt: Date.now()}))
+            .slice(0, MAX_SESSIONS);
+        const file = persistedTermSessionsPath();
+        fs.mkdirSync(path.dirname(file), {recursive: true});
+        fs.writeFileSync(file, JSON.stringify({records}, null, 2), "utf-8");
+    } catch {
+        /* unwritable workspace — persistence stays off, the feature degrades to reload-only */
+    }
+}
+
+/** The persisted session contexts (validated: a vanished directory is
+ *  dropped; at most MAX_SESSIONS). Read-side twin of persistTermSessions. */
+export function listPersistedTermSessions(): PersistedTermSession[] {
+    try {
+        const raw = JSON.parse(fs.readFileSync(persistedTermSessionsPath(), "utf-8")) as {records?: unknown};
+        const list = Array.isArray(raw.records) ? raw.records : [];
+        const out: PersistedTermSession[] = [];
+        for (const entry of list) {
+            const rec = entry as Partial<PersistedTermSession>;
+            if ((rec.kind !== "shell" && rec.kind !== "python") || typeof rec.cwd !== "string") continue;
+            try {
+                if (!fs.statSync(path.resolve(rec.cwd)).isDirectory()) continue;
+            } catch {
+                continue;
+            }
+            const env =
+                rec.extraEnv && typeof rec.extraEnv === "object" && !Array.isArray(rec.extraEnv)
+                    ? Object.fromEntries(Object.entries(rec.extraEnv).filter(([k, v]) => typeof k === "string" && typeof v === "string"))
+                    : null;
+            out.push({kind: rec.kind, cwd: path.resolve(rec.cwd), extraEnv: env && Object.keys(env).length > 0 ? env : null, savedAt: typeof rec.savedAt === "number" ? rec.savedAt : 0});
+            if (out.length >= MAX_SESSIONS) break;
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
 
 export function getTermSession(id: string): TermSession | undefined {
     return sessions.get(id);
@@ -118,6 +297,10 @@ export function closeTermSession(s: TermSession, code: number | null): void {
             /* ignore */
         }
     }
+    // The persistence record mirrors the live set — a closed session
+    // leaves it immediately (the restart-restore never resurrects the
+    // dead).
+    persistTermSessions();
 }
 
 /** — wipe a session's output backlog (Ctrl+L in the client).
@@ -134,8 +317,23 @@ export function clearTermHistory(s: TermSession): void {
  *  real terminal. A pid-only kill (the old behavior) never reached the
  *  foreground child because non-interactive bash does not forward
  *  SIGINT while waiting on a job — it just swallows it. Falls back to
- *  signaling the child alone on Windows / when the group is gone. */
+ *  signaling the child alone on Windows / when the group is gone.
+ *  PTY sessions take the terminal-native route instead: SIGINT is the
+ *  ^C byte written to the pty master (the kernel's line discipline
+ *  delivers it to the foreground group), other signals go to pty.kill. */
 export function signalTermSession(s: TermSession, sig: NodeJS.Signals): void {
+    if (s.pty) {
+        try {
+            if (sig === "SIGINT") {
+                s.pty.write("\x03");
+            } else {
+                s.pty.kill(sig);
+            }
+        } catch {
+            /* pty already dead — the exit event follows */
+        }
+        return;
+    }
     const pid = s.child.pid;
     if (!pid) return;
     if (!isWindows() && s.detached) {
@@ -150,6 +348,38 @@ export function signalTermSession(s: TermSession, sig: NodeJS.Signals): void {
         s.child.kill(sig);
     } catch {
         /* already dead — the close event follows */
+    }
+}
+
+/** Resize a session's PTY to the client's live geometry. Returns true
+ *  when applied; false when the session is the child_process fallback
+ *  (no pty to resize — the caller can surface that honestly). */
+export function resizeTermSession(s: TermSession, cols: number, rows: number): boolean {
+    if (!s.pty || s.closed) return false;
+    const safeCols = Math.min(Math.max(Math.round(cols), 2), 500);
+    const safeRows = Math.min(Math.max(Math.round(rows), 2), 300);
+    try {
+        s.pty.resize(safeCols, safeRows);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Write input to a session — the pty master when the PTY tier owns
+ *  the session, the child's stdin otherwise. Returns false when the
+ *  write failed (the caller surfaces a 500). Refreshes the TTL clock. */
+export function writeTermSession(s: TermSession, input: string): boolean {
+    try {
+        if (s.pty) {
+            s.pty.write(input);
+        } else {
+            s.child.stdin?.write(input);
+        }
+        s.lastUsedAt = Date.now();
+        return true;
+    } catch {
+        return false;
     }
 }
 
@@ -185,6 +415,7 @@ export function killChildGroup(child: ChildProcess, sig: NodeJS.Signals = "SIGTE
  *  an actively used terminal is never the prune pick. */
 export function pruneTermSessions(): void {
     const now = Date.now();
+    let prunedAny = false;
     for (const [id, s] of sessions) {
         if (now - s.lastUsedAt > SESSION_TTL_MS || (s.closed && s.listeners.size === 0)) {
             try {
@@ -193,6 +424,7 @@ export function pruneTermSessions(): void {
                 /* ignore */
             }
             sessions.delete(id);
+            prunedAny = true;
         }
     }
     while (sessions.size > MAX_SESSIONS) {
@@ -204,13 +436,20 @@ export function pruneTermSessions(): void {
             /* ignore */
         }
         sessions.delete(oldest.id);
+        prunedAny = true;
     }
+    // The record mirrors the live set — prune events update it too.
+    if (prunedAny) persistTermSessions();
 }
 
-/** Spawn a new persistent session and register it. */
+/** Spawn a new persistent session and register it. When the optional
+ *  node-pty module is present the session is created through the PTY
+ *  tier (a real pseudo-terminal: rows/cols geometry, TUI-friendly);
+ *  otherwise the plain child_process path (today's behavior) runs. */
 export async function startTermSession(
     kind: "shell" | "python",
-    cwd: string
+    cwd: string,
+    extraEnv: Record<string, string> | null = null
 ): Promise<TermSession | { error: string }> {
     let cmd: string;
     let args: string[];
@@ -226,6 +465,57 @@ export async function startTermSession(
         args = shell.args;
         label = shell.label;
     }
+    // The per-session environment DELTA merged over the inherited one
+    // (the persistence record's extraEnv round-trips through here).
+    const mergedEnv: NodeJS.ProcessEnv = {...process.env, ...(extraEnv ?? {})};
+
+    // The PTY tier is attempted FIRST for every kind — a real terminal
+    // benefits shells AND the python REPL (prompt colors, line editing).
+    const ptyModule = await loadPtyModule();
+    if (ptyModule) {
+        let ptyHandle: PtyHandle;
+        try {
+            // The SAME command the child_process path spawns, plus the
+            // pty geometry — the client can refine it later via the
+            // "resize" action on /api/term.
+            ptyHandle = ptyModule.spawn(cmd, args, {
+                name: "xterm-256color",
+                cols: PTY_DEFAULT_COLS,
+                rows: PTY_DEFAULT_ROWS,
+                cwd,
+                env: Object.fromEntries(Object.entries(mergedEnv).filter((pair): pair is [string, string] => typeof pair[1] === "string")),
+            });
+        } catch (err) {
+            return {error: `Failed to launch ${label} (pty): ${(err as Error).message}`};
+        }
+        // A dummy child stand-in: the pty owns the real process, so the
+        // TermSession.child slot carries an empty never-spawned object
+        // (the interface needs one; every route helper branches on
+        // session.pty first).
+        const stubChild = new ChildProcess() as ChildProcess;
+        const session: TermSession = {
+            id: randomUUID(),
+            kind,
+            child: stubChild,
+            pty: ptyHandle,
+            detached: false,
+            cwd,
+            extraEnv,
+            createdAt: Date.now(),
+            lastUsedAt: Date.now(),
+            closed: false,
+            exitCode: null,
+            history: [],
+            historyChars: 0,
+            listeners: new Set(),
+        };
+        sessions.set(session.id, session);
+        // The persistence record mirrors the live set (restart-restore).
+        persistTermSessions();
+        ptyHandle.on("data", (chunk: string) => pushToSession(session, chunk));
+        ptyHandle.on("exit", (code: number) => closeTermSession(session, code));
+        return session;
+    }
 
     let child: ChildProcess;
     const detached = !isWindows();
@@ -235,7 +525,7 @@ export async function startTermSession(
         // dev server itself. Windows has no process groups — plain spawn.
         child = spawn(/* turbopackIgnore: true */ cmd, args, {
             cwd,
-            env: process.env,
+            env: mergedEnv,
             detached,
         });
     } catch (err) {
@@ -246,8 +536,10 @@ export async function startTermSession(
         id: randomUUID(),
         kind,
         child,
+        pty: null,
         detached,
         cwd,
+        extraEnv,
         createdAt: Date.now(),
         lastUsedAt: Date.now(),
         closed: false,
@@ -257,6 +549,8 @@ export async function startTermSession(
         listeners: new Set(),
     };
     sessions.set(session.id, session);
+    // The persistence record mirrors the live set (restart-restore).
+    persistTermSessions();
 
     // POSIX shell sessions: install a no-op SIGINT trap so a GROUP-wide
     // Ctrl+C (signalTermSession) interrupts the foreground command but

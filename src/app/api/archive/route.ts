@@ -2,7 +2,7 @@ import {NextResponse} from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {spawn} from "node:child_process";
-import {gunzipSync} from "node:zlib";
+import {createGunzip} from "node:zlib";
 import {deslugify, getScriptsRoot} from "@/lib/scripts";
 import {extractAll as extractAllJs, parseZipCentralDirectory, ZIP_LIMITS} from "@/lib/unzip";
 import {archiveCapabilities, unrarBinaryName} from "@/lib/archive-caps";
@@ -189,6 +189,33 @@ function runStream(bin: string, args: string[], outPath: string): Promise<{
     });
 }
 
+/** Sentinel thrown by gunzipBounded when the output crossed the cap. */
+const GUNZIP_OVER_CAP = "decompressed size exceeds the cap";
+
+/** Streaming gunzip that never materializes more than
+ *  ZIP_LIMITS.maxTotalBytes — gunzipSync expanded the ENTIRE output
+ *  before the size check ran, so a crafted gzip could balloon memory
+ *  far past the cap before the 413 ever fired. The stream is destroyed
+ *  the moment the running byte count crosses the limit. */
+function gunzipBounded(buf: Buffer): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        const gun = createGunzip();
+        gun.on("data", (chunk: Buffer) => {
+            total += chunk.length;
+            if (total > ZIP_LIMITS.maxTotalBytes) {
+                gun.destroy(new Error(GUNZIP_OVER_CAP));
+                return;
+            }
+            chunks.push(chunk);
+        });
+        gun.on("end", () => resolve(Buffer.concat(chunks)));
+        gun.on("error", reject);
+        gun.end(buf);
+    });
+}
+
 interface ArchiveEntryInfo {
     name: string;
     size: number;
@@ -351,13 +378,13 @@ export async function POST(request: Request) {
         const outPath = path.join(path.dirname(archivePath), outName);
         try {
             const buf = await fs.readFile(archivePath);
-            const out = gunzipSync(buf);
-            if (out.length > ZIP_LIMITS.maxTotalBytes) {
-                return NextResponse.json({error: "Decompressed file exceeds the size limit."}, {status: 413});
-            }
+            const out = await gunzipBounded(buf);
             await fs.writeFile(outPath, out);
             return NextResponse.json({ok: true, kind: "gz", path: outName, size: out.length});
         } catch (err) {
+            if ((err as Error).message === GUNZIP_OVER_CAP) {
+                return NextResponse.json({error: "Decompressed file exceeds the size limit."}, {status: 413});
+            }
             return NextResponse.json({error: `gunzip failed: ${(err as Error).message}`}, {status: 500});
         }
     }

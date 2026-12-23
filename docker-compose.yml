@@ -49,7 +49,7 @@ services:
       # door password and stays exempt from the token wall, so shared
       # sessions keep working. Leave both the binding and the token
       # untouched for a single-user localhost setup.
-      # - PRAXAM_ACCESS_TOKEN=paste-the-output-of-openssl-rand-hex-32
+      # - APP_ACCESS_TOKEN=paste-the-output-of-openssl-rand-hex-32
     restart: unless-stopped
 
 volumes:

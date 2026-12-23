@@ -2,7 +2,7 @@
  * Praxam — manual verification spec (footer Run-All chip +
  * per-file output auto-fill + comment continuation + modal centering).
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/ux-fixes.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/ux-fixes.spec.ts
  *
  * Covers four interactive fixes:
  *  1. the status-bar Run All chip (visible while a dismissed batch keeps
@@ -35,14 +35,6 @@ async function skipTutorial(page: Page) {
         await page.waitForTimeout(800);
     }
     await expect(tutorialDialog).toBeHidden({timeout: 15_000});
-}
-
-/** Accept the app-styled Run All confirmation when it is showing. */
-async function acceptRunAllConfirm(page: Page) {
-    const confirm = page.getByRole("alertdialog").filter({hasText: "runnable file"});
-    if (await confirm.isVisible({timeout: 3_000}).catch(() => false)) {
-        await confirm.getByRole("button", {name: /Run all \d+ files?/}).click();
-    }
 }
 
 test("Run All chip in the status bar tracks and reopens the dismissed batch", async ({page}) => {

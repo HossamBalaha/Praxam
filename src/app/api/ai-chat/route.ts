@@ -20,7 +20,8 @@ import {getScriptsRoot, listFolders} from "@/lib/scripts";
  * {
  * messages: [{ role: 'user' | 'assistant', content: string }],
  * context?: { fileName?: string; code?: string; folder?: string },
- * contextFiles?: [{ path: string, symbol?: string, kind?: string }]
+ * contextFiles?: [{ path: string, symbol?: string, kind?: string }],
+ * retrieved?: [{ file: string, line: number, text: string }]
  * }
  *
  * `contextFiles` are the chat composer's @-mentions: each path is
@@ -90,6 +91,14 @@ interface ChatRequestBody {
      *  line-numbered system block. sanitizeContextFiles caps the list at
      *  5 file paths; junk entries are dropped. */
     contextFiles?: unknown;
+    /** Optional RAG context — the {file, line, text} chunks the chat
+     *  sidebar retrieved by semantic search over the project's vector
+     *  index (the "Codebase context (RAG)" toggle). Handled EXACTLY
+     *  like contextFiles: sanitized server-side, capped (5 entries,
+     *  2 000 chars each) and injected into the system prompt as a
+     *  clearly labeled "retrieved by semantic search" block with the
+     *  same path:line citation instruction. */
+    retrieved?: unknown;
     /** Optional chat provider (Settings → AI → Chat model providers).
      *  Absent / invalid → the shared no-provider guidance (the built-in
      *  z-ai SDK was removed). See sanitizeProvider. */
@@ -190,6 +199,65 @@ async function loadProjectFileByPath(relPath: string): Promise<string | null> {
     return null;
 }
 
+/** Max retrieved (RAG) chunks injected into the prompt — the sidebar's
+ *  kNN cap is 5; anything bigger is truncated here (the server owns the
+ *  budget, same as sanitizeContextFiles' file cap). */
+/** Max retrieved (RAG) chunks injected into the prompt — the sidebar's
+ *  kNN cap is 5; RAG pinning (lib/rag-pins.ts) also prepends up to 6
+ *  pinned-content entries (12,000-char budget in 2,000-char chunks), so
+ *  the cap covers pins PLUS the semantic-search chunks. */
+const RETRIEVED_CAP = 11;
+/** Max characters of any single retrieved chunk's text (the workbench's
+ *  spans are capped at 8 000; the prompt budget gets 2 000 of head). */
+const RETRIEVED_TEXT_CHARS = 2000;
+
+/** Validate + reduce an untrusted client `retrieved` payload: array
+ *  entries must be objects with a non-empty string file (≤ 300 chars),
+ *  a positive integer line and non-empty text (≤ 2 000 chars kept);
+ *  the list is deduped by file+line and capped at RETRIEVED_CAP. Pure. */
+function sanitizeRetrieved(raw: unknown): Array<{ file: string; line: number; text: string }> {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: Array<{ file: string; line: number; text: string }> = [];
+    for (const item of raw) {
+        if (out.length >= RETRIEVED_CAP) break;
+        if (!item || typeof item !== "object") continue;
+        const r = item as Record<string, unknown>;
+        const file = typeof r.file === "string" ? r.file.trim().slice(0, 300) : "";
+        const line = typeof r.line === "number" && Number.isInteger(r.line) && r.line > 0 ? r.line : 0;
+        const text = typeof r.text === "string" ? r.text.slice(0, RETRIEVED_TEXT_CHARS) : "";
+        if (!file || line < 1 || !text.trim()) continue;
+        const key = `${file}::${line}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({file, line, text});
+    }
+    return out;
+}
+
+/** Build the system-context block for the RAG chunks — the parallel of
+ *  buildContextFilesBlock: a clearly labeled "retrieved by semantic
+ *  search" heading, one section per chunk (a `file:line` heading plus
+ *  the text in an unfenced code block, matching the mention block's
+ *  format) and the same grounding + `path:line` citation instruction.
+ *  Returns "" for an empty list. Pure. */
+function buildRetrievedBlock(chunks: readonly { file: string; line: number; text: string }[]): string {
+    if (chunks.length === 0) return "";
+    const lines: string[] = [
+        "Project context retrieved by semantic search (the code chunks most similar to the user's question — retrieved by semantic search, not attached by the user):",
+    ];
+    for (const chunk of chunks) {
+        lines.push("");
+        lines.push(`## ${chunk.file}:${chunk.line}`);
+        lines.push("```");
+        lines.push(chunk.text);
+        lines.push("```");
+    }
+    lines.push("");
+    lines.push("Answer grounded in these chunks when relevant; when you reference them, cite as `path:line`.");
+    return lines.join("\n") + "\n\n";
+}
+
 export async function POST(request: Request) {
     // ── Body-size guard — reject oversized bodies before parsing. ──
     const contentLength = Number(request.headers.get("content-length") ?? "0");
@@ -262,6 +330,14 @@ export async function POST(request: Request) {
     const baseSystemPrompt = userSystemPrompt || SYSTEM_PROMPT;
 
     let contextBlock = "";
+
+    // ── RAG context (the "Codebase context" toggle): the chunks the
+    //    sidebar retrieved by semantic search over the project's vector
+    //    index, injected BEFORE the mentions so the query-derived context
+    //    reads first. Same line-numbered format + citation instruction as
+    //    the mention block; streaming is untouched — this only widens the
+    //    system prompt.
+    contextBlock += buildRetrievedBlock(sanitizeRetrieved(body.retrieved));
 
     // ── @-mention context files. Resolved server-side against the
     //    ACTIVE project root with the same containment guard every file

@@ -1,5 +1,8 @@
 import {NextResponse} from "next/server";
 import {createHash, randomBytes, randomUUID} from "node:crypto";
+import {ParseBoardOp, type BoardOp} from "@/lib/whiteboard-ops";
+import {ParseReviewAction, type ReviewAction} from "@/lib/review-comments";
+import {ParseWebrtcSignal} from "@/lib/webrtc-transport";
 
 /**
  * /api/collab — the live-collaboration relay (the remote display).
@@ -43,6 +46,24 @@ import {createHash, randomBytes, randomUUID} from "node:crypto";
  *                                 alone (the executor); refused in a
  *                                 read-only room (guestPermission
  *                                 "read" — input drives nothing there).
+ *            op {Kind:"voice"}   — ANY participant (a guest
+ *                                 microphone chunk, sealed): routed
+ *                                 DROPPABLE to every OTHER main
+ *                                 connection, never stored at rest.
+ *            op {kind:"term"}    — HOST only, the shared terminal's
+ *                                 output: droppable broadcast to the
+ *                                 main audience, never stored at rest.
+ *            op {kind:"terminput"} — GUEST only, relayed to the HOST
+ *                                 alone (the shared session's stdin);
+ *                                 refused in a read-only room.
+ *            presence {kind:"board"}   — the collaborative whiteboard
+ *                                 (stroke/undo/clear/snapshot),
+ *                                 NON-droppable broadcast to everyone.
+ *            presence {kind:"review"}  — async review-comment actions
+ *                                 (add/reply/resolve/list/snapshot),
+ *                                 NON-droppable broadcast to everyone.
+ *            presence {kind:"webrtc"}  — direct-P2P signaling; a `to`
+ *                                 target routes to that user alone.
  *            presence viewport   — relayed in MIRROR mode only (the
  *                                 shared zoom level across popups); in
  *                                 INDIVIDUAL mode each popup's viewport
@@ -96,6 +117,13 @@ interface CollabUser {
 interface CollabClient {
     connId: string;
     user: CollabUser;
+    /** This connection's SERVER-ISSUED identity token — every POST
+     *  from this user must present it (see POST: the client-claimed
+     *  `user` object alone is no longer trusted; identity is resolved
+     *  from the token, so one authenticated guest can never post,
+     *  stream or act as another participant — least of all as the
+     *  host). */
+    token: string;
     /** Enqueue an SSE `data:` frame (JSON string). `droppable` marks a
      *  payload that may be SKIPPED while this client's stream is still
      *  draining a previous one (a frame: the guest is already behind,
@@ -184,6 +212,10 @@ interface CollabPostBody {
     action?: unknown;
     user?: { id?: unknown; name?: unknown; color?: unknown };
     payload?: unknown;
+    /** The SERVER-ISSUED identity token from the sender's hello frame
+     *  — required on every POST once the room has issued tokens (see
+     *  CollabRoom.userTokens). */
+    token?: unknown;
 }
 
 /** Discriminated payloads that leave this route (user stamped in). */
@@ -235,7 +267,40 @@ type ValidPresence =
      *  app) — the HOST consumes it and, when its settings allow guest
      *  scope requests, flips the capture root (the scope used to be
      *  host-global with no guest path to ask). */
-    | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" };
+    | { kind: "scopereq"; user: CollabUser; scope: "content" | "app" }
+    /* A GUEST's live pointer position (guest → everyone; the HOST and
+     *  every OTHER guest consume it): the same frame-coordinate cursor
+     *  presence the host streams, mirrored for guests so multi-guest
+     *  sessions show EVERY participant's cursor — the host paints its
+     *  ghost-cursor overlay from it and the other guests' popups paint
+     *  labeled arrows (before this op existed, guest pointers reached
+     *  the HOST only, through the input channel — "in the guest i
+     *  don't see the cursors and when to move the mouse" applied to
+     *  every OTHER guest too). */
+    | { kind: "gpointer"; user: CollabUser; x: number; y: number; inside: boolean }
+    /* ONE WHITEBOARD OP (any participant → everyone): a finished pen
+     *  stroke, an undo, a clear, or the host's full-state snapshot for
+     *  a late joiner. NON-DROPPABLE by contract — a dropped stroke is
+     *  a permanent visual gap (unlike a frame, where a newer frame
+     *  heals the loss). Validated with the shared pure parser
+     *  (lib/whiteboard-ops.ParseBoardOp): bounded points/coords/
+     *  colors/ids, snapshot strokes capped. */
+    | ({ kind: "board"; user: CollabUser } & BoardOp)
+    /* ONE REVIEW-COMMENT ACTION (any participant → everyone): add /
+     *  reply / resolve mutate the PR-style thread list, "list" asks
+     *  the HOST for the state, and the HOST answers with "snapshot".
+     *  NON-DROPPABLE (a dropped comment is lost forever — the relay
+     *  keeps no review history). Validated with lib/review-comments.
+     *  ParseReviewAction: file ≤200 chars, body ≤2000 chars, caps on
+     *  list sizes. */
+    | ({ kind: "review"; user: CollabUser } & ReviewAction)
+    /* WEBRTC DIRECT-P2P SIGNALING (offer/answer/ice/bye): one-to-one
+     *  sessions exchange SDP + ICE through this tiny presence channel
+     *  while the heavy op kinds (frames, audio/voice/term) move to the
+     *  datachannel. `to` addresses ONE participant (the relay routes
+     *  it to that user's connections alone); an absent `to` broadcasts
+     *  (older peers ignore unknown kinds). Body ≤16 KB, validated. */
+    | { kind: "webrtc"; user: CollabUser; to?: string; phase: "offer" | "answer" | "ice" | "bye"; body: string };
 
 type ValidOp =
     /* The remote-display stream: one frame of the owner's running
@@ -257,6 +322,11 @@ type ValidOp =
     w: number;
     h: number;
     seq: number;
+    /* Screen engine only: the SOURCE track's device-pixel dims — the
+     *  share-shape detector (monitor vs window vs browser tab) reads
+     *  them instead of the downscaled wire dims. */
+    sw?: number;
+    sh?: number;
     cx?: number;
     cy?: number;
     engine: "dom" | "screen";
@@ -277,7 +347,23 @@ type ValidOp =
      *  popups parse. HOST only; routed to the audio sidecars like a
      *  droppable frame, but never stored in the at-rest frame cache
      *  and never part of session replay. */
-    | { kind: "audio"; user: CollabUser; Mime: string; Seq: number; Data: string };
+    | { kind: "audio"; user: CollabUser; Mime: string; Seq: number; Data: string }
+    /* One VOICE-CHAT chunk (a guest's microphone): the same shape and
+     *  validation as "audio" (sealed base64, ≤64 KB), but ANY
+     *  participant may send — routed DROPPABLE to every OTHER MAIN
+     *  connection (a backed-up pipe skips a chunk; the receiver's
+     *  per-sender player flushes + re-anchors on the seq gap), never
+     *  stored in the at-rest frame cache. */
+    | { kind: "voice"; user: CollabUser; Mime: string; Seq: number; Data: string }
+    /* COLLABORATIVE TERMINAL output — HOST-only sender, droppable
+     *  broadcast to the main audience: one sealed chunk (~4 KB) of the
+     *  shared terminal session's stdout/stderr. Never stored in the
+     *  at-rest frame cache. */
+    | { kind: "term"; user: CollabUser; seq: number; data: string }
+    /* Guest TERMINAL INPUT — GUEST-only, routed to the HOST alone (the
+     *  shared session's stdin lives on the host machine); refused in a
+     *  read-only room exactly like input ops. */
+    | { kind: "terminput"; user: CollabUser; data: string };
 
 /* ── Registry (globalThis pattern) ─────────────────────────────── */
 
@@ -317,8 +403,21 @@ const STYLE_HASH_RE = /^[a-z0-9]+:[0-9]+$/;
 const MAX_INPUT_CHARS = 8 * 1024;
 /** One screen-share AUDIO chunk (MediaRecorder's ~500 ms of 24 kbps
  *  Opus, sealed + base64 — mirrors AUDIO_CHUNK_MAX_CHARS in
- *  lib/audio-frames.ts). */
+ *  lib/audio-frames.ts). Doubles as the VOICE chunk cap. */
 const MAX_AUDIO_CHUNK_CHARS = 64 * 1024;
+/** One board op's serialized size — a stroke (≤256 points) or an
+ *  undo/clear fits comfortably; the host's SNAPSHOT gets its own
+ *  larger budget below. */
+const MAX_BOARD_OP_CHARS = 64 * 1024;
+/** The host's board snapshot budget (≤200 strokes, trimmed by the
+ *  builder to fit — mirrors BOARD_SNAPSHOT_MAX_CHARS). */
+const MAX_BOARD_SNAPSHOT_CHARS = 512 * 1024;
+/** One review action's serialized size (a comment, a reply, a resolve
+ *  or the host's snapshot — bounded by the model's own caps). */
+const MAX_REVIEW_OP_CHARS = 512 * 1024;
+/** One shared-TERMINAL output chunk (sealed + base64 — the host chunks
+ *  its stream at ~4 KB). */
+const MAX_TERM_CHARS = 64 * 1024;
 const MAX_PASSWORD_CHARS = 128;
 const MAX_ROTATION_MINUTES = 1440;
 const ROOM_ID_RE = /^[a-z0-9-]{3,40}$/;
@@ -584,6 +683,22 @@ function evictRoom(room: CollabRoom): void {
     for (const c of [...room.clients.values()]) c.dispose();
 }
 
+/* ── SERVER-ISSUED IDENTITY TOKENS (anti-spoofing) ──────────────────
+ * Identity is resolved from the sender's LIVE SSE CONNECTION, never
+ * from the POSTed `user` object alone: every connection received a
+ * random token in its hello frame, and a POST is only honored when
+ * the presented token matches one of the claimed user's ACTIVE
+ * connections. A guest holding the door password but not another
+ * user's token can no longer claim to be them — the pre-token relay
+ * let any authenticated guest POST as the host (stream frames, flip
+ * the mode, even drop the host's connections with a forged leave). */
+function userTokenMatches(room: CollabRoom, userId: string, presented: string): boolean {
+    for (const c of room.clients.values()) {
+        if (c.user.id === userId && c.token === presented) return true;
+    }
+    return false;
+}
+
 function getOrCreateRoom(
     roomId: string,
     create: {hostId: string; password: string; rotationMinutes: number; maxUsers: number; guestPermission: "edit" | "read"; mode: "mirror" | "individual"}
@@ -740,6 +855,52 @@ function validatePresence(
         if (scope !== "content" && scope !== "app") return null;
         return {kind: "scopereq", user, scope};
     }
+    if (kind === "gpointer") {
+        // A GUEST's live cursor position in frame coordinates — the same
+        // bounded shape as the host's "pointer" presence, broadcast to
+        // everyone so every participant's cursor is visible to every
+        // other participant (multi-cursor presence).
+        const {x, y, inside} = payload;
+        if (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > 30000) return null;
+        if (typeof y !== "number" || !Number.isFinite(y) || y < 0 || y > 30000) return null;
+        return {kind: "gpointer", user, x: Math.round(x), y: Math.round(y), inside: inside !== false};
+    }
+    if (kind === "board") {
+        // ONE WHITEBOARD OP — the shared pure parser bounds the shape
+        // (op enum, ≤256 points/stroke, frame coords ≤30000, #hex
+        // colors, id lengths, snapshot stroke caps); the serialized
+        // size stays inside the stroke/snapshot budgets. A hostile
+        // value must never ride to a participant's canvas.
+        const parsed = ParseBoardOp(payload);
+        if (!parsed) return null;
+        const size = JSON.stringify({...parsed, user}).length;
+        if (parsed.op === "snapshot") {
+            if (size > MAX_BOARD_SNAPSHOT_CHARS) return null;
+        } else if (size > MAX_BOARD_OP_CHARS) {
+            return null;
+        }
+        return {...parsed, user} as ValidPresence;
+    }
+    if (kind === "review") {
+        // ONE REVIEW-COMMENT ACTION — the shared pure parser bounds the
+        // model (file ≤200 chars, body ≤2000 chars, id/author caps,
+        // snapshot list caps); the serialized size stays inside the
+        // review budget.
+        const parsed = ParseReviewAction(payload, user);
+        if (!parsed) return null;
+        const stamped = parsed as unknown as Omit<ReviewAction, "kind" | "user"> & {kind: "review"; user: CollabUser};
+        if (JSON.stringify(stamped).length > MAX_REVIEW_OP_CHARS) return null;
+        return stamped as ValidPresence;
+    }
+    if (kind === "webrtc") {
+        // WEBRTC SIGNALING — phase enum, optional target (≤64 chars),
+        // JSON body ≤16 KB. The payload rides to the TARGET user only
+        // when `to` is set (see the presence POST below); the shape
+        // check here is the shared pure parser.
+        const parsed = ParseWebrtcSignal(payload);
+        if (!parsed) return null;
+        return {kind: "webrtc", user, phase: parsed.phase, body: parsed.body, ...(parsed.to !== undefined ? {to: parsed.to} : {})} as ValidPresence;
+    }
     return null;
 }
 
@@ -749,7 +910,7 @@ function validateOp(
     user: CollabUser
 ): ValidOp | null {
     if (kind === "frame") {
-        const {data, cssData, styleHash, fmt, enc, w, h, seq, ox, oy, cx, cy, engine, chromeSkew} = payload;
+        const {data, cssData, styleHash, fmt, enc, w, h, seq, ox, oy, cx, cy, sw, sh, engine, chromeSkew} = payload;
         if (typeof data !== "string" || data.length === 0 || data.length > MAX_FRAME_CHARS) {
             return null;
         }
@@ -788,6 +949,15 @@ function validateOp(
         if (oy !== undefined && oy !== null) {
             if (typeof oy !== "number" || !Number.isFinite(oy) || Math.abs(oy) > MAX_COORD) return null;
         }
+        // The screen engine's SOURCE track dims (device px) — optional,
+        // integer, bounded like every dimension; a hostile value must
+        // never ride into the guest's share-shape detection.
+        if (sw !== undefined && sw !== null) {
+            if (typeof sw !== "number" || !Number.isInteger(sw) || sw < 1 || sw > MAX_DIM) return null;
+        }
+        if (sh !== undefined && sh !== null) {
+            if (typeof sh !== "number" || !Number.isInteger(sh) || sh < 1 || sh > MAX_DIM) return null;
+        }
         const base: {kind: "frame"; user: CollabUser; data: string; fmt: "svg" | "jpeg"; enc: "z" | "p"; w: number; h: number; seq: number; engine: "dom" | "screen"; cssData?: string; styleHash?: string} = {
             kind: "frame",
             user,
@@ -817,6 +987,8 @@ function validateOp(
             ...base,
             ...(ox !== undefined && ox !== null ? {ox} : {}),
             ...(oy !== undefined && oy !== null ? {oy} : {}),
+            ...(sw !== undefined && sw !== null ? {sw} : {}),
+            ...(sh !== undefined && sh !== null ? {sh} : {}),
             ...(cx !== undefined && cx !== null ? {cx} : {}),
             ...(cy !== undefined && cy !== null ? {cy} : {}),
             ...(chromeSkew === true ? {chromeSkew: true} : {}),
@@ -842,6 +1014,35 @@ function validateOp(
         if (typeof Seq !== "number" || !Number.isInteger(Seq) || Seq < 0 || Seq > Number.MAX_SAFE_INTEGER) return null;
         if (typeof Data !== "string" || Data.length === 0 || Data.length > MAX_AUDIO_CHUNK_CHARS) return null;
         return {kind: "audio", user, Mime, Seq, Data};
+    }
+    if (kind === "voice") {
+        // One VOICE-CHAT chunk — the same RemoteAudioChunk-shaped wire
+        // (capitalized fields, Kind "voice") with the same caps; ANY
+        // participant may send (guest microphones; the host may too).
+        // The base64 body is AES-GCM sealed ciphertext — opaque to the
+        // relay, bounded like every op.
+        const {Mime, Seq, Data} = payload;
+        if (typeof Mime !== "string" || Mime.length === 0 || Mime.length > 64) return null;
+        if (/[\u0000-\u001f\u007f]/.test(Mime)) return null;
+        if (typeof Seq !== "number" || !Number.isInteger(Seq) || Seq < 0 || Seq > Number.MAX_SAFE_INTEGER) return null;
+        if (typeof Data !== "string" || Data.length === 0 || Data.length > MAX_AUDIO_CHUNK_CHARS) return null;
+        return {kind: "voice", user, Mime, Seq, Data};
+    }
+    if (kind === "term") {
+        // One COLLABORATIVE-TERMINAL output chunk — the host's sealed
+        // serialization of ~4 KB of the shared session's stream; the
+        // seq orders reassembly on the guest side.
+        const {seq, data} = payload;
+        if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0 || seq > Number.MAX_SAFE_INTEGER) return null;
+        if (typeof data !== "string" || data.length === 0 || data.length > MAX_TERM_CHARS) return null;
+        return {kind: "term", user, seq, data};
+    }
+    if (kind === "terminput") {
+        // One guest TERMINAL INPUT line — sealed, tiny (one command),
+        // bounded like an input op.
+        const {data} = payload;
+        if (typeof data !== "string" || data.length === 0 || data.length > MAX_INPUT_CHARS) return null;
+        return {kind: "terminput", user, data};
     }
     return null;
 }
@@ -929,6 +1130,45 @@ function deliverOp(room: CollabRoom, stamped: ValidOp, senderId: string): void {
         }
         case "input":
             // Only guests inject; a read-only room refuses outright.
+            if (senderIsHost) return;
+            if (room.guestPermission === "read") return;
+            broadcastToUser(room, frame, room.hostId);
+            return;
+        case "voice": {
+            // VOICE CHAT — ANY participant may send (guest microphones);
+            // the chunk rides DROPPABLE to every OTHER MAIN connection
+            // (a backed-up pipe skips a chunk; the receiver's per-sender
+            // player flushes + re-anchors on the seq gap). NEVER stored
+            // in the at-rest frame cache and never part of session
+            // replay. The payload is re-serialized into the
+            // capitalized wire shape the receivers parse.
+            broadcast(
+                room,
+                JSON.stringify({
+                    kind: "op",
+                    payload: {Kind: "voice", user: stamped.user, Mime: stamped.Mime, Seq: stamped.Seq, Data: stamped.Data},
+                }),
+                senderId,
+                {droppable: true, audience: "main"}
+            );
+            return;
+        }
+        case "term": {
+            // COLLABORATIVE TERMINAL output — HOST only (the shared
+            // session's stdin/stdout live on the host machine), one
+            // sealed ~4 KB chunk at a time, DROPPABLE to the main
+            // audience exactly like a frame (a guest who is behind
+            // skips chunks; the terminal pane keeps whatever text
+            // landed — the next chunk carries the stream forward).
+            // NEVER stored in the at-rest frame cache.
+            if (!senderIsHost) return;
+            broadcast(room, frame, senderId, {droppable: true, audience: "main"});
+            return;
+        }
+        case "terminput":
+            // Guest terminal input — the HOST alone consumes it (it
+            // writes to the shared session's stdin on the host
+            // machine); a read-only room refuses outright.
             if (senderIsHost) return;
             if (room.guestPermission === "read") return;
             broadcastToUser(room, frame, room.hostId);
@@ -1098,6 +1338,12 @@ export async function GET(request: Request) {
 
     const encoder = new TextEncoder();
     const connId = randomUUID();
+    // This connection's SERVER-ISSUED identity token — the client must
+    // present it on every POST (see POST: the claimed `user` is only
+    // honored together with the matching token). 32 hex chars, unique
+    // per connection; the room remembers the LATEST token per user id
+    // (a reconnect supersedes the older token).
+    const userToken = randomBytes(16).toString("hex");
     let cleanup: () => void = () => {
     };
 
@@ -1162,6 +1408,7 @@ export async function GET(request: Request) {
             const client: CollabClient = {
                 connId,
                 user,
+                token: userToken,
                 send,
                 close: closeStream,
                 dispose: () => {
@@ -1232,6 +1479,9 @@ export async function GET(request: Request) {
                     user,
                     peers,
                     secret: room.sessionSecret,
+                    // This connection's identity token — presented on
+                    // every POST from now on (anti-spoofing; see POST).
+                    token: userToken,
                     maxUsers: room.maxUsers,
                     participants: peers.length + 1,
                     // The room's guest policy — the joiner's SENDS gate on
@@ -1339,6 +1589,17 @@ export async function POST(request: Request) {
     }
     clearPasswordFailures(postIp, roomId);
     touchRoom(room);
+    // ANTI-SPOOFING GATE — the claimed `user` is only honored together
+    // with the SERVER-ISSUED token of one of that user's live
+    // connections (see userTokenMatches). Empty rooms (no stream ever
+    // opened, no token ever issued) stay permissive: every action
+    // relays to nobody there.
+    if (room.clients.size > 0) {
+        const presentedToken = typeof body.token === "string" ? body.token : "";
+        if (!userTokenMatches(room, user.id, presentedToken)) {
+            return NextResponse.json({error: "Invalid or missing identity token."}, {status: 401});
+        }
+    }
     for (const c of room.clients.values()) {
         if (c.user.id === user.id) c.lastSeenAt = Date.now();
     }
@@ -1403,6 +1664,15 @@ export async function POST(request: Request) {
         if (stamped.kind === "viewport" && room.mode !== "mirror") {
             return NextResponse.json({ok: true});
         }
+        // WEBRTC SIGNALING is ADDRESSED traffic: a payload with `to`
+        // rides to the TARGET USER's connections alone (SDP/ICE for one
+        // pair is nobody else's business — and a misrouted offer must
+        // never reach a third participant's popup). An absent `to`
+        // broadcasts as usual (older peers ignore unknown kinds).
+        if (stamped.kind === "webrtc" && stamped.to !== undefined) {
+            broadcastToUser(room, JSON.stringify({kind: "presence", payload: stamped}), stamped.to);
+            return NextResponse.json({ok: true});
+        }
         // The host's live POINTER stream is small (a few dozen bytes) and
         // carries the owner's cursor position between frames — the
         // "i don't see the cursors and when to move the mouse" report.
@@ -1419,7 +1689,13 @@ export async function POST(request: Request) {
             room,
             JSON.stringify({kind: "presence", payload: stamped}),
             user.id,
-            {droppable: stamped.kind === "pointer" ? false : undefined, audience: "main"}
+            // The live POINTER streams (the host's "pointer" and every
+            // guest's "gpointer") are tiny and self-healing — a newer op
+            // supersedes an older one within the sender's throttle
+            // window — so they ride NON-droppable like control traffic
+            // (a dropped pointer op froze that cursor until the next
+            // move, which read as "i don't see the cursors").
+            {droppable: stamped.kind === "pointer" || stamped.kind === "gpointer" ? false : undefined, audience: "main"}
         );
         return NextResponse.json({ok: true});
     }
@@ -1448,6 +1724,18 @@ export async function POST(request: Request) {
     // view-only badge, and a miswired client surfaces immediately).
     if (stamped.kind === "input" && room.guestPermission === "read") {
         return NextResponse.json({error: "This room is read-only — guest input is disabled."}, {status: 400});
+    }
+    // The TERMINAL twins of the input walls — only the host's machine
+    // runs the shared session (guests may never stream its output as
+    // if it were theirs), and only guests may type into it.
+    if (stamped.kind === "term" && user.id !== room.hostId) {
+        return NextResponse.json({error: "Only the host streams the shared terminal."}, {status: 403});
+    }
+    if (stamped.kind === "terminput" && user.id === room.hostId) {
+        return NextResponse.json({error: "Hosts type locally; terminal input ops are a guest channel."}, {status: 403});
+    }
+    if (stamped.kind === "terminput" && room.guestPermission === "read") {
+        return NextResponse.json({error: "This room is read-only — guest terminal input is disabled."}, {status: 400});
     }
     deliverOp(room, stamped, user.id);
     return NextResponse.json({ok: true});

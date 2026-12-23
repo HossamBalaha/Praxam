@@ -6,7 +6,7 @@ import path from "node:path";
  * POST /api/desktop-port — the IN-APP desktop config settings ("the
  * port picker", the update channel, the GPU fallback toggles).
  *
- * Only meaningful under the ELECTRON shell (PRAXAM_USER_DATA is exported
+ * Only meaningful under the ELECTRON shell (APP_USER_DATA is exported
  * by electron-main.js before the server boots). The pick is written to
  * the USER-DATA praxam-desktop.json — a location writable without
  * elevation — and electron-main reads it FIRST at the next launch
@@ -47,7 +47,7 @@ function mergeWriteConfig(target: string, patch: Record<string, unknown>): boole
 }
 
 export async function POST(request: NextRequest) {
-    const userDataDir = process.env.PRAXAM_USER_DATA ?? "";
+    const userDataDir = process.env.APP_USER_DATA ?? "";
     if (!userDataDir) {
         // Not running under the desktop shell — the web build's port is
         // the server operator's, not the app's, business.
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     } catch {
         return NextResponse.json({ok: false, error: "invalid-body"}, {status: 400});
     }
-    // The port (optional in this round — the channel/GPU fields may ride
+    // The port (optional — the channel/GPU fields may ride
     // alone).
     const patch: Record<string, unknown> = {};
     if (body.port !== undefined) {
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
     // writable — the two sources never disagree on portable and
     // user-dir installs; an elevated Program Files install stays
     // userData-only (the response says so).
-    const exeDir = process.env.PRAXAM_EXE_DIR ?? "";
+    const exeDir = process.env.APP_EXE_DIR ?? "";
     let exeDirOk = false;
     if (exeDir) {
         exeDirOk = mergeWriteConfig(path.join(exeDir, "praxam-desktop.json"), patch);
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
 /** GET — the effective desktop config + WHICH source supplied it, so
  *  Settings can show the truth. */
 export async function GET() {
-    const userDataDir = process.env.PRAXAM_USER_DATA ?? "";
+    const userDataDir = process.env.APP_USER_DATA ?? "";
     if (!userDataDir) {
         return NextResponse.json({ok: false, error: "not-desktop"}, {status: 400});
     }
@@ -171,7 +171,7 @@ export async function GET() {
             return [];
         }
     };
-    const exe = process.env.PRAXAM_EXE_DIR ? readConfig(process.env.PRAXAM_EXE_DIR) : null;
+    const exe = process.env.APP_EXE_DIR ? readConfig(process.env.APP_EXE_DIR) : null;
     // The resolution order mirrors electron-main's ReadPreferredPortFromConfig.
     const effective = user ?? exe;
     return NextResponse.json({

@@ -219,7 +219,7 @@ export interface ColumnSelectionRange {
 }
 
 /** The per-row caret set of a column (box) selection between two
- * visual cells — the VS Code Shift+Alt+drag gesture. Every visual row
+ * visual cells — the the desktop editor Shift+Alt+drag gesture. Every visual row
  * between the anchor and the head gets ONE range spanning the column
  * band (clamped to the row's own content — a short/empty line collapses
  * to a caret at its end); the head row's range is the native selection

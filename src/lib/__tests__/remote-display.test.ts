@@ -17,6 +17,7 @@ import {
     describeRemoteInput,
     domEngineIntervalMs,
     HasNonStandardWindowChrome,
+    SourceImpliesUnreportedChrome,
     mapFrameToHost,
     mapPopupToFrame,
     clampWheelDelta,
@@ -318,17 +319,23 @@ describe("the \"auto\" stream resolvers (the engine-aware sentinels)", () => {
         // old 8 read noticeably laggier than the screen engine
         // ("is also slower than the other option").
         expect(resolveStreamFps("auto", "dom")).toBe(10);
-        // 10, not 15: the screen engine ships JPEG frames through the
-        // POST relay, where every frame is real uplink bandwidth.
-        expect(resolveStreamFps("auto", "screen")).toBe(10);
+        // 12, not 15: the screen engine ships JPEG frames through the
+        // POST relay, where every frame is real uplink bandwidth — but
+        // 10 read sluggish on a healthy link, so the auto tier sits at
+        // 12 (the congestion ladder steps the raster down, not the fps).
+        expect(resolveStreamFps("auto", "screen")).toBe(12);
         // Concrete settings pass through the same clamp as everywhere else.
         expect(resolveStreamFps(5, "dom")).toBe(5);
         expect(resolveStreamFps(30, "screen")).toBe(30);
         expect(resolveStreamFps(99, "dom")).toBe(REMOTE_STREAM_FPS_MAX);
     });
 
-    it("resolveStreamQuality picks fidelity-first for DOM, bandwidth-first for screen.", () => {
-        expect(resolveStreamQuality("auto", "dom")).toBe("sharp");
+    it("resolveStreamQuality resolves auto to the balanced cadence for both engines.", () => {
+        // DOM "auto" is BALANCED (not sharp): the sharp tier's app-scope
+        // baseline read laggier than the screen engine (the "is also
+        // slower than the other option" report) — balanced halves the
+        // spacing at the same capped, deflated payload discipline.
+        expect(resolveStreamQuality("auto", "dom")).toBe("balanced");
         expect(resolveStreamQuality("auto", "screen")).toBe("balanced");
         expect(resolveStreamQuality("fast", "dom")).toBe("fast");
         expect(resolveStreamQuality("fast", "screen")).toBe("fast");
@@ -457,6 +464,87 @@ describe("HasNonStandardWindowChrome (the docked-DevTools disclosure)", () => {
         // A bottom dock eats inner height.
         chrome(1280, 1272, 800, 520);
         expect(HasNonStandardWindowChrome()).toBe(true);
+    });
+});
+
+describe("the screen-share shape detector (mapFrameToHost screen shapes)", () => {
+    /** Stub the window the detector reads: geometry, dpr, the monitor
+     *  and the window's origin on it. */
+    const geometry = (opts: {
+        outerW: number; innerW: number; outerH: number; innerH: number;
+        dpr?: number; screenW?: number; screenH?: number; screenX?: number; screenY?: number;
+    }) => {
+        vi.stubGlobal("window", {
+            outerWidth: opts.outerW,
+            innerWidth: opts.innerW,
+            outerHeight: opts.outerH,
+            innerHeight: opts.innerH,
+            devicePixelRatio: opts.dpr ?? 1,
+            screen: {width: opts.screenW ?? opts.outerW, height: opts.screenH ?? opts.outerH},
+            screenX: opts.screenX ?? 0,
+            screenY: opts.screenY ?? 0,
+        });
+    };
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("SHAPE 1 — a whole-monitor share maps through the window origin + chrome.", () => {
+        geometry({outerW: 1280, innerW: 1264, outerH: 800, innerH: 736, dpr: 1, screenW: 1920, screenH: 1080, screenX: 100, screenY: 50});
+        // The share IS the 1920×1080 monitor; the raster ships at 1280 wide.
+        expect(mapFrameToHost(200, 100, 1280, 720, 1280, 800, "screen", 0, 0, 1920, 1080)).toEqual({x: 192, y: 36});
+    });
+
+    it("SHAPE 2 — a window share offsets by the viewport origin inside the window.", () => {
+        // Window 1280×800 (8 px side borders, 64 px title bar), dpr 2,
+        // source track 2560×1600 device px, raster 1:1 at 1280×800. The
+        // monitor is a distinct 1920×1080 so the monitor shape cannot
+        // match first.
+        geometry({outerW: 1280, innerW: 1264, outerH: 800, innerH: 736, dpr: 2, screenW: 1920, screenH: 1080});
+        expect(mapFrameToHost(100, 100, 1280, 800, 1264, 736, "screen", 0, 0, 2560, 1600)).toEqual({x: 92, y: 36});
+    });
+
+    it("REGRESSION — a browser-tab share on a MAXIMIZED window maps as a tab, not as a window.", () => {
+        // Maximized: outer 1920×1080, inner 1920×985 (95 px browser chrome).
+        // A TAB share is 1920×985 device px (dpr 1): the width matches the
+        // OUTER width within 2%, but the height does NOT — the old
+        // width-only match funneled it into the window shape and
+        // subtracted the 95 px chrome that the tab frame never carried,
+        // landing every click up-left (the "mouse if offseted i think?"
+        // report on a maximized share).
+        geometry({outerW: 1920, innerW: 1920, outerH: 1080, innerH: 985, dpr: 1});
+        // Raster capped at 1280 wide: scale = 1280/1920; the middle of the
+        // 985-px-tall tab maps to the middle of the viewport — NO chrome
+        // offset anywhere.
+        const mid = mapFrameToHost(640, 492.5, 1280, 656.6666666666666, 1920, 985, "screen", 0, 0, 1920, 985);
+        expect(mid.x).toBeCloseTo(960, 6);
+        expect(mid.y).toBeCloseTo(738.75, 6);
+    });
+
+    it("REGRESSION — a misreporting window (outer === inner) still offsets by the captured chrome.", () => {
+        // The packaged desktop's auto-share: the capture INCLUDES a 28 px
+        // native title bar (source 2560×1656 device px at dpr 2) while the
+        // window manager reports outerH === innerH (1280×800) — the
+        // outer−inner chrome is ZERO. The source-derived top (828 − 800
+        // = 28 px) carries the real chrome in the fallback so clicks do
+        // not land 28 px down.
+        geometry({outerW: 1280, innerW: 1280, outerH: 800, innerH: 800, dpr: 2, screenW: 1920, screenH: 1080});
+        expect(mapFrameToHost(640, 100, 1280, 828, 1280, 800, "screen", 0, 0, 2560, 1656)).toEqual({x: 640, y: 72});
+    });
+
+    it("SourceImpliesUnreportedChrome flags exactly the misreporting case.", () => {
+        geometry({outerW: 1280, innerW: 1280, outerH: 800, innerH: 800, dpr: 2});
+        // Source carries 28 px of unreported chrome → flagged (the honest
+        // "Cursor approximate" badge rides the frame).
+        expect(SourceImpliesUnreportedChrome(2560, 1656)).toBe(true);
+        // No meaningful gap → not flagged.
+        expect(SourceImpliesUnreportedChrome(2560, 1600)).toBe(false);
+        // A window that reports its chrome honestly → the classic check
+        // covers it; this one stays silent.
+        geometry({outerW: 1280, innerW: 1264, outerH: 800, innerH: 736, dpr: 2});
+        expect(SourceImpliesUnreportedChrome(2560, 1600)).toBe(false);
+        // Degenerate inputs never flag.
+        expect(SourceImpliesUnreportedChrome(0, 0)).toBe(false);
     });
 });
 

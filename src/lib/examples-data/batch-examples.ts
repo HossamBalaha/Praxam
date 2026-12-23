@@ -486,7 +486,7 @@ echo last four: %MSG:~-4%
 echo middle 2..9: %MSG:~2,8%
 
 rem Replacement: :old=new.
-echo lowered: %MSG:Praxam=PRAXAM%
+echo lowered: %MSG:Sample=SAMPLE%
 echo spaced: %MSG: =_%
 
 rem Chain them (rename in a variable).

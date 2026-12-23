@@ -17,6 +17,7 @@ import {
     Bell,
     BellOff,
     Binary,
+    Boxes,
     Bookmark,
     BookmarkPlus,
     BookOpen,
@@ -40,6 +41,7 @@ import {
     Columns2,
     Command,
     Contrast,
+    Container,
     Copy,
     CopyMinus,
     CornerDownLeft,
@@ -98,6 +100,8 @@ import {
     Mail,
     MapPin,
     Maximize2,
+    Stethoscope,
+    TabletSmartphone,
     Merge,
     Monitor,
     Moon,
@@ -118,9 +122,11 @@ import {
     Network,
     ArrowLeftRight,
     Save,
+    ScanSearch,
     Scissors,
     Search,
     Settings as SettingsIcon,
+    Shield,
     Shuffle,
     Sidebar as SidebarIcon,
     Sigma,
@@ -132,6 +138,7 @@ import {
     SquareSigma,
     SquareTerminal,
     SquareX,
+    QrCode,
     Sun,
     Table,
     Terminal,
@@ -190,6 +197,22 @@ import {askExternalAi} from "@/components/ask-ai-button";
 import {ExtensionsMenu} from "@/components/extensions-menu";
 import {CollaborateMenu} from "@/components/collaborate-menu";
 import {RecentProjectsMenu} from "@/components/recent-projects-menu";
+// The PLATFORM dialogs the Terminal menu and Tools ▸ Code Analysis
+// open — mounted HERE (the same in-bar pattern as AboutAuthorDialog)
+// so the menu items need no page-level wiring: the CI log visualizer
+// (offline paste/drop), the Docker container manager and the SSH
+// remote workbench.
+import {CiVisualizerDialog} from "@/components/ci-visualizer-dialog";
+import {DockerPanel} from "@/components/docker-panel";
+import {SshDialog} from "@/components/ssh-dialog";
+// The Tools ▸ Workbenches data workbenches this bar owns — the Schema
+// Designer ER canvas and the Anonymize Data PII masker (same in-bar
+// mount pattern as the three platform dialogs above).
+import {SchemaDesignerDialog} from "@/components/schema-designer";
+import {AnonymizeDialog} from "@/components/anonymize-dialog";
+// The Vector Store workbench — the semantic snippet search over the
+// project's embedded corpus (same in-bar mount pattern as above).
+import {VectorStoreDialog} from "@/components/vector-store-dialog";
 import {Tooltip, TooltipContent, TooltipTrigger,} from "@/components/ui/tooltip";
 import {AMBIENT_TRACK_COUNT, toggleAmbient, useAmbientState,} from "@/lib/ambient";
 import {formatFocusRemaining, useFocusTimerState,} from "@/lib/focus-state";
@@ -281,7 +304,7 @@ interface MenuBarProps {
     onSaveAll?: () => void;
     /** close every open editor tab — the workspace then
      *  renders as a solid blank area until another file is opened
-     *  (VS Code's File → Close All Editors). */
+     *  (the desktop editor's File → Close All Editors). */
     onCloseAllEditors?: () => void;
     /** close every PROJECT (File ▸ Close All Projects): unload the
      *  active project server-side and return the whole workspace to
@@ -298,7 +321,7 @@ interface MenuBarProps {
     /** Opens the FolderPickerDialog — browse the projects directory
      *  tree and open any folder in it as the active project. */
     onBrowseProjectFolder?: () => void;
-    /** File ▸ Recent Projects — the MRU of projects PRAXAM itself
+    /** File ▸ Recent Projects — the MRU of projects Praxam itself
      *  opened (select / create / upload / deep link / restore), newest
      *  first, at most 10; distinct from the registered list. */
     recentProjects?: { path: string; name: string; at: number }[];
@@ -359,6 +382,16 @@ interface MenuBarProps {
     onOpenLocalHistory?: () => void;
     onToggleDistractionFree?: () => void;
     distractionFree?: boolean;
+    /** View ▸ Touch mode — enlarges hit targets and scrollbars for coarse pointers (tablets/phones). */
+    onToggleTouchMode?: () => void;
+    /** True while touch mode is active — drives the View ▸ checkmark. */
+    touchMode?: boolean;
+    /** Navigate ▸ Toggle Header / Source (C/C++) — the ⌘⌥O pairing command over the project's file list. */
+    onToggleHeaderSource?: () => void;
+    /** Help ▸ Environment Doctor… — the local tools health check (nothing installs itself). */
+    onOpenEnvDoctor?: () => void;
+    /** Help ▸ Workspace stats… — the local-only telemetry dashboard (nothing leaves the device). */
+    onOpenWorkspaceStats?: () => void;
     // ─── additions ────────────────────────────────────────
     /** View ▸ Fullscreen — toggles the BROWSER's fullscreen API (plain
      *  F11; ⇧F11 stays distraction-free mode). */
@@ -458,6 +491,9 @@ interface MenuBarProps {
     onOpenAstExplorer?: () => void;
     onOpenBytecodeInspector?: () => void;
     onOpenDocstringStudio?: () => void;
+    /** Tools ▸ Workbenches ▸ Code Smell Detector… — the heuristic scan
+     *  of the active file (any runnable language). */
+    onOpenCodeSmells?: () => void;
     /** Extensions ▸ items open the Extensions center dialog deep-linked
      *  to one of its tabs (manage / examples / tutor / verify / test). */
     onOpenExtensions?: (tab?: "manage" | "installed" | "examples" | "tutor" | "verify" | "test") => void;
@@ -778,7 +814,7 @@ function OpenExternalDestination(url: string): void {
 
 
 /**
- * VSCode-style top menu bar with File / Edit / View / Run / Tools / Help
+ * editor-conventional top menu bar with File / Edit / View / Run / Tools / Help
  * menus. The header action buttons (search, snippets, history, refresh,
  * accessibility, settings, theme) used to live in a separate Header
  * component; they're now collected into the Tools menu + the right
@@ -839,6 +875,11 @@ export function MenuBar({
                             onOpenLocalHistory,
                             onToggleDistractionFree,
                             distractionFree,
+                            onToggleTouchMode,
+                            touchMode,
+                            onToggleHeaderSource,
+                            onOpenEnvDoctor,
+                            onOpenWorkspaceStats,
                             onToggleFullscreen,
                             onToggleTerminalPanel,
                             terminalPanelOpen,
@@ -876,6 +917,7 @@ export function MenuBar({
                             onOpenAstExplorer,
                             onOpenBytecodeInspector,
                             onOpenDocstringStudio,
+                            onOpenCodeSmells,
                             onOpenExtensions,
                             extensionsInstalledCount,
                             onOpenTaskRunner,
@@ -1147,6 +1189,18 @@ export function MenuBar({
     const examples = useExamples();
     const [mounted, setMounted] = React.useState(false);
     const [aboutOpen, setAboutOpen] = React.useState(false);
+    // The platform dialogs this bar owns: the CI log visualizer (Tools ▸
+    // Code Analysis), the Docker container manager and the SSH remote
+    // workbench (Terminal menu) — all mounted at the bar's root so the
+    // menu items stay self-contained.
+    const [ciVisualizerOpen, setCiVisualizerOpen] = React.useState(false);
+    const [dockerOpen, setDockerOpen] = React.useState(false);
+    const [sshOpen, setSshOpen] = React.useState(false);
+    // The Workbenches data dialogs (Tools ▸ Workbenches ▸ Schema
+    // Designer… / Anonymize Data… / Vector Store…) — same owned-state pattern.
+    const [schemaDesignerOpen, setSchemaDesignerOpen] = React.useState(false);
+    const [anonymizeOpen, setAnonymizeOpen] = React.useState(false);
+    const [vectorStoreOpen, setVectorStoreOpen] = React.useState(false);
     React.useEffect(() => setMounted(true), []);
     const isDark = mounted && resolvedTheme === "dark";
     // The ACTIVE interface theme entry (label + swatches for the
@@ -1304,7 +1358,7 @@ own "Nothing to export" guard still speaks). */
         ─── Menu bar ──────────────────────────────────────────────
         Wrapped in <Menubar> (Radix) so hovering a different trigger
         while one menu is open AUTOMATICALLY switches to that menu —
-        the classic desktop menu-bar behavior (VSCode, macOS, native
+        the classic desktop menu-bar behavior (desktop editors, macOS, native
         Windows apps). Previously each menu was a standalone
         DropdownMenu with manual hover-switch state; the Radix
         Menubar primitive handles this natively + correctly, so we
@@ -1403,7 +1457,7 @@ write side. */}
                         </MenubarLabel>
                         {/* Project switcher — moved here from the Explorer sidebar.
 Shows the active project name + a sub-menu of the projects
-PRAXAM ITSELF OPENED RECENTLY (the same MRU as File → Recent
+the projects Praxam itself opened recently (the same MRU as File → Recent
 Projects) — the old list showed every REGISTERED project,
 which mixed in folders the app never actually opened.
 Use "Open Folder…" below to browse anywhere. */}
@@ -1503,7 +1557,7 @@ inside it. */}
                             <span className="flex-1">{t("fileItemSaveAll")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘⌥S</kbd>
                         </MenubarItem>
-                        {/* VS Code's File → Close All Editors. Closes every
+                        {/* the desktop editor's File → Close All Editors. Closes every
               tab; the workspace turns into a solid blank area until the
               next file is opened (⌘⇧T can still reopen the last one). */}
                         <MenubarItem
@@ -1616,14 +1670,14 @@ inside it. */}
                             className="gap-2 cursor-pointer"
                             title={selectedFileKind === "python" ? t("editItemUndoHistoryTip") : t("editItemUndoHistoryViewerTip")}
                         >
-                            <History className="size-3.5 text-sky-500"/>
+                            <History className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("editItemUndoHistory")}</span>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarItem onClick={onCut} disabled={!onCut || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
                                      title={selectedFileKind === "python" ? t("editItemCutTip") : t("editItemCutDisabledTip").replace("{kind}", selectedFileKind ?? "non-Python")}>
-                            <Scissors className="size-3.5 text-sky-500"/>
+                            <Scissors className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("editItemCut")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘X</kbd>
                         </MenubarItem>
@@ -1637,7 +1691,7 @@ inside it. */}
                         <MenubarItem onClick={onPaste} disabled={!onPaste || selectedFileKind !== "python"}
                                      className="gap-2 cursor-pointer"
                                      title={selectedFileKind === "python" ? t("editItemPasteTip") : t("editItemPasteDisabledTip")}>
-                            <ClipboardPaste className="size-3.5 text-sky-500"/>
+                            <ClipboardPaste className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("editItemPaste")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘V</kbd>
                         </MenubarItem>
@@ -1705,7 +1759,7 @@ inside it. */}
                         <MenubarItem onClick={onAutoIndent} disabled={!onAutoIndent || !caps.canFormat || !!formatBusy}
                                      className="gap-2 cursor-pointer"
                                      title={caps.canFormat ? (selectedFileKind === "python" ? t("editItemAutoIndentTipPy") : t("editItemAutoIndentTipGeneric")) : t("editItemAutoIndentDisabledTip")}>
-                            {formatBusy === "indent" ? <Loader2 className="size-3.5 animate-spin text-sky-500"/> : <IndentIncrease className="size-3.5 text-sky-500"/>}
+                            {formatBusy === "indent" ? <Loader2 className="size-3.5 animate-spin text-icon-info"/> : <IndentIncrease className="size-3.5 text-icon-info"/>}
                             <span className="flex-1">{formatBusy === "indent" ? t("editItemReindenting") : t("editItemAutoIndent")}</span>
                         </MenubarItem>
                         {/* Lines & Case ▸ — the editor's line utilities
@@ -1713,7 +1767,7 @@ inside it. */}
                         <MirroredSub value="edit-lines-case">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title={t("editItemLinesCaseTip")}>
-                                <AlignLeft className="size-3.5 text-sky-500"/>
+                                <AlignLeft className="size-3.5 text-icon-info"/>
                                 <span className="flex-1">{t("editItemLinesCase")}</span>
                             </MenubarSubTrigger>
                             <MenubarSubContent className="w-56">
@@ -1773,7 +1827,7 @@ same undoable buffer writes. ── */}
                                 <MirroredSub value="edit-surround-with">
                                     <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                        title={t("editItemSurroundWithTip")}>
-                                        <Braces className="size-3.5 text-sky-500"/>
+                                        <Braces className="size-3.5 text-icon-info"/>
                                         <span className="flex-1">{t("editItemSurroundWith")}</span>
                                     </MenubarSubTrigger>
                                     <MenubarSubContent className="w-52">
@@ -1853,7 +1907,7 @@ same undoable buffer writes. ── */}
                                     <span className="flex-1">Title Case</span>
                                 </MenubarItem>
                                 {/* identifier-style case conversions (the
-                  IntelliJ CamelCase plugin / Sublime Convert Case
+                  classic case-converters
                   family) — match the app's own naming-style engine. */}
                                 <MenubarItem onClick={() => onEditorAction?.("camel")} disabled={!onEditorAction}
                                              className="gap-2 cursor-pointer"
@@ -1895,13 +1949,13 @@ same undoable buffer writes. ── */}
                                 <MenubarItem onClick={() => onEditorAction?.("foldAll")} disabled={!onEditorAction}
                                              className="gap-2 cursor-pointer"
                                              title={t("editItemFoldAllTip")}>
-                                    <FoldVertical className="size-3.5 text-sky-500"/>
+                                    <FoldVertical className="size-3.5 text-icon-info"/>
                                     <span className="flex-1">{t("editItemFoldAll")}</span>
                                 </MenubarItem>
                                 <MenubarItem onClick={() => onEditorAction?.("unfoldAll")} disabled={!onEditorAction}
                                              className="gap-2 cursor-pointer"
                                              title={t("editItemUnfoldAllTip")}>
-                                    <UnfoldVertical className="size-3.5 text-sky-500"/>
+                                    <UnfoldVertical className="size-3.5 text-icon-info"/>
                                     <span className="flex-1">{t("editItemUnfoldAll")}</span>
                                 </MenubarItem>
                             </MenubarSubContent>
@@ -1926,7 +1980,7 @@ same undoable buffer writes. ── */}
                         <MenubarItem onClick={() => onScreenshot?.("code")} disabled={!onScreenshot}
                                      className="gap-2 cursor-pointer"
                                      title={t("editItemScreenshotCodeTip")}>
-                            <ImageIcon className="size-3.5 text-sky-500"/>
+                            <ImageIcon className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("editItemScreenshotCode")}</span>
                         </MenubarItem>
                         <MenubarItem onClick={() => onScreenshot?.("selection")} disabled={!onScreenshot}
@@ -2031,6 +2085,17 @@ same undoable buffer writes. ── */}
                             <Maximize2 className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">{t("viewItemDistractionFree")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⇧F11</kbd>
+                        </MenubarCheckboxItem>
+                        {/* Touch mode — the coarse-pointer layout aid (bigger hit targets + wider scrollbars); a tablet/phone toggle that composes with distraction-free. */}
+                        <MenubarCheckboxItem
+                            checked={!!touchMode}
+                            onCheckedChange={() => onToggleTouchMode?.()}
+                            disabled={!onToggleTouchMode}
+                            className="gap-2 cursor-pointer pl-2"
+                            title={touchMode ? t("viewItemTouchModeExitTip") : t("viewItemTouchModeTip")}
+                        >
+                            <TabletSmartphone className="size-3.5 text-muted-foreground"/>
+                            <span className="flex-1">{t("viewItemTouchMode")}</span>
                         </MenubarCheckboxItem>
                         {/* browser fullscreen (plain F11 — distinct from
               distraction-free ⇧F11, which is the app-level zen mode). */}
@@ -2359,6 +2424,20 @@ same undoable buffer writes. ── */}
                             <span className="flex-1">{t("terminalItemFocus")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘`</kbd>
                         </MenubarItem>
+                        <MenubarSeparator/>
+                        <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground px-2">
+                            Remote &amp; containers
+                        </MenubarLabel>
+                        <MenubarItem onClick={() => setDockerOpen(true)} className="gap-2 cursor-pointer"
+                                     title="The local daemon's containers through a strict-allowlist docker CLI bridge — list, tail-100 logs, and start / stop / restart with confirmation (read-only first)">
+                            <Container className="size-3.5 text-icon-info"/>
+                            <span className="flex-1">Docker Containers…</span>
+                        </MenubarItem>
+                        <MenubarItem onClick={() => setSshOpen(true)} className="gap-2 cursor-pointer"
+                                     title="Run commands on a remote host over SSH (key or agent auth — no passwords stored), stream the output, and scp the current file. The IDE itself stays local.">
+                            <TerminalSquare className="size-3.5 text-teal-600"/>
+                            <span className="flex-1">SSH Remote…</span>
+                        </MenubarItem>
                     </MenubarContent>
                 </MenubarMenu>
 
@@ -2520,14 +2599,14 @@ appears exactly once. */}
                         <MenubarItem onClick={onOpenRunQueue} disabled={!onOpenRunQueue}
                                      className="gap-2 cursor-pointer"
                                      title={t("runItemRunQueueTip")}>
-                            <ListVideo className="size-3.5 text-sky-500"/>
+                            <ListVideo className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("runItemRunQueue")}</span>
                         </MenubarItem>
                         {/* interval scheduler for the current script. */}
                         <MenubarItem onClick={onOpenScheduler} disabled={!onOpenScheduler || !caps.canRun}
                                      className="gap-2 cursor-pointer"
                                      title={caps.canRun ? t("runItemScheduledRunsTip") : t("runItemScheduledRunsDisabledTip")}>
-                            <CalendarClock className="size-3.5 text-indigo-500"/>
+                            <CalendarClock className="size-3.5 text-icon-ai"/>
                             <span className="flex-1">{t("runItemScheduledRuns")}</span>
                         </MenubarItem>
                         {/* Notification quick-toggle — cycles Off → When tab hidden →
@@ -2541,7 +2620,7 @@ appears exactly once. */}
                             {runNotifyMode === "off" || !runNotifyMode ? (
                                 <BellOff className="size-3.5 text-muted-foreground"/>
                             ) : (
-                                <Bell className="size-3.5 text-sky-500"/>
+                                <Bell className="size-3.5 text-icon-info"/>
                             )}
                             <span
                                 className="flex-1">{t("runItemNotifyLabel")} {runNotifyMode === "off" || !runNotifyMode ? t("runItemNotifyOff") : runNotifyMode === "hidden" ? t("runItemNotifyHidden") : t("runItemNotifyAlways")}</span>
@@ -2560,7 +2639,7 @@ appears exactly once. */}
                         {/* The ⌘T "go to file" dialog (project-wide). */}
                         <MenubarItem onClick={onGoToFile} disabled={!onGoToFile} className="gap-2 cursor-pointer"
                                      title={t("runItemGoToFileProjectTip")}>
-                            <FileCode2 className="size-3.5 text-sky-500"/>
+                            <FileCode2 className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("runItemGoToFileProject")}</span>
                             <kbd className="text-[9px] text-muted-foreground">⌘T</kbd>
                         </MenubarItem>
@@ -2581,8 +2660,16 @@ appears exactly once. */}
                         <MenubarItem onClick={onOpenProjectSymbols} disabled={!onOpenProjectSymbols}
                                      className="gap-2 cursor-pointer"
                                      title={t("runItemGoToSymbolProjectTip")}>
-                            <Layers className="size-3.5 text-sky-500"/>
+                            <Layers className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("runItemGoToSymbolProject")}</span>
+                        </MenubarItem>
+                        {/* Header ↔ Source (C/C++) — the ⌘⌥O pairing command: opens the same-stem header (from .c/.cpp/…) or source (from .h/.hpp). */}
+                        <MenubarItem onClick={onToggleHeaderSource} disabled={!onToggleHeaderSource}
+                                     className="gap-2 cursor-pointer"
+                                     title={t("runItemToggleHeaderSourceTip")}>
+                            <ArrowRightLeft className="size-3.5 text-icon-info"/>
+                            <span className="flex-1">{t("runItemToggleHeaderSource")}</span>
+                            <kbd className="text-[9px] text-muted-foreground">⌘⌥O</kbd>
                         </MenubarItem>
                         {/* Back/forward + recent files — the navigation history. */}
                         <MenubarItem onClick={onNavBack} disabled={!onNavBack || !canNavBack}
@@ -2730,7 +2817,7 @@ appears exactly once. */}
                             className="gap-2 cursor-pointer"
                             title={t("dataItemDataProfilerTip")}
                         >
-                            <BarChart3 className="size-3.5 text-sky-500"/>
+                            <BarChart3 className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("dataItemDataProfiler")}</span>
                             <span className="text-[9px] text-muted-foreground">{t("dataItemDeckHint")}</span>
                         </MenubarItem>
@@ -2753,7 +2840,7 @@ appears exactly once. */}
                             className="gap-2 cursor-pointer"
                             title={csvTableOpen ? t("dataItemTransformPipelineTip") : t("dataItemTransformPipelineDisabledTip")}
                         >
-                            <Workflow className="size-3.5 text-sky-500"/>
+                            <Workflow className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("dataItemTransformPipeline")}</span>
                         </MenubarItem>
                         <MenubarItem
@@ -2762,7 +2849,7 @@ appears exactly once. */}
                             className="gap-2 cursor-pointer"
                             title={t("dataItemSqlWorkbenchTip")}
                         >
-                            <DatabaseIcon className="size-3.5 text-indigo-500"/>
+                            <DatabaseIcon className="size-3.5 text-icon-ai"/>
                             <span className="flex-1">{t("dataItemSqlWorkbench")}</span>
                         </MenubarItem>
                         {/* The Convert / Developer Toolbox entries that used to close
@@ -2843,7 +2930,7 @@ appears exactly once. */}
                                     {onExportHtml && exportCaps.has("html") && (
                                         <MenubarItem onClick={onExportHtml} className="gap-2 cursor-pointer"
                                                      title={t("toolsItemExportHtmlTip")}>
-                                            <Code2 className="size-3.5 text-sky-500"/>
+                                            <Code2 className="size-3.5 text-icon-info"/>
                                             <span className="flex-1">{t("toolsItemExportHtml")}</span>
                                         </MenubarItem>
                                     )}
@@ -2886,7 +2973,7 @@ dialog (works offline, no server round-trip). */}
                                     {onExportLatex && exportCaps.has("latex") && (
                                         <MenubarItem onClick={onExportLatex} className="gap-2 cursor-pointer"
                                                      title={t("toolsItemExportLatexTip")}>
-                                            <FileCode className="size-3.5 text-sky-500"/>
+                                            <FileCode className="size-3.5 text-icon-info"/>
                                             <span className="flex-1">{t("toolsItemExportLatex")}</span>
                                         </MenubarItem>
                                     )}
@@ -2942,7 +3029,7 @@ dialog (works offline, no server round-trip). */}
                                 <MenubarItem onClick={onOpenRunDiff} disabled={!onOpenRunDiff}
                                              className="gap-2 cursor-pointer"
                                              title={t("toolsItemRunDiffTip")}>
-                                    <GitCompareArrows className="size-3.5 text-sky-500"/>
+                                    <GitCompareArrows className="size-3.5 text-icon-info"/>
                                     <span className="flex-1">{t("toolsItemRunDiff")}</span>
                                 </MenubarItem>
                                 <MenubarItem onClick={onOpenSmartPaste} disabled={!onOpenSmartPaste}
@@ -2954,7 +3041,7 @@ dialog (works offline, no server round-trip). */}
                                                 <MenubarItem onClick={() => onOpenRegexLab?.("buffer")} disabled={!onOpenRegexLab}
                                                              className="gap-2 cursor-pointer"
                                                              title={t("toolsItemRegexLabTip")}>
-                                                    <Regex className="size-3.5 text-sky-500"/>
+                                                    <Regex className="size-3.5 text-icon-info"/>
                                                     <span className="flex-1">{t("toolsItemRegexLab")}</span>
                                                 </MenubarItem>
                                                 <MenubarItem onClick={onOpenDependencyGraph} disabled={!onOpenDependencyGraph}
@@ -2974,6 +3061,14 @@ dialog (works offline, no server round-trip). */}
                                                              title={t("toolsItemCompareFilesTip")}>
                                                     <Columns2 className="size-3.5 text-muted-foreground"/>
                                                     <span className="flex-1">{t("toolsItemCompareFiles")}</span>
+                                                </MenubarItem>
+                                                <MenubarItem
+                                                    onClick={() => setCiVisualizerOpen(true)}
+                                                    className="gap-2 cursor-pointer"
+                                                    title="Paste a GitHub Actions run's plain-text log (or drop the .txt export) — jobs, steps, statuses, durations and failure excerpts rendered as a vertical pipeline, parsed locally with no network calls"
+                                                >
+                                                    <Workflow className="size-3.5 text-icon-info"/>
+                                                    <span className="flex-1">CI Log Visualizer…</span>
                                                 </MenubarItem>
                                                 <MenubarItem
                                                     onClick={onCancelCompare}
@@ -3047,7 +3142,7 @@ dialog (works offline, no server round-trip). */}
                                        active it simply reports the open client. */
                                                     title={t("toolsItemApiClientTip")}
                                                 >
-                                                    <Globe className="size-3.5 text-sky-500"/>
+                                                    <Globe className="size-3.5 text-icon-info"/>
                                                     <span className="flex-1">{t("toolsItemApiClient")}</span>
                                                 </MenubarItem>
                                                 <MenubarItem
@@ -3083,8 +3178,19 @@ dialog (works offline, no server round-trip). */}
                                                     className="gap-2 cursor-pointer"
                                                     title={t("toolsItemDocstringStudioTip")}
                                                 >
-                                                    <BookOpen className="size-3.5 text-indigo-500"/>
+                                                    <BookOpen className="size-3.5 text-icon-ai"/>
                                                     <span className="flex-1">{t("toolsItemDocstringStudio")}</span>
+                                                </MenubarItem>
+                                                {/* Code Smell Detector — the heuristic scan (any
+                                        runnable language, unlike the python-only trio above). */}
+                                                <MenubarItem
+                                                    onClick={onOpenCodeSmells}
+                                                    disabled={!onOpenCodeSmells}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={t("toolsItemCodeSmellsTip")}
+                                                >
+                                                    <ScanSearch className="size-3.5 text-rose-500"/>
+                                                    <span className="flex-1">{t("toolsItemCodeSmells")}</span>
                                                 </MenubarItem>
                                                 <MenubarItem
                                                     onClick={onOpenTaskRunner}
@@ -3095,6 +3201,36 @@ dialog (works offline, no server round-trip). */}
                                                     <ListChecks className="size-3.5 text-emerald-500"/>
                                                     <span className="flex-1">{t("toolsItemTaskRunner")}</span>
                                                 </MenubarItem>
+                                                {/* The Schema Designer ER canvas — drag-and-drop tables,
+                                        FK bezier edges, SQLite/DuckDB DDL import + export. */}
+                                                <MenubarItem
+                                                    onClick={() => setSchemaDesignerOpen(true)}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={t("toolsItemSchemaDesignerTip")}
+                                                >
+                                                    <Network className="size-3.5 text-cyan-500"/>
+                                                    <span className="flex-1">{t("toolsItemSchemaDesigner")}</span>
+                                                </MenubarItem>
+                                                {/* The Anonymize Data workbench — PII detection + per-column
+                                        masking strategies over a pasted CSV / SQL dump. */}
+                                                <MenubarItem
+                                                    onClick={() => setAnonymizeOpen(true)}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={t("toolsItemAnonymizeDataTip")}
+                                                >
+                                                    <Shield className="size-3.5 text-emerald-500"/>
+                                                    <span className="flex-1">{t("toolsItemAnonymizeData")}</span>
+                                                </MenubarItem>
+                                                {/* The Vector Store workbench — semantic snippet search
+                                        over the project's embedded corpus. */}
+                                                <MenubarItem
+                                                    onClick={() => setVectorStoreOpen(true)}
+                                                    className="gap-2 cursor-pointer"
+                                                    title={t("toolsItemVectorStoreTip")}
+                                                >
+                                                    <Boxes className="size-3.5 text-cyan-500"/>
+                                                    <span className="flex-1">{t("toolsItemVectorStore")}</span>
+                                                </MenubarItem>
                             </MenubarSubContent>
                         </MirroredSub>
                         <MenubarSeparator/>
@@ -3104,7 +3240,7 @@ dialog (works offline, no server round-trip). */}
                         <MirroredSub value="tools-environment">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title={t("toolsItemEnvironmentTip")}>
-                                <Package className="size-3.5 text-sky-500"/>
+                                <Package className="size-3.5 text-icon-info"/>
                                 <span className="flex-1">{t("toolsItemEnvironment")}</span>
                             </MenubarSubTrigger>
                             <MenubarSubContent className="w-60">
@@ -3120,7 +3256,7 @@ dialog (works offline, no server round-trip). */}
                                                     className="gap-2 cursor-pointer"
                                                     title={t("toolsItemDependencyManagerTip")}
                                                 >
-                                                    <Package className="size-3.5 text-sky-500"/>
+                                                    <Package className="size-3.5 text-icon-info"/>
                                                     <span className="flex-1">{t("toolsItemDependencyManager")}</span>
                                                 </MenubarItem>
                                                 <MenubarItem onClick={onOpenHistory} disabled={!onOpenHistory} className="gap-2 cursor-pointer"
@@ -3141,7 +3277,7 @@ dialog (works offline, no server round-trip). */}
                                                     <ToolboxIcon className="size-3.5 text-emerald-500"/>
                                                     <span className="flex-1">{t("toolsItemDevToolbox")}</span>
                                                 </MenubarItem>
-                                                <MenubarItem onClick={onOpenJumpList} disabled={!onOpenJumpList}                                                                     className="gap-2 cursor-pointer"                                                                title={t("toolsItemJumpToTip")}>                                                       <CornerDownLeft className="size-3.5 text-sky-500"/>                                                     <span className="flex-1">{t("toolsItemJumpTo")}</span>                                                        <kbd className="text-[9px] text-muted-foreground">⌘⇧J</kbd>                                                 </MenubarItem>
+                                                <MenubarItem onClick={onOpenJumpList} disabled={!onOpenJumpList}                                                                     className="gap-2 cursor-pointer"                                                                title={t("toolsItemJumpToTip")}>                                                       <CornerDownLeft className="size-3.5 text-icon-info"/>                                                     <span className="flex-1">{t("toolsItemJumpTo")}</span>                                                        <kbd className="text-[9px] text-muted-foreground">⌘⇧J</kbd>                                                 </MenubarItem>
                             </MenubarSubContent>
                         </MirroredSub>
                         <MirroredSub value="tools-appearance-access">
@@ -3268,7 +3404,7 @@ dialog (works offline, no server round-trip). */}
                                                 <MirroredSub value="tools-interface-theme">
                             <MenubarSubTrigger className="gap-2 cursor-pointer"
                                                title={t("toolsItemInterfaceThemeTip")}>
-                                {isDark ? <Moon className="size-3.5 text-indigo-500"/> :
+                                {isDark ? <Moon className="size-3.5 text-icon-ai"/> :
                                     <Sun className="size-3.5 text-amber-500"/>}
                                 <span className="flex-1">{t("toolsItemInterfaceTheme")}</span>
                                 <span
@@ -3310,7 +3446,7 @@ dialog (works offline, no server round-trip). */}
 
                 {/* ─── Git menu — the dedicated version control tab ──
           Previously two items buried at the bottom of Tools; now a
-          proper menu (VS Code / JetBrains parity) with the dirty-file
+          proper menu (the desktop-editor menu parity) with the dirty-file
           count as a badge on the trigger itself. */}
                 <MenubarMenu value="git">
                     <MenubarTrigger asChild title={t("gitItemTriggerTip")}>
@@ -3361,7 +3497,7 @@ dialog (works offline, no server round-trip). */}
                         <MenubarItem onClick={onOpenBranchPicker} disabled={!onOpenBranchPicker || !gitIsRepo}
                                      className="gap-2 cursor-pointer"
                                      title={gitIsRepo ? t("gitItemBranchesTip") : t("gitItemBranchesDisabledTip")}>
-                            <GitBranch className="size-3.5 text-sky-500"/>
+                            <GitBranch className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("gitItemBranches")}</span>
                         </MenubarItem>
                         {/* The stash stack — push / list / pop / apply / drop with a
@@ -3513,7 +3649,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 className="gap-2 cursor-pointer"
                                 title={t("focusItemRule5217Tip")}
                             >
-                                <TimerIcon className="size-3.5 text-sky-500"/>
+                                <TimerIcon className="size-3.5 text-icon-info"/>
                                 <span className="flex-1">{t("focusItemRule5217")}</span>
                                 <kbd className="text-[9px] text-muted-foreground">52m</kbd>
                             </MenubarItem>
@@ -3764,7 +3900,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 className="gap-2 cursor-pointer"
                                 title={t("focusItemStudyStatisticsTip")}
                             >
-                                <BarChart3 className="size-3.5 text-sky-500"/>
+                                <BarChart3 className="size-3.5 text-icon-info"/>
                                 <span className="flex-1">{t("focusItemStudyStatistics")}</span>
                             </MenubarItem>
                         </Tip>
@@ -3881,7 +4017,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         <MenubarItem onClick={onOpenShortcutTrainer} disabled={!onOpenShortcutTrainer}
                                      className="gap-2 cursor-pointer"
                                      title={t("helpItemShortcutTrainerTip")}>
-                            <GraduationCap className="size-3.5 text-sky-500"/>
+                            <GraduationCap className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("helpItemShortcutTrainer")}</span>
                         </MenubarItem>
                         <MenubarItem onClick={onOpenTutorial} disabled={!onOpenTutorial}
@@ -3911,6 +4047,20 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                         >
                             <Rocket className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">{t("helpItemCheckUpdates")}</span>
+                        </MenubarItem>
+                        {/* Environment Doctor — the local tools health check: probes python3/git/node/docker/bun/curl/make and suggests per-OS fix commands; never installs anything itself. */}
+                        <MenubarItem onClick={onOpenEnvDoctor} disabled={!onOpenEnvDoctor}
+                                     className="gap-2 cursor-pointer"
+                                     title={t("helpItemEnvDoctorTip")}>
+                            <Stethoscope className="size-3.5 text-emerald-500"/>
+                            <span className="flex-1">{t("helpItemEnvDoctor")}</span>
+                        </MenubarItem>
+                        {/* Workspace stats — the local-only dashboard (languages, lines, runs, AI interactions); nothing leaves the device. */}
+                        <MenubarItem onClick={onOpenWorkspaceStats} disabled={!onOpenWorkspaceStats}
+                                     className="gap-2 cursor-pointer"
+                                     title={t("helpItemWorkspaceStatsTip")}>
+                            <BarChart3 className="size-3.5 text-emerald-500"/>
+                            <span className="flex-1">{t("helpItemWorkspaceStats")}</span>
                         </MenubarItem>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                             {t("helpSectionAbout")}
@@ -3948,7 +4098,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             className="gap-2 cursor-pointer"
                             title={t("helpItemReadTheDocsTip")}
                         >
-                            <BookOpen className="size-3.5 text-sky-500"/>
+                            <BookOpen className="size-3.5 text-icon-info"/>
                             <span className="flex-1">{t("helpItemReadTheDocs")}</span>
                             <ExternalLink className="size-3 text-muted-foreground"/>
                         </MenubarItem>
@@ -3967,6 +4117,19 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                             <span className="flex-1">{t("helpItemSupportProject")}</span>
                             <ExternalLink className="size-3 text-muted-foreground"/>
                         </MenubarItem>
+                        {/* The phone-scannable coffee QR — a LOCAL dialog
+                            (public/support/qr-code.png) raised by the
+                            praxam:open-support window event; the dialog's
+                            own button then opens the external page. No
+                            third-party content is ever embedded here. */}
+                        <MenubarItem
+                            onClick={() => window.dispatchEvent(new Event("praxam:open-support"))}
+                            className="gap-2 cursor-pointer"
+                            title={t("helpItemSupportQrTip")}
+                        >
+                            <QrCode className="size-3.5 text-amber-500"/>
+                            <span className="flex-1">{t("helpItemSupportQr")}</span>
+                        </MenubarItem>
                     </MenubarContent>
                 </MenubarMenu>
 
@@ -3977,7 +4140,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
 
             {/* Right-side quick actions — the few things that earn a
           permanent slot in the bar (vs. being buried in a menu).
-          These mirror VSCode's right-aligned toolbar: search, run
+          These mirror the desktop editor's right-aligned toolbar: search, run
           history, refresh, settings, theme.
 
           The WHOLE cluster rides ONE horizontally-scrollable strip,
@@ -4083,7 +4246,7 @@ styled tooltip (the Tip wrapper) plus a native title fallback. */}
                                 <DropdownMenuItem onClick={() => onScreenshot("window")}
                                                   className="gap-2 cursor-pointer"
                                                   title={t("editItemScreenshotWindowPickerTip")}>
-                                    <Monitor className="size-3.5 text-sky-500"/>
+                                    <Monitor className="size-3.5 text-icon-info"/>
                                     <span className="flex-1">{t("editItemScreenshotWindow")}</span>
                                     {defaultShotMode === "window" &&
                                       <Check className="size-3.5 text-emerald-500" role="img" aria-label="default kind"/>}
@@ -4324,7 +4487,7 @@ offered them. OFF = fully hidden (no disabled placeholder).
                         aria-label="Go to symbol in project"
                         title="Go to symbol in project — functions, classes, methods across every folder"
                     >
-                        <Layers className="size-3.5 text-sky-500"/>
+                        <Layers className="size-3.5 text-icon-info"/>
                     </Button>
                 )}
                 {onOpenSnippets && qaExtra("snippets") && (
@@ -4372,7 +4535,7 @@ offered them. OFF = fully hidden (no disabled placeholder).
                         aria-label="Commit history"
                         title="Git commit history — messages, changed files and full diffs"
                     >
-                        <History className="size-3.5 text-sky-500"/>
+                        <History className="size-3.5 text-icon-info"/>
                     </Button>
                 )}
                 {onOpenGitDiff && qaExtra("gitDiff") && (
@@ -4415,7 +4578,7 @@ offered them. OFF = fully hidden (no disabled placeholder).
                         aria-label="SQLite workbench"
                         title="SQLite workbench — pick a .db file, browse the schema, run read-only queries"
                     >
-                        <Database className="size-3.5 text-indigo-500"/>
+                        <Database className="size-3.5 text-icon-ai"/>
                     </Button>
                 )}
                 {onToggleFullscreen && qaExtra("fullscreen") && (
@@ -4439,7 +4602,7 @@ offered them. OFF = fully hidden (no disabled placeholder).
                         aria-label="Shortcut trainer"
                         title="Shortcut trainer — browse + practice the keyboard shortcuts with instant feedback"
                     >
-                        <GraduationCap className="size-3.5 text-sky-500"/>
+                        <GraduationCap className="size-3.5 text-icon-info"/>
                     </Button>
                 )}
                 {onShowShortcuts && qaExtra("shortcuts") && (
@@ -4541,7 +4704,7 @@ active theme carries the check. */
                                 aria-label="Interface theme"
                                 title={`Interface theme: ${activeUiTheme.label} — click to pick a theme`}
                             >
-                                {isDark ? <Moon className="size-3.5 text-indigo-500"/> :
+                                {isDark ? <Moon className="size-3.5 text-icon-ai"/> :
                                     <Sun className="size-3.5 text-amber-500"/>}
                                 <span className="hidden md:inline truncate max-w-[92px]">{activeUiTheme.label}</span>
                                 <ChevronDown className="size-3 text-muted-foreground"/>
@@ -4598,6 +4761,19 @@ the menu bar so the user always sees which project is active. */}
             {/* the About-the-author dialog (Help → About the
           author…). Rendered here so it shares the MenuBar's state. */}
             <AboutAuthorDialog open={aboutOpen} onOpenChange={setAboutOpen}/>
+            {/* The platform dialogs this bar owns — the CI log visualizer
+         * (Tools ▸ Code Analysis), the Docker container manager and the
+         * SSH remote workbench (Terminal menu). Same mount pattern as
+         * the about dialog above: the bar owns their open state so the
+         * menu items need no page-level wiring. */}
+            <CiVisualizerDialog open={ciVisualizerOpen} onOpenChange={setCiVisualizerOpen}/>
+            <DockerPanel open={dockerOpen} onOpenChange={setDockerOpen}/>
+            <SshDialog open={sshOpen} onOpenChange={setSshOpen}/>
+            {/* The Workbenches data dialogs — same owned-state mount as the
+         * platform dialogs above (Tools ▸ Workbenches opens them). */}
+            <SchemaDesignerDialog open={schemaDesignerOpen} onOpenChange={setSchemaDesignerOpen}/>
+            <AnonymizeDialog open={anonymizeOpen} onOpenChange={setAnonymizeOpen}/>
+            <VectorStoreDialog open={vectorStoreOpen} onOpenChange={setVectorStoreOpen}/>
         </div>
         </MenuTooltipsContext.Provider>
     );
@@ -4761,13 +4937,13 @@ function ExampleMenuItem({
             {ex.language === "python" ? (
                 <FileCode2 className="size-3.5 text-emerald-500 shrink-0"/>
             ) : ex.language === "markdown" ? (
-                <FileText className="size-3.5 text-sky-500 shrink-0"/>
+                <FileText className="size-3.5 text-icon-info shrink-0"/>
             ) : ex.language === "text" ? (
                 <FileText className="size-3.5 text-muted-foreground shrink-0"/>
             ) : ex.language === "r" ? (
-                <FileCode2 className="size-3.5 text-blue-500 shrink-0"/>
+                <FileCode2 className="size-3.5 text-icon-info shrink-0"/>
             ) : ex.language === "sql" ? (
-                <Database className="size-3.5 text-indigo-500 shrink-0"/>
+                <Database className="size-3.5 text-icon-ai shrink-0"/>
             ) : ex.language === "shell" ? (
                 <Terminal className="size-3.5 text-teal-600 shrink-0"/>
             ) : ex.language === "yaml" ? (
@@ -4922,7 +5098,7 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             onClick={() => window.open("https://scholar.google.com/citations?user=S_EDE0QAAAAJ&hl=en", "_blank", "noopener,noreferrer")}
                             title="Open the author's Google Scholar profile in a new tab"
                         >
-                            <GraduationCap className="size-3.5 text-sky-500"/>
+                            <GraduationCap className="size-3.5 text-icon-info"/>
                             Scholar
                         </Button>
                         <Button
@@ -4942,7 +5118,7 @@ function AboutAuthorDialog({open, onOpenChange}: { open: boolean; onOpenChange: 
                             onClick={() => window.open("https://www.linkedin.com/in/hossam-magdy-balaha", "_blank", "noopener,noreferrer")}
                             title="Open the author's LinkedIn profile in a new tab"
                         >
-                            <Linkedin className="size-3.5 text-sky-500"/>
+                            <Linkedin className="size-3.5 text-icon-info"/>
                             LinkedIn
                         </Button>
                         <Button

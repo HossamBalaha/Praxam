@@ -44,7 +44,7 @@ export type RemoteFrameFormat = "svg" | "jpeg";
  *  The CSS text itself rides only the frames where it CHANGED (the
  *  `cssData` field) — a whole-app stylesheet on every frame was the
  *  single biggest byte cost of the DOM engine's stream. */
-export const REMOTE_FRAME_CSS_STUB = "__PRAXAM_FRAME_CSS__";
+export const REMOTE_FRAME_CSS_STUB = "__APP_FRAME_CSS__";
 
 /** Splice a frame's CSS block over the stub — the guest-side half of
  *  the CSS channel. Pure + unit-tested. */
@@ -129,6 +129,14 @@ export interface RemoteFrameWire {
     oy?: number;
     /** Monotonic frame sequence (quality diagnostics on the guest). */
     seq: number;
+    /** Screen engine only: the SOURCE track's device-pixel dimensions
+     *  (videoWidth/videoHeight of the share) BEFORE the raster cap
+     *  downscale — the shape detector (whole-monitor vs window vs tab
+     *  share) needs the TRUE surface dims, while the scale math uses
+     *  the shipped frame dims. Absent on DOM frames and on legacy
+     *  hosts (the detector then falls back to the frame dims). */
+    sw?: number;
+    sh?: number;
     /** The HOST's last known pointer position in frame coordinates —
      *  the popup renders a synthetic host cursor from it. */
     cx?: number;
@@ -192,10 +200,13 @@ export interface RemoteFrameView {
     at: number;
     scope: "content" | "app";
     capped: boolean;
-    /** Screen-engine chromeSkew flag (see RemoteFrameWire.chromeSkew)
-     *  — optional because the main transport does not forward it yet;
-     *  the guest popup reads the live value from the frame META ops on
-     *  its audio sidecar (see remote-display-guest.tsx). */
+    /** Screen engine: the SOURCE track's device-pixel dims (0 = the
+     *  host did not ship them; the frame dims stand in). */
+    sw: number;
+    sh: number;
+    /** Screen-engine chromeSkew flag (see RemoteFrameWire.chromeSkew) —
+     *  populated from the frame op itself on the main transport and
+     *  from the meta-only mirror on the audio sidecar. */
     chromeSkew?: boolean;
 }
 
@@ -377,18 +388,25 @@ export type StreamResolutionSetting = number | "auto";
 /** The stored stream-quality setting: a concrete tier, or "auto". */
 export type StreamQualitySetting = RemoteStreamQuality | "auto";
 
-/** What "Auto" resolves to per capture engine — BOTH engines now
- *  resolve to 10 fps in auto: the DOM engine is a fidelity-first
- *  vector stream (its tier's spacing already throttles the cadence,
- *  so a livelier cap is safe — it read noticeably laggier than the
- *  screen engine at the old 8, "is also slower than the other
- *  option"); the screen engine ships JPEG pixel frames through the
- *  POST relay, where every extra frame is real uplink bandwidth — 10
- *  fps keeps the auto tier inside a typical home uplink while still
- *  reading as live video (a guest who wants more picks a concrete fps
- *  explicitly). */
-const AUTO_FPS: Record<RemoteCaptureEngine, number> = {dom: 10, screen: 10};
-const AUTO_QUALITY: Record<RemoteCaptureEngine, RemoteStreamQuality> = {dom: "sharp", screen: "balanced"};
+/** What "Auto" resolves to per capture engine — the DOM engine is a
+ *  fidelity-first vector stream (its tier's spacing already throttles
+ *  the cadence, so a livelier cap is safe — it read noticeably laggier
+ *  than the screen engine at the old 8, "is also slower than the other
+ *  option"); the screen engine ships JPEG pixel frames through the POST
+ *  relay, where every extra frame is real uplink bandwidth — 12 fps keeps
+ *  the auto tier lively enough to read as live video (the "collaboration
+ *  is very slow also when sharing the other approach" report: 10 read
+ *  sluggish on a healthy link; the congestion ladder steps the raster
+ *  down when the link cannot carry it, and a guest who wants more picks
+ *  a concrete fps explicitly). */
+const AUTO_FPS: Record<RemoteCaptureEngine, number> = {dom: 10, screen: 12};
+/* DOM "auto" resolves to BALANCED, not sharp — the sharp tier's app-scope
+ * baseline (300 ms → ~150 ms effective at 10 fps) read noticeably laggier
+ * than the screen engine (the "is also slower than the other option"
+ * report), while balanced halves the spacing at the same deflated, capped
+ * payload discipline. A guest who wants the sharpest cadence picks a
+ * concrete quality tier explicitly. */
+const AUTO_QUALITY: Record<RemoteCaptureEngine, RemoteStreamQuality> = {dom: "balanced", screen: "balanced"};
 
 /** Resolve a stored fps setting ("auto" → engine-appropriate) to the
  *  concrete cap the wire and the engines use. */
@@ -499,7 +517,7 @@ export function EvaluateFrameHealth(
  *  other option ... flickering in the DOM like refreshing the DOM not
  *  smooth") while the payloads stay deflate-compressed, capped and
  *  droppable — a faster cadence, not heavier frames. */
-const DOM_INTERVAL_FLOOR_MS = 80;
+export const DOM_INTERVAL_FLOOR_MS = 80;
 const DOM_FPS_REFERENCE = 5;
 /** The CONTENT scope's tighter floor — the plain-HTML subtree the DOM
  *  engine serializes there is a few dozen elements and the deflated frame
@@ -634,6 +652,35 @@ export function HasNonStandardWindowChrome(): boolean {
     }
 }
 
+/** The screen share's SOURCE TRACK is meaningfully taller than the
+ *  app's inner viewport while the window manager reports (nearly) NO
+ *  chrome — the packaged desktop's auto-share case: desktopCapturer
+ *  window captures INCLUDE the native title bar while Electron
+ *  frequently reports outerHeight === innerHeight, so the outer−inner
+ *  estimate derived a ZERO chromeTop and every guest click landed
+ *  DOWN by the title bar with no "Cursor approximate" badge (the
+ *  badge only keyed on HasNonStandardWindowChrome, which never fired
+ *  for a misreporting window). Evaluated per frame beside the classic
+ *  check so the honest badge covers BOTH defect classes. */
+export function SourceImpliesUnreportedChrome(srcW: number, srcH: number): boolean {
+    try {
+        if (typeof window === "undefined") return false;
+        if (srcW <= 0 || srcH <= 0) return false;
+        const dpr = window.devicePixelRatio || 1;
+        const innerW = window.innerWidth || 0;
+        const innerH = window.innerHeight || 0;
+        if (innerW <= 0 || innerH <= 0) return false;
+        // A window that already reports its chrome honestly is covered
+        // by the classic check — only the misreporting case needs this.
+        const reportedTop = Math.max(0, (window.outerHeight || innerH) - innerH);
+        if (reportedTop > 8) return false;
+        const derivedTop = Math.max(0, srcH / dpr - innerH);
+        return derivedTop >= 8 && derivedTop <= 200;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Frame-space → host-viewport space.
  *
@@ -659,49 +706,64 @@ export function mapFrameToHost(
     viewportH: number,
     engine: "dom" | "screen" = "dom",
     frameOriginX = 0,
-    frameOriginY = 0
+    frameOriginY = 0,
+    srcW = 0,
+    srcH = 0
 ): { x: number; y: number } {
     if (engine !== "screen") {
         // DOM engine — the captured root starts at (originX, originY) in
         // client coordinates: translate frame px by the root's offset.
         return {x: x + frameOriginX, y: y + frameOriginY};
     }
-    // Screen engine — captured surface → viewport CSS pixels. TWO shapes:
+    // Screen engine — captured surface → viewport CSS pixels. THREE shapes:
     try {
         const dpr = window.devicePixelRatio || 1;
         const outerW = window.outerWidth || viewportW;
         const outerH = window.outerHeight || viewportH;
         const innerW = window.innerWidth || viewportW;
         const innerH = window.innerHeight || viewportH;
+        // The SHAPE DETECTOR reads the SOURCE track dims when the host
+        // shipped them (sw/sh) — the wire frame itself is usually
+        // DOWNSCALED to the raster cap, and the old detector compared
+        // the downscaled dims against monitor device pixels, so a
+        // downscaled whole-monitor share NEVER matched SHAPE 1 and fell
+        // through to the window-share math — every click on it landed
+        // offset by the window's position on the monitor (the "mouse if
+        // offseted i think?" report's screen-share half). Legacy frames
+        // without sw/sh fall back to the frame dims (the old behavior).
+        const detW = srcW > 0 ? srcW : frameW;
+        const detH = srcH > 0 ? srcH : frameH;
         // The window's chrome around the viewport (titlebar on top,
-        // ≈ symmetric side borders) — shared by both shapes below.
+        // ≈ symmetric side borders) — shared by the window shape below.
         const chromeLeft = Math.max(0, (outerW - innerW) / 2);
         const chromeTop = Math.max(0, outerH - innerH);
+        const tol = (v: number) => Math.max(4, v * 0.02);
         // SHAPE 1 — the user shared the WHOLE MONITOR (the getDisplayMedia
-        // picker's default surface in some setups): the track dims match the
-        // monitor's device pixels, and the app window sits at (screenX,
-        // screenY) INSIDE the captured area. The old math assumed the frame
-        // WAS the window — every click landed offset by the window's
-        // position on the monitor ("the collaboration is very slow also
-        // when sharing the other approach; the mouse if offseted i
+        // picker's default surface in some setups): the SOURCE track dims
+        // match the monitor's device pixels, and the app window sits at
+        // (screenX, screenY) INSIDE the captured area. The old math assumed
+        // the frame WAS the window — every click landed offset by the
+        // window's position on the monitor ("the collaboration is very slow
+        // also when sharing the other approach; the mouse if offseted i
         // think?" — this is the offset).
         const monW = window.screen?.width ?? 0;
         const monH = window.screen?.height ?? 0;
         const monWDev = monW > 0 ? Math.round(monW * dpr) : 0;
         const monHDev = monH > 0 ? Math.round(monH * dpr) : 0;
-        const tol = (v: number) => Math.max(4, v * 0.02);
         const sharedMonitor =
             monWDev > 0 &&
             monHDev > 0 &&
-            frameW > 0 &&
-            frameH > 0 &&
-            Math.abs(frameW - monWDev) <= tol(monWDev) &&
-            Math.abs(frameH - monHDev) <= tol(monHDev);
+            detW > 0 &&
+            detH > 0 &&
+            Math.abs(detW - monWDev) <= tol(monWDev) &&
+            Math.abs(detH - monHDev) <= tol(monHDev);
         if (sharedMonitor) {
             const winX = window.screenX ?? 0; // the window's origin, CSS px
             const winY = window.screenY ?? 0;
             // Frame px → monitor CSS px, then subtract the window origin
-            // + its chrome → viewport-relative CSS px.
+            // + its chrome → viewport-relative CSS px. The scale uses the
+            // SHIPPED frame dims (the downscaled raster), never the
+            // source dims — x arrived in frame px.
             const cssPerFrameX = frameW > 0 ? monW / frameW : 1;
             const cssPerFrameY = frameH > 0 ? monH / frameH : 1;
             return {
@@ -709,12 +771,82 @@ export function mapFrameToHost(
                 y: y * cssPerFrameY - winY - chromeTop,
             };
         }
-        // SHAPE 2 — the user shared the APP WINDOW (or a browser tab):
-        // the frame IS the window. Scale back to CSS pixels and offset by
-        // the viewport origin inside the window.
+        // SHAPE 2 — the user shared the APP WINDOW: the frame IS the
+        // window. Scale back to CSS pixels and offset by the viewport
+        // origin inside the window.
+        // BOTH AXES MATCH — the old detector matched on WIDTH alone: a
+        // BROWSER-TAB share on a MAXIMIZED window (detW ≈ outerW within
+        // the 2% tolerance) got window math with ~87–130 px of browser
+        // chrome subtracted that the tab frame never carried, so every
+        // guest click landed up-left by exactly that bar (the "mouse if
+        // offseted i think?" report on a maximized share). The height
+        // match rejects that case here and lets SHAPE 3 take it.
+        const outerWDev = Math.round(outerW * dpr);
+        const outerHDev = Math.round(outerH * dpr);
+        const sharedWindow =
+            detW > 0 && detH > 0 && outerWDev > 0 && outerHDev > 0 &&
+            Math.abs(detW - outerWDev) <= tol(outerWDev) &&
+            Math.abs(detH - outerHDev) <= tol(outerHDev);
+        if (sharedWindow) {
+            // SOURCE-DERIVED CHROME — prefer the chrome the SOURCE TRACK
+            // actually captured: (detH/dpr − innerH) is the REAL captured
+            // chrome height around the viewport, robust where the window
+            // manager misreports outer===inner (the packaged desktop's
+            // auto-share: desktopCapturer window captures INCLUDE the
+            // native title bar while Electron often reports
+            // outerHeight === innerHeight, so outer−inner derived a ZERO
+            // chromeTop and every guest click landed DOWN by the title
+            // bar). Clamped to a sane 0–200 px band; falls back to the
+            // outer−inner estimate when the source-derived value is
+            // implausible.
+            const derivedTop = detH > 0 && dpr > 0 ? Math.max(0, detH / dpr - innerH) : 0;
+            const derivedLeft = detW > 0 && dpr > 0 ? Math.max(0, (detW / dpr - innerW) / 2) : 0;
+            const effChromeTop = derivedTop >= 8 && derivedTop <= 200 ? derivedTop : chromeTop;
+            const effChromeLeft = derivedLeft >= 8 && derivedLeft <= 200 ? derivedLeft : chromeLeft;
+            const s = outerW > 0 && frameW > 0 ? frameW / outerW : 1;
+            const ox = effChromeLeft * s;
+            const oy = effChromeTop * s;
+            const c = s > 0 ? 1 / s : 1;
+            return {x: (x - ox) * c, y: (y - oy) * c};
+        }
+        // SHAPE 3 — the user shared a BROWSER TAB (or any chrome-less
+        // viewport-sized surface): the source dims match the app's
+        // INNER viewport in device pixels and carry NO window chrome —
+        // the old code funneled them into the window shape, subtracted
+        // a title bar that was never captured and scaled by the OUTER
+        // width, so every guest click landed up-left of its target.
+        // Pure 1:1 viewport scaling, no chrome offsets.
+        const innerWDev = Math.round(innerW * dpr);
+        const innerHDev = Math.round(innerH * dpr);
+        const sharedTab =
+            detW > 0 && detH > 0 && innerWDev > 0 && innerHDev > 0 &&
+            Math.abs(detW - innerWDev) <= tol(innerWDev) &&
+            Math.abs(detH - innerHDev) <= tol(innerHDev);
+        if (sharedTab) {
+            const s = innerW > 0 && frameW > 0 ? frameW / innerW : 1;
+            const c = s > 0 ? 1 / s : 1;
+            return {x: x * c, y: y * c};
+        }
+        // UNKNOWN surface (a foreign window the user picked, a
+        // cropped region): the best-effort window-shape mapping — the
+        // honest fallback that always worked for window shares. When
+        // the source width says the surface is plausibly OUR OWN window
+        // (either the outer or the inner width) but the height implies
+        // captured chrome the window manager never reported, the
+        // source-derived top beats the (misreported) outer−inner zero —
+        // the packaged desktop's auto-share case, where every guest
+        // click landed DOWN by the title bar with the old math. The
+        // SourceImpliesUnreportedChrome badge rides alongside so the
+        // guest still sees the honest "Cursor approximate" warning.
+        const unknownDerivedTop =
+            detW > 0 && detH > 0 && dpr > 0 && innerH > 0 &&
+            (Math.abs(detW - outerWDev) <= tol(outerWDev) || Math.abs(detW - innerWDev) <= tol(innerWDev))
+                ? Math.max(0, detH / dpr - innerH)
+                : -1;
+        const fallbackTop = unknownDerivedTop >= 8 && unknownDerivedTop <= 200 ? unknownDerivedTop : chromeTop;
         const s = outerW > 0 && frameW > 0 ? frameW / outerW : 1;
         const ox = chromeLeft * s;
-        const oy = chromeTop * s;
+        const oy = fallbackTop * s;
         const c = s > 0 ? 1 / s : 1;
         return {x: (x - ox) * c, y: (y - oy) * c};
     } catch {
@@ -879,9 +1011,18 @@ export function parseRemoteFrameMeta(raw: unknown): Omit<RemoteFrameWire, "data"
     }
     const cx = isFiniteNum(r.cx) ? Math.max(0, Math.min(30_000, r.cx)) : null;
     const cy = isFiniteNum(r.cy) ? Math.max(0, Math.min(30_000, r.cy)) : null;
+    // The screen engine's SOURCE track dims (device px, pre-downscale) —
+    // absent on DOM frames and legacy hosts (0 = unknown → the caller
+    // falls back to the shipped frame dims).
+    const sw = isIntIn(r.sw, 1, 30_000) ? (r.sw as number) : 0;
+    const sh = isIntIn(r.sh, 1, 30_000) ? (r.sh as number) : 0;
     // Mirror-scope + walk-cap badges (DOM engine frames; absent on
-    // legacy/screen frames → defaults).
-    const scope = r.scope === "app" ? "app" : "content";
+    // legacy/screen frames → defaults). A frame WITHOUT a scope field
+    // comes from a host predating the content/app split — those hosts
+    // only ever mirrored the whole app shell, so "app" is the honest
+    // default (defaulting to "content" mislabeled every legacy host's
+    // full-shell stream as workspace content).
+    const scope = r.scope === "content" ? "content" : "app";
     const capped = r.capped === true;
     // The docked-DevTools disclosure flag (screen engine frames) — the
     // guest's "Cursor approximate" badge follows it live.
@@ -895,6 +1036,8 @@ export function parseRemoteFrameMeta(raw: unknown): Omit<RemoteFrameWire, "data"
         ox,
         oy,
         seq: r.seq,
+        ...(sw > 0 ? {sw} : {}),
+        ...(sh > 0 ? {sh} : {}),
         ...(styleHash !== undefined ? {styleHash} : {}),
         ...(cx !== null ? {cx} : {}),
         ...(cy !== null ? {cy} : {}),

@@ -193,15 +193,19 @@ function Err({children}: { children: React.ReactNode }) {
     );
 }
 
-/** Trigger a browser download for generated content. */
+/** Trigger a browser download for generated content. The blob URL is
+ *  revoked deferred — Firefox and Safari can drop a download whose
+ *  URL is yanked synchronously right after click(). */
 function download(filename: string, content: string, type: string) {
     const blob = new Blob([content], {type});
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 /* ─── Hash & crypto ─────────────────────────────────────────────── */

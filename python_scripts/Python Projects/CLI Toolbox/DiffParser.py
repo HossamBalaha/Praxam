@@ -21,9 +21,18 @@ def ParseDiff(text):
   # Walk the diff line by line.
   for line in text.splitlines():
     if (line.startswith("diff --git ")):
-      # A new file section starts.
-      current = {"path" : line.split(" b/", 1)[1], "oldPath": line.split(" b/", 1)[0].replace("diff --git a/", ""),
-                 "hunks": [], "added": 0, "removed": 0}
+      # A new file section starts. Guard the split: a --no-prefix header
+      # carries two bare paths with no " b/" separator, and a truncated
+      # header must not take the parser down with it.
+      headerSplit = line.split(" b/", 1)
+      if (len(headerSplit) == 2):
+        current = {"path" : headerSplit[1], "oldPath": headerSplit[0].replace("diff --git a/", ""),
+                   "hunks": [], "added": 0, "removed": 0}
+      else:
+        barePathText = line[len("diff --git "):].split()
+        fallbackPath = barePathText[-1] if barePathText else ""
+        current = {"path" : fallbackPath, "oldPath": fallbackPath,
+                   "hunks": [], "added": 0, "removed": 0}
       records.append(current)
     elif (line.startswith("@@")):
       # A hunk header lands on the current file.

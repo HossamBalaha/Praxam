@@ -437,6 +437,12 @@ export function HypothesisWorkbench({
     const copy = (label: string, value: string) => {
         void navigator.clipboard?.writeText(value).then(() =>
             toast({title: `${label} copied`, variant: "success"})
+        ).catch(() =>
+            toast({
+                title: "Copy failed",
+                description: "The clipboard is unavailable in this context.",
+                variant: "destructive",
+            })
         );
     };
 

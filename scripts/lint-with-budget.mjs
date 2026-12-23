@@ -91,10 +91,10 @@ const lintBatches = [
     "src",
     "e2e",
     "scripts",
-    "next.config.ts", "playwright.config.ts", "tailwind.config.ts", "vitest.config.ts",
+    "next.config.ts", "playwright.config.ts", "vitest.config.ts",
     "eslint.config.mjs", "postcss.config.mjs",
 ];
-const batched = process.env.PRAXAM_LINT_BATCHED === "1";
+const batched = process.env.APP_LINT_BATCHED === "1";
 const runnerPath = resolveRunnerPath();
 
 /**
@@ -141,7 +141,7 @@ function countAnnouncedWarnings(stdoutText) {
 
 let result;
 if (batched) {
-  console.log("[lint] batched mode (PRAXAM_LINT_BATCHED) — one eslint process per tree.");
+  console.log("[lint] batched mode (APP_LINT_BATCHED) — one eslint process per tree.");
   let worstStatus = 0;
   // every batch carried the FULL budget, so N batches together
   // allowed up to N×budget warnings; the documented contract (header)

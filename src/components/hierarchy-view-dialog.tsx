@@ -216,7 +216,7 @@ export function HierarchyViewDialog() {
                                     }
                                 }}
                                 className={`w-full text-left py-1 pr-2 rounded text-xs font-mono hover:bg-muted flex items-center gap-1.5 cursor-pointer${
-                                    isCurrent ? " ring-1 ring-sky-500/70 bg-sky-500/10" : ""
+                                    isCurrent ? " ring-1 ring-icon-info/70 bg-icon-info/10" : ""
                                 }`}
                                 style={{paddingLeft: `${8 + Math.max(0, r.depth - 1) * 16}px`}}
                                 title={`${r.file}:${r.line} — click to jump${r.ambiguous ? " (ambiguous name)" : ""}`}
@@ -247,7 +247,7 @@ export function HierarchyViewDialog() {
                                     </span>
                                 )}
                                 {isCurrent && (
-                                    <span className="shrink-0 text-[9px] font-sans font-semibold text-sky-600 dark:text-sky-400">
+                                    <span className="shrink-0 text-[9px] font-sans font-semibold text-icon-info dark:text-icon-info">
                                         current frame
                                     </span>
                                 )}
@@ -262,7 +262,7 @@ export function HierarchyViewDialog() {
                                 className="gap-2 cursor-pointer"
                                 title="Open the file at this row's definition"
                             >
-                                <ArrowUpRight className="size-3.5 text-sky-500 shrink-0"/>
+                                <ArrowUpRight className="size-3.5 text-icon-info shrink-0"/>
                                 <span className="flex-1">Go to definition</span>
                             </ContextMenuItem>
                             <ContextMenuItem
@@ -301,7 +301,7 @@ export function HierarchyViewDialog() {
             >
                 <DialogHeader className="border-b border-border/60 px-5 py-4 shrink-0">
                     <DialogTitle className="flex items-center gap-2 text-base">
-                        {isCall ? <Network className="size-4 text-sky-500"/> : <GitBranch className="size-4 text-fuchsia-500"/>}
+                        {isCall ? <Network className="size-4 text-icon-info"/> : <GitBranch className="size-4 text-fuchsia-500"/>}
                         {isCall ? "Call Hierarchy" : "Type Hierarchy"}
                         {detail?.symbol && (
                             <span className="font-mono text-sm text-muted-foreground">{detail.symbol}</span>
@@ -354,7 +354,7 @@ export function HierarchyViewDialog() {
                 ) : view ? (
                     <div className="flex-1 min-h-0 grid grid-cols-2 gap-3 p-4">
                         {[
-                            {title: leftTitle, rows: left ?? [], more: leftMore, prefix: "L", icon: <ArrowUpRight className="size-3.5 text-sky-500"/>},
+                            {title: leftTitle, rows: left ?? [], more: leftMore, prefix: "L", icon: <ArrowUpRight className="size-3.5 text-icon-info"/>},
                             {title: rightTitle, rows: right ?? [], more: rightMore, prefix: "R", icon: <ArrowDownRight className="size-3.5 text-fuchsia-500"/>},
                         ].map((pane) => (
                             <div key={pane.title} className="rounded-md border flex flex-col min-h-0">

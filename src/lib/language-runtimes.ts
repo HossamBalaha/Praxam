@@ -19,6 +19,10 @@
  * a powershell.exe fallback) and Batch (.bat /.cmd via cmd.exe).
  */
 import {spawn} from "node:child_process";
+// The download-spec table lives in its own client-safe module (this one
+// spawns processes); re-exported here for legacy server-side importers.
+export {downloadSpecForRuntime, RUNTIME_DOWNLOAD_SPECS, normalizeDownloadPlatform, downloadVerificationError} from "@/lib/runtime-download-spec";
+export type {RuntimeDownloadSpec, DownloadPlatform} from "@/lib/runtime-download-spec";
 import fsSync from "node:fs";
 import path from "node:path";
 
@@ -234,7 +238,7 @@ function findWindowsGitBash(): string {
     // PROJECT into the server output (the "Dynamic filesystem access"
     // build warning on the runtime-check route). The turbopackIgnore
     // directive opts each probe out of tracing — no behavior change.
-    const fromEnv = process.env.PRAXAM_GIT_BASH?.trim();
+    const fromEnv = process.env.APP_GIT_BASH?.trim();
     if (fromEnv) {
         try {
             if (fsSync.existsSync(/*turbopackIgnore: true*/ fromEnv)) return fromEnv;
@@ -537,7 +541,7 @@ export const RUNTIME_DEFS: RuntimeDef[] = [
         languages: ["c"],
         detect: () => probe("gcc", ["--version"]),
         plan: (p, args, cwd) => cPlan("gcc", p, path.join(cwd, "__praxam_c_binary"), args, cwd),
-        installHint: "Install gcc (build-essential / Xcode CLT) to compile and run .c files.",
+        installHint: "Install gcc (build-essential on Linux / the macOS command-line tools) to compile and run .c files.",
     },
     {
         id: "cpp",
@@ -545,7 +549,7 @@ export const RUNTIME_DEFS: RuntimeDef[] = [
         languages: ["cpp"],
         detect: () => probe("g++", ["--version"]),
         plan: (p, args, cwd) => cPlan("g++", p, path.join(cwd, "__praxam_cpp_binary"), args, cwd),
-        installHint: "Install g++ (build-essential / Xcode CLT) to compile and run .cpp files.",
+        installHint: "Install g++ (build-essential on Linux / the macOS command-line tools) to compile and run .cpp files.",
     },
     {
         id: "ruby",
@@ -900,3 +904,4 @@ export async function resolveLanguageRun(
         note: def.id === "scala" ? "scala compiles the script before running — the first run can take a while." : undefined
     };
 }
+

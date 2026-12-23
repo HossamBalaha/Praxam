@@ -8,7 +8,7 @@ import {matchesShortcut} from "@/lib/shortcuts";
  *
  * Wires up the global keyboard shortcuts:
  * Ctrl/Cmd+K → open the search dialog
- * Ctrl/Cmd+P → open the search dialog (VSCode "quick open" convention)
+ * Ctrl/Cmd+P → open the search dialog (the desktop editor "quick open" convention)
  * Ctrl/Cmd+H → open the run history drawer
  * Ctrl/Cmd+/ → open the snippet palette
  * Ctrl/Cmd+Enter → run the currently selected script
@@ -60,6 +60,7 @@ interface ShortcutHandlers {
     onToggleSidebar?: () => void;
     onToggleBottomPanel?: () => void;
     onToggleAiChat?: () => void;
+    onToggleHeaderSource?: () => void;
     onRefresh?: () => void;
     onStop?: () => void;
     canStop?: boolean;
@@ -313,6 +314,15 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
                 return;
             }
 
+            // view.toggleHeaderSource — the C/C++ header ↔ source jump (⌘⌥O).
+            if (matchesShortcut(e, "view.toggleHeaderSource")) {
+                if (ref.current.onToggleHeaderSource) {
+                    e.preventDefault();
+                    ref.current.onToggleHeaderSource();
+                    return;
+                }
+            }
+
             // view.toggleSidebar — toggle the file-tree sidebar (⌘B).
             if (matchesShortcut(e, "view.toggleSidebar")) {
                 if (isTyping) return;
@@ -357,7 +367,7 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
             // ⌘= / ⌘- / ⌘0 adjust the CODE font size (the same setting the
             // View menu and Settings → Editor drive, 10–20 px). Deliberately
             // NOT gated behind isTyping: zooming while the caret sits in the
-            // editor textarea is the normal VS Code flow, and the combos have
+            // editor textarea is the normal the desktop editor flow, and the combos have
             // no in-textarea meaning to clobber.
             if (matchesShortcut(e, "view.zoomIn")) {
                 e.preventDefault();
@@ -376,7 +386,7 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
             }
 
             // nav.nextTab / nav.prevTab — ⌘PageDown / ⌘PageUp
-            // cycle the editor tabs. Also not isTyping-gated (VS Code switches
+            // cycle the editor tabs. Also not isTyping-gated (the desktop editor switches
             // tabs from inside the editor too; the browser reserves these
             // combos for tab switching, which we intentionally override).
             if (matchesShortcut(e, "nav.nextTab")) {

@@ -430,7 +430,7 @@ the external-AI routing, which lives in two submenus. */}
                                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent"
                                         title={formatSymbol(sym)}>
                                     {sym.type === "class" ? <Box className="size-3.5 shrink-0 text-amber-500"/> :
-                                        <FunctionSquare className="size-3.5 shrink-0 text-sky-500"/>}
+                                        <FunctionSquare className="size-3.5 shrink-0 text-icon-info"/>}
                                     <span
                                         className="font-mono truncate flex-1">{sym.name}{sym.type !== "class" && sym.args ?
                                         <span className="text-muted-foreground">({sym.args})</span> : null}</span>
@@ -448,7 +448,7 @@ the external-AI routing, which lives in two submenus. */}
             {/* ─── View / Edit segmented control (F5 UX pass) ─────
 Replaces the lone pencil "Edit" button: both modes are
 visible and the ACTIVE one is highlighted, so the current
-mode is explicit — the VSCode-style treatment of the
+mode is explicit — the editor-conventional treatment of the
 view/edit options.
 Clicking View while editing = the Cancel action
 (discard edits → read-only view). */}

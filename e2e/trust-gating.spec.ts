@@ -1,7 +1,7 @@
 /**
  * Praxam — workspace trust gating spec.
  *
- * The workspace starts RESTRICTED (VS Code Workspace Trust parity,
+ * The workspace starts RESTRICTED (workspace-trust parity with the desktop editors,
  * src/lib/workspace-trust.ts): a fresh browser context auto-opens the
  * "Do you trust the files in this workspace?" dialog and every
  * execution entry point (Run, Debug, the Terminal) is gated behind the
@@ -23,9 +23,9 @@
  * writes the doc in its init script.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/trust-gating.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/trust-gating.spec.ts
  */
-import {test, expect, type Browser, type Page} from "@playwright/test";
+import {test, expect, type Page} from "@playwright/test";
 
 /** Hardcoded like the collab specs' BASE — manual contexts do not
  *  inherit the config's use.baseURL. */
@@ -48,8 +48,7 @@ function probeName(which: "fresh" | "seeded"): string {
     return which === "fresh" ? "TrustGateProbeA.py" : "TrustGateProbeB.py";
 }
 
-/** The dialog's role (Radix AlertDialog renders role="alertdialog"). */
-const DIALOG = "alertdialog";
+/** The dialog's accessible name (Radix AlertDialog) — see dialogLocator. */
 
 function dialogLocator(page: Page) {
     // The accessible name comes from the AlertDialogTitle (Radix's
@@ -82,16 +81,20 @@ async function createProbeFile(page: Page, which: "fresh" | "seeded"): Promise<v
     const name = probeName(which);
     const folderSlug = await slugOf(page, "Getting Started");
     const fileSlug = await slugOf(page, name);
-    await page.evaluate(async ({folder, file, body}) => {
+    await page.evaluate(async ({folder, file, name, body}) => {
         await fetch("/api/file-delete", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
+            // The delete API takes the file SLUG — passing the raw name
+            // decodes to garbage in deslugify and the self-heal delete
+            // 404s, so a leftover from a failed earlier run survives and
+            // the create below hits its 409 no-overwrite refusal.
             body: JSON.stringify({folder, file}),
         }).catch(() => null);
         await fetch("/api/file-create", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({folder, fileName: file, content: body}),
+            body: JSON.stringify({folder, fileName: name, content: body}),
         }).catch(() => null);
         const deadline = Date.now() + 20_000;
         for (;;) {
@@ -99,13 +102,13 @@ async function createProbeFile(page: Page, which: "fresh" | "seeded"): Promise<v
             const data = await res.json();
             const found = (data.folders ?? []).some(
                 (f: {slug?: string; files?: Array<{name?: string}>}) =>
-                    f.slug === folder && (f.files ?? []).some((x) => x.name === file)
+                    f.slug === folder && (f.files ?? []).some((x) => x.name === name)
             );
             if (found || Date.now() > deadline) break;
             await new Promise((r) => setTimeout(r, 1_000));
         }
         window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
-    }, {folder: folderSlug, file: name, body: PROBE_BODY});
+    }, {folder: folderSlug, file: fileSlug, name, body: PROBE_BODY});
 }
 
 /** Delete the probe .py and refresh the tree (spec cleanup). */

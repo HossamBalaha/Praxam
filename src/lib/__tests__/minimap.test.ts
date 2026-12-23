@@ -5,7 +5,11 @@
 import {describe, expect, it} from "vitest";
 import {
     indentBucketOf,
+    MINIMAP_DIAGNOSTIC_BAND_PX,
+    MINIMAP_DIAGNOSTIC_MARK_CAP,
     MINIMAP_MAX_LINES,
+    minimapDiagnosticLod,
+    minimapDiagnosticMarks,
     minimapLineStats,
     minimapLineY,
     minimapScrollTargetForRatio,
@@ -129,5 +133,129 @@ describe("minimapLineStats (per-line density inputs)", () => {
     it("trailing whitespace still paints bar width (only leading trims)", () => {
         const stats = minimapLineStats("abc   ");
         expect(stats[0].length).toBe(6);
+    });
+});
+
+describe("minimapDiagnosticMarks (the capped mark set)", () => {
+    it("dedupes lines, keeps error when a line carries both, sorts ascending", () => {
+        // inputs are 1-based line numbers; the mark's `line` is the 0-based index.
+        const {marks, capped} = minimapDiagnosticMarks([5, 3, 3], [5, 2]);
+        expect(marks).toEqual([
+            {line: 1, severity: "warning"},
+            {line: 2, severity: "error"},
+            {line: 4, severity: "error"},
+        ]);
+        expect(capped).toBe(0);
+    });
+
+    it("drops marks past the cap and reports the count", () => {
+        const lines = Array.from({length: MINIMAP_DIAGNOSTIC_MARK_CAP + 100}, (_, i) => i + 1);
+        const {marks, capped} = minimapDiagnosticMarks(lines, []);
+        expect(marks).toHaveLength(MINIMAP_DIAGNOSTIC_MARK_CAP);
+        expect(capped).toBe(100);
+    });
+});
+
+describe("minimapDiagnosticLod (dynamic level-of-detail)", () => {
+    /** Build `count` 1-based line numbers spread evenly over `lineCount` lines. */
+    const spreadLines = (count: number, lineCount: number): number[] =>
+        Array.from({length: count}, (_, i) => 1 + Math.floor((i * lineCount) / count));
+
+    it("keeps EXACT marks at and under the cap (boundary: exactly the cap)", () => {
+        const at = spreadLines(MINIMAP_DIAGNOSTIC_MARK_CAP, 8000);
+        const lod = minimapDiagnosticLod(at, [], 8000, 400);
+        expect(lod.mode).toBe("marks");
+        if (lod.mode === "marks") {
+            expect(lod.marks).toHaveLength(MINIMAP_DIAGNOSTIC_MARK_CAP);
+            expect(lod.capped).toBe(0);
+        }
+    });
+
+    it("aggregates into bands past the cap (boundary: cap + 1)", () => {
+        const over = spreadLines(MINIMAP_DIAGNOSTIC_MARK_CAP + 1, 8000);
+        const lod = minimapDiagnosticLod(over, [], 8000, 400);
+        expect(lod.mode).toBe("bands");
+        if (lod.mode === "bands") {
+            // every mark is accounted for — nothing dropped.
+            expect(lod.total).toBe(MINIMAP_DIAGNOSTIC_MARK_CAP + 1);
+            expect(lod.bands.reduce((sum, b) => sum + b.errors + b.warnings, 0)).toBe(MINIMAP_DIAGNOSTIC_MARK_CAP + 1);
+        }
+    });
+
+    it("band math: one band per ~24px slice, y = bandIndex × 24, clamped height", () => {
+        // 800 lines squeezed into a 400px rail → 2 lines per pixel →
+        // 1-based lines 1..48 (0-based 0..47) map to y 0..23 = band 0.
+        // 650 marks force bands mode past a forcing cap of 500 (the
+        // default cap is 2,000 — an explicit smaller one keeps the
+        // fixture's geometry tiny).
+        const errors = Array.from({length: 50}, (_, i) => i + 1); // lines 1..50 → bands 0-1
+        const warnings = Array.from({length: 600}, (_, i) => 500 + i); // lines 500..1100 → deep bands
+        const lod = minimapDiagnosticLod(errors, warnings, 800, 400, 500);
+        expect(lod.mode).toBe("bands");
+        if (lod.mode === "bands") {
+            const band0 = lod.bands.find((b) => b.y === 0);
+            expect(band0).toBeDefined();
+            expect(band0!.errors).toBe(48);
+            expect(band0!.warnings).toBe(0);
+            expect(band0!.severity).toBe("error");
+            const band12 = lod.bands.find((b) => b.y === 12 * MINIMAP_DIAGNOSTIC_BAND_PX);
+            expect(band12).toBeDefined();
+            expect(band12!.severity).toBe("warning");
+            // 1-based lines 500..800 (the ones within lineCount) map to
+            // y 249..399 → bands 10..16; lines past lineCount are skipped.
+            const lateWarnings = lod.bands.filter((b) => b.y >= 240).reduce((s, b) => s + b.warnings, 0);
+            expect(lateWarnings).toBe(301);
+        }
+    });
+
+    it("clamps the last band's height to the rail bottom", () => {
+        // 600 marks over 600 lines in a 410px rail: the deepest line maps
+        // to y 409 → band 17 (y 408), only 2px of the rail left. A forcing
+        // cap of 500 keeps the fixture in bands mode.
+        const errors = Array.from({length: 600}, (_, i) => i + 1);
+        const lod = minimapDiagnosticLod(errors, [], 600, 410, 500);
+        if (lod.mode === "bands") {
+            const last = lod.bands.at(-1)!;
+            expect(last.y).toBe(408);
+            expect(last.height).toBe(2);
+        } else {
+            throw new Error("expected bands mode");
+        }
+    });
+
+    it("dominance: the higher count wins and ties go to error", () => {
+        // 3 errors + 1 warning in band 0 → error; 1 error + 3 warnings in
+        // band 1 → warning; 2 + 2 in band 2 → error (tie → stronger signal).
+        // A tiny cap forces bands mode over the small fixture.
+        const errors = [1, 2, 3, 25, 26, 49, 50];
+        const warnings = [4, 27, 28, 29, 51, 52];
+        const lod = minimapDiagnosticLod(errors, warnings, 100, 100, 5);
+        if (lod.mode === "bands") {
+            const b0 = lod.bands.find((b) => b.y === 0)!;
+            expect(b0.severity).toBe("error");
+            expect(b0.errors).toBe(3);
+            expect(b0.warnings).toBe(1);
+            const b24 = lod.bands.find((b) => b.y === 24)!;
+            expect(b24.severity).toBe("warning");
+            const b48 = lod.bands.find((b) => b.y === 48)!;
+            expect(b48.errors).toBe(2);
+            expect(b48.warnings).toBe(2);
+            expect(b48.severity).toBe("error");
+        } else {
+            throw new Error("expected bands mode");
+        }
+    });
+
+    it("squeezed files band by mapped pixel, not raw line number", () => {
+        // 8000 lines in a 400px rail → 20 lines per pixel; marks spread over
+        // the whole file land in bands across the whole rail. A forcing cap
+        // of 500 keeps the fixture in bands mode.
+        const errors = spreadLines(600, 8000);
+        const lod = minimapDiagnosticLod(errors, [], 8000, 400, 500);
+        if (lod.mode === "bands") {
+            expect(lod.bands.length).toBeGreaterThan(10);
+            expect(lod.bands[0]!.y).toBe(0);
+            expect(lod.bands.at(-1)!.y).toBeGreaterThanOrEqual(400 - MINIMAP_DIAGNOSTIC_BAND_PX);
+        }
     });
 });

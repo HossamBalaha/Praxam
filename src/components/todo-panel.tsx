@@ -28,7 +28,7 @@ interface TodoPanelProps {
 }
 
 const TAG_COLOR: Record<string, string> = {
-    TODO: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+    TODO: "bg-icon-info/15 text-icon-info dark:text-icon-info",
     FIXME: "bg-red-500/15 text-red-600 dark:text-red-400",
     XXX: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
     HACK: "bg-purple-500/15 text-purple-600 dark:text-purple-400",

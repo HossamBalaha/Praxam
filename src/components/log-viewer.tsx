@@ -41,7 +41,7 @@ function classify(text: string): LogLevel {
 const LEVEL_CLASS: Record<LogLevel, string> = {
     error: "text-red-600 dark:text-red-400 bg-red-500/5",
     warn: "text-amber-600 dark:text-amber-400 bg-amber-500/5",
-    info: "text-sky-700 dark:text-sky-300",
+    info: "text-icon-info dark:text-icon-info",
     debug: "text-muted-foreground",
     trace: "text-muted-foreground italic",
     plain: "",
@@ -50,7 +50,7 @@ const LEVEL_CLASS: Record<LogLevel, string> = {
 const LEVEL_BADGE: Record<LogLevel, string> = {
     error: "bg-red-500/15 text-red-600 dark:text-red-400",
     warn: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-    info: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+    info: "bg-icon-info/15 text-icon-info dark:text-icon-info",
     debug: "bg-muted text-muted-foreground",
     trace: "bg-muted text-muted-foreground",
     plain: "bg-muted/50 text-muted-foreground",

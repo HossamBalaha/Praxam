@@ -5,7 +5,7 @@
  *. This registry
  * drives:
  * ▸ the menu-bar theme dropdown (a palette button + chevron listing
- * every theme with color swatches, VSCode-style),
+ * every theme with color swatches, editor-conventional),
  * ▸ Settings → Editor → "Interface theme",
  * ▸ globals.css, where each non-default id has a `[data-theme="…"]`
  * block overriding the full CSS-variable set.
@@ -47,10 +47,10 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
         swatch: {bg: "#ffffff", panel: "#f5f5f5", accent: "#10b981", fg: "#24292f"},
     },
     {
-        id: "vscode-light",
-        label: "VS Code Light",
+        id: "studio-light",
+        label: "Studio Light",
         family: "light",
-        hint: "Visual Studio's default Light+ — blue links, soft greys.",
+        hint: "a clean light editor palette — blue links, soft greys.",
         swatch: {bg: "#ffffff", panel: "#f3f3f3", accent: "#007acc", fg: "#3b3b3b"},
     },
     {
@@ -71,7 +71,7 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
         id: "quiet-light",
         label: "Quiet Light",
         family: "light",
-        hint: "VS Code's warm quiet light — rose-tinted paper for prose.",
+        hint: "A warm quiet light — rose-tinted paper for prose.",
         swatch: {bg: "#fdf6f3", panel: "#f5ece9", accent: "#b85252", fg: "#333333"},
     },
     {
@@ -180,6 +180,31 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
         hint: "Engineering drafting paper — pale blue sheet, deep ink lines.",
         swatch: {bg: "#eef3f8", panel: "#dce6f2", accent: "#1e5aa8", fg: "#1a2b3c"},
     },
+    // ─── ACCESSIBILITY THEMES — colorblind-safe (the Okabe-Ito
+    // colorblind-safe palette — every hue below stays distinguishable
+    // under its named color-vision deficiency) and high-contrast (the
+    // maximum-contrast pairings, WCAG AAA on body text).
+    {
+        id: "cvd-deuteranopia",
+        label: "Deuteranopia Safe",
+        family: "light",
+        hint: "Blue/orange palette that stays readable with deuteranopia (red-green weak green cone).",
+        swatch: {bg: "#ffffff", panel: "#f0f2f5", accent: "#0072b2", fg: "#1a1a1a"},
+    },
+    {
+        id: "cvd-protanopia",
+        label: "Protanopia Safe",
+        family: "light",
+        hint: "Sky-blue/vermillion palette that stays readable with protanopia (red-green weak red cone).",
+        swatch: {bg: "#ffffff", panel: "#eef3f6", accent: "#56b4e9", fg: "#1c1c1c"},
+    },
+    {
+        id: "cvd-tritanopia",
+        label: "Tritanopia Safe",
+        family: "light",
+        hint: "Red/teal palette that stays readable with tritanopia (blue-yellow weak cone).",
+        swatch: {bg: "#ffffff", panel: "#f4f0ee", accent: "#b2182b", fg: "#1a1a1a"},
+    },
     // ─── DARK family ───────────────────────────────────────
     {
         id: "dark",
@@ -196,10 +221,10 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
         swatch: {bg: "#282c34", panel: "#21252b", accent: "#61afef", fg: "#abb2bf"},
     },
     {
-        id: "vscode-dark-plus",
-        label: "VS Code Dark+",
+        id: "studio-dark",
+        label: "Studio Dark+",
         family: "dark",
-        hint: "Visual Studio's default dark — deep blue-charcoal.",
+        hint: "A deep blue-charcoal dark palette — the classic editor dark.",
         swatch: {bg: "#1e1e1e", panel: "#252526", accent: "#007acc", fg: "#d4d4d4"},
     },
     {
@@ -373,9 +398,20 @@ export const UI_THEMES: readonly UiThemeEntry[] = [
     },
 ] as const;
 
+/* LEGACY THEME-ID ALIASES - the two editor-referencing theme ids were
+ * renamed ("vscode-light" -> "studio-light", "vscode-dark-plus" ->
+ * "studio-dark"); a stored settings blob from before the rename resolves
+ * through this map instead of silently falling back to the default
+ * theme (the user's stored choice survives the rename). */
+const LEGACY_THEME_IDS: Record<string, string> = {
+    "vscode-light": "studio-light",
+    "vscode-dark-plus": "studio-dark",
+};
+
 /** Look up an entry (falls back to the family default). */
 export function uiThemeById(id: string | null | undefined): UiThemeEntry {
-    return UI_THEMES.find((t) => t.id === id) ?? UI_THEMES[0];
+    const resolved = id !== null && id !== undefined && LEGACY_THEME_IDS[id] !== undefined ? LEGACY_THEME_IDS[id] : id;
+    return UI_THEMES.find((t) => t.id === resolved) ?? UI_THEMES[0];
 }
 
 /**

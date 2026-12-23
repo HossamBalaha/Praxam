@@ -21,11 +21,31 @@
  */
 
 import * as React from "react";
-import {Loader2, Upload} from "lucide-react";
+import {Languages, Loader2, ShieldOff, Upload} from "lucide-react";
 import {fetchPreloadFile, toolboxSaveTarget, useToolboxPreload} from "@/lib/toolbox-preload";
 import {Button} from "@/components/ui/button";
+import {Label} from "@/components/ui/label";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {
+    FormatPackBytes,
+    IsAllowedOcrLang,
+    OCR_LANG_ALLOWLIST,
+    OCR_LANG_LABELS,
+    OCR_LANG_PACK_MAX_BYTES,
+    type OcrLangCode,
+} from "@/lib/ocr-langs";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {OutputDeliveryDialog} from "@/components/output-delivery-dialog";
+import {useToast} from "@/hooks/use-toast";
 import {
     ASCII_RAMPS,
     asciiFromRaster,
@@ -39,6 +59,7 @@ import {
     type PaletteEntry,
     paletteFromRaster,
     parseExif,
+    StripExifSegments,
 } from "@/lib/image-ops";
 
 /* "Save into project" resolves through toolboxSaveTarget
@@ -168,12 +189,99 @@ function useTextDelivery() {
 
 /* ─── ① OCR ─────────────────────────────────────────────────────── */
 
+/** One installed language pack, as GET /api/ocr-lang reports it. */
+interface OcrLangPack {
+    lang: OcrLangCode;
+    label: string;
+    bytes: number;
+}
+
+/** The Add-language… option's sentinel value inside the language Select. */
+const OCR_ADD_MORE_VALUE = "__add-language__";
+
 export function OcrTool() {
+    const {toast} = useToast();
     const {file, img, error, setFile} = useLoadedImage();
     const {deliver, dialog} = useTextDelivery();
     const [busy, setBusy] = React.useState(false);
     const [progress, setProgress] = React.useState<number | null>(null);
     const [ocrError, setOcrError] = React.useState<string | null>(null);
+    // The OCR language: eng by default (its model ships inside the app);
+    // a downloaded pack adds the rest (the Add language… flow below).
+    const [ocrLang, setOcrLang] = React.useState<OcrLangCode>("eng");
+    // The installed packs (GET /api/ocr-lang) — null while the list loads.
+    const [packs, setPacks] = React.useState<OcrLangPack[] | null>(null);
+    // The Add-language confirm dialog + its pending language + download.
+    const [addOpen, setAddOpen] = React.useState(false);
+    const [addLang, setAddLang] = React.useState<OcrLangCode | "">("");
+    const [downloading, setDownloading] = React.useState(false);
+
+    /** Refresh the installed-pack list (mount + after every download). */
+    const refreshPacks = React.useCallback(async () => {
+        try {
+            const res = await fetch("/api/ocr-lang", {cache: "no-store"});
+            const data = (await res.json().catch(() => null)) as { ok?: boolean; packs?: OcrLangPack[] } | null;
+            if (res.ok && data?.ok && Array.isArray(data.packs)) {
+                setPacks(data.packs.filter((p) => IsAllowedOcrLang(p.lang)));
+                return;
+            }
+        } catch {
+            /* offline / not running — English (the bundled model) stays */
+        }
+        setPacks([]);
+    }, []);
+
+    // The pack list loads on mount — English never depends on it.
+    React.useEffect(() => {
+        void refreshPacks();
+    }, [refreshPacks]);
+
+    /** The languages the dropdown offers: the downloaded packs, plus eng
+     *  (bundled) and the currently selected one even while loading. */
+    const available = React.useMemo(() => {
+        const langs = new Set<OcrLangCode>(["eng", ocrLang]);
+        for (const pack of packs ?? []) langs.add(pack.lang);
+        return OCR_LANG_ALLOWLIST.filter((lang) => langs.has(lang));
+    }, [packs, ocrLang]);
+
+    /** The not-yet-installed languages the Add-language dialog offers. */
+    const missing = React.useMemo(
+        () => OCR_LANG_ALLOWLIST.filter((lang) => !(packs ?? []).some((p) => p.lang === lang)),
+        [packs]
+    );
+
+    /** Download the chosen pack after the explicit confirm (the dialog
+     *  named the size + the one-time network note; the route caps and
+     *  magic-byte checks the transfer). */
+    const performAddLanguage = async () => {
+        if (!addLang || downloading) return;
+        setDownloading(true);
+        try {
+            const res = await fetch("/api/ocr-lang", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({lang: addLang}),
+            });
+            const data = (await res.json().catch(() => ({}))) as { ok?: boolean; bytes?: number; alreadyPresent?: boolean; error?: string };
+            if (!res.ok || data.ok !== true) {
+                throw new Error(typeof data.error === "string" ? data.error : `HTTP ${res.status}`);
+            }
+            const label = OCR_LANG_LABELS[addLang];
+            toast({
+                title: data.alreadyPresent ? `${label} pack already installed` : `${label} pack installed`,
+                description: `${FormatPackBytes(data.bytes ?? 0)} · OCR now recognizes ${label} fully offline.`,
+                variant: "success",
+            });
+            setOcrLang(addLang);
+            setAddOpen(false);
+            setAddLang("");
+            await refreshPacks();
+        } catch (err) {
+            toast({title: "Language pack download failed", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setDownloading(false);
+        }
+    };
 
     const runOcr = async () => {
         if (!img || !file) return;
@@ -181,12 +289,22 @@ export function OcrTool() {
         setOcrError(null);
         setProgress(0);
         try {
-            // tesseract.js is a big dependency AND fetches its worker + English
-            // model from the network the first time — load it lazily, right here.
+            // tesseract.js is a big dependency — load it lazily, right here.
+            // The worker, the WASM core and the ENGLISH model are VENDORED
+            // under /tesseract/ (Apache-2.0 assets — see ATTRIBUTION.md), so
+            // the engine runs fully offline: no CDN fetch, no first-run
+            // network egress (the paths resolve against document.baseURI so
+            // the Pages export's /Praxam/ base path works too). Other
+            // languages are optional packs the user downloads ONCE — they
+            // land in the same /tesseract/ folder and stay offline after.
             type TessApi = typeof import("tesseract.js");
             const mod = (await import("tesseract.js")) as unknown as TessApi & { default?: TessApi };
             const tess = mod.default ?? mod;
-            const worker = await tess.createWorker("eng", 1, {
+            const assetBase = new URL("tesseract/", document.baseURI).toString();
+            const worker = await tess.createWorker(ocrLang, 1, {
+                workerPath: `${assetBase}worker.min.js`,
+                corePath: assetBase,
+                langPath: assetBase,
                 logger: (m) => {
                     if (m.status === "recognizing text") setProgress(m.progress);
                 },
@@ -203,10 +321,7 @@ export function OcrTool() {
                 await worker.terminate();
             }
         } catch (err) {
-            setOcrError(
-                `OCR downloads its language model once — check network; the other image→text tools work fully offline. ` +
-                `(${(err as Error).message})`
-            );
+            setOcrError(`OCR failed to start — its engine files ship inside the app (public/tesseract), so this is a local error, not a network one. (${(err as Error).message})`);
         } finally {
             setBusy(false);
             setProgress(null);
@@ -219,23 +334,106 @@ export function OcrTool() {
             {error && <Err>{error}</Err>}
             <Thumb img={img}/>
             <div className="flex flex-wrap items-center gap-3">
-                <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!img || busy} onClick={() => void runOcr()}>
+                <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!img || busy} onClick={() => void runOcr()}
+                        title="Recognize the text in the image with the selected language">
                     {busy ? <Loader2 className="size-3.5 animate-spin"/> : null}
                     {busy ? (progress != null ? `Recognizing… ${Math.round(progress * 100)}%` : "Loading engine…") : "Extract text"}
                 </Button>
+                {/* The language picker — the bundled English model plus the
+                    downloaded packs, with the Add language… entry for the
+                    explicit one-time download flow. */}
+                <div className="flex items-center gap-1.5 text-xs">
+                    <Languages className="size-3.5 shrink-0 text-muted-foreground" aria-hidden/>
+                    <Select
+                        value={ocrLang}
+                        onValueChange={(v) => {
+                            if (v === OCR_ADD_MORE_VALUE) {
+                                setAddLang("");
+                                setAddOpen(true);
+                                return;
+                            }
+                            if (IsAllowedOcrLang(v)) setOcrLang(v);
+                        }}
+                    >
+                        <SelectTrigger size="sm" className="h-8 w-44 text-xs" aria-label="The OCR language"
+                                       title="The language model the OCR engine loads — English ships inside the app; other languages download once on demand"/>
+                        <SelectValue/>
+                        <SelectContent>
+                            {available.map((lang) => (
+                                <SelectItem key={lang} value={lang} className="text-xs"
+                                            title={`${OCR_LANG_LABELS[lang]} — /tesseract/${lang}.traineddata.gz`}>
+                                    {OCR_LANG_LABELS[lang]}
+                                </SelectItem>
+                            ))}
+                            <SelectItem value={OCR_ADD_MORE_VALUE} className="text-xs"
+                                       title="Download another language pack from tessdata.projectnaptha.com — one explicit download, offline afterwards">
+                                Add language…
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
                 {progress != null && progress > 0 && (
-                    <div className="h-1.5 w-40 overflow-hidden rounded bg-muted">
+                    <div className="h-1.5 w-40 overflow-hidden rounded bg-muted" aria-label="Recognition progress">
                         <div className="h-full bg-emerald-500" style={{width: `${Math.round(progress * 100)}%`}}/>
                     </div>
                 )}
             </div>
             {ocrError && <Err>{ocrError}</Err>}
             <Note>
-                tesseract.js runs fully in the browser (WASM). The first run fetches the worker + English language model
-                once
-                and caches it — after that it works offline.
+                tesseract.js runs fully in the browser (WASM) with its worker, engine core and English model bundled
+                inside the app — no downloads, fully offline. Extra languages are optional one-time downloads
+                (up to {FormatPackBytes(OCR_LANG_PACK_MAX_BYTES)} each); once a pack lands it stays in the app and
+                OCR runs offline for that language too.
             </Note>
             {dialog}
+
+            {/* Add-language confirmation — the download is EXPLICIT: the
+                dialog names the size cap + the one-time network note, and
+                the route caps and magic-byte-checks the transfer. */}
+            <AlertDialog open={addOpen} onOpenChange={setAddOpen}>
+                <AlertDialogContent className="max-w-md">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2">
+                            <Languages className="size-4 text-emerald-500"/>
+                            Download a language pack?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            The OCR engine, its English model and every pack you already have stay offline. A new
+                            language downloads <span className="font-medium">once</span> from
+                            <code className="mx-1 font-mono text-[11px]">tessdata.projectnaptha.com</code>
+                            (up to {FormatPackBytes(OCR_LANG_PACK_MAX_BYTES)}; most models are 2–15 MB). After the
+                            pack lands, OCR for that language runs fully offline too — this is the only network step.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor="ocr-add-lang" className="text-xs">Language</Label>
+                        <Select value={addLang || undefined} onValueChange={(v) => (IsAllowedOcrLang(v) ? setAddLang(v) : setAddLang(""))}>
+                            <SelectTrigger id="ocr-add-lang" size="sm" className="h-8 w-48 text-xs"
+                                          aria-label="The language to download"
+                                          title="The tessdata language to add — only these codes are supported"/>
+                            <SelectValue placeholder="Pick a language…"/>
+                            <SelectContent>
+                                {missing.map((lang) => (
+                                    <SelectItem key={lang} value={lang} className="text-xs">{OCR_LANG_LABELS[lang]}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        {missing.length === 0 && (
+                            <span className="text-[11px] text-muted-foreground">Every supported language is already installed.</span>
+                        )}
+                    </div>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={!addLang || downloading || missing.length === 0}
+                            onClick={() => void performAddLanguage()}
+                        >
+                            {downloading ? <Loader2 className="size-3.5 animate-spin"/> : null}
+                            {downloading ? "Downloading…" : "Download pack"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }
@@ -583,12 +781,32 @@ export function HistogramTool() {
 export function ExifTool() {
     const {file, error, setFile} = useLoadedImage();
     const {deliver, dialog} = useTextDelivery();
+    // The preload context decides where "save into project" writes (the
+    // source file's folder when the tool was opened from a viewer).
+    const preload = useToolboxPreload();
     const [report, setReport] = React.useState("");
     const [busy, setBusy] = React.useState(false);
+
+    /* ── The metadata stripper. StripExifSegments (pure, in image-ops)
+     *  removes the APP1/APP13/COM segments while keeping every byte of
+     *  the image data; the stripped JPEG is delivered through the SAME
+     *  OutputDeliveryDialog path every toolbox output uses (copy /
+     *  download / save into project — with its own overwrite confirm).
+     *  Overwriting the original is the destructive half, so the strip
+     *  asks first (the AlertDialog below), and once the cleaned file has
+     *  actually been written the report re-renders from the STRIPPED
+     *  bytes — the parser then finds no metadata segments at all. */
+    const {toast} = useToast();
+    const [stripping, setStripping] = React.useState(false);
+    const [confirmStrip, setConfirmStrip] = React.useState(false);
+    /** The stripped JPEG awaiting delivery (the blob + its filename). */
+    const [stripped, setStripped] = React.useState<{ blob: Blob; name: string } | null>(null);
+    const [stripOpen, setStripOpen] = React.useState(false);
 
     React.useEffect(() => {
         if (!file) {
             setReport("");
+            setStripped(null);
             return;
         }
         let cancelled = false;
@@ -611,6 +829,29 @@ export function ExifTool() {
         };
     }, [file]);
 
+    const performStrip = async () => {
+        if (!file || stripping) return;
+        setStripping(true);
+        try {
+            const buf = await file.arrayBuffer();
+            const {bytes, removed} = StripExifSegments(new Uint8Array(buf));
+            if (removed === 0) {
+                toast({
+                    title: "Nothing to strip",
+                    description: "No EXIF / XMP / IPTC / comment segments were found in this file.",
+                });
+                return;
+            }
+            const blob = new Blob([bytes as unknown as BlobPart], {type: "image/jpeg"});
+            setStripped({blob, name: file.name});
+            setStripOpen(true);
+        } catch (err) {
+            toast({title: "Strip failed", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setStripping(false);
+        }
+    };
+
     return (
         <div className="space-y-3 py-1">
             <Drop file={file} onPick={setFile}/>
@@ -625,6 +866,17 @@ export function ExifTool() {
                 >
                     {busy ? "Parsing…" : "Deliver .txt"}
                 </Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    disabled={!file || busy || stripping}
+                    onClick={() => setConfirmStrip(true)}
+                    title="Remove the EXIF / XMP / IPTC and comment segments — the pixels stay byte-identical; save the cleaned file over the original or as a copy (asks first)"
+                >
+                    {stripping ? <Loader2 className="size-3 animate-spin"/> : <ShieldOff className="size-3"/>}
+                    {stripping ? "Stripping…" : "Strip metadata"}
+                </Button>
             </div>
             <pre
                 className="min-h-[80px] w-full rounded-md border bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap">
@@ -632,9 +884,69 @@ export function ExifTool() {
       </pre>
             <Note>
                 Pure TypeScript APP1/TIFF parser — no libraries. Non-JPEG files and JPEGs without EXIF get a graceful
-                “no EXIF found” report.
+                “no EXIF found” report. “Strip metadata” removes the APP1/APP13/comment segments and saves the cleaned
+                JPEG — the report re-renders with zero segments after the save.
             </Note>
             {dialog}
+
+            {/* Strip confirmation — destructive (saving over the original),
+         * so it asks first like every other destructive action. */}
+            <AlertDialog
+                open={confirmStrip}
+                onOpenChange={setConfirmStrip}
+            >
+                <AlertDialogContent className="max-w-sm">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2">
+                            <ShieldOff className="size-4 text-red-500"/>
+                            Strip metadata?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            The EXIF, XMP, IPTC and comment segments of{" "}
+                            <code className="font-mono text-[11px]">{file?.name}</code> will be removed; the image
+                            pixels stay byte-identical. The cleaned JPEG is then saved — keeping the same name
+                            overwrites the original (the save dialog asks again in that case).
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                setConfirmStrip(false);
+                                void performStrip();
+                            }}
+                        >
+                            Strip metadata
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* The stripped JPEG's delivery — the same copy / download /
+         * save-into-project path (with its own overwrite confirm) every
+         * other toolbox output uses. After the file lands somewhere the
+         * report above re-renders from the STRIPPED bytes: the parser
+         * finds no metadata segments left. */}
+            <OutputDeliveryDialog
+                open={stripOpen}
+                onOpenChange={setStripOpen}
+                title="Stripped JPEG ready"
+                description="The metadata-free JPEG — copy it, download it, or save it into the project folder (keeping the name overwrites the original)."
+                blob={stripped?.blob ?? null}
+                defaultName={stripped?.name ?? "image.jpg"}
+                folderSlug={toolboxSaveTarget(preload)}
+                onSaved={() => {
+                    if (!stripped) return;
+                    void stripped.blob.arrayBuffer().then((buf) => {
+                        setReport(formatExifReport(parseExif(new Uint8Array(buf)), stripped.name));
+                    });
+                    toast({
+                        title: "Metadata stripped",
+                        description: "The report now reads the saved, metadata-free JPEG — zero EXIF segments.",
+                        variant: "success",
+                    });
+                }}
+            />
         </div>
     );
 }

@@ -12,6 +12,7 @@ import {
 import {Button} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
 import {
+    BuildInteractiveHtmlPlayer,
     decryptRecording,
     encryptRecording,
     eventsAt,
@@ -20,6 +21,7 @@ import {
     subscribeRecording,
     tracksOf,
     type EncryptedRecordingFile,
+    type HtmlPlayerFrame,
     type ReplayFramePayload,
     type ReplayRecording,
 } from "@/lib/session-replay";
@@ -48,6 +50,74 @@ import {exportReplayWebm} from "@/lib/replay-webm";
 
 /** The playback speeds. */
 const SPEEDS = [1, 2, 4] as const;
+
+/** Base64 of one byte array — chunked (one spread would blow the call
+ *  argument limit on multi-MB audio bodies). */
+function bytesToBase64(bytes: Uint8Array): string {
+    const CHUNK = 0x8000;
+    let out = "";
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+        out += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(out);
+}
+
+/** Decode one recorded frame payload into a data: URL — the same
+ *  pipeline a guest popup runs (inflate → CSS-channel stitch) but
+ *  ending in a SELF-CONTAINED data: URL the exported page carries
+ *  anywhere (a blob: URL would die with this document). */
+async function decodeFrameToDataUrl(payload: ReplayFramePayload, cssCache: Map<string, string>): Promise<string | null> {
+    try {
+        let text = payload.enc === "z" ? (await decompressFrameText(payload.data)) ?? payload.data : payload.data;
+        if (payload.styleHash) {
+            if (payload.cssData) {
+                const css = payload.enc === "z" ? await decompressFrameText(payload.cssData) : payload.cssData;
+                if (css) cssCache.set(payload.styleHash, css);
+            }
+            const css = cssCache.get(payload.styleHash);
+            if (css) text = stitchFrameCss(text, css);
+        }
+        if (payload.fmt === "jpeg") {
+            return text.startsWith("data:") ? text : `data:image/jpeg;base64,${text}`;
+        }
+        return `data:image/svg+xml;base64,${bytesToBase64(new TextEncoder().encode(text))}`;
+    } catch {
+        return null;
+    }
+}
+
+/** Join the recording's audio chunks into one base64 body — the
+ *  chunks in SEQ order are the byte stream (the same order the
+ *  MediaSource player feeds); the first chunk's mime names it. */
+function assembleAudioBase64(recording: ReplayRecording): {mime: string; base64: string} | null {
+    const chunks = recording.events
+        .filter((e) => e.kind === "audio" && typeof e.audio?.data === "string" && e.audio.data.length > 0)
+        .sort((a, b) => (a.audio?.seq ?? 0) - (b.audio?.seq ?? 0));
+    if (chunks.length === 0) return null;
+    let total = 0;
+    let mime = "audio/webm";
+    const buffers: Uint8Array[] = [];
+    for (const chunk of chunks) {
+        try {
+            const binary = atob(chunk.audio!.data);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            buffers.push(bytes);
+            total += bytes.length;
+            if (chunk.audio!.mime.length > 0) mime = chunk.audio!.mime;
+        } catch {
+            /* a corrupt chunk is skipped — the rest of the stream stands */
+        }
+    }
+    if (total === 0) return null;
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (const buffer of buffers) {
+        joined.set(buffer, offset);
+        offset += buffer.length;
+    }
+    return {mime, base64: bytesToBase64(joined)};
+}
 
 export function SessionReplayStudio({
     open,
@@ -90,6 +160,10 @@ export function SessionReplayStudio({
     // The WebM export's live progress + its plain-language error.
     const [webmProgress, setWebmProgress] = React.useState(0);
     const [webmError, setWebmError] = React.useState<string | null>(null);
+    // The interactive HTML export's cap note (frame sampling / the
+    // dropped audio) + its plain-language error.
+    const [htmlNote, setHtmlNote] = React.useState<string | null>(null);
+    const [htmlError, setHtmlError] = React.useState<string | null>(null);
     const importRef = React.useRef<HTMLInputElement | null>(null);
 
     // Closing the dialog PAUSES the playback but NEVER cancels a live
@@ -228,6 +302,47 @@ export function SessionReplayStudio({
         }
     };
 
+    // Export the INTERACTIVE HTML PLAYER — one self-contained page
+    // (flip-book picture + transcript + embedded audio, no external
+    // deps, no passphrase). The heavy halves are decoded HERE (frames
+    // to data URLs the same way the guest popups decode them, audio
+    // chunks joined in seq order) and the pure builder assembles the
+    // page with its caps applied.
+    const exportInteractiveHtml = async () => {
+        if (!recording) return;
+        setBusy(true);
+        setNotice("");
+        setHtmlError(null);
+        setHtmlNote(null);
+        try {
+            // The picture: every recorded frame, decoded to a data URL.
+            const cssCache = new Map<string, string>();
+            const frames: HtmlPlayerFrame[] = [];
+            for (const event of frameEvents) {
+                const payload = event.frame as ReplayFramePayload;
+                const url = await decodeFrameToDataUrl(payload, cssCache);
+                if (url) frames.push({at: event.at, url});
+            }
+            // The sound: the audio chunks joined in seq order into one
+            // base64 body (the same byte stream the MediaSource player
+            // feeds — chunk order IS the stream).
+            const audio = assembleAudioBase64(recording);
+            const result = BuildInteractiveHtmlPlayer({recording, frames, audio});
+            const blob = new Blob([result.html], {type: "text/html"});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `praxam-session-replay-${recording.room || "session"}.html`;
+            a.click();
+            URL.revokeObjectURL(url);
+            setHtmlNote(result.note ?? null);
+        } catch (err) {
+            setHtmlError(err instanceof Error ? err.message : "The HTML export failed.");
+        } finally {
+            setBusy(false);
+        }
+    };
+
     // Import a sealed recording file.
     const importRecording = async (file: File) => {
         setBusy(true);
@@ -267,18 +382,21 @@ export function SessionReplayStudio({
     // Frame events render as the WATCHED picture: the newest frame
     // at/below the scrub point, decoded exactly the way a guest popup
     // decodes a live one (inflate → CSS-channel cache → stitch →
-    // blob/data URL).
-    const frameEvents = React.useMemo(
-        () => (recording ? recording.events.filter((e) => e.kind === "frame" && e.frame) : []),
-        [recording]
-    );
-    const frameAtTime = React.useMemo(() => {
+    // blob/data URL). A plain per-render filter (the track is capped
+    // at MAX_REPLAY_FRAMES — the walk is cheap and the compiler
+    // preserves nothing to lose).
+    const frameEvents = recording ? recording.events.filter((e) => e.kind === "frame" && e.frame) : [];
+    // The newest frame at/below the scrub point — a plain per-render
+    // scan of the capped track; the returned ELEMENT reference is
+    // stable across renders, so the decode effect's dep only fires on
+    // a real frame change.
+    const frameAtTime = (() => {
         let best: (typeof frameEvents)[number] | null = null;
         for (const e of frameEvents) {
             if (e.at <= time) best = e;
         }
         return best;
-    }, [frameEvents, time]);
+    })();
     const cssByHashRef = React.useRef(new Map<string, string>());
     const [frameUrl, setFrameUrl] = React.useState<string | null>(null);
     React.useEffect(() => {
@@ -325,6 +443,14 @@ export function SessionReplayStudio({
         }
         prevFrameUrlRef.current = frameUrl;
     }, [frameUrl]);
+    // …and the LAST one dies with the dialog: without this unmount
+    // release the final frame's blob URL stays pinned in the browser's
+    // object-URL table after close (the swap effect above only runs on
+    // a frame CHANGE, never on teardown).
+    React.useEffect(() => () => {
+        const last = prevFrameUrlRef.current;
+        if (last && last.startsWith("blob:")) URL.revokeObjectURL(last);
+    }, []);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -566,7 +692,7 @@ export function SessionReplayStudio({
                                                             {formatTimecode(event.at)}
                                                         </span>
                                                         <span className="size-2 shrink-0 translate-y-1 rounded-full" style={{backgroundColor: event.color ?? "#0ea5e9"}} aria-hidden="true"/>
-                                                        <span className="shrink-0 font-medium text-sky-600 dark:text-sky-400">{event.actor}:</span>
+                                                        <span className="shrink-0 font-medium text-icon-info dark:text-icon-info">{event.actor}:</span>
                                                         <span className="min-w-0 break-words text-muted-foreground">{event.label}</span>
                                                     </div>
                                                 );
@@ -612,6 +738,18 @@ export function SessionReplayStudio({
                                     <Video className="size-3"/>
                                     {webmProgress > 0 ? `Rendering WebM… ${webmProgress}%` : "Export WebM"}
                                 </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 gap-1.5 text-xs"
+                                    disabled={busy}
+                                    title="One self-contained .html page — the flip-book picture player (play/pause, scrubber, frame counter), the transcript and the recorded sound embedded as base64, playable in any browser with no Praxam and no passphrase. Caps: at most 2,000 frames (longer recordings sample every Nth frame, and the page's info line says so) and a 25 MB page budget (the audio is dropped first, with a note, when the page would exceed it)."
+                                    onClick={() => void exportInteractiveHtml()}
+                                >
+                                    <History className="size-3"/>
+                                    Export interactive HTML
+                                </Button>
                                 <span className="text-[10.5px] text-muted-foreground">
                                     {recording.events.length} events · room {recording.room || "session"} · AES-GCM sealed
                                 </span>
@@ -619,6 +757,16 @@ export function SessionReplayStudio({
                             {webmError && (
                                 <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-red-600 dark:text-red-400" role="alert">
                                     {webmError}
+                                </p>
+                            )}
+                            {htmlError && (
+                                <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-red-600 dark:text-red-400" role="alert">
+                                    {htmlError}
+                                </p>
+                            )}
+                            {htmlNote && (
+                                <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-emerald-700 dark:text-emerald-300" role="status">
+                                    Interactive HTML exported — {htmlNote}
                                 </p>
                             )}
                             {notice === "export" && (

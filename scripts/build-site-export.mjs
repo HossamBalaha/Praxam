@@ -22,8 +22,8 @@
  *   2. Write a small static src/app/ide/page.tsx — the "the IDE runs
  *      on your machine" page (same SiteShell chrome, links to the
  *      releases and the download page).
- *   3. Build with PRAXAM_SITE_EXPORT=1 (next.config.ts flips to
- *      output:"export", basePath from PRAXAM_SITE_BASE_PATH,
+ *   3. Build with APP_SITE_EXPORT=1 (next.config.ts flips to
+ *      output:"export", basePath from APP_SITE_BASE_PATH,
  *      trailingSlash, unoptimized images) — the output lands in out/.
  *   4. Finish the bundle: .nojekyll (GitHub Pages would otherwise
  *      ignore the _next/ asset directory — the underscore is a
@@ -79,6 +79,12 @@ function run(cmd, cmdArgs, env) {
         stdio: "inherit",
         env: {...process.env, ...env},
     });
+    // A spawn failure (ENOENT: the tool missing from PATH) leaves status
+    // null — surface the real cause instead of a misleading "exited with
+    // null" and keep the exit code for every other failure.
+    if (result.error) {
+        throw new Error(`\`${cmd} ${cmdArgs.join(" ")}\` could not start: ${result.error.message}.`);
+    }
     if (result.status !== 0) {
         throw new Error(`\`${cmd} ${cmdArgs.join(" ")}\` exited with ${result.status}.`);
     }
@@ -237,8 +243,8 @@ try {
 
     // 3 — the export build (output: out/).
     run("bunx", ["next", "build"], {
-        PRAXAM_SITE_EXPORT: "1",
-        PRAXAM_SITE_BASE_PATH: BASE_PATH,
+        APP_SITE_EXPORT: "1",
+        APP_SITE_BASE_PATH: BASE_PATH,
         NEXT_TELEMETRY_DISABLED: "1",
     });
 
@@ -282,14 +288,25 @@ try {
     console.log(`[site-export] bundle: ${pages.length} page(s) under ${BASE_PATH}`);
 } finally {
     // 5 — restore the tree, ALWAYS (a failed export must not leave the
-    // repository mutated).
-    if (fs.existsSync(path.join(projectRoot, "src/app/ide"))) {
+    // repository mutated). Every guard matters when the failure hit
+    // EARLY: a run that died before the stash existed used to throw a
+    // masking ENOENT out of this finally (the original error vanished),
+    // and one that died BEFORE the IDE route was stashed used to delete
+    // the REAL src/app/ide (the generated stand-in's removal ran
+    // unconditionally) — the tree lost the IDE source outright.
+    const stashExisted = fs.existsSync(stashDir);
+    const stashedIde = stashExisted && fs.existsSync(path.join(stashDir, "ide"));
+    if (stashedIde) {
+        // Only remove the generated stand-in when the REAL IDE route is
+        // safely in the stash, waiting to be renamed back over it.
         fs.rmSync(path.join(projectRoot, "src/app/ide"), {recursive: true, force: true});
     }
-    for (const entry of fs.readdirSync(stashDir, {withFileTypes: true})) {
-        fs.renameSync(path.join(stashDir, entry.name), path.join(projectRoot, "src/app", entry.name));
+    if (stashExisted) {
+        for (const entry of fs.readdirSync(stashDir, {withFileTypes: true})) {
+            fs.renameSync(path.join(stashDir, entry.name), path.join(projectRoot, "src/app", entry.name));
+        }
+        fs.rmSync(stashDir, {recursive: true, force: true});
     }
-    fs.rmSync(stashDir, {recursive: true, force: true});
     console.log("[site-export] tree restored");
 }
 

@@ -48,17 +48,27 @@ function isIpLiteral(value: string): boolean {
 
 export async function GET() {
     for (const endpoint of ECHO_ENDPOINTS) {
+        // The timer stays armed through the BODY read too — clearing it at
+        // header-arrival let an echo host that trickles (or stalls) its
+        // body hold this request open with no deadline left. Both settle
+        // paths disarm it (the catch covers fetch AND text failures).
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), ECHO_TIMEOUT_MS);
+            timer = setTimeout(() => controller.abort(), ECHO_TIMEOUT_MS);
             const res = await fetch(endpoint.url, {
                 cache: "no-store",
                 signal: controller.signal,
                 headers: {"User-Agent": "Praxam-Collab-External-Host"},
             });
-            clearTimeout(timer);
-            if (!res.ok) continue;
+            if (!res.ok) {
+                clearTimeout(timer);
+                timer = undefined;
+                continue;
+            }
             const body = await res.text();
+            clearTimeout(timer);
+            timer = undefined;
             const candidate =
                 endpoint.kind === "json"
                     ? (() => {
@@ -80,6 +90,7 @@ export async function GET() {
                 });
             }
         } catch {
+            if (timer) clearTimeout(timer);
             // This echo host failed (offline, blocked, timeout) — try the next.
         }
     }

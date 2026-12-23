@@ -39,10 +39,42 @@ import {
 import type {CollabInteractionMode} from "@/lib/collab-modes";
 import {RemoteDisplayClient, type GuestConnStatus, type GuestUser} from "@/lib/remote-client";
 import type {RemoteFrameView, RemoteInputOp, RemoteStreamQuality, RemoteViewportWire} from "@/lib/remote-display";
+import type {BoardOp} from "@/lib/whiteboard-ops";
+import type {ReviewAction, ReviewWireAction} from "@/lib/review-comments";
 import {RemoteDisplayGuest} from "@/components/remote-display-guest";
 import {Check, Coffee, KeyRound, Link2, LogIn, Monitor, TriangleAlert, Users, X, Wand2} from "lucide-react";
 
 type JoinPhase = "entry" | "joining" | "live" | "ended";
+
+/** The high-frequency inbound channels (whiteboard ops, review
+ * actions, voice chunks, terminal output) flow through a REF of
+ * handler slots the popup assigns on mount — one transport callback
+ * per kind, zero state churn per chunk (a voice chunk every ~500 ms or
+ * a terminal burst must never re-render the whole join page). */
+interface GuestEventSinks {
+    board?: (op: BoardOp, user: GuestUser) => void;
+    review?: (action: ReviewAction) => void;
+    voice?: (user: GuestUser, mime: string, seq: number, data: string) => void;
+    term?: (user: GuestUser, chunk: {kind: "out" | "end"; text: string}) => void;
+    peerLeave?: (userId: string) => void;
+}
+
+/** One OTHER guest's live cursor — the multi-cursor presence map the
+ *  popup paints as labeled arrows (frame coordinates). */
+interface GuestPointerEntry {
+    id: string;
+    name: string;
+    color: string;
+    x: number;
+    y: number;
+    inside: boolean;
+    at: number;
+}
+
+/** How long a guest cursor survives without a fresh op before the
+ *  arrow hides (the host-arrow idle pattern — a resting hand never
+ *  leaves a frozen second cursor on someone else's popup). */
+const GUEST_POINTER_IDLE_MS = 1_200;
 
 interface DoorDiagnostics {
     waitingForHost: boolean;
@@ -96,6 +128,17 @@ export function JoinClient() {
      * visual change, so the frame-carried cx/cy goes stale on a quiet
      * screen). The popup paints the owner's arrow from it between frames. */
     const [hostPointer, setHostPointer] = React.useState<{ x: number; y: number; inside: boolean; at: number } | null>(null);
+    /* OTHER GUESTS' live cursors (multi-cursor presence) — one entry
+     * per peer, refreshed by their {kind:"gpointer"} ops and swept
+     * after the idle window. */
+    const [guestPointers, setGuestPointers] = React.useState<GuestPointerEntry[]>([]);
+    /* The high-frequency inbound sinks — the popup assigns them on
+     * mount; see the GuestEventSinks comment above. */
+    const guestSinksRef = React.useRef<GuestEventSinks>({});
+    /* The DIRECT P2P transport state — true while the one-on-one
+     * datachannel carries the heavy op kinds (the popup's link-stats
+     * chip shows "Direct P2P" vs "Relay"). */
+    const [p2pOpen, setP2pOpen] = React.useState(false);
     const [remoteViewport, setRemoteViewport] = React.useState<{ scale: number; fit: boolean } | null>(null);
     const [diagnostics, setDiagnostics] = React.useState<DoorDiagnostics>(EMPTY_DIAGNOSTICS);
     const [hostFeed, setHostFeed] = React.useState<Array<{ name: string; color: string; label: string; at: number }>>([]);
@@ -106,7 +149,7 @@ export function JoinClient() {
     const [doorRemembered, setDoorRemembered] = React.useState(false);
     const clientRef = React.useRef<RemoteDisplayClient | null>(null);
 
-    // Merge a roster event into the peers list.
+    // Merge a roster event into the peers list + the multi-cursor map.
     const mergePeerEvent = React.useCallback((user: GuestUser, kind: "join" | "leave") => {
         setPeers((prev) => {
             if (kind === "join") {
@@ -114,6 +157,24 @@ export function JoinClient() {
             }
             return prev.filter((p) => p.id !== user.id);
         });
+        if (kind === "leave") {
+            setGuestPointers((prev) => prev.filter((p) => p.id !== user.id));
+        }
+    }, []);
+
+    /* GUEST-CURSOR IDLE SWEEP — the host-arrow idle pattern applied to
+     * every other guest's arrow: an entry without a fresh op inside the
+     * idle window hides (a resting hand never leaves a frozen cursor).
+     * A cheap 400 ms sweep; the map is capped at 15 entries. */
+    React.useEffect(() => {
+        const id = window.setInterval(() => {
+            setGuestPointers((prev) => {
+                const now = Date.now();
+                const next = prev.filter((p) => p.inside && now - p.at <= GUEST_POINTER_IDLE_MS);
+                return next.length === prev.length ? prev : next;
+            });
+        }, 400);
+        return () => window.clearInterval(id);
     }, []);
 
     /** Boot the transport for a room + door attempt. */
@@ -125,7 +186,12 @@ export function JoinClient() {
             callbacks: {
                 onStatus: setStatus,
                 onRoster: (list) => setPeers(list),
-                onPeerEvent: mergePeerEvent,
+                onPeerEvent: (user, kind) => {
+                    mergePeerEvent(user, kind);
+                    // A departing participant's voice player dies with
+                    // their leave (the popup's spatial mixer drops them).
+                    if (kind === "leave") guestSinksRef.current.peerLeave?.(user.id);
+                },
                 onMode: (nextMode, host) => {
                     setMode(nextMode);
                     if (host) setHostUser(host);
@@ -146,8 +212,35 @@ export function JoinClient() {
                 onHostPointer: (x, y, inside) => {
                     setHostPointer({x, y, inside, at: Date.now()});
                 },
+                onGuestPointer: (user, x, y, inside) => {
+                    setGuestPointers((prev) => {
+                        const rest = prev.filter((p) => p.id !== user.id);
+                        if (!inside) return rest;
+                        return [...rest, {id: user.id, name: user.name, color: user.color, x, y, inside, at: Date.now()}].slice(-15);
+                    });
+                },
+                onBoardOp: (op, user) => {
+                    guestSinksRef.current.board?.(op, user);
+                },
+                onReviewOp: (action) => {
+                    guestSinksRef.current.review?.(action);
+                },
+                onVoiceChunk: (user, mime, seq, data) => {
+                    guestSinksRef.current.voice?.(user, mime, seq, data);
+                },
+                onTermOutput: (user, chunk) => {
+                    guestSinksRef.current.term?.(user, chunk);
+                },
+                onP2pState: (open) => setP2pOpen(open),
                 onLinkTelemetry: (rtt, jitter) => setTelemetry({rtt, jitter}),
-                onPasswordRotated: (password) => setDoorNow(password),
+                onPasswordRotated: (password) => {
+                    setDoorNow(password);
+                    // The rotated door also refreshes the same-tab rejoin
+                    // record — the popup's audio sidecar (and a refresh)
+                    // must knock with the CURRENT door, not the one that
+                    // opened the session.
+                    rememberLiveSession(targetRoom, password, false);
+                },
             },
         });
         clientRef.current = client;
@@ -165,9 +258,11 @@ export function JoinClient() {
         // overlapping live surfaces until the new session actually opened.
         setHostUser(null);
         setHostPointer(null);
+        setGuestPointers([]);
         setRemoteViewport(null);
         setMode("mirror");
         setFps(0);
+        setP2pOpen(false);
         setDoorNow(door);
         setPhase("joining");
         client.start();
@@ -246,6 +341,47 @@ export function JoinClient() {
         void clientRef.current?.sendQuality(request);
     }, []);
 
+    /** Broadcast this guest's live cursor (multi-cursor presence) —
+     *  presence, not input: it ships in read-only rooms too, and the
+     *  client throttles at 50 ms. */
+    const sendGuestPointer = React.useCallback((x: number, y: number, inside: boolean) => {
+        void clientRef.current?.sendGuestPointer(x, y, inside);
+    }, []);
+
+    /** Ask the host to switch the DOM mirror's scope (the View menu's
+     *  radio pair) — the host's settings gate whether it is honored. */
+    const sendScopeRequest = React.useCallback((scope: "content" | "app") => {
+        void clientRef.current?.sendScopeRequest(scope);
+    }, []);
+
+    /** Ship one WHITEBOARD op (a finished stroke, undo or clear). */
+    const sendBoardOp = React.useCallback((op: BoardOp) => {
+        void clientRef.current?.sendBoardOp(op);
+    }, []);
+
+    /** Ship one REVIEW-COMMENT action (add / reply / resolve / list). */
+    const sendReviewOp = React.useCallback((action: ReviewWireAction) => {
+        void clientRef.current?.sendReviewOp(action);
+    }, []);
+
+    /** Ship one sealed VOICE chunk — the recorder path hands the RAW
+     *  base64 body here; the sealing (the room key) happens inside the
+     *  client, then the sealed chunk rides the relay or the direct
+     *  datachannel. */
+    const sendVoiceChunk = React.useCallback(async (mime: string, seq: number, plainBase64: string) => {
+        const client = clientRef.current;
+        if (!client) return;
+        const sealed = await client.sealVoiceChunk(plainBase64);
+        if (!sealed) return;
+        await client.sendVoiceChunk(mime, seq, sealed);
+    }, []);
+
+    /** Ship one TERMINAL input line to the shared session's stdin on
+     *  the host machine (read-only rooms never ship). */
+    const sendTermInput = React.useCallback((text: string) => {
+        void clientRef.current?.sendTermInput(text, policy.permission === "edit");
+    }, [policy.permission]);
+
     const startFromForm = () => {
         const code = extractRoomCode(codeInput);
         const door = doorDraft.trim();
@@ -262,7 +398,11 @@ export function JoinClient() {
     };
 
     const connected = status === "connected";
-    const showPopup = (phase === "live" || phase === "joining") && !!hostUser || !!frame;
+    // Parenthesized so the phase gate covers the frame fallback too:
+    // the bare `|| !!frame` precedence kept a leftover frame mounting
+    // the frozen popup over the ended card, whose text promises the
+    // popup is closed.
+    const showPopup = (phase === "live" || phase === "joining") && (!!hostUser || !!frame);
 
     return (
         <main className="flex min-h-screen flex-col bg-gradient-to-b from-background to-muted/40 text-foreground">
@@ -281,7 +421,7 @@ export function JoinClient() {
                 {showPopup ? (
                     <RemoteDisplayGuest
                         room={room}
-                        hostUser={hostUser ? {name: hostUser.name, color: hostUser.color} : null}
+                        hostUser={hostUser ? {id: hostUser.id, name: hostUser.name, color: hostUser.color} : null}
                         mode={mode}
                         status={status}
                         capacity={policy.capacity}
@@ -291,9 +431,18 @@ export function JoinClient() {
                         telemetry={telemetry}
                         remoteViewport={remoteViewport}
                         hostPointer={hostPointer}
+                        guestPointers={guestPointers.map((p) => ({id: p.id, name: p.name, color: p.color, x: p.x, y: p.y, at: p.at}))}
+                        guestSinksRef={guestSinksRef}
+                        p2pOpen={p2pOpen}
                         onSendInput={sendInput}
                         onSendViewport={sendViewport}
                         onSendQuality={sendQuality}
+                        onSendGuestPointer={sendGuestPointer}
+                        onSendScopeRequest={sendScopeRequest}
+                        onSendBoardOp={sendBoardOp}
+                        onSendReviewOp={sendReviewOp}
+                        onSendVoiceChunk={sendVoiceChunk}
+                        onSendTermInput={sendTermInput}
                         onLeave={leave}
                     />
                 ) : null}
@@ -363,7 +512,7 @@ export function JoinClient() {
                                     {/* A stale remembered door: say WHY the field is filled — the
                                         door is still shown and still knocked on, never skipped. */}
                                     {doorRemembered && (
-                                        <span className="text-[10px] leading-relaxed text-sky-600 dark:text-sky-400">
+                                        <span className="text-[10px] leading-relaxed text-icon-info dark:text-icon-info">
                                             This tab remembers this room&apos;s door from your last visit — it is filled
                                             in for you; tap <b>Knock on the door</b> to enter.
                                         </span>
@@ -458,7 +607,18 @@ export function JoinClient() {
                             </p>
                             {room && (
                                 <Button variant="outline" size="sm" className="mt-3 gap-1.5"
-                                        onClick={() => startClient(room, doorDraft || room)}>
+                                        onClick={() => {
+                                            // REJOIN RE-MEMBERS THE DOOR — leave() forgets the
+                                            // rejoin record (a door is never silently reused
+                                            // across a LEAVE), but the audio sidecar and a
+                                            // same-tab refresh both knock through
+                                            // recallLiveSession(room)?.door; a deliberate
+                                            // rejoin re-remembers the door being knocked
+                                            // with, so the sidecar opens after the rejoin.
+                                            const door = doorDraft.trim() || room;
+                                            rememberLiveSession(room, door, false);
+                                            startClient(room, door);
+                                        }}>
                                     <LogIn className="size-3.5" aria-hidden="true"/>
                                     Rejoin {room}
                                 </Button>

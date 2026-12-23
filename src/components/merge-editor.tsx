@@ -365,7 +365,7 @@ function ChunkCard({
                         key={`theirs-${k}`}
                         n={theirsFirst + k}
                         text={line}
-                        className="border-l-2 border-sky-500 bg-sky-500/5"
+                        className="border-l-2 border-icon-info bg-icon-info/5"
                     />
                 ))}
             </div>
@@ -620,7 +620,7 @@ export function MergeEditor({
                   </span>
                                 </div>
                             </div>
-                            <div className={cn(headerCell, "border-l-2 border-l-sky-500")}>
+                            <div className={cn(headerCell, "border-l-2 border-l-icon-info")}>
                                 <div className={headerLabel} title={theirsLabel}>
                                     Theirs{theirsLabel ? ` · ${theirsLabel}` : ""}
                                 </div>

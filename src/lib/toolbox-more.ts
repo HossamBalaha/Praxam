@@ -870,7 +870,7 @@ export const GITIGNORE_TEMPLATES: Array<{ id: string; label: string; body: strin
     {
         id: "ide",
         label: "Editors & OS",
-        body: `.idea/\n.vscode/*\n!.vscode/settings.json\n!.vscode/extensions.json\n*.sublime-*\n.DS_Store\nThumbs.db\ndesktop.ini\n*.swp\n*.swo\n`,
+        body: `.idea/\n.vscode/*\n!.vscode/settings.json\n!.vscode/extensions.json\n.DS_Store\nThumbs.db\ndesktop.ini\n*.swp\n*.swo\n`,
     },
     {
         id: "go",

@@ -21,7 +21,7 @@ import {STORAGE_PREFIX} from "@/lib/config";
 // residual — token mode: EventSource cannot send the
 // Authorization header, so stream URLs are decorated with a
 // single-use ticket first (fail-soft: falls back to the plain URL).
-import {withStreamTicket} from "@/lib/api-auth";
+import {OpenTicketedEventSource} from "@/lib/api-auth";
 
 /**
  * live-preview-panel.tsx — the bottom-panel "Preview" tab body.
@@ -315,18 +315,17 @@ export function LivePreviewPanel({
             setWatchState("off");
             return;
         }
-        // residual — token mode: EventSource cannot send the
-        // Authorization header, so a one-shot ticket is minted first
-        // (fail-soft: any failure falls back to today's plain URL).
+        // THE RESILIENT TICKETED STREAM — token mode mints a single-use
+        // ticket per (re)connect and the wrapper owns the retry ladder,
+        // so a dropped watcher reconnects with a FRESH ticket instead of
+        // dying on the consumed one (see OpenTicketedEventSource).
         let source: EventSource | null = null;
-        let cancelled = false;
-        void withStreamTicket(
-            `/api/preview-stream?folder=${encodeURIComponent(folderSlug)}`
-        ).then((url) => {
-            if (cancelled) return;
-            source = new EventSource(url);
+        {
+            source = OpenTicketedEventSource(
+                `/api/preview-stream?folder=${encodeURIComponent(folderSlug)}`
+            );
             source.onopen = () => setWatchState("watching");
-            source.onerror = () => setWatchState("error"); // EventSource retries
+            source.onerror = () => setWatchState("error"); // the wrapper retries with backoff
             source.addEventListener("reload", () => {
                 setFlash(true);
                 if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -341,10 +340,9 @@ export function LivePreviewPanel({
                     void fetchList();
                 }, 500);
             });
-        });
+        }
         setWatchState("connecting");
         return () => {
-            cancelled = true;
             source?.close();
             if (flashTimerRef.current) {
                 clearTimeout(flashTimerRef.current);

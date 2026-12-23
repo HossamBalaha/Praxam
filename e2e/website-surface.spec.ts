@@ -67,3 +67,23 @@ test("the release notes page and RSS feed serve the dated changelog", async ({pa
     expect(xml).toContain(`Praxam ${latestMatch![1]}`);
     expect(xml).toContain("<pubDate>");
 });
+
+test("the landing page carries the search-discovery surface", async ({page}) => {
+    test.setTimeout(60_000);
+    await page.goto("/");
+    // The structured-data entity — the SoftwareApplication JSON-LD that
+    // search engines read for the rich-result card. It must parse as JSON
+    // and name the app.
+    const ldJson = await page.locator('script[type="application/ld+json"]').first().textContent();
+    expect(ldJson).toBeTruthy();
+    const parsed = JSON.parse(ldJson!);
+    expect(parsed["@type"]).toBe("SoftwareApplication");
+    expect(parsed.applicationCategory).toBe("DeveloperApplication");
+    // The crawler-directive head basics the site relies on.
+    const robots = await page.request.get("/robots.txt");
+    expect(robots.status()).toBe(200);
+    expect((await robots.text()).toLowerCase()).toContain("sitemap");
+    const sitemap = await page.request.get("/sitemap.xml");
+    expect(sitemap.status()).toBe(200);
+    expect((await sitemap.text())).toContain("<urlset");
+});

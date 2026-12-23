@@ -46,7 +46,7 @@ type Unit =
     | { t: "tag"; name: string; closing: boolean; selfClose: boolean; v: string };
 
 /** Split the source into text / comment / tag units with a scan that
- * is robust against quoted attribute values (a `>` inside a string
+ * is resilient against quoted attribute values (a `>` inside a string
  * never ends the tag) and against a stray `<` that starts no tag. */
 function scan(src: string): Unit[] {
     const out: Unit[] = [];

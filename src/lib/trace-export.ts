@@ -125,7 +125,7 @@ function markdownHeader(title: string, fileName: string, trace: TraceLike): stri
 
 /** The tutor's Markdown report — the step table WITH narration.
  *  "export the figure": when a diagram SVG is supplied it is
- *  inlined at the top (raw SVG inside Markdown renders in VS Code,
+ *  inlined at the top (raw SVG inside Markdown renders in the desktop editor,
  *  Typora, GitHub's HTML-sanitized pipeline and most local viewers;
  *  the light palette keeps it legible on white surfaces). */
 export function buildTutorMarkdown(

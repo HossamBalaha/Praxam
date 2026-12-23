@@ -45,7 +45,13 @@
  * deletes any cache outside this version's expected set so stale
  * entries can never survive a strategy change.
  */
-const CACHE = "praxam-shell";
+// The shell cache name is VERSION-STAMPED (see lib/config.ts APP_VERSION):
+// every release publishes a fresh cache identity, so an updated app
+// never serves stale shell entries, and the activation sweep below
+// deletes every cache outside the expected set — including the
+// previous version's.
+const APP_VERSION = "0.5.0";
+const CACHE = `praxam-shell-v${APP_VERSION}`;
 /* The app shell: the IDE (the offline PWA experience) + the landing
  * page + the manifest and the logo. Since v0.3.0 the IDE lives at
  * /ide/ and the marketing landing page owns / — BOTH are cached so

@@ -224,7 +224,7 @@ export function CompressDialog() {
                 {source && (
                     <div className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
                         {isFile ? (
-                            <FileText className="size-4 text-sky-500 shrink-0"/>
+                            <FileText className="size-4 text-icon-info shrink-0"/>
                         ) : (
                             <Folder className="size-4 text-amber-500 shrink-0"/>
                         )}

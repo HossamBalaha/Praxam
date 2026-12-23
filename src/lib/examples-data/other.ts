@@ -121,7 +121,7 @@ trim_trailing_whitespace = false
 [Makefile]
 indent_style = tab
 `, ".editorconfig"),
-    other("other-ex-vscode-settings", "VS Code workspace settings", "Workspace settings tuned for Python + notebooks — save as settings.json inside .vscode/.", "Config", "Editor & env", "workspace_settings", ".json", `{
+    other("other-ex-vscode-settings", "the desktop editor workspace settings", "Workspace settings tuned for Python + notebooks — save as settings.json inside .vscode/.", "Config", "Editor & env", "workspace_settings", ".json", `{
   "editor.formatOnSave": true,
   "editor.rulers": [100],
   "files.exclude": {

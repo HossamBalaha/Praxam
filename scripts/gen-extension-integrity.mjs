@@ -12,7 +12,7 @@
  *
  * ── OPTIONAL Ed25519 TABLE SIGNING ──────────────────────────
  * The bare table is self-referential: an attacker who rebuilds the
- * whole bundle regenerates it too. When PRAXAM_INTEGRITY_SIGNING_KEY
+ * whole bundle regenerates it too. When APP_INTEGRITY_SIGNING_KEY
  * is set, this script additionally signs the table's CANONICAL JSON
  * (key-sorted, JSON.stringify — see canonicalTableJson, which MUST
  * match lib/extension-integrity.ts byte-for-byte) with node:crypto
@@ -29,7 +29,7 @@
  * NEVER commit it); the PUBLIC key is baked into the generated file
  * and ships with the bundle. Out-of-band verification (release
  * checks, a paranoid user) overrides the baked pubkey via
- * PRAXAM_INTEGRITY_PUBKEY (base64 SPKI) and compares the result
+ * APP_INTEGRITY_PUBKEY (base64 SPKI) and compares the result
  * against the publisher's PUBLISHED key — that is the step a
  * rebuild-the-bundle attacker cannot forge, because they never hold
  * the signing key. When the env var is UNSET the exports are emitted
@@ -104,7 +104,7 @@ function loadSigningKey(raw) {
     const seed = Buffer.from(raw.trim(), "base64");
     if (seed.length !== 32) {
         throw new Error(
-            "PRAXAM_INTEGRITY_SIGNING_KEY must be a PEM private key or a base64 32-byte Ed25519 seed " +
+            "APP_INTEGRITY_SIGNING_KEY must be a PEM private key or a base64 32-byte Ed25519 seed " +
                 `(got ${seed.length} bytes after base64-decoding)`
         );
     }
@@ -119,7 +119,7 @@ const builtins = await loadBuiltins();
 const table = {};
 for (const m of builtins) table[m.id] = await digest(m);
 
-const signingKeyRaw = process.env.PRAXAM_INTEGRITY_SIGNING_KEY?.trim();
+const signingKeyRaw = process.env.APP_INTEGRITY_SIGNING_KEY?.trim();
 let signatureB64 = "";
 let pubkeyB64 = "";
 if (signingKeyRaw) {
@@ -138,7 +138,7 @@ const out = [
     " * Builtins covered: " + Object.keys(table).length,
     " *",
     " * OPTIONAL Ed25519 table signature. When the generator ran",
-    " * with PRAXAM_INTEGRITY_SIGNING_KEY set, BUILTIN_INTEGRITY_SIGNATURE",
+    " * with APP_INTEGRITY_SIGNING_KEY set, BUILTIN_INTEGRITY_SIGNATURE",
     " * carries the base64 Ed25519 signature over the table's canonical",
     " * JSON (key-sorted, JSON.stringify — see canonicalTableJson in the",
     " * generator and lib/extension-integrity.ts) and BUILTIN_INTEGRITY_PUBKEY",
@@ -148,14 +148,14 @@ const out = [
     " *",
     " * RELEASE FLOW: the release pipeline sets the signing key (a secret —",
     " * never commit it); the PUBLIC key above is baked into the bundle.",
-    " * Out-of-band verification overrides it via PRAXAM_INTEGRITY_PUBKEY",
+    " * Out-of-band verification overrides it via APP_INTEGRITY_PUBKEY",
     " * and compares against the publisher's PUBLISHED key — the one step a",
     " * rebuild-the-bundle attacker cannot forge without the signing key.",
     " */",
     "export const BUILTIN_INTEGRITY_TABLE: Record<string, string> = " + JSON.stringify(table, null, 4) + ";",
     "",
     "/** Base64 Ed25519 signature over the canonical JSON of the table",
-    " *  above — empty when generated without PRAXAM_INTEGRITY_SIGNING_KEY. */",
+    " *  above — empty when generated without APP_INTEGRITY_SIGNING_KEY. */",
     "export const BUILTIN_INTEGRITY_SIGNATURE: string = " + JSON.stringify(signatureB64) + ";",
     "",
     "/** Base64 SPKI public key matching BUILTIN_INTEGRITY_SIGNATURE —",
@@ -167,5 +167,5 @@ const out = [
 await writeFile(new URL("../src/lib/extension-integrity-table.ts", import.meta.url), out, "utf8");
 console.log(
     "extension-integrity-table.ts regenerated (" + Object.keys(table).length + " builtins, " +
-        (signatureB64 ? "SIGNED (Ed25519)" : "unsigned — set PRAXAM_INTEGRITY_SIGNING_KEY to sign") + ")"
+        (signatureB64 ? "SIGNED (Ed25519)" : "unsigned — set APP_INTEGRITY_SIGNING_KEY to sign") + ")"
 );

@@ -58,6 +58,11 @@ the channel above. Users who require signed binaries should build from source in
 
 ## Known security considerations
 
+```{admonition} Before you expose Praxam beyond localhost
+:class: warning
+Praxam is designed and hardened for localhost-first, single-user use. Runs execute with your user permissions, so pointing a public URL at it makes your machine's exec surface reachable by anyone who can reach that URL — set the bearer token first, and read every row below (plus the honest "what is NOT sandboxed" section in [Architecture & Safety](safety.md)) before deciding.
+```
+
 Every item below is a **documented, deliberate** boundary of a localhost-first tool — read them before exposing Praxam
 beyond localhost. The table is the map; each subsection is the full statement.
 
@@ -82,7 +87,7 @@ flowchart TD
     REQ["Any request to /api/*"] --> MW["src/proxy.ts middleware"]
     MW --> RATE{"Rate class check<br/>(exec 60 / ai 40 / other 600 per min)"}
     RATE -->|over budget| R429["429 + Retry-After"]
-    RATE -->|ok| TOKEN{"PRAXAM_ACCESS_TOKEN set?"}
+    RATE -->|ok| TOKEN{"APP_ACCESS_TOKEN set?"}
     TOKEN -->|yes, missing/wrong| R401["401 tokenRequired + paste-token dialog"]
     TOKEN -->|no, or valid| ROUTE["The route handler"]
     ROUTE --> GUARD{"Path-shape guards<br/>slug decode · containment · sub-path sanitize"}
@@ -138,7 +143,7 @@ only). The optional access token itself is stored client-side in `praxam.api-tok
 
 ### 6. Optional access token (off by default)
 
-Set `PRAXAM_ACCESS_TOKEN` and every `/api/*` route except `/api/health` requires `Authorization: Bearer <token>`
+Set `APP_ACCESS_TOKEN` and every `/api/*` route except `/api/health` requires `Authorization: Bearer <token>`
 (constant-time-ish compare — length check + XOR accumulate, no short-circuit). Missing/wrong token → 401
 `{error, tokenRequired: true}` + `WWW-Authenticate: Bearer`, which the client surfaces as a paste-token dialog. Off by
 default because localhost-first; **required** before exposing the port beyond localhost or through the Caddy reverse
@@ -147,7 +152,7 @@ proxy.
 ### 7. Rate limiting (in-memory, single instance)
 
 `src/proxy.ts` (Next 16's middleware replacement, matcher `/api/:path*`) applies sliding-window per-IP limits: exec
-60/min, ai 40/min, other 600/min — env-overridable (`PRAXAM_RATE_LIMIT_EXEC/_AI/_OTHER`, 0 disables). Buckets are
+60/min, ai 40/min, other 600/min — env-overridable (`APP_RATE_LIMIT_EXEC/_AI/_OTHER`, 0 disables). Buckets are
 in-memory per process: accurate for a single self-hosted instance, NOT a distributed deployment. Breach → 429
 `{rateLimited: true}` + `Retry-After`.
 
@@ -164,7 +169,7 @@ present.
 ### 9. AI provider keys — browser or server keyring
 
 Providers are OpenAI-compatible endpoints configured client-side. Keys resolve in this order: the inline (browser-held)
-key first; if empty, the **server keyring** `~/.praxam/ai-keys.json` (0600, endpoint-slug slots; `PRAXAM_KEYRING_DIR`
+key first; if empty, the **server keyring** `~/.praxam/ai-keys.json` (0600, endpoint-slug slots; `APP_KEYRING_DIR`
 override) — the client sends an empty key when the user chose server-side storage. Raw keys are never returned by any
 keyring action. The keyring is single-user/localhost-first; the bearer token protects `/api/ai-keys` on a LAN.
 
@@ -177,10 +182,15 @@ Backlogs are capped (200,000 chars) and sessions TTL'd (30 min, max 4).
 
 ### 11. The http-proxy relay (widest surface)
 
-`POST /api/http-proxy` fetches ANY http/https URL with caller-supplied headers (minus the hop-by-hop set,
-CR/LF-stripped), a 60 s timeout, a 2 MB body cap, at most 3 manual redirects, and `credentials: "omit"`. It exists so
-the API-client workbench has no CORS problems on localhost — if you expose Praxam behind the optional token, this route
-is your SSRF surface; scope it at your reverse proxy if that matters.
+`POST /api/http-proxy` fetches http/https URLs with caller-supplied headers (minus the hop-by-hop set,
+CR/LF-stripped), a 60 s timeout, a 2 MB body cap, at most 3 manual redirects, and `credentials: "omit"`. The SSRF
+guard refuses private, loopback, link-local and CGNAT targets by default — literal IPs, the loopback and metadata
+names, and any hostname whose DNS answers land in the blocked ranges — and re-runs at EVERY redirect hop (a public
+host that 302s into 169.254.169.254 is refused at the hop with a named 403). The ONE escape hatch is deliberate:
+the API-client workbench's visible "local hosts" toggle sends `allowPrivateHosts: true` so testing a localhost
+API stays a chosen act, never a silent default. It exists so the API-client workbench has no CORS problems on
+localhost — if you expose Praxam behind the optional token, the guard is your SSRF floor, and you can still scope
+the route further at your reverse proxy if that matters.
 
 ### 12. Workbench asymmetries worth knowing
 
@@ -204,9 +214,9 @@ unsigned (triggering standard Windows SmartScreen or macOS Gatekeeper prompts on
 ## Hardening recommendations
 
 1. Keep the port on localhost unless you need LAN access.
-2. If you expose it: set `PRAXAM_ACCESS_TOKEN` (and prefer HTTPS at your proxy — the bundled Caddyfile is a plain `:81`
+2. If you expose it: set `APP_ACCESS_TOKEN` (and prefer HTTPS at your proxy — the bundled Caddyfile is a plain `:81`
    reverse proxy with no TLS).
-3. Lower the rate classes (`PRAXAM_RATE_LIMIT_*`) for shared machines.
+3. Lower the rate classes (`APP_RATE_LIMIT_*`) for shared machines.
 4. Put AI keys in the server keyring, not the browser.
 5. Mount `python_scripts` (or your project root) from a disk you can afford to write to; the sandbox contains writes to
    the active project root, compress destinations, `~/.praxam/`, and run temp dirs.

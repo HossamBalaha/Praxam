@@ -121,7 +121,7 @@ export function ExtensionsMenu({
                     className="gap-2 cursor-pointer"
                     title="A 7-step walkthrough of manifests, permissions and the praxam.* API"
                 >
-                    <GraduationCap className="size-3.5 text-sky-500"/>
+                    <GraduationCap className="size-3.5 text-icon-info"/>
                     <span className="flex-1">Plugin Tutor…</span>
                 </MenubarItem>
                 <MenubarItem

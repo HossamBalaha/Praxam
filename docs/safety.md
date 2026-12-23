@@ -2,7 +2,7 @@
 
 ```{admonition} TL;DR
 :class: tip
-How a browser tab runs 30+ languages without giving the page the keys: the local execution ladder (the editor POSTs to /api/run on the local server, the interpreter is resolved, an argv-only child with shell: false is spawned, stdout/stderr stream back over SSE, and figures, tables and variables are captured), the worker sandbox (highlight worker, extension worker host, sandboxed preview iframes), and the sanitized render path that never executes what comes back. It also covers the plugin permission model, the bearer-token guard for exposed deployments, and the honest section on what is NOT sandboxed — runs execute with your user permissions, so only run code you read.
+How a browser tab runs 30 languages without giving the page the keys: the local execution ladder (the editor POSTs to /api/run on the local server, the interpreter is resolved, an argv-only child with shell: false is spawned, stdout/stderr stream back over SSE, and figures, tables and variables are captured), the worker sandbox (highlight worker, extension worker host, sandboxed preview iframes), and the sanitized render path that never executes what comes back. It also covers the plugin permission model, the bearer-token guard for exposed deployments, and the honest section on what is NOT sandboxed — runs execute with your user permissions, so only run code you read.
 ```
 
 How does a browser tab run 30 languages without giving the page the keys? Praxam is a local-first IDE: the Next.js
@@ -19,7 +19,7 @@ What actually happens when you press Run — no cloud, no container service, jus
    Next.js server on your machine. The server sits next to your folders — no code is uploaded anywhere.
 2. **The server picks the interpreter.** Python runs through the interpreter you picked: venvs are discovered
    automatically (conda, pyenv, uv and plain venvs; see [Python Environments](guide/python-environments.md)). The other
-   29+ runtimes route through their detected system binaries — `node`, `Rscript`, `gcc`, `go run`, `rustc` and the
+   29 runtimes route through their detected system binaries — `node`, `Rscript`, `gcc`, `go run`, `rustc` and the
    rest — each with install hints when missing.
 3. **Output streams back live.** stdout and stderr flow back over Server-Sent Events (SSE) while the script is still
    running. Every spawn is an argv array with `shell: false`, under a per-run hard timeout (60 s default, up to 600 s)
@@ -30,20 +30,23 @@ What actually happens when you press Run — no cloud, no container service, jus
 
 The same picture, as the run pipeline sees it:
 
-```text
-you press Run
-   |
-   |   POST /api/run ............. same-origin, the local server
-   |
-   |   resolve the interpreter ... Python: your pick or a discovered
-   |                                venv; others: the detected runtime
-   |
-   |   spawn an argv array ........ shell: false, per-run timeout
-   |
-   |   stdout + stderr ............ SSE stream, live in the panel
-   |
-   +-- figures, tables, vars ..... structured results, rendered
-                                   as data (per-run temp dir)
+```mermaid
+sequenceDiagram
+    participant E as Editor (Run button)
+    participant S as Local server /api/run
+    participant I as Interpreter (argv-only, shell: false)
+    participant O as Output panel (SSE)
+    E->>S: POST the script (same-origin)
+    S->>S: resolve interpreter (venv or detected runtime)
+    S->>I: spawn argv array, per-run timeout
+    loop while the child runs
+        I-->>S: stdout / stderr chunks
+        S-->>O: SSE stdout / stderr events
+        S->>S: poll the per-run temp dir
+        S-->>O: figure / table / variables / coverage events
+    end
+    I-->>S: exit code
+    S-->>O: end event (results rendered as data, never executed)
 ```
 
 All local: the run happens on your machine, with your interpreter, against your folders. The full pipeline contract —
@@ -100,7 +103,7 @@ installed list at 512 KB. Every branch is unit-tested, and the in-app **Verify P
 verdict on any manifest without installing it.
 
 **The API guard, for exposed deployments.** Localhost needs no wall — but the moment the port is exposed, set
-`PRAXAM_ACCESS_TOKEN` and every `/api` route except the health probe requires an `Authorization: Bearer` header
+`APP_ACCESS_TOKEN` and every `/api` route except the health probe requires an `Authorization: Bearer` header
 (constant-time-ish comparison, no short-circuit). Per-IP rate limiting is always on: sliding-window limits of 60/min for
 the exec routes, 40/min for AI and 600/min for everything else, env-overridable. The one structural exception is the
 collaboration relay: since v0.3.0, `/api/collab` is exempt from the token wall because it carries its own per-room door
@@ -109,7 +112,7 @@ links connect without the host's server-wide token.
 
 ```text
 # expose the port? wall the API first
-PRAXAM_ACCESS_TOKEN=<long-random-string>
+APP_ACCESS_TOKEN=<long-random-string>
 ```
 
 ## What is NOT sandboxed

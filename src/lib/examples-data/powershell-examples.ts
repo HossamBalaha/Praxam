@@ -388,8 +388,8 @@ Write-Host ("processors: " + $env:NUMBER_OF_PROCESSORS)
 Write-Host ("TEMP dir: " + $env:TEMP)
 
 # Set one for THIS session / child processes only.
-$env:PRAXAM_SESSION = "praxam-demo"
-Write-Host ("set: " + $env:PRAXAM_SESSION)
+$env:APP_SESSION = "praxam-demo"
+Write-Host ("set: " + $env:APP_SESSION)
 
 # PATH entries (split the single string into a list).
 $pathList = $env:PATH -split ";"

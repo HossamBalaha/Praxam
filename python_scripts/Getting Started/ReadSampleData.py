@@ -1,9 +1,9 @@
-"""Read the sample datasets from ../Data Files (pandas optional)."""
+"""Read the sample datasets from ../Data & Docs/Data Files (pandas optional)."""
 # tags: data, pandas
 
 from pathlib import Path
 
-dataFolder = Path(__file__).resolve().parent.parent / "Data Files"
+dataFolder = Path(__file__).resolve().parent.parent / "Data & Docs" / "Data Files"
 
 try:
   import pandas as pd

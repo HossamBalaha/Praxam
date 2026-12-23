@@ -4,7 +4,7 @@
  * Save As Locate… browser, reload project persistence).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/issue-fixes.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/issue-fixes.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 

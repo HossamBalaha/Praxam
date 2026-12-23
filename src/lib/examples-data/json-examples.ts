@@ -475,7 +475,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   }
 }
 `),
-    ex("js-ex-023", "Workspace editor settings", "Workspace settings enabling formatting plus Python and LaTeX workshop options.", "Tooling configs", "vscode_settings",
+    ex("js-ex-023", "Workspace editor settings", "Workspace settings enabling formatting plus Python and LaTeX workshop options.", "Tooling configs", "editor_settings",
         `
 {
   "editor.formatOnSave": true,
@@ -492,7 +492,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "latex-workshop.message.warning.show": false
 }
 `, "settings.json"),
-    ex("js-ex-024", "Debug launch configurations", "Launch configurations for a module run and a pytest session with a pre-launch task.", "Tooling configs", "vscode_launch",
+    ex("js-ex-024", "Debug launch configurations", "Launch configurations for a module run and a pytest session with a pre-launch task.", "Tooling configs", "editor_launch",
         `
 {
   "version": "0.2.0",
@@ -517,7 +517,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   ]
 }
 `, "launch.json"),
-    ex("js-ex-025", "Build task definition", "A default build task that runs latexmk on the book sources into a build directory.", "Tooling configs", "vscode_tasks",
+    ex("js-ex-025", "Build task definition", "A default build task that runs latexmk on the book sources into a build directory.", "Tooling configs", "editor_tasks",
         `
 {
   "version": "2.0.0",
@@ -545,18 +545,18 @@ export const JSON_EXAMPLES: FileExample[] = [
   ]
 }
 `, "tasks.json"),
-    ex("js-ex-026", "Extension recommendations", "Recommended extensions for a Python and LaTeX toolchain with one unwanted entry.", "Tooling configs", "vscode_extensions",
+    ex("js-ex-026", "Extension recommendations", "Recommended extensions for a Python and LaTeX toolchain with one unwanted entry.", "Tooling configs", "editor_extensions",
         `
 {
   "recommendations": [
-    "ms-python.python",
-    "ms-python.vscode-pylance",
-    "james-yu.latex-workshop",
-    "redhat.vscode-yaml",
-    "tamasfe.even-better-toml"
+    "praxam.python-lint",
+    "praxam.python-type-check",
+    "praxam.latex-preview",
+    "praxam.yaml-schema",
+    "praxam.toml-schema"
   ],
   "unwantedRecommendations": [
-    "ms-vscode.powershell"
+    "praxam.legacy-theme"
   ]
 }
 `, "extensions.json"),
@@ -708,7 +708,7 @@ export const JSON_EXAMPLES: FileExample[] = [
   "sourceMaps": "inline"
 }
 `, ".babelrc.json"),
-    ex("js-ex-035", "JupyterLab user settings", "JupyterLab user overrides for notebooks, the extension manager and the editor key map.", "Tooling configs", "jupyterlab_settings",
+    ex("js-ex-035", "notebook IDEs user settings", "notebook IDEs user overrides for notebooks, the extension manager and the editor key map.", "Tooling configs", "jupyterlab_settings",
         `
 {
   "@jupyterlab/notebook-extension:tracker": {
@@ -724,7 +724,7 @@ export const JSON_EXAMPLES: FileExample[] = [
     "enabled": false
   },
   "@jupyterlab/codemirror-extension": {
-    "defaultConfig": {"keyMap": "vscode"}
+    "defaultConfig": {"keyMap": "desktop"}
   },
   "@jupyterlab/fileeditor-extension": {
     "editorConfig": {"rulers": [88]}

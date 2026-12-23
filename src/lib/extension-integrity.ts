@@ -173,7 +173,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
  * fiddling; production defaults:
  *   table    — BUILTIN_INTEGRITY_TABLE
  *   sig      — BUILTIN_INTEGRITY_SIGNATURE (empty in an unsigned build)
- *   pubkey   — PRAXAM_INTEGRITY_PUBKEY (out-of-band release check)
+ *   pubkey   — APP_INTEGRITY_PUBKEY (out-of-band release check)
  *              or the baked BUILTIN_INTEGRITY_PUBKEY
  *
  * Verification uses globalThis.crypto.subtle (WebCrypto "Ed25519") —
@@ -187,7 +187,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 export async function verifyBuiltinTableSignature(
     table: Record<string, string> = BUILTIN_INTEGRITY_TABLE,
     signatureB64: string = BUILTIN_INTEGRITY_SIGNATURE,
-    pubkeyB64: string = process.env.PRAXAM_INTEGRITY_PUBKEY || BUILTIN_INTEGRITY_PUBKEY
+    pubkeyB64: string = process.env.APP_INTEGRITY_PUBKEY || BUILTIN_INTEGRITY_PUBKEY
 ): Promise<BuiltinTableSignatureStatus> {
     if (!signatureB64 || !pubkeyB64) return "unconfigured";
     const subtle = globalThis.crypto?.subtle;

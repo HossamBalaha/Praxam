@@ -33,7 +33,7 @@
  *      area" (a 90vw × 90vh centered overlay).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/final-fixes.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/final-fixes.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 

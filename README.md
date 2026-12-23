@@ -5,18 +5,17 @@
 # Praxam
 
 > **Why the name?** *Praxam* takes the **Prax-** from *Praxis* (practice) and the **-am** ending from *Hossam* — a
-> serious engineering platform with the meaning of "practice" front and center (Praxis itself was already in use, hence
-> the rename).
+> serious engineering platform with the meaning of "practice" front and center.
 
 ### The browser & desktop polyglot IDE — Python first, plus JavaScript, TypeScript, MATLAB, R, Bash, Java, C, C++, Ruby, PHP, Go, Lua, Perl, Rust, Julia, Kotlin, Swift, PowerShell, Batch, Zig, Dart, Groovy, Scala, Elixir, Haskell, Erlang, Clojure, OCaml and F#.
 
-[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/) [![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev/) [![React Compiler](https://img.shields.io/badge/React_Compiler-opt_in-61dafb?logo=react)](https://react.dev/learn/react-compiler) [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript)](https://www.typescriptlang.org/) [![TypeScript typed core](https://img.shields.io/badge/TypeScript-typed%20core-3178c6?logo=typescript)](./tsconfig.json) [![Electron](https://img.shields.io/badge/Electron-45-9FEAF9?logo=electron&logoColor=white)](#%EF%B8%8F-desktop--installable-app) [![Languages](https://img.shields.io/badge/Languages-30-8b5cf6)](#-features) [![Bun](https://img.shields.io/badge/Bun-1.3-f9f1e5?logo=bun)](https://bun.sh/) [![Vitest](https://img.shields.io/badge/Vitest-3-6e9f18?logo=vitest)](https://vitest.dev/) [![Playwright](https://img.shields.io/badge/Playwright-E2E-2eab33?logo=playwright)](https://playwright.dev/) [![Tests](https://img.shields.io/badge/tests-3%2C167%2B-brightgreen)](#-testing) [![Pyright](https://img.shields.io/badge/LSP-Pyright_sidecar-3776ab?logo=python)](https://praxam.readthedocs.io/en/latest/reference/architecture-reference/) [![Ruff](https://img.shields.io/badge/lint-Ruff%20%2B%20mypy-261230)](#%EF%B8%8F-editor--diagnostics) [![ESLint](https://img.shields.io/badge/ESLint-10-4b32c3?logo=eslint)](./eslint.config.mjs) [![Prism + SyntaxHighlighter](https://img.shields.io/badge/Prism-SyntaxHighlighter-orange?logo=prism)](https://github.com/react-syntax-highlighter/react-syntax-highlighter) [![Web Worker highlighting](https://img.shields.io/badge/Highlighting-Web_Worker-8b5cf6)](./src/lib/highlight-worker.ts) [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?logo=tailwind-css)](https://tailwindcss.com/) [![Python](https://img.shields.io/badge/Python-3-3776ab?logo=python)](https://www.python.org/) [![Git](https://img.shields.io/badge/Git-integrated-f05032?logo=git)](#-collaboration--git) [![Service Worker](https://img.shields.io/badge/Service_Worker-runtime_cache-4671ea)](./public/sw.js) [![Offline write queue](https://img.shields.io/badge/Offline-write_queue-f59e0b)](./src/lib/offline-store.ts) [![Session restore](https://img.shields.io/badge/F5--proof-session_restore-22c55e)](#-performance--resilience) [![Dictionaries](https://img.shields.io/badge/Spellcheck-7_dictionaries-ef4444)](#%EF%B8%8F-editor--diagnostics) [![A11y](https://img.shields.io/badge/A11y-WCAG--minded-4b5563)](#-polish--accessibility) [![i18n](https://img.shields.io/badge/UI-EN%20%2B%20AR%20%F0%9F%94%97-14b8a6)](#-polish--accessibility) [![Docker](https://img.shields.io/badge/Docker-ready-2496ed?logo=docker)](./Dockerfile) [![Version](https://img.shields.io/badge/version-0.4.0-green.svg)](./CHANGELOG.md) [![Docs](https://img.shields.io/badge/docs-ReadTheDocs-8ca1af?logo=readthedocs)](https://praxam.readthedocs.io/en/latest/) [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC_BY--NC_4.0-blue?logo=creative-commons)](./LICENSE) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?logo=github)](./CONTRIBUTING.md) [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-say_thanks-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/hossammbalaha) [![PWA](https://img.shields.io/badge/PWA-installable-purple?logo=pwa)](./public/manifest.json)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/) [![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev/) [![React Compiler](https://img.shields.io/badge/React_Compiler-opt_in-61dafb?logo=react)](https://react.dev/learn/react-compiler) [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript)](https://www.typescriptlang.org/) [![TypeScript typed core](https://img.shields.io/badge/TypeScript-typed%20core-3178c6?logo=typescript)](./tsconfig.json) [![Electron](https://img.shields.io/badge/Electron-45-9FEAF9?logo=electron&logoColor=white)](#%EF%B8%8F-desktop--installable-app) [![Languages](https://img.shields.io/badge/Languages-30-8b5cf6)](#-features) [![Bun](https://img.shields.io/badge/Bun-1.3-f9f1e5?logo=bun)](https://bun.sh/) [![Vitest](https://img.shields.io/badge/Vitest-3-6e9f18?logo=vitest)](https://vitest.dev/) [![Playwright](https://img.shields.io/badge/Playwright-E2E-2eab33?logo=playwright)](https://playwright.dev/) [![Tests](https://img.shields.io/badge/tests-4%2C048-brightgreen)](#-testing) [![Pyright](https://img.shields.io/badge/LSP-Pyright_sidecar-3776ab?logo=python)](https://praxam.readthedocs.io/en/latest/reference/architecture-reference/) [![Ruff](https://img.shields.io/badge/lint-Ruff%20%2B%20mypy-261230)](#%EF%B8%8F-editor--diagnostics) [![ESLint](https://img.shields.io/badge/ESLint-10-4b32c3?logo=eslint)](./eslint.config.mjs) [![Prism + SyntaxHighlighter](https://img.shields.io/badge/Prism-SyntaxHighlighter-orange?logo=prism)](https://github.com/react-syntax-highlighter/react-syntax-highlighter) [![Web Worker highlighting](https://img.shields.io/badge/Highlighting-Web_Worker-8b5cf6)](./src/lib/highlight-worker.ts) [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?logo=tailwind-css)](https://tailwindcss.com/) [![Python](https://img.shields.io/badge/Python-3-3776ab?logo=python)](https://www.python.org/) [![Git](https://img.shields.io/badge/Git-integrated-f05032?logo=git)](#-collaboration--git) [![Service Worker](https://img.shields.io/badge/Service_Worker-runtime_cache-4671ea)](./public/sw.js) [![Offline write queue](https://img.shields.io/badge/Offline-write_queue-f59e0b)](./src/lib/offline-store.ts) [![Session restore](https://img.shields.io/badge/F5--proof-session_restore-22c55e)](#-performance--resilience) [![Dictionaries](https://img.shields.io/badge/Spellcheck-7_dictionaries-ef4444)](#%EF%B8%8F-editor--diagnostics) [![A11y](https://img.shields.io/badge/A11y-WCAG--minded-4b5563)](#-polish--accessibility) [![i18n](https://img.shields.io/badge/UI-EN%20%2B%20AR%20%F0%9F%94%97-14b8a6)](#-polish--accessibility) [![Docker](https://img.shields.io/badge/Docker-ready-2496ed?logo=docker)](./Dockerfile) [![Version](https://img.shields.io/badge/version-0.5.0-green.svg)](./CHANGELOG.md) [![Docs](https://img.shields.io/badge/docs-ReadTheDocs-8ca1af?logo=readthedocs)](https://praxam.readthedocs.io/en/latest/) [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC_BY--NC_4.0-blue?logo=creative-commons)](./LICENSE) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?logo=github)](./CONTRIBUTING.md) [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-say_thanks-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/hossammbalaha) [![PWA](https://img.shields.io/badge/PWA-installable-purple?logo=pwa)](./public/manifest.json)
 
 </div>
 
 ---
 
-## 📖 Table of contents
+## Table of contents
 
 - [What & why](#-what--why) · [Quick start](#-quick-start-5-minutes) · [Build](#-build-for-production-no-dev-server) · [Desktop & installable app](#%EF%B8%8F-desktop--installable-app) · [First-time user guide](#-first-time-user-guide)
 - [Features](#-features) — [Core browsing](#-core-browsing) · [Code execution](#%EF%B8%8F-code-execution) · [Editor & diagnostics](#%EF%B8%8F-editor--diagnostics) · [Debugging](#debugging) · [Navigation](#-navigation--discoverability) · [Run management](#-run-management) · [Sharing & export](#-sharing--export) · [Building blocks & examples](#-editor-building-blocks--examples) · [AI](#-ai-integration) · [Focus & ambience](#-focus--ambience) · [Non-.py power tools](#-non-py-studio--workspace-power-tools) · [Polish & accessibility](#-polish--accessibility) · [Performance](#-performance--resilience) · [Language intelligence](#-language-intelligence-python) · [Collaboration & Git](#-collaboration--git) · [Data & web workbenches](#-data--web-workbenches) · [Extensions & platform](#-extensions--platform) · [Public website](#-public-website)
@@ -42,8 +41,8 @@ every detailed reference lives in ONE home — [`docs/reference/`](https://praxa
 | [GETTING-STARTED](https://praxam.readthedocs.io/en/latest/getting-started/) · [FEATURES-OVERVIEW](https://praxam.readthedocs.io/en/latest/features-overview/)                                                                                                                                                                                                                   | The five-minute quickstart, and every feature the app ships, grouped by workflow                                                                      |
 | [USER GUIDE](https://praxam.readthedocs.io/en/latest/guide/desktop/) (desktop · running · workbenches · collaboration · …)                                                                                                                                                                                                                                                      | A focused page per workflow — 15 guides, from editing to updates                                                                                      |
 | [MENUS-REFERENCE](https://praxam.readthedocs.io/en/latest/reference/menus-reference/)                                                                                                                                                                                                                                                                                           | Every menu, submenu and item — the 16 menus, the quick-actions strip, every context menu and the command palette, in tables                           |
-| [SHORTCUTS](https://praxam.readthedocs.io/en/latest/shortcuts/)                                                                                                                                                                                                                                                                                                                 | Every keyboard shortcut and mouse gesture (52 rebindable + all fixed keys)                                                                            |
-| [Settings reference](https://praxam.readthedocs.io/en/latest/settings/)                                                                                                                                                                                                                                                                                                         | Every setting, default, option and effect — the one-page catalog (232 indexed settings, 17 tabs)                                                      |
+| [SHORTCUTS](https://praxam.readthedocs.io/en/latest/shortcuts/)                                                                                                                                                                                                                                                                                                                 | Every keyboard shortcut and mouse gesture (56 rebindable + all fixed keys)                                                                            |
+| [Settings reference](https://praxam.readthedocs.io/en/latest/settings/)                                                                                                                                                                                                                                                                                                         | Every setting, default, option and effect — the one-page catalog (300 indexed settings, 17 tabs)                                                      |
 | [FILE-TYPES-AND-LANGUAGES](https://praxam.readthedocs.io/en/latest/reference/file-types-and-languages/) · [API-REFERENCE](https://praxam.readthedocs.io/en/latest/reference/api-reference/)                                                                                                                                                                                     | Every supported extension/kind, and the API routes with methods, params, bodies and responses                                                         |
 | [PROJECT-LAYOUT](https://praxam.readthedocs.io/en/latest/reference/project-layout/) · [COMPONENTS-REFERENCE](https://praxam.readthedocs.io/en/latest/reference/components-reference/) · [LIB-REFERENCE](https://praxam.readthedocs.io/en/latest/reference/lib-reference/) · [ARCHITECTURE-REFERENCE](https://praxam.readthedocs.io/en/latest/reference/architecture-reference/) | The directory tree, the component/module catalogs, and the deep architecture sub-contracts                                                            |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [docs/security.md](docs/security.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)                                                                                                                                                                                                                         | Contribution, security and conduct policies                                                                                                           |
@@ -51,7 +50,7 @@ every detailed reference lives in ONE home — [`docs/reference/`](https://praxa
 
 ---
 
-## 🤔 What & why
+## What & why
 
 Praxam is a **local-first IDE that lives in the browser**. The Next.js server sits next to your code; the browser tab is
 the whole IDE. There is no database, no account, no cloud — the workspace is a plain folder on your disk
@@ -71,14 +70,14 @@ call.
   every feature degrades gracefully to the built-in text heuristics when Pyright isn't installed.
   ([docs/reference/architecture-reference.md](https://praxam.readthedocs.io/en/latest/reference/architecture-reference/))
 - **Engineered like infrastructure.** Strict-mode TypeScript (`strict: true` with the one deliberate relaxation,
-  `noImplicitAny: false`), 2,310 unit tests across 139 files (green under both vitest and `bun test`), serial Playwright
+  `noImplicitAny: false`), 4,048 unit tests across 260 files (vitest is the canonical gate; see `docs/CountDocsStats.py` for the live count), serial Playwright
   e2e, a lint warning-budget ratchet, a file-size ratchet, and a written architecture contract
   ([docs/developer/architecture.md](https://praxam.readthedocs.io/en/latest/developer/architecture/)).
 - **Local-first but complete.** Offline app-shell + file caching, an offline write queue, F5-proof session restore (a
   reload brings back the tabs, unsaved buffers and panel layout automatically), installable as a PWA, optional Docker
   deployment.
 
-## 🚀 Quick start (5 minutes)
+## Quick start (5 minutes)
 
 ### 1. Clone & install
 
@@ -129,9 +128,9 @@ bun run dev
 
 ### 4. (Optional) Customize
 
-Open **Settings** (`Ctrl+,`) — 17 tabs, 232 indexed settings, every default listed
+Open **Settings** (`Ctrl+,`) — 17 tabs, 300 indexed settings, every default listed
 in [docs/settings.md](https://praxam.readthedocs.io/en/latest/settings/). The first ones most people touch: the
-interface theme (47 themes), the interpreter, the output theme, the naming style for generated files, and the top-right
+interface theme (50 themes), the interpreter, the output theme, the naming style for generated files, and the top-right
 quick actions (32 toggles).
 
 ### 5. (Optional) Run with Docker
@@ -142,7 +141,7 @@ docker compose up --build
 #  a named volume for run artifacts, python3 + the scientific stack baked in.
 ```
 
-## 📦 Build for production (no dev server)
+## Build for production (no dev server)
 
 ```bash
 bun run build # next build + copy-standalone (assets, public/, bin/, python_scripts/).
@@ -151,11 +150,11 @@ bun run start # scripts/start.mjs — NODE_ENV=production bun .next/standalone/s
 # → http://localhost:3333/ide
 ```
 
-Optional: `PRAXAM_REACT_COMPILER=1 bun run build:compiler` for the opt-in React Compiler pass (needs >4 GB RAM on the
+Optional: `APP_REACT_COMPILER=1 bun run build:compiler` for the opt-in React Compiler pass (needs >4 GB RAM on the
 two 500 KB+ components). `scripts/copy-standalone.mjs` mirrors the runtime assets into `.next/standalone/`;
 `node-unrar-js` is marked `serverExternalPackages` so its WASM loads from disk.
 
-## 🖥️ Desktop & installable app
+## Desktop & installable app
 
 Praxam can be installed directly from pre-built desktop binaries or launched locally through multiple paths. For a
 full, step-by-step guide on packaging Praxam into portable executables and system installers, refer to
@@ -198,7 +197,7 @@ the [Desktop App & Install guide](https://praxam.readthedocs.io/en/latest/guide/
 4. **`bun run desktop` & `bun run desktop:native`** — Local developer wrappers that boot the standalone server in a
    Chrome/Edge `--app` window or a lightweight OS webview (`webview-bun`).
 
-## 🧭 First-time user guide
+## First-time user guide
 
 > **New to Praxam?** A 5-step interactive tutorial appears on first launch.
 
@@ -245,7 +244,7 @@ the [Desktop App & Install guide](https://praxam.readthedocs.io/en/latest/guide/
 
 ---
 
-## ✨ Features
+## Features
 
 The full inventory — every tool, workbench, editor capability and platform trait, with where each menu item lives —
 lives in the documentation: **[Feature Overview](https://praxam.readthedocs.io/en/latest/features-overview/)**.
@@ -256,24 +255,28 @@ At a glance:
   per open file, 250 ms server-side watcher, poll fallback; Go/TS/JS/Rust through the generic sidecar), ruff/mypy
   diagnostics, completions with auto-import, managed undo history, vim mode with ex commands, 34 formattable languages,
   46 file kinds in purpose-built viewers, multi-caret + block inserts, split panes; plugin commands surface in the
-  command palette (fuzzy).
+  command palette (fuzzy); a heuristic code-smell detector, find-in-files history, and minimap diagnostic marks.
 - **Running & debugging** — 30 language runtimes with live streaming output, figures/DataFrames/variables/coverage/tests
   tabs, gutter breakpoints + pdb over SSE, time-travel debugger, tutor view, line & memory profiling; bounded-parallel
-  Run-all (four files at once, `PRAXAM_RUN_ALL_CONCURRENCY`) and a structured per-run journal (`.praxam/runs.jsonl`)
-  behind `/api/run-journal` for future run-comparison views.
+  Run-all (four files at once, `APP_RUN_ALL_CONCURRENCY`) and a structured per-run journal (`.praxam/runs.jsonl`)
+  behind `/api/run-journal` for future run-comparison views; configurable pre-run hooks; a visible Stopping state with
+  retained partial output; deferred type-check diagnostics for slower machines.
 - **Data & workbenches** — SQLite + DuckDB SQL workbenches (ER diagrams, visual schema editor, ORM generation in six
-  flavors), CSV grid with formulas, DuckDB pipeline, 39 SVG chart types, JSON inspector, hex editor, data profiler.
+  flavors), CSV grid with formulas, DuckDB pipeline, 39 SVG chart types, JSON inspector, hex editor, data profiler;
+  one-click CSV-to-SQLite import, an EXIF metadata stripper, and natural-language-to-SQL through your own AI provider.
 - **AI** — bring-your-own OpenAI-compatible providers (Ollama / LM Studio / vLLM / llama.cpp / Z.AI / OpenRouter),
-  ghost-text completion, inline chat, agent mode, AI code review, test generation.
+  ghost-text completion, inline chat, agent mode, AI code review, test generation, commit-message generation and a
+  log analyzer.
 - **Collaboration & Git** — live sessions with a remote-desktop-style remote display (DOM-frame or screen-video engines,
   mirror/individual modes), encrypted rooms with voice + spatial audio, session replay (sealed exports + one-click WebM
-  rendering of the picture track); the full git suite (graph view, blame, stashes, merge editor).
+  rendering of the picture track); the full git suite (graph view, blame, stashes, merge editor, branch comparison,
+  merged-branch cleanup, patch export/import).
 - **The ecosystem** — 3,700 ready-to-run examples, 61 file templates, snippet marketplace with encrypted sync, smart
   paste, regex lab, dependency graph, project health, run diff timeline, focus timer + ambient mixer (121 sounds),
-  609-tool Developer Toolbox.
+  615-tool Developer Toolbox; the notification center and a status-bar focus chip.
 - **Platform** — desktop builds (Windows portable + NSIS with basic/advanced install modes, Linux AppImage + deb, macOS;
   delta updates, opt-in LOCAL-minidump crash reports behind an explicit consent switch — nothing ever uploaded),
-  Docker/compose/Caddy deployment, session restore, 47 themes, EN/AR (RTL), full accessibility suite (including the diff
+  Docker/compose/Caddy deployment, session restore, 50 themes, EN/AR (RTL), full accessibility suite (including the diff
   viewer's announcement mode), PWA.
 
 Per-category deep dives: [features-overview](https://praxam.readthedocs.io/en/latest/features-overview/) ·
@@ -282,9 +285,9 @@ Per-category deep dives: [features-overview](https://praxam.readthedocs.io/en/la
 [getting started](https://praxam.readthedocs.io/en/latest/getting-started/).
 ---
 
-## ⌨️ Keyboard shortcuts
+## Keyboard shortcuts
 
-**52 rebindable** shortcuts (Settings → Shortcuts: click a binding, press keys, conflict detection included) plus the
+**55 rebindable** shortcuts (Settings → Shortcuts: click a binding, press keys, conflict detection included) plus the
 full fixed keymap per surface — Python editor edit mode, Vim mode, notebooks, terminal, FileViewer, find bars, the
 Ctrl+Tab switcher, mouse+modifier gestures, media keys. **The complete
 tables: [docs/shortcuts.md](https://praxam.readthedocs.io/en/latest/shortcuts/).** The essentials: `⌘↵` run · `⌘.`
@@ -292,17 +295,17 @@ stop · `⇧↵` run cell · `⌘⇧↵` run selection · `⌘K` search · `⌘�
 references · `⌘D` multi-caret · `⌘/` comment · `⌘⇧F` format · `⌘G` go-to-line · `Ctrl+Tab` tab switcher · `⌥1…9` tab
 jumps · `⌘B/⌘J/⌘⇧L` sidebar/panel/AI-chat · `⌃⇧V` clipboard history (the Win+V palette).
 
-## 🎨 Output themes
+## Output themes
 
 The run-output panel ships **8 themes** — **Daylight (default)**, Midnight, Dracula, Solarized Dark/Light, Monokai,
 Matrix, GitHub Dark — each styling the panel, stdout, stderr, error, warning, info, and diff swatches. Pick per-panel
 (the output panel's theme dropdown, persisted in `praxam.output-theme`) or as the default in Settings → Editor. Code
-highlighting has its own 24-theme catalogue (`praxam.code-theme`, **One Light** by default) and the interface chrome 47
-themes — the full catalogues are in [docs/settings.md](./docs/settings.md#theme-catalogues).
+highlighting has its own 24-theme catalogue (`praxam.code-theme`, **One Light** by default) and the interface chrome 50
+themes — the full catalogues are in [docs/settings.md](./docs/settings.md).
 
-## ⚙️ Settings reference
+## Settings reference
 
-**17 tabs, 232 indexed settings** — Editor (incl. **examples open mode** — open as an unsaved draft (the default) vs
+**17 tabs, 300 indexed settings** — Editor (incl. **examples open mode** — open as an unsaved draft (the default) vs
 save into the project folder; with no project open, examples always open as unsaved drafts), **History (the undo
 engine's grouping timeout, stack size and managed mode + the clipboard capture rules: enable, max entries, minimum entry
 size, duplicate policy, row preview length, tool-button copies, clear + the panel opener)**, Formatting (13 global + 3
@@ -313,15 +316,15 @@ profiles), Cache (5), Advanced (15), Project, Shortcuts. Searchable from the dia
 and option is cataloged in [docs/settings.md](https://praxam.readthedocs.io/en/latest/settings/). Project overrides
 (`.praxam/settings.json`) travel with the folder.
 
-## 🔌 API contracts
+## API contracts
 
-**150 routes** with exact methods, params, bodies, responses, status codes, caps and side effects — including the key
+**165 routes** with exact methods, params, bodies, responses, status codes, caps and side effects — including the key
 routes `POST /api/run` (the SSE execution contract with the Python prelude), `GET /api/file` (raw bytes for any file),
 and `POST /api/archive` (list/extract/capabilities over zip/tar/gz/xz/bz2/rar/7z). The conventions (slug addressing,
 root resolution, traversal guards, auth, rate classes) plus the complete
 inventory: [docs/reference/api-reference.md](https://praxam.readthedocs.io/en/latest/reference/api-reference/).
 
-## 🎨 Logo
+## Logo
 
 The logo is `public/logo.svg` — the "Prism Play" mark (an emerald rounded square with the split play triangle) — plus
 the generated favicon family: `favicon.ico`, 16/32/96 px PNGs, apple-touch 180, android-chrome 192/512, and an SVG mask
@@ -330,15 +333,29 @@ color is `#059669`; mask-icon tint matches. The website's header and footer word
 (inline SVG via `src/components/site/site-logo.tsx`, matching `logo.svg`'s exact geometry) instead of the earlier
 generic "Px" text tile — the wordmark, the favicons and the desktop icon now read as one identity.
 
-## 📁 Project layout
+## Project layout
 
-15 pages (the marketing site plus the IDE at `/ide`), 150 API route files, 170 app components (+ 15 toolbox / 3
-settings / 6 site / 32 UI primitives), 235 pure lib modules (+91 example-content modules), 2 pure layout engines, 8
-hooks, 2 workers, 38 e2e specs, 21 build/dev/verify scripts — and the layered rules that govern them. **The full tree
+15 pages (the marketing site plus the IDE at `/ide`), 165 API route files, 188 app components (+ 21 toolbox / 3
+settings / 6 site / 32 UI primitives), 285 pure lib modules (+91 example-content modules), 2 pure layout engines, 8
+hooks, 3 workers, 38 e2e specs, 25 build/dev/verify scripts — and the layered rules that govern them:
+
+| Measured              | Count                                |
+|-----------------------|--------------------------------------|
+| App pages             | 15 (marketing site + the IDE at `/ide`) |
+| API route files       | 165 (`src/app/api/**/route.ts`)      |
+| App components        | 188 top-level + 21 toolbox + 3 settings + 6 site + 32 UI primitives |
+| Pure lib modules      | 285 (+91 example-content modules)    |
+| Layout engines        | 2 pure (`src/layout/`)               |
+| Hooks                 | 8 (`src/hooks/`)                     |
+| Web Worker scripts    | 3 (highlight, extensions host, log analysis) |
+| E2E specs             | 38 (Playwright, `e2e/`)              |
+| Build/dev/verify scripts | 25 (`scripts/`)                    |
+
+**The full tree
 with counts:** [docs/reference/project-layout.md](https://praxam.readthedocs.io/en/latest/reference/project-layout/).
 **The rules:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## 🔒 Security
+## Security
 
 A layered, localhost-first posture: the filesystem sandbox (base64url slugs + containment guards + reserved-name
 vetting), argv-only spawning, per-run temp dirs with a 24 h sweep, opt-in bearer token, always-on 3-class rate limiting,
@@ -346,12 +363,12 @@ hardening headers on every route, a server keyring for AI keys, and eleven docum
 http-proxy SSRF surface). **The complete policy: [docs/security.md](docs/security.md)** — and the liability / privacy /
 AI-content disclaimers live in [DISCLAIMER.md](./DISCLAIMER.md).**
 
-## 🧪 Testing
+## Testing
 
 ```bash
 bun run typecheck  # tsc --noEmit against strict TypeScript.
 bun run lint    # ESLint behind the warning-budget ratchet (.lint-warning-budget = 0 — warning-free).
-bun run test:unit # Vitest — 185 files, 3,039 tests (lib + layout engines).
+bun run test:unit # Vitest — 260 files, 4,048 tests (lib + layout engines).
 bun test    # The same files under Bun's own runner — vitest is the canonical gate.
 bun run test:e2e  # Playwright — 38 serial specs, zero retries.
 bun run check:examples # Compiles + executes all 3,700 embedded examples.
@@ -362,7 +379,7 @@ The unit suite is written runner-compatibly: `src/lib/__tests__/helpers/runner-c
 primitives (`stubGlobal` / `unstubAllGlobals` / `advanceTimersByTimeAsync`) on the surface both runners share,
 env-pinning suites restore their `process.env` overrides in `afterAll` (Bun runs every file in one process), and the
 root `bunfig.toml` keeps `bun test` off the Playwright e2e specs. **Vitest is the canonical gate** (`bun run check`);
-`bun test` loads the same 185 files, with a small set of suites that still hit `bun:test` runtime gaps (path resolution,
+`bun test` loads the same 260 files, with a small set of suites that still hit `bun:test` runtime gaps (path resolution,
 fs and crypto-subtle timing) — the gate result is the vitest one.
 
 The UI-behavior specs cover the app end-to-end: the Run All In Folder live-progress dialog (progress bar, per-file log,
@@ -389,23 +406,21 @@ request; the desktop release workflow (`.github/workflows/release-desktop.yml`) 
 artifacts on `v*` tags. Flakiness is fixed, not retried — the Playwright config is serial, single-chromium, 120 s
 timeouts, zero retries by design.
 
-## 🤝 Contributing
+## Contributing
 
 Read [CONTRIBUTING.md](./CONTRIBUTING.md) first — the quick start, the layer rules, the coding standards (strict
 TypeScript, the 2,000-line cap, the warning-budget ratchet, purity discipline), how to add a feature / API route /
 prelude signal, and the PR checklist. Community standards: [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
-## 📄 License & citation
+## License & citation
 
 **License:** [CC-BY-NC 4.0](./LICENSE) — Creative Commons Attribution-NonCommercial 4.0 International, © 2026 Hossam
 Magdy Balaha. Commercial use requires separate permission.
 
-**Intellectual property:** the code is open, the **ideas are not** — the concepts, architectures, interaction designs,
-workflows and trade dress behind Praxam remain the author's exclusive intellectual property, and **no patent license is
-granted** (all patent, utility-model and design rights are expressly reserved). Read [IP_NOTICE.md](./IP_NOTICE.md) —
-the Intellectual Property & Ideas Protection Notice — for the full plain-language statement of what is open, what is
-reserved, what you may do without asking, and what needs written permission (commercial use, competing products, and
-training commercial models on this repository all need permission first).
+**Intellectual property:** [IP_NOTICE.md](./IP_NOTICE.md) states the boundaries in plain language — what the
+license covers (the code and documentation), what it does not (the "Praxam" name, logo, favicon set and release
+identity are the author's marks; no patent license is granted), and that commercial use needs written permission.
+**Terms of use and the donation statement** live in [docs/terms.md](./docs/terms.md).
 
 **Credits:** every open-source component Praxam builds on — the framework and UI stack, the vendored 7-Zip binary, the
 fonts, the docs toolchain and the runtime tools the app integrates on your machine — is credited by name, role and
@@ -417,13 +432,13 @@ dialog or:
 ```bibtex
 @software{Balaha_Praxam,
   author = {Balaha, Hossam Magdy},
-  title = {Praxam — Browser and desktop polyglot IDE for Python and 29+ languages},
+  title = {Praxam — Browser and desktop polyglot IDE for Python and 29 more languages},
   year = {2026},
   url = {https://github.com/HossamBalaha/Praxam}
 }
 ```
 
-## 👤 Author
+## Author
 
 <div align="center">
 

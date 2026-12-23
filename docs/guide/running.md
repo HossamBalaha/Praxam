@@ -2,7 +2,7 @@
 
 ```{admonition} TL;DR
 :class: tip
-What pressing Run (Ctrl+Enter) actually starts: the script executes through the selected interpreter with stdout/stderr streaming live, figures, DataFrame tables, variables, coverage and pytest results captured while the run is still going, and input() prompts answered live through the Output panel's stdin box. Beyond the foreground run it covers background runs, Run-All-In-Folder batches and cron-like scheduled runs, plus the 29+ other languages on their own detected runtimes. The rest of the page is the Output panel itself (tabs, folding, themes, sanitized rendering), the step-through Tutor with its live memory-model diagram, line and memory profiling, time-travel replay, run history with cached outputs and pinned baselines, and the export family.
+What pressing Run (Ctrl+Enter) actually starts: the script executes through the selected interpreter with stdout/stderr streaming live, figures, DataFrame tables, variables, coverage and pytest results captured while the run is still going, and input() prompts answered live through the Output panel's stdin box. Beyond the foreground run it covers background runs, Run-All-In-Folder batches and cron-like scheduled runs, plus the 29 other languages on their own detected runtimes. The rest of the page is the Output panel itself (tabs, folding, themes, sanitized rendering), the step-through Tutor with its live memory-model diagram, line and memory profiling, time-travel replay, run history with cached outputs and pinned baselines, and the export family.
 ```
 
 ## The run pipeline
@@ -14,7 +14,7 @@ Pressing **Run** (`Ctrl+Enter`) executes the open file:
   pytest results into Tests — all while the run is still going.
 - **Interactive stdin**: when the script calls `input()`, the Output panel's stdin box answers live (Settings → Cache →
   interactive stdin). A "waiting for input" hint appears.
-- **29+ other languages** run through their own detected runtimes with the same streaming, history and exports.
+- **29 other languages** run through their own detected runtimes with the same streaming, history and exports.
 
 Runs can be demoted to the **Background Runs** tab (a newer Run takes over the Output panel); a clickable status-bar
 chip tracks "Run All In Folder" batches; the scheduler fires runs on cron-like patterns with weekday/window/cap options.

@@ -9,7 +9,7 @@
  * the Explorer must stay fully interactive after the run.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/terminal-sanitization.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/terminal-sanitization.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 

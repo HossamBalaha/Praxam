@@ -133,8 +133,8 @@ export function SymbolPalette({
                                 <FunctionSquare
                                     className={
                                         s.type === "method"
-                                            ? "size-4 text-sky-500"
-                                            : "size-4 text-blue-500"
+                                            ? "size-4 text-icon-info"
+                                            : "size-4 text-icon-info"
                                     }
                                 />
                                 <span className="flex-1 truncate font-mono text-sm">

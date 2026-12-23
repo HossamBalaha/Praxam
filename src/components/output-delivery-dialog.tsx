@@ -50,6 +50,12 @@ interface OutputDeliveryDialogProps {
     folderSlug: string;
     /** Sub-path inside the folder (optional). */
     subPath?: string;
+    /** Fired once the payload actually landed as a FILE — after a
+     *  successful “Save into project” (incl. the numbered keep-both
+     *  copy) or a Download. Producers that derive a follow-up view
+     *  from the written bytes (the EXIF strip button re-rendering its
+     *  report) use it; plain text/blob deliveries can ignore it. */
+    onSaved?: () => void;
 }
 
 /** ArrayBuffer → base64, chunked (btoa throws on >~30k chars). */
@@ -73,6 +79,7 @@ export function OutputDeliveryDialog({
                                          defaultName,
                                          folderSlug,
                                          subPath,
+                                         onSaved,
                                      }: OutputDeliveryDialogProps) {
     const {toast} = useToast();
     const [name, setName] = React.useState(defaultName);
@@ -149,6 +156,7 @@ export function OutputDeliveryDialog({
             description: "The browser's save dialog (or Downloads folder) has it.",
             variant: "success"
         });
+        onSaved?.();
     };
 
     const saveToProject = async (overwrite = false) => {
@@ -191,6 +199,7 @@ export function OutputDeliveryDialog({
                 description: "Written into the project folder — find it in the explorer.",
                 variant: "success",
             });
+            onSaved?.();
             // Let the explorer know to refresh.
             window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
             setTimeout(() => onOpenChange(false), 900);
@@ -232,6 +241,7 @@ export function OutputDeliveryDialog({
                     description: "The existing file was left untouched — the new one carries a numbered suffix.",
                     variant: "success",
                 });
+                onSaved?.();
                 window.dispatchEvent(new CustomEvent("praxam:refresh-folders"));
                 setTimeout(() => onOpenChange(false), 900);
                 return;
@@ -251,7 +261,7 @@ export function OutputDeliveryDialog({
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             {isImage ? <ImageIcon className="size-4 text-emerald-500"/> :
-                                <FileText className="size-4 text-sky-500"/>}
+                                <FileText className="size-4 text-icon-info"/>}
                             {title}
                         </DialogTitle>
                         {description && <DialogDescription>{description}</DialogDescription>}

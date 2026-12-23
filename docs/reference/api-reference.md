@@ -2,10 +2,10 @@
 
 ```{admonition} TL;DR
 :class: tip
-The complete contract inventory of the 150 HTTP routes under `src/app/api/` — methods, params, bodies, responses, status codes, caps and side effects, all read from the route implementations — organized as one shared-conventions section plus five domain sections (files & folders, git & environments, execution & tests, code intelligence, data/media/platform). It is written for contributors working on the API layer and for anyone driving Praxam's local HTTP surface from their own tooling.
+The complete contract inventory of the 164 HTTP routes under `src/app/api/` — methods, params, bodies, responses, status codes, caps and side effects, all read from the route implementations — organized as one shared-conventions section plus five domain sections (files & folders, git & environments, execution & tests, code intelligence, data/media/platform). It is written for contributors working on the API layer and for anyone driving Praxam's local HTTP surface from their own tooling.
 ```
 
-The complete inventory of the **150 API routes** under `src/app/api/` (124 top-level folders), with methods, params,
+The complete inventory of the **164 API routes** under `src/app/api/` (133 top-level route folders), with methods, params,
 bodies, responses, status codes, caps, and side effects — all read from the route implementations. The page opens with
 the shared conventions and the route-group tables; the domain sections that follow hold each group's exhaustive
 per-route contracts.
@@ -27,11 +27,11 @@ per-route contracts.
 - **Root resolution.** `getScriptsRoot()` = the active project root (module state, persisted atomically to
   `<defaultRoot>/.praxam/active-project.json`) → the `SCRIPTS_ROOT` env var (Docker/standalone) → the default
   `python_scripts/` directory.
-- **Auth (opt-in) + rate limiting.** `src/proxy.ts` matches `/api/:path*`: `PRAXAM_ACCESS_TOKEN` set → every route needs
+- **Auth (opt-in) + rate limiting.** `src/proxy.ts` matches `/api/:path*`: `APP_ACCESS_TOKEN` set → every route needs
   `Authorization: Bearer <token>` (401 `{error, tokenRequired: true}` + `WWW-Authenticate: Bearer`); `/api/health` is
   the only exempt path. Rate classes (in-memory sliding 60 s window, per client IP): **exec 60/min** (`/api/run*`,
   `/api/console*`, `/api/term*`, `/api/debug`, `/api/profile*`, `/api/test*`, `/api/stop`, `/api/watch*`), **ai 40/min**
-  (`/api/ai-*`), **other 600/min** (everything else). Env overrides `PRAXAM_RATE_LIMIT_EXEC/_AI/_OTHER` (0 disables).
+  (`/api/ai-*`), **other 600/min** (everything else). Env overrides `APP_RATE_LIMIT_EXEC/_AI/_OTHER` (0 disables).
   Breach → 429 `{error, rateLimited: true}` + `Retry-After`.
 - **Spawns.** Every child process is argv-array only (no shell strings), `stdio` pipes, SIGKILL on timeout; Windows
   `.cmd` shims retried via `%ComSpec%`. Fixed Python snippets run through `runPyOnce` (`src/lib/py-exec.ts`, default 30
@@ -46,31 +46,31 @@ per-route contracts.
 
 | Exported handlers         | Routes  |
 |---------------------------|---------|
-| `POST` only               | 84      |
-| `GET` only                | 46      |
-| `GET` + `POST`            | 15      |
-| `GET` + `POST` + `DELETE` | 4       |
+| `POST` only               | 94      |
+| `GET` only                | 48      |
+| `GET` + `POST`            | 16      |
+| `GET` + `POST` + `DELETE` | 5       |
 | `GET` + `PATCH`           | 1       |
-| **Total**                 | **150** |
+| **Total**                 | **164** |
 
 Every number in this block is counted from the shipped code — `src/app/api/**/route.ts` — never from this page's own
-lists: **150 route files across 124 top-level folders**, plus two non-route helpers
+lists: **164 route files across 133 top-level route folders** (the top-level segments that hold a route file directly), plus two non-route helpers
 (`local-history/list/route-helpers.ts`, `lsp/lsp-dispatch.ts`).
 
 ```mermaid
 pie showData
-    title The 150 API routes by exported method
-    "POST only" : 84
-    "GET only" : 46
-    "GET + POST" : 15
-    "GET + POST + DELETE" : 4
+    title The 164 API routes by exported method
+    "POST only" : 94
+    "GET only" : 48
+    "GET + POST" : 16
+    "GET + POST + DELETE" : 5
     "GET + PATCH" : 1
 ```
 
 The same distribution as a measured bar chart:
 
 ```{image} /_static/api-methods.png
-:alt: A horizontal bar chart of the 150 API route files by exported method set — POST only 84, GET only 46, GET + POST 15, GET + POST + DELETE 4, GET + PATCH 1.
+:alt: A horizontal bar chart of the 164 API route files by exported method set — POST only 94, GET only 48, GET + POST 16, GET + POST + DELETE 5, GET + PATCH 1.
 :width: 100%
 :align: center
 ```
@@ -88,7 +88,7 @@ The same distribution as a measured bar chart:
 
 ### Complete route inventory by group
 
-Counts as implemented (152 `route.ts` files in `src` — 150 API route files under `src/app/api` across 124 top-level
+Counts as implemented (166 `route.ts` files in `src` — 164 API route files under `src/app/api` across 133 top-level
 route folders, plus the two page-route handlers `src/app/release-notes.xml/route.ts` and `src/app/s/[code]/route.ts` for
 the release-notes feed and the short links):
 
@@ -99,43 +99,47 @@ the release-notes feed and the short links):
 `POST /api/folder-stats` · `POST /api/folder-compare` · `POST /api/folder-lint` · `GET /api/folder-list` ·
 `GET /api/folder-zip` · `POST /api/batch-zip` · `POST /api/compress` · `POST /api/archive` · `POST /api/upload-zip` ·
 `GET /api/download` · `POST /api/github-import` · `POST /api/import-ipynb` · `POST /api/import-py` ·
-`GET /api/resolve-path` · `POST /api/open-folder` · local-history: `GET list` · `POST save` · `GET restore` ·
-`GET diff` · projects: `GET/POST /api/projects` · `POST /api/projects/create` ·
+`GET /api/resolve-path` · `POST /api/open-folder` · `GET /api/local-history/list` · `POST /api/local-history/save` ·
+`GET /api/local-history/restore` · `GET /api/local-history/diff` · projects: `GET/POST /api/projects` · `POST /api/projects/create` ·
 `GET/POST/DELETE /api/project-settings` · `GET/POST/DELETE /api/project-appearance` · `GET/POST /api/project-backup` ·
 `GET+POST+DELETE /api/project-outputs` (the per-project run-output store).
 
-**Execution & tests (23)** — `POST /api/run` (SSE) · `GET /api/run/queue` · `POST /api/run-all` (SSE) ·
+**Execution & tests (24)** — `POST /api/run` (SSE) · `GET /api/run/queue` · `POST /api/run-all` (SSE) ·
 `GET /api/run-journal` (the run-metadata reader) · `POST /api/run-input` · `POST /api/stop` · `POST /api/console` (+
 `exec` SSE) · `POST /api/console/variable` · `POST /api/debug` (SSE + JSON) · `POST /api/time-travel` ·
 `POST /api/profile` · `POST /api/line-profile` · `POST /api/hypothesis-run` · `POST /api/test` ·
 `POST /api/test/collect` · `POST /api/watch` (SSE) · `POST /api/watch-dir` (SSE) · `POST /api/term` (+`exec` SSE) ·
 `GET /api/term/stream` (SSE) · `GET+POST /api/tasks` (run via SSE) · `POST /api/agent-plan` · `GET /api/health` ·
 `GET /api/stats`. *(There is no `/api/estimate-runtime` route — run-duration estimation is the client-side
-`src/lib/estimate-runtime.ts` library.)*
+`src/lib/estimate-runtime.ts` library.)* · `POST /api/debug/node` (node --inspect-brk launcher)
 
-**Code intelligence (34)** — `POST /api/lint` · `POST /api/folder-lint` (grouped with files above for placement, listed
+**Code intelligence (35)** — `POST /api/lint` · `POST /api/folder-lint` (grouped with files above for placement, listed
 here for topic) · `POST /api/typecheck` · `POST /api/format` · `POST /api/fix-all` · `GET /api/ast` ·
 `GET /api/disasm` · `GET /api/rename-preview` · `POST /api/refactor` · `GET+POST /api/spell` ·
 `GET /api/docstring-coverage` · `GET /api/full-text-search` · `GET /api/project-symbols` ·
 `GET/POST/DELETE /api/snippets` · `GET /api/templates` · `GET/POST /api/notes` · `GET /api/todos` ·
 `POST /api/validate-config` · `GET+PATCH /api/bytes` · `POST /api/convert` · `POST /api/audit` · `GET /api/hierarchy`
-(the call/type hierarchy data) ·
-`POST /api/lsp/document|hover|definition|references|rename|symbols|semantic-tokens|code-actions|warm` (9) ·
-`GET /api/lsp/diagnostics` · `GET /api/lsp/diagnostics/stream` (SSE) · `GET /api/lsp/status` (12 — the full route table
-lives in the Pyright sidecar section of {doc}`architecture-reference`).
+(the call/type hierarchy data) · `GET /api/doc-inventory` (the Docstring Studio README feed) ·
+`POST /api/lsp/document` · `GET /api/lsp/diagnostics` · `GET /api/lsp/diagnostics/stream` (SSE) · `GET /api/lsp/status` —
+the legacy quartet's contracts stay in the Pyright sidecar section of {doc}`architecture-reference`; the other eight lsp routes
+(`POST /api/lsp/warm` · `POST /api/lsp/hover` · `POST /api/lsp/definition` · `POST /api/lsp/references` ·
+`POST /api/lsp/code-actions` · `POST /api/lsp/rename` · `GET+POST /api/lsp/semantic-tokens` · `GET+POST /api/lsp/symbols`)
+have their own sections below.
 
-**Git, environments & project services (30)** — `GET /api/git-status` · `GET /api/git-log` · `POST /api/git-commit` ·
+**Git, environments & project services (38)** — `GET /api/git-status` · `GET /api/git-log` · `POST /api/git-commit` ·
 `POST /api/git-branch` · `GET /api/git-diff` · `GET /api/git-diff-content` · `POST /api/git-blame` ·
 `POST /api/git-command` · `GET /api/git-file-ages` (the file-age lens) · `GET /api/envs` · `POST /api/envs/locate`
-(validate a user-located venv — directory or binary) · `POST /api/create-venv` · `GET+POST /api/env-sync` ·
+(validate a user-located venv — directory or binary) · `POST /api/env-doctor` (the Environment Doctor probe) · `POST /api/create-venv` · `GET+POST /api/env-sync` ·
 `POST /api/install-deps` (SSE) · `POST /api/pip-install` · `GET+POST /api/pip-list` · `GET /api/env-drift` (the
 requirements-divergence check) · `GET /api/python-check` · `GET /api/runtime-check` · `GET /api/devcontainer` (the Dev
 Container probe) · `POST /api/screenshot-save` · `GET /api/pdf-info` · `POST /api/media-trim` ·
 `GET /api/figure/[runId]/[figureName]` · `POST /api/preview` + `GET /api/preview-stream` (SSE) ·
 `POST /api/http-proxy` · `POST /api/collab` (SSE relay) · `GET /api/workspace-info` · `POST /api/project-identity` (the
-workspace-trust identity pair) — plus the project routes already listed under Files & folders.
+workspace-trust identity pair) — plus the project routes already listed under Files & folders, and the services block:
+`POST /api/docker` · `POST /api/github-pr-review` · `POST /api/health-deps` · `GET /api/health-licenses` ·
+`POST /api/runtime-download` (SSE) · `POST /api/ssh` (run streams SSE) · `POST /api/trust` (the workspace-trust mirror).
 
-**Data & AI (27)** — `GET /api/data-file` · `GET /api/data-sheet` · `POST /api/data-sheet-write` ·
+**Data & AI (34)** — `GET /api/data-file` · `GET /api/data-sheet` · `POST /api/data-sheet-write` ·
 `GET+POST /api/duckdb-query` · `GET+POST /api/sqlite-query` · `POST /api/export/md` · `POST /api/export/html` ·
 `POST /api/export/ipynb` · `POST /api/export/folder-ipynb` · `POST /api/ai-chat` (SSE) · `POST /api/ai-completion` ·
 `POST /api/ai-generate-tests` (SSE) · `POST /api/ai-keys` · `POST /api/ai-test` · `GET /api/stats` ·
@@ -144,10 +148,12 @@ workspace-trust identity pair) — plus the project routes already listed under 
 ticket) · `GET+POST /api/desktop-port` (the desktop port/config picker) · `GET /api/collab/reachability` (the
 collaboration origin reachability probe) · `POST /api/publish/gallery` (the one-click static gallery) ·
 `POST /api/snapshots` (the short-link maker of Publish Snapshot — see its section below) · `POST /api/compress` ·
-`POST /api/media-trim` · `POST /api/screenshot-save` · `GET /api/pdf-info`.
+`POST /api/media-trim` · `POST /api/screenshot-save` · `GET /api/pdf-info`, plus the AI/platform block:
+`POST /api/ai-commit-message` · `POST /api/ai-coverage-predict` · `POST /api/ai-nl2sql` · `POST /api/embeddings` ·
+`GET+POST /api/ocr-lang` · `POST /api/render-page` · `GET+POST+DELETE /api/vector-index` (the Vector Store surface).
 
 Group counts mirror the routes each line names — a few routes are cross-listed where their topic lives (their full
-contracts stay in their home section), so the group counts sum slightly above the 150 distinct route files.
+contracts stay in their home section), so the group counts sum slightly above the 164 distinct route files.
 
 ## Files, folders, archives & projects
 
@@ -519,6 +525,14 @@ candidate must pass the same Python probe the run pipeline uses for manual overr
 with a human hint ("Pick the venv folder itself…") — a wrong venv never silently falls through: the Dependency Manager
 re-probes the pick through `/api/python-check` before pinning it as the interpreter.
 
+### `POST /api/env-doctor` — the Environment Doctor probe
+
+No body. Runs the seven cataloged version probes (python3, git, node required; docker, bun, curl, make optional) —
+argv arrays with `shell: false`, a 6 s kill timer per probe, 4 KB output caps, `python` substituted for `python3` on
+Windows → `200 {ok, results: [{id, ok, version, error}]}` in catalog order. Nothing is installed, executed beyond a
+`--version` read, or written; the dialog renders the findings plus the per-OS fix commands the user chooses to run.
+The grading (score, missingRequired/missingOptional split) is the pure `GradeEnvDoctorResults` in `src/lib/env-doctor.ts`.
+
 ### `GET+POST /api/env-sync`
 
 - **GET** `?folder=&interpreter=`: `pip list --format json` (importlib.metadata fallback) + declared deps from
@@ -589,6 +603,34 @@ keeping the long-lived container build out of a request handler. Errors: 400 mis
   ` — ffmpeg `-c copy
   ` first, re-encode retry (libx264/veryfast/crf 23 + per-ext audio codec) on failure; 120 s per attempt; output `<base>
   .trimmed.<ext>` next to the source → `{ ok, file, bytes, seconds }`; ffmpeg missing → **501** with install hints.
+
+### `POST /api/docker`
+
+Body `{ action*, container?, tail? }` — the Docker container manager's server half, shelling to the docker CLI through a STRICT argv allowlist (no shell; refs pre-validated by `safeDockerRef` — ≤128 chars, no leading dash, `[a-zA-Z0-9][a-zA-Z0-9_.-]*`, 400 otherwise). Read-only actions: `list` → `docker ps -a --format json` → `{ ok, dockerAvailable, containers }`; `stats` → `docker stats --no-stream --format json` — every running container, or one named ref plus its inspect-derived host limits (`Memory`/`NanoCpus`) → `{ ok, stats, limits? }`; `logs` → `docker logs --tail N` (tail clamped 1–500, default 100; stdout+stderr combined, capped 200,000 chars + `truncated`); `inspect` → `{ ok, info }` (500 on unparseable output). Lifecycle (UI-confirmed): `start`/`stop`/`restart` → `{ ok, output }` (≤4,000 chars). 30 s SIGKILL timeout per call; a missing CLI → honest 503 `{ok: false, dockerAvailable: false}`. 400 invalid JSON / unknown action; docker's non-zero exits return HTTP 200 `{ok: false, error}` with the stderr.
+
+### `POST /api/github-pr-review`
+
+Body `{ prUrl* (a GitHub pull-request URL, ≤2,000 chars), token* (shape-checked only — `ghp_`/`github_pat_`/plain opaque, no spaces, ≤400 chars; only GitHub's API can judge validity), threads*: `[{file (≤200 chars), line (int 1–10,000,000), author (≤40), body (≤2,000), resolved}]` — 1–200 entries, ≥1 unresolved (400 otherwise) }`. Builds ONE consolidated markdown body (one section per unresolved thread — the exact text the dialog previewed) and posts it as a single issue comment to `api.github.com/repos/{owner}/{repo}/issues/{number}/comments`; the token rides only the Authorization header — never persisted, logged, or echoed (the client keeps it in localStorage). 15 s timeout. → `{ ok, commentUrl }` on GitHub's 201; otherwise GitHub's verdict passes through honestly — `{ok: false, error: "GitHub answered <status>…"}` carrying the API's own status code (502 for network failures / odd codes). 400 invalid JSON.
+
+### `POST /api/health-deps`
+
+Body `{}` (the active project root is server-side state) — the JS half of the Project Health dialog's Dependencies factor. A `package.json` in the project root makes it a JS project; otherwise the honest skip `{ ok, npmSkipped: true, reason: "not a JS project…" }`. Runs `npm audit --json` in the root (argv spawn, 30 s SIGKILL; stdout capped 2,000,000 chars). npm audit's NON-ZERO exit on found vulnerabilities is a SUCCESS here — the JSON body still parses; only a missing/broken body skips: npm absent (spawn ENOENT) → `npmSkipped` with the reason; no JSON → `npmSkipped` with the stderr tail (≤300 chars). → `{ ok, npmSkipped: false, json (the raw audit JSON), exitCode }` — the counting happens client-side in the pure, unit-tested `countNpmAuditVulnerabilities` (`lib/project-health.ts`), so the dialog and the tests share one implementation.
+
+### `GET /api/health-licenses`
+
+No params — the informational license-compliance half of the Project Health dialog (which renders the "informational only, not legal advice" disclaimer). Two ecosystems of the ACTIVE project root: **npm** — the root `package.json`'s `dependencies` + `devDependencies` (names safety-checked: no separators/escape segments, ≤300 chars), each license read from the installed `node_modules/<pkg>/package.json` (`extractNpmLicenseField`); an absent manifest, zero declared deps, or an absent node_modules are honest `notes`, never invented values. **Python** — `requirements.txt` entries parsed and looked up in the built-in PyPI table (~30 common packages); a table miss reports `"UNKNOWN"` so the risk assessment flags it "notice — verify manually". Caps: 200 entries per ecosystem, the tail noted. → `{ ok, npm: [{name, license}], python: [{name, license}], notes: string[] }`. Read-only.
+
+### `POST /api/runtime-download` (SSE)
+
+Body `{ runtime*, platform? ("windows"|"macos"|"linux" — win32/darwin aliases accepted), assisted* }` — the OPT-IN assisted runtime download. `assisted !== true` → 403; the runtime must carry a canonical spec (Python 3.12.10, Node 22.14.0 — typescript/tsx/javascript alias to node — Go 1.23.6; 400 otherwise); the URL's scheme+host is re-checked against the canonical-host set (www.python.org, python.org, nodejs.org, go.dev, dl.google.com — 400). Destination: `<projects-parent>/downloads/<fileName>`; an existing file → 409. The SSE stream (`start {runtime, label, version, url, fileName, destPath}` → `progress {received, total}` at most every 250 ms → `done`/`error`) runs the transfer: a 10-min whole-transfer deadline, a HARD 500 MB ceiling (abort + partial deleted), and per-spec content-type + size-band checks pre-flight on the declared length AND post-flight on the real byte count. The route NEVER executes the file or installs anything — `done` carries the `manualStep` and says so.
+
+### `POST /api/ssh`
+
+Body `{ action* (test|run|upload|download|sync), config* `{host, port 1–65535, user, keyPath?}` (400 before anything spawns) }` — the remote-execution workbench's server half. Every ssh/scp spawn is argv-array with BatchMode (fail, never prompt; no passwords anywhere), a 5 s connect timeout, 60 s per command, 1 MB output cap. **test** — one `exit 0` round-trip (15 s ceiling) → `{ok, message}` / `{ok: false, error}`. **run** (`command`* ≤8,000 chars, 400) — SSE: `{start}`, `{out}` chunks, `{exit: code, durationMs, capped}`, 20 s keep-alive comments; disconnect → SIGKILL. **upload** — the CURRENT project file (slug-resolved, anyKind — no arbitrary local reads) scp'd to a validated `remotePath` (absolute, no spaces/shell chars) → `{ok, message}`. **download** — a remote size+sha256 probe first: identical files are left alone (`identical: true`), `dryRun: true` reports the difference without writing, otherwise scp overwrites the current file; a remote that cannot report size + checksum is refused (502), a missing remote file 404. **sync** (`mode: dry-run|apply`, `remoteDir`, `mirrorFolder` — ONE project subfolder) — the dry-run returns the exact plan table (`summary`, `entries` ≤300 + `truncated`); apply demands `confirm === "sync"` (400), refuses deletions planned against an empty listing (409), caps at 200 transfers per apply (413), moves files with mtime-preserving scp, and rewrites the mirror's `.ssh-sync-manifest.json` baseline only when no conflict remains → `{ok: failed === 0, applied, failed, skipped, summary, results, message}`. Failures of the ssh/scp calls themselves return HTTP 200 `{ok: false, error}`; 400 invalid JSON / unknown action.
+
+### `POST /api/trust`
+
+Body `{ root* (a non-empty string ≤512 chars), trusted* (boolean) }` — mirrors one workspace-trust decision to the server. The client fires it fire-and-forget whenever the user records a decision in the trust dialog and once per boot for the standing decision, so the spawn-capable routes (`/api/run`, `/api/term`, `/api/debug`, `/api/debug/node`, `/api/git-file-ages`, `/api/hierarchy`, …) can enforce an explicit "Keep restricted" server-side too. `recordServerTrust` writes `{root → {trusted, at}}` into the `globalThis`-anchored in-memory map every gated route shares; the gate is FAIL-OPEN by design — no entry or `trusted: true` allows, only an explicit `trusted: false` draws the shared 403. The root is a KEY only — never path-checked, never read or written on disk (the gated routes compare it against their own resolved scripts root). → `{ ok: true }`; 400 invalid JSON / missing-or-oversized root / non-boolean `trusted`.
 
 ## Execution & tests
 
@@ -669,7 +711,7 @@ first. **Not a waiting list** — a live view of the registry; runs whose SSE is
 Body `folder`*, `sub?` (sanitized). Discovery: every runnable kind in the folder (or the `sub` scope — `dir === sub` or
 `dir` startsWith `sub + "/"`). Caps: **50 files** (413), per-file timeout **60 s** (SIGKILL + the same timeout marker),
 per-file output **200,000 bytes**. Bounded-parallel worker pool — MIN(4, files) run at once
-(`PRAXAM_RUN_ALL_CONCURRENCY`, clamped 1–8) — each file gets its own runId + temp dir (children registered under both
+(`APP_RUN_ALL_CONCURRENCY`, clamped 1–8) — each file gets its own runId + temp dir (children registered under both
 the batch key and their own id, so one `/api/stop` with the batchId kills the whole pool; `runMeta` kind `run-all`).
 Python children always run with `inspectVariables` + `captureDataframes`. Events:
 `{"type":"start","batchId","folder", "folderSlug","sub?","total"}` → per file
@@ -746,6 +788,10 @@ POST) · `resumed {sessionId, command}` · `timeout` · `error` · `end {exitCod
 (auto-quit), total **10 min**, **MAX_STOPS 1000**, pending-output tail ≤ 1,000,000 chars, watches ≤ 32 entries × 200
 chars (strings only, newlines flattened, deduped). Client editor breakpoints travel as the start POST's `breakpoints`
 array (the editor dispatches `praxam:breakpoints-changed`; the Diagnostics panel forwards).
+
+### `POST /api/debug/node`
+
+The EXPERIMENTAL "Debug With Node" launcher — a launcher, not a debugger: spawns `node --inspect-brk=0 <absPath>` (port 0 = auto-pick; argv-array; POSIX children detached in their own process group), captures node's `Debugger listening on ws://…` banner from a 4 KB accumulated stderr/stdout tail and hands the client the WebSocket URL for Chrome DevTools (`chrome://inspect`); no CDP is spoken here. Trust-gated on every action (403 for an explicitly restricted workspace). Actions: `start {folder*, file*}` — slug-resolved `anyKind` (404 outside the scripts root), `.js/.mjs/.cjs` only (400), ONE session at a time (a new start kills the old), ≤5 s banner wait → `{ ok, wsUrl, pid, file }` or 504 with the banner tail; `stop` → kills the process group → `{ ok }`; `status` → `{ ok, running, wsUrl?, pid?, file? }`. Client abort mid-start kills the child. 400 invalid JSON / missing slugs / unknown action.
 
 ### `POST /api/time-travel` · `POST /api/profile` · `POST /api/line-profile`
 
@@ -1000,6 +1046,42 @@ lambdas skipped) with a non-empty docstring. Caps: 500 files, 500 missing. →
   `{ ok, vulnerabilities: [{name, version, fixVersion, id, description}], count, interpreter, fromVenv, tried, raw? }`;
   pip-audit missing → 200 `{ ok: false, ..., hint: "pip-audit is not installed..." }`.
 
+### `GET /api/doc-inventory`
+
+Query `folder`* (slug). The pure inventory behind Docstring Studio's "Generate README section": walks the folder for `.py` files (dot-dirs, node_modules, `__pycache__`, venv pruned; ≤300 modules; each ≤256 KB, NUL-byte binaries skipped), runs the SHARED pure parser (`lib/doc-inventory.ts`, the same module the unit tests exercise) and returns every module's public surface — docstring, functions with params + line refs, classes + methods, `__all__` exports. No AI, no Python process — pure text extraction. The folder's existing `README.md` content rides along (`readme: string | null`) so the client can offer append-vs-replace through the ordinary `/api/file-write`. → `{ ok, inventory, modulesSeen, readme }` with `inventory = { modules: […], totals: {modules, functions, classes, exports} }`. Errors: 400 missing/invalid folder slug; 404 not a directory.
+
+### `POST /api/lsp/code-actions`
+
+Body `{ folder*, file* (slugs — `.py` strict for python, anyKind for go/ts/rust, same traversal-guarded resolver), content* (the CURRENT buffer — the doc is synced to it first), line*, col* (1-based; a selection widens via `endLine?`/`endCol?`, which default to the start = the caret), diagnostics? (the client's already-rendered rows — servers return more precise fixes when the context carries them), lspOff? }`. The language gate picks EXACTLY ONE manager (python → Pyright, interpreter-bound; go/ts/rust → the generic sidecar; `lspOff` ids: python, go, typescript, rust, javascriptTypescript). → `{ ok, available, actions: [{ title, kind?, edit: [{ startLine, startCharacter, endLine, endCharacter, newText }], isPreferred? }] }` — edits target the CURRENT document only; a fix living in other files drops rather than half-applies. `available: false` (server off/unusable) answers `actions: []`. Errors: 400 invalid JSON / bad slugs / non-1-based line/col / missing content / "File type has no language server."
+
+### `POST /api/lsp/definition`
+
+Body `{ folder*, file* (slugs), content* (the live buffer), line*, col* (1-based), interpreter? (the pyright hint), lspOff? }` — true go-to-definition (F12). The owning manager's `textDocument/definition` maps through `mapDefinition` → `{ ok, available, targets, externalCount }` where `targets: [{ folderName, fileName, folderSlug, fileSlug, line, col }]` are in-project, 1-based definition sites ready for the guarded-select-file + jump-to-line flow, and `externalCount` counts locations that resolved OUTSIDE the project (stdlib, site-packages — the UI says "definition is in numpy" instead of jumping nowhere). `available: false` (off/unusable server) → `targets: [], externalCount: 0`. Errors: 400 invalid JSON / bad slugs ("File not found inside python_scripts/.") / non-1-based position / missing content / no language server.
+
+### `POST /api/lsp/hover`
+
+Body `{ folder*, file* (slugs), content* (the CURRENT buffer — unsaved edits included; the route force-syncs the document to that text BEFORE the hover, so the answer always reflects what the user sees), line*, col* (1-based — the app's convention; the manager converts to LSP's 0-based), interpreter?, lspOff? }`. → `{ ok, available, hover: { title, body? } | null }` — `hover: null` means "nothing known here"; the caller keeps the regex-symbol hover card it already rendered. The language gate: python → the interpreter-bound Pyright manager; go/ts/rust → the generic sidecar; a disabled group answers `available: false` and spawns nothing. Errors: 400 invalid JSON / bad slugs / non-1-based line/col / missing content / "File type has no language server."
+
+### `POST /api/lsp/references`
+
+Body `{ folder*, file* (slugs), content*, line*, col* (1-based), interpreter?, lspOff? }` — semantic find-references (⇧F12). Rows are the SAME `ReferenceHit` shape `/api/full-text-search` feeds the peek-references popup and the Find Usages dialog, so LSP and text-search results render identically. The pyright branch answers `{ ok, available, hits: [{ folder, folderSlug, file, fileSlug, line, snippet }] }` — each row enriched with its line's text through the bounded snippet reader (files >2 MB skipped, snippets trimmed to 200 chars); the sidecar branch — and the off fallback — answer the same rows under the key `references` (both spellings are live in the code). `available: false` → an empty list. Errors: 400 invalid JSON / bad slugs / non-1-based position / missing content / no language server.
+
+### `POST /api/lsp/rename`
+
+Two-phase semantic project-wide rename (F2). Body `{ folder*, file* (slugs), content*, line*, col* (1-based), interpreter?, lspOff? }`; phase 2 adds `mode: "apply"` + `newName`*. **Phase 1 (prepare):** `prepareRename` → `{ ok, available, supported, placeholder?, line?, col?, endCol? }` — `supported: false` (not renameable / nothing in-project changed) sends the client to the word-boundary rename fallback. **Phase 2 (apply):** `newName` must match `/^[A-Za-z_][A-Za-z0-9_]*$/` (400); the WorkspaceEdit maps to the rename-preview dialog's exact rows → `{ ok, available, supported, source: "pyright" (the fixed literal the route stamps), name, files: [{ folder, folderSlug, file, fileSlug, path (the `/api/file-write` fileName — nested files work), isPython, occurrences: [{ line, col, endCol, snippet, context: "code", defSite }] }], totalOccurrences }` — EXACT (line, col, endCol) edits, no word matching; the client applies them with `applyExactRenames`. Errors: 400 as the sibling LSP routes.
+
+### `GET+POST /api/lsp/semantic-tokens`
+
+POST body `{ folder*, file* (slugs), content? (the live buffer), lspOff? }`; GET params `folder`, `file`, `lspOff` (comma-separated ids) — GET carries no buffer, so the synced buffer / disk text stands. Proxies `textDocument/semanticTokens/full` through the owning manager and returns the RAW arrays untouched by design: `{ ok, available, tokens: { data: number[] } | null, legend: string[] }` — `data` is the server's five-int-per-token encoding, `legend` the frozen 22-entry token-type list this client pairs with every answer; `tokens: null` = the server supports or answered none. Editor highlighting is deliberately NOT wired — the route is the extension point for a future semantic highlighter. Buffer freshness: pyright falls back to the disk text; an untracked sidecar document without `content` also reads disk. Errors: 400 invalid JSON / bad slugs / no language server.
+
+### `GET+POST /api/lsp/symbols`
+
+POST body `{ folder*, file* (slugs), content?, lspOff? }`; GET params `folder`, `file`, `lspOff` (CSV). The manager's `textDocument/documentSymbol` answer (nested DocumentSymbol[] OR the legacy SymbolInformation[]) maps to ONE flat 1-based list — `{ name, kind (the raw LSP SymbolKind number: 5=Class, 12=Function, …), line, character (the full-range start), selectionLine, selectionCharacter (the jump target), detail? }` → `{ ok, available, symbols }`. Extension point: the goto-symbol palette still reads its regex outline; LSP-grade consumers call this route (`use-pyright-lsp` exposes the fetched rows as `documentSymbols` state so the palette can adopt them without a new surface). Buffer freshness follows the diagnostics rules (synced buffer, else disk). Errors: 400 invalid JSON / bad slugs / "File type has no language server."; `available: false` answers `symbols: []`.
+
+### `POST /api/lsp/warm`
+
+Body OPTIONAL — `{ lspOff?: string[] }`; an absent body / non-JSON warms everything (the historical default); disabled groups are skipped. Warm background start: ensures (or verifies) the Pyright sidecar AND every generic sidecar (gopls / tsserver / rust-analyzer) WITHOUT opening any document, so the first real file syncs against an already-warm server instead of paying the spawn + index cost — the editor fires it once at app load. Every ensure is best-effort: a refused warm (no interpreter found, crash backoff) is a normal `{ ok: true, state: "unavailable" | "failed" }` answer, never an error — the on-demand path retries anyway. → `{ ok, …<pyright status: state, ready, available, reason, serverVersion, pythonPath, generation, restarts, startedAt, processAlive>, servers: [{ id, …sidecar status }] }`. Side effects: language-server child processes spawn early.
+
 ## Data, media, AI & platform
 
 AI routes are rate class **ai (40/min)**; everything else here is **other (600/min)**.
@@ -1114,9 +1196,13 @@ the share sheet as the server-less fallback.
 
 ### `POST /api/http-proxy` — the server-side fetch relay (security-relevant)
 
-Body `{ url`*, `method? (default GET)`, `headers?: [...] | Record`, `body?, timeoutMs? }`. The CORS escape for the
-API-client workbench. **Host policy: ANY http/https host is allowed** (loopback and external alike; non-http(s)
-schemes → 400, and redirects into them are never followed). Method whitelist GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS.
+Body `{ url`*, `method? (default GET)`, `headers?: [...] | Record`, `body?, timeoutMs?, allowPrivateHosts? }`. The CORS
+escape for the API-client workbench. **Host policy — SSRF-guarded by default:** private, loopback, link-local and
+CGNAT targets are REFUSED (literal IPs, the loopback names, cloud metadata names, and any hostname that RESOLVES into
+the blocked ranges), and the guard re-runs at EVERY redirect hop (a public host that 302s into 169.254.169.254 dies at
+the hop; the refusal is a named 403, never a generic 502). The one deliberate escape hatch is the workbench's visible
+"local hosts" toggle — `allowPrivateHosts: true` opts the request chain into testing local APIs; it never defaults on.
+Non-http(s) schemes → 400, and redirects into them are never followed. Method whitelist GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS.
 Header hygiene: CR/LF stripped (anti-smuggling), empty keys dropped, the hop-by-hop set
 (`host, connection, keep-alive, proxy-authenticate, proxy-authorization, te, trailer, transfer-encoding, upgrade, content-length`)
 deleted case-insensitively — otherwise outgoing headers are caller-supplied. Limits: timeout clamped 500 ms–60 s
@@ -1171,7 +1257,7 @@ runs.
 
 ### `GET+POST /api/desktop-port` — the desktop app's port & runtime config
 
-Desktop shell only — no `PRAXAM_USER_DATA` (exported by `electron-main.js` before the server boots) → 400
+Desktop shell only — no `APP_USER_DATA` (exported by `electron-main.js` before the server boots) → 400
 `{ ok: false, error: "not-desktop" }`. POST body
 `{ port?, updateChannel?, gpuDisabled?, angleBackend?, crashReports? }`: port clamped 1024–65535, channel `stable`|
 `beta`, the booleans validated (400 `invalid-port` / `invalid-channel` / `invalid-gpu` / `invalid-crash-reports`). The
@@ -1180,6 +1266,34 @@ elevation — and mirrored next to the executable when that directory is writabl
 sources agree → `{ ok: true, port?, written: { userData, exeDir }, message }`; the running server keeps its port until
 the app restarts (the message says so). GET reads the effective config back →
 `{ ok: true, config, source: "userData" | "exe-dir" | "default", sources: { userData, exeDir } }`.
+
+### `POST /api/ai-commit-message`
+
+Body `{ diff* (string), projectRoot? (≤500 chars — a display label for the prompt, never used as a path), provider? }`; body-size guard `AI_REQUEST_LIMITS.maxBodyBytes` 5 MB → 413. `diff` is head-truncated at 30,000 chars with a `... (diff truncated)` marker. One NON-streaming completion (45 s race) whose system prompt demands a conventional-commit first line (`type(scope): subject`, ≤72 chars) plus ≤3 body lines; the reply is fence/quote-stripped → `{ ok, message }` (sliced to 1,000 chars). Errors: 400 invalid JSON / empty `diff`; 502 empty model reply; classified `{ok: false, error, errorType, retryable}` — 400 for `bad_request`, else 500. No side effects: the git-commit dialog only PREFILLS its textarea.
+
+### `POST /api/ai-coverage-predict`
+
+Body `{ folder?, file?, content?, tests?: [{name?, content}], provider?, enrich? }` (5 MB guard, 413). The file under analysis: `content` (the live buffer) or `folder`+`file` slugs (`.py`-only resolver — 404 "File not found inside python_scripts/."; missing/binary/>5 MB source 404); neither → 400. Test sources: the client's `tests` array or a server-side folder walk for `test_*.py`/`*_test.py`/`conftest.py` (≤200 files, ≤256 KB each, dot-dirs/node_modules/`__pycache__`/venv pruned). The prediction is the pure `PredictUntestedCoverage` engine — nothing runs. Optional enrichment (when `enrich !== false` + a provider): ONE completion rewrites per-branch reasons (≤60 rows, reason ≤200 chars); any failure degrades to the static reasons with `enrichmentError`. → `{ ok, prediction, testFiles, enriched, enrichmentError? }` — prediction = `{file, functions: [{function, line, untestedBranches: [{line, kind, reason}], confidence}], testedFunctions, parametrizeMentions, testFilesSeen, confidence}`.
+
+### `POST /api/ai-nl2sql`
+
+Body `{ dialect* ("sqlite"|"duckdb"), question* (≤500 chars), tables? (a schema summary, ≤4,000 chars — also the write sandbox's catalog), provider? }`; 5 MB guard → 413. One completion (45 s) asked for strict JSON `{sql, explanation}`. Read answers pass the SELECT-only gate (single statement — trailing semicolon tolerated; starts SELECT/WITH; no write verb word-bounded on comment/literal-stripped text) → `{ ok, sql (≤2,000), explanation (≤2,000) }`. A single INSERT/UPDATE/DELETE answer takes the write sandbox instead: `{ ok, kind: "write", sql, explanation, writeVerdict: {validated, reasons} }` — a dry-run shape+catalog validation, advisory only; nothing is ever executed. Errors: 400 invalid JSON / bad dialect / empty question / gate violation; 502 unparseable model reply; classified 400/500. The statement only fills the workbench editor — the user presses Run.
+
+### `POST /api/embeddings`
+
+Body `{ input* (one string or a string array — non-strings/empties dropped, each clamped to 8,000 chars, ≤64 items), provider? }`; unusable input → 400. Same provider resolution + key handling as `/api/ai-chat` (sanitizeProvider; the inline key wins, an empty key falls back to the server keyring, the key is never logged or echoed); no provider → 400 with the shared setup-guidance error, `errorType: "auth"`. One upstream `/embeddings` POST per call (30 s deadline; texts re-sliced to 8,000 upstream) → `{ ok, embeddings: number[][], dimension, model }`; empty vectors → 502. Failures classify like the chat routes → `{ok: false, error, errorType, retryable}` — 400 `bad_request`, else 502. The Vector Store workbench uses it to probe a provider's dimension before indexing (mixing providers invalidates an index); the LOCAL deterministic provider never comes through here.
+
+### `GET+POST /api/ocr-lang`
+
+The OCR tool's optional language-pack surface (the "Image → text" toolbox; the engine itself is fully offline — worker, WASM core and the English model are vendored under `public/tesseract`). **GET** → `{ ok, packs: [{lang, label, bytes}], maxBytes }` — the allowlisted packs present on disk. **POST `{ lang }`**: the code must be EXACTLY one of the nine tessdata 4.0.0_best codes (eng, ar, fra, deu, spa, ita, por, rus, chi_sim — case-sensitive, no path fragments; 400 otherwise); an existing pack is never re-downloaded (`{ ok, lang, bytes, alreadyPresent: true }`). The download from `tessdata.projectnaptha.com/4.0.0_best/<lang>.traineddata.gz` enforces a hard 30 MB cap — declared Content-Length checked up front (413) AND the streamed byte count as it arrives (413), a 120 s whole-transfer deadline (504), gzip magic-byte (0x1f 0x8b) verification so an HTML error page can never masquerade as a pack (502), and an atomic tmp+rename write → `{ ok, lang, bytes }`. The file lands at `public/tesseract/<lang>.traineddata.gz` — the exact URL the OCR worker loads its models from, so the next `createWorker(<lang>)` picks it up unwired.
+
+### `POST /api/render-page`
+
+Body `{ url }`. The SERVER-SIDE page renderer, mirroring the http-proxy route's fetch hardening: the URL guard refuses non-http(s) and localhost/private/link-local/CGNAT hosts BEFORE any fetch (400), and every redirect hop is re-guarded (≤3 redirects followed by hand — a public URL redirecting into 127.0.0.1 is the classic bypass). Fetch: 15 s deadline (504 on abort / 502 otherwise), credentials omitted, the body stream CANCELLED at the 2 MB cap (413), DOM budget 50,000 elements (413). Render: jsdom — an OPTIONAL dependency; when present the document parses with `runScripts: "outside-only"`, external scripts are REMOVED (never fetched), and only inline scripts `window.eval` inside a 3 s budget (with a ≤750 ms settle window); when absent the route degrades honestly — the sanitized static HTML ships with `rendered: false` + a note. Serialization strips every script, inline handler and external resource load. Finished renders (even degraded) seed a process-local cache (5-min TTL, 16-entry LRU; `?fresh=1` skips read AND write) → `{ ok, rendered, url, html, scriptsEvaluated?, scriptErrors, redirects }` / `{ ok, cached: true, url, html }` on a hit. 400 invalid JSON.
+
+### `GET+POST+DELETE /api/vector-index`
+
+The Vector Store workbench's persistence + search surface. The index lives at `<scriptsRoot>/.praxam/vector-index.json` with the per-file manifest `.praxam/vector-manifest.json` beside it (atomic tmp+rename writes with a direct-write fallback); every handler awaits `restoreActiveProjectRoot()` first. **GET** → `{ ok, exists, docsCount, files, provider, dimension, indexedAt, sizeBytes, truncated }`. **POST `plan`** → `{ ok, total, files: [display paths], existing: <status>, incremental: true }` — the deterministic walk of every visible indexable text file (≤20,000). **POST `index`** `{ skip, batch? (1–100, default 20), provider?, reset? }` — one walk slice per call: manifest-unchanged files KEEP their embeddings, changed files re-embed (≤1 MB/file; remote batches of 32 texts, 30 s per POST), departed paths prune; the index persists under the 8 MB `INDEX_MAX_BYTES` (tail docs dropped → `truncated`). Provider/dimension mixing → 409 `{providerMismatch}` / `{dimensionMismatch}`; write failure 500; embedding failure 502. → `{ ok, filesProcessed, skip, total, done, docsEmbedded, docsCount, provider, dimension, sizeBytes, truncated, sizeCapBytes, kept, reindexed, pruned }`. **POST `search`** `{ q*, k? (1–24, default 12), floor? (0–1), provider? }` → kNN hits `{file, line, kind, name, score, text (≤4,000), preview (≤240)}`; a REMOTE index demands its own provider (400 / 409 mismatch); no index → `{ok: true, hits: [], exists: false, docsCount: 0}`. **DELETE** → unlinks index + manifest → `{ ok: true }`.
 
 ### `GET /api/stats` · `POST /api/collab` (SSE relay)
 

@@ -4,27 +4,24 @@
  * Praxam ships English as the interface language. This module adds a
  * lightweight dictionary layer with TWO goals:
  *
- * 1. Arabic chrome — the top-level menu bar, the bottom-panel tabs
- * and a handful of high-traffic labels, the SETTINGS DIALOG chrome
- * (every tab name, the search box, the footer actions), the READER
- * VIEW chrome (notice bar, history controls, JS-shell notice) and
- * the WORKSPACE TRUST dialog (title, both mode cards, the footer
- * actions, the adoption toast and the recent-decisions log)
- * translate to Arabic, and the app shell flips to RTL (`dir="rtl"`),
- * mirroring the layout the way Arabic readers expect.
+ * 1. Arabic chrome — the top-level menu bar (every item label,
+ * section header and tooltip), the bottom-panel tabs + Run/Stop,
+ * the AI chat sidebar + sampling controls, the Ask-AI dropdown,
+ * the SETTINGS DIALOG chrome (tab names, search box, footer
+ * actions) and the WORKSPACE TRUST dialog (title, mode cards,
+ * footer actions, adoption toast, decisions log) translate to
+ * Arabic, and the app shell flips to RTL (`dir="rtl"`).
  * 2. A pattern to extend — adding a language = adding one object
  * below; adding a string = adding one key. No framework, no
  * code-splitting of locale files — the dictionary is a few KB.
  *
- * HONEST SCOPE: the chrome surface above is translated, and so are
- * the menu-bar ITEM bodies — every menubar item label, section
- * header and item/trigger tooltip (the *Item/*Section/*Tip keys
- * below). The long tail remains English: every settings ROW
- * label/hint, every toast outside the trust dialog, the navbar
- * quick-action chrome and the hundreds of dialog/in-panel bodies.
- * Translating it is mechanical work on this same pattern (the
- * i18n-wiring drift test keeps every key consumed as the surface
- * grows).
+ * HONEST SCOPE: every key below ships a genuine Modern Standard
+ * Arabic value, and the drift guard verifies BOTH directions (no
+ * dead keys, no unresolved t() call sites) plus Arabic-script,
+ * placeholder and identifier integrity. The long tail remains
+ * English — settings ROW labels/hints, toasts outside the trust
+ * dialog, the navbar chrome and the dialog/in-panel bodies are
+ * hardcoded in components, not yet routed through t().
  * Arabic was chosen first for the author's audience.
  *
  * The selected language persists in localStorage
@@ -36,22 +33,25 @@
  * wired as follows:
  *
  * tabOutput / tabDiag / tabNotes / tabTodos / tabTests /
- * tabTerminal / tabPlots / runButton / stopButton
- * → src/app/page.tsx (bottom-panel tabs + Run/Stop buttons)
+ * tabTerminal / tabPlots / runButton / stopButton / stoppingButton
+ * → src/app/ide/page.tsx (bottom-panel tabs + Run/Stop buttons)
  * saveButton → src/components/menu-bar.tsx (File ▸ Save)
  * explore → src/components/folder-tree.tsx (sidebar header)
+ * menuCollaborate → src/components/collaborate-menu.tsx
+ * menuExtensions → src/components/extensions-menu.tsx
  *
  * The menu-prefixed keys AND the per-menu item bodies (the
  * *Item/*Section/*Tip keys, fileItem* … helpItem*) are wired in
  * menu-bar.tsx; the aiChat- and askAi-prefixed keys in
  * ai-chat-sidebar.tsx / ai-sampling-controls.tsx / ask-ai-button.tsx. The settingsTab-/settings-prefixed keys are
  * wired in settings-dialog.tsx (the tab rail, the search box, the
- * footer actions); the reader-prefixed keys in menu-bar.tsx (the
- * reader-view notice bar, history controls and streaming skeleton);
- * the trust-prefixed keys in workspace-trust-dialog.tsx (the trust
+ * footer actions); the trust-prefixed keys in workspace-trust-dialog.tsx (the trust
  * gate dialog, its adoption toast and its recent-decisions log).
- * The drift test (src/lib/__tests__/i18n-wiring.test.ts) scans the
- * tree and fails on any key nothing consumes.
+ * The drift test (src/lib/__tests__/i18n-wiring.test.ts) scans
+ * the tree BOTH WAYS — it fails on any dictionary key nothing
+ * consumes and on any t("key") call site missing from EITHER
+ * locale; src/lib/i18n-coverage.ts exposes the same check as a
+ * pure heuristic (CountI18nCoverage) for audits outside tests.
  * ────────────────────────────────────────────────────────────────────
  */
 
@@ -86,6 +86,8 @@ export interface ChromeStrings {
     tabPlots: string;
     runButton: string;
     stopButton: string;
+    /** The Stop button's busy label while the stop request is in flight. */
+    stoppingButton: string;
     saveButton: string;
     explore: string;
     // ─── AI chat chrome (ai-chat-sidebar + ai-sampling-controls) ─────
@@ -330,6 +332,9 @@ export interface ChromeStrings {
     viewItemTabsOnTopLeftTip: string;
     viewItemTabsOnTopTip: string;
     viewItemDistractionFree: string;
+    viewItemTouchMode: string;
+    viewItemTouchModeTip: string;
+    viewItemTouchModeExitTip: string;
     viewItemDistractionFreeExitTip: string;
     viewItemDistractionFreeTip: string;
     viewItemFullscreen: string;
@@ -472,6 +477,8 @@ export interface ChromeStrings {
     runItemGoToSymbolTip: string;
     runItemGoToSymbolDisabledTip: string;
     runItemGoToSymbolProject: string;
+    runItemToggleHeaderSource: string;
+    runItemToggleHeaderSourceTip: string;
     runItemGoToSymbolProjectTip: string;
     runItemBack: string;
     runItemBackTip: string;
@@ -604,8 +611,20 @@ export interface ChromeStrings {
     toolsItemBytecodeInspectorTip: string;
     toolsItemDocstringStudio: string;
     toolsItemDocstringStudioTip: string;
+    /** Tools ▸ Workbenches ▸ Code Smell Detector… (the heuristic scan). */
+    toolsItemCodeSmells: string;
+    toolsItemCodeSmellsTip: string;
     toolsItemTaskRunner: string;
     toolsItemTaskRunnerTip: string;
+    /** Tools ▸ Workbenches ▸ Schema Designer… (the ER canvas). */
+    toolsItemSchemaDesigner: string;
+    toolsItemSchemaDesignerTip: string;
+    /** Tools ▸ Workbenches ▸ Anonymize Data… (the PII masker). */
+    toolsItemAnonymizeData: string;
+    toolsItemAnonymizeDataTip: string;
+    /** Tools ▸ Workbenches ▸ Vector Store… (the semantic snippet search). */
+    toolsItemVectorStore: string;
+    toolsItemVectorStoreTip: string;
     toolsSectionUtilities: string;
     toolsItemEnvironment: string;
     toolsItemEnvironmentTip: string;
@@ -757,6 +776,10 @@ export interface ChromeStrings {
     helpItemInstallApp: string;
     helpItemInstallAppTip: string;
     helpItemCheckUpdates: string;
+    helpItemEnvDoctor: string;
+    helpItemEnvDoctorTip: string;
+    helpItemWorkspaceStats: string;
+    helpItemWorkspaceStatsTip: string;
     helpItemCheckUpdatesTip: string;
     helpSectionAbout: string;
     helpItemAboutAuthor: string;
@@ -767,6 +790,8 @@ export interface ChromeStrings {
     helpItemReadTheDocsTip: string;
     helpItemSupportProject: string;
     helpItemSupportProjectTip: string;
+    helpItemSupportQr: string;
+    helpItemSupportQrTip: string;
     // ─── Workspace trust dialog (workspace-trust-dialog.tsx) ─────
     /** The dialog title. */
     trustTitle: string;
@@ -827,6 +852,7 @@ const EN: ChromeStrings = {
     tabPlots: "Plots",
     runButton: "Run",
     stopButton: "Stop",
+    stoppingButton: "Stopping…",
     saveButton: "Save",
     explore: "Explorer",
     aiChatTitle: "AI Assistant",
@@ -1041,6 +1067,9 @@ const EN: ChromeStrings = {
     viewItemTabsOnTopLeftTip: "Move the bottom panel tabs back to the left rail",
     viewItemTabsOnTopTip: "Move the bottom panel tabs to a horizontal row on top of the panel",
     viewItemDistractionFree: "Distraction-Free Mode",
+    viewItemTouchMode: "Touch Mode",
+    viewItemTouchModeTip: "Bigger touch targets and wider scrollbars for tablet and phone screens (composes with distraction-free mode)",
+    viewItemTouchModeExitTip: "Return to the pointer-optimized layout sizing",
     viewItemDistractionFreeExitTip: "Exit distraction-free mode (Shift+F11)",
     viewItemDistractionFreeTip: "Enter distraction-free mode (Shift+F11) — hides header, menu, sidebar, and bottom panel",
     viewItemFullscreen: "Fullscreen",
@@ -1061,7 +1090,7 @@ const EN: ChromeStrings = {
     viewItemIndentGuidesShowTip: "Show thin vertical indent guide lines at each indent level",
     viewItemStickyScroll: "Sticky Scroll",
     viewItemStickyScrollOffTip: "Stop pinning the innermost def/class header at the top of the code pane while scrolling",
-    viewItemStickyScrollOnTip: "Pin the innermost def/class header at the top of the code pane while scrolling (VS Code behavior)",
+    viewItemStickyScrollOnTip: "Pin the innermost def/class header at the top of the code pane while scrolling (the sticky-scroll behavior)",
     viewItemTypewriterScrolling: "Typewriter Scrolling",
     viewItemTypewriterScrollingOffTip: "Stop centering the caret vertically while typing",
     viewItemTypewriterScrollingOnTip: "Typewriter scrolling — keep the caret vertically centered while typing",
@@ -1181,6 +1210,8 @@ const EN: ChromeStrings = {
     runItemGoToSymbolTip: "Jump to any function / class definition in the current file (⌘R) — the Python (.py) symbol index",
     runItemGoToSymbolDisabledTip: "Symbols come from Python (.py) files",
     runItemGoToSymbolProject: "Go To Symbol In Project…",
+    runItemToggleHeaderSource: "Toggle Header / Source (C/C++)",
+    runItemToggleHeaderSourceTip: "Jump between the .h/.hh/.hpp header and the .c/.cc/.cpp/.cxx source of the same stem (Ctrl/Cmd+Alt+O)",
     runItemGoToSymbolProjectTip: "Search symbols across the WHOLE project (functions, classes, methods)",
     runItemBack: "Back",
     runItemBackTip: "Go back to the previously viewed file",
@@ -1304,7 +1335,7 @@ const EN: ChromeStrings = {
     toolsItemDuckdb: "DuckDB Workbench…",
     toolsItemDuckdbTip: "SQL workbench over analytical files — query .parquet / .csv / .feather with full SQL (window functions, joins) and export the result grid. With one of those files active it targets it; otherwise it opens a picker listing every analytical file of the project",
     toolsItemApiClient: "API Client (.http)…",
-    toolsItemApiClientTip: "Postman-style REST client — opens an untitled in-memory .http draft (never writes to disk); Save As (Ctrl/Cmd+S) picks the destination. Fully active whenever a .http/.rest file is open",
+    toolsItemApiClientTip: "A full REST client — opens an untitled in-memory .http draft (never writes to disk); Save As (Ctrl/Cmd+S) picks the destination. Fully active whenever a .http/.rest file is open",
     toolsItemHexEditor: "Hex Editor…",
     toolsItemHexEditorTip: "Binary inspector — hex + ASCII columns, offset navigation, search, guarded in-place byte editing",
     toolsItemAstExplorer: "AST Explorer…",
@@ -1313,8 +1344,16 @@ const EN: ChromeStrings = {
     toolsItemBytecodeInspectorTip: "See what CPython actually executes — dis output aligned with the source, plus a diff mode after edits (Python files)",
     toolsItemDocstringStudio: "Docstring Studio…",
     toolsItemDocstringStudioTip: "Generate or repair docstrings (Google / NumPy / Sphinx) with AI enrichment — plus a project-wide docstring coverage report (Python files)",
+    toolsItemCodeSmells: "Code Smell Detector…",
+    toolsItemCodeSmellsTip: "Heuristic scan of the active file — god files, long functions, deep nesting, long parameter lists and magic numbers; click a row to jump to its line",
     toolsItemTaskRunner: "Task Runner Panel…",
     toolsItemTaskRunnerTip: "Auto-detected npm scripts, Makefile / justfile targets and pyproject tasks — one-click run, pinned favorites, per-task output channels",
+    toolsItemSchemaDesigner: "Schema Designer…",
+    toolsItemSchemaDesignerTip: "Drag-and-drop ER canvas — table cards with typed columns, PK/FK/UNIQUE badges, drag a column onto another to draw a foreign key, SQLite / DuckDB dialects with DDL import and export",
+    toolsItemAnonymizeData: "Anonymize Data…",
+    toolsItemAnonymizeDataTip: "Paste or upload a CSV / SQL dump — detected PII columns get per-column masking strategies (redact / hash / shuffle / faker) with a live preview and an anonymized export",
+    toolsItemVectorStore: "Vector Store…",
+    toolsItemVectorStoreTip: "Semantic snippet search beyond name recall — index the project's functions, classes and text chunks into a local vector store (offline, or the configured provider's embeddings endpoint), then search by meaning with similarity scores and jump to the hits",
     toolsSectionUtilities: "Utilities",
     toolsItemEnvironment: "Environment",
     toolsItemEnvironmentTip: "The dependency manager, run history, developer toolbox and the jump list",
@@ -1340,8 +1379,8 @@ const EN: ChromeStrings = {
     toolsItemDecreaseFontTip: "Bump the code viewer font size down by 1px",
     toolsItemDyslexiaFriendly: "Dyslexia-Friendly Mode",
     toolsItemDyslexiaFriendlyTip: "Use a wider letter-spacing + line-height + Atkinson Hyperlegible font stack",
-    toolsItemColorBlind: "Color-Blind Mode (Blue/Orange)",
-    toolsItemColorBlindTip: "Swap red/green status indicators for blue/orange (deuteranopia/protanopia-friendly)",
+    toolsItemColorBlind: "Color-Blind Safe Palette",
+    toolsItemColorBlindTip: "Cycle the color-blind-safe palette: off, red-green safe (blue/orange), then blue-yellow safe (dark green/magenta)",
     toolsItemScreenReader: "Screen Reader Mode",
     toolsItemScreenReaderTip: "Add extra ARIA labels + keyboard hints for screen-reader users",
     toolsItemReduceMotion: "Reduce Motion",
@@ -1455,16 +1494,22 @@ const EN: ChromeStrings = {
     helpItemInstallApp: "Install As App…",
     helpItemInstallAppTip: "Install Praxam as a standalone app (own window, own taskbar entry, offline-capable). Needs a Chromium-family browser — for a desktop window on any browser use: bun run desktop",
     helpItemCheckUpdates: "Check for Updates…",
+    helpItemEnvDoctor: "Environment Doctor…",
+    helpItemEnvDoctorTip: "A local health check of python3, git, node, docker, bun, curl and make — detects, reports, and suggests per-OS fix commands; never installs anything itself",
+    helpItemWorkspaceStats: "Workspace Stats…",
+    helpItemWorkspaceStatsTip: "The local-only dashboard of your coding activity (languages, lines, runs, AI interactions) — stored on this device, never uploaded",
     helpItemCheckUpdatesTip: "Check the GitHub releases for a newer version of Praxam (cadence configurable in Settings → Advanced)",
     helpSectionAbout: "About",
     helpItemAboutAuthor: "About The Author…",
     helpItemAboutAuthorTip: "About the author of Praxam — Hossam Magdy Balaha",
     helpItemViewOnGithub: "View On GitHub",
-    helpItemViewOnGithubTip: "Open the project's GitHub repository — in an in-app modal or an external browser tab",
+    helpItemViewOnGithubTip: "Open the project's GitHub repository in an external browser tab (noopener + noreferrer — nothing is embedded in the app)",
     helpItemReadTheDocs: "Read The Docs",
-    helpItemReadTheDocsTip: "Open the full documentation — in an in-app modal or an external browser tab",
+    helpItemReadTheDocsTip: "Open the full documentation site in an external browser tab (noopener + noreferrer — nothing is embedded in the app)",
     helpItemSupportProject: "Support The Project ☕",
-    helpItemSupportProjectTip: "Support the project — open the coffee QR dialog (in-app) or the external page",
+    helpItemSupportProjectTip: "Open the optional coffee page in an external browser tab — never required, always appreciated",
+    helpItemSupportQr: "Support QR (Scan On Phone)",
+    helpItemSupportQrTip: "Open the coffee QR dialog — scan it with a phone camera to reach the support page; the dialog is local, nothing is embedded",
     // Workspace trust dialog (workspace-trust-dialog.tsx)
     trustTitle: "Do you trust the files in this workspace?",
     trustBody: "{root} can run code, install packages and start shells on this machine.",
@@ -1511,6 +1556,7 @@ const AR: ChromeStrings = {
     tabPlots: "رسوم",
     runButton: "تشغيل",
     stopButton: "إيقاف",
+    stoppingButton: "جارٍ الإيقاف…",
     saveButton: "حفظ",
     explore: "المستكشف",
     aiChatTitle: "المساعد الذكي",
@@ -1532,7 +1578,7 @@ const AR: ChromeStrings = {
     aiChatTuningHint: "تُرسل القيم المخصّصة مع كل طلب إلى النموذج.",
     aiChatTuningReset: "إعادة الضبط",
     askAiLabel: "اسأل الذكاء",
-    askAiIntegrated: "ذكاء براكسيس (مدمج)",
+    askAiIntegrated: "ذكاء براكسام (مدمج)",
     askAiExternalLabel: "نقاط نهاية ذكاء خارجية",
     askAiCopyOnly: "نسخ السؤال فقط",
     askAiOpensSidebar: "يفتح في الشريط الجانبي",
@@ -1608,7 +1654,7 @@ const AR: ChromeStrings = {
     editItemRedo: "إعادة",
     editItemRedoTip: "إعادة آخر تحرير تُراجع عنه (⌘⇧Z)",
     editItemRedoViewerTip: "إعادة آخر تحرير تُراجع عنه في محرر عارض الملفات (⌘⇧Z)",
-    editItemManagedUndo: "سجل تراجع مُدار من براكسيس",
+    editItemManagedUndo: "سجل تراجع مُدار من براكسام",
     editItemManagedUndoOnTip: "سجل التراجع المتسلسل الخاص بالبيئة يملك Ctrl+Z — تُستعاد كل مجموعة تحرير بترتيبها الدقيق. أزل التحديد لاستخدام تراجع المتصفح الافتراضي.",
     editItemManagedUndoOffTip: "تراجع المتصفح الافتراضي لمربعات النص نشط — التحريرات المنظمة قد تمسحه. حدّد الخيار لاستعادة سجل التراجع المتسلسل للبيئة.",
     editItemUndoHistory: "سجل التراجع…",
@@ -1725,6 +1771,9 @@ const AR: ChromeStrings = {
     viewItemTabsOnTopLeftTip: "إعادة تبويبات اللوحة السفلية إلى الشريط الأيسر",
     viewItemTabsOnTopTip: "نقل تبويبات اللوحة السفلية إلى صف أفقي أعلى اللوحة",
     viewItemDistractionFree: "الوضع الخالي من المشتتات",
+    viewItemTouchMode: "وضع اللمس",
+    viewItemTouchModeTip: "أهداف لمس أكبر وأشرطة تمرير أعرض لشاشات الأجهزة اللوحية والهواتف (يتكامل مع الوضع الخالي من المشتتات)",
+    viewItemTouchModeExitTip: "العودة إلى مقاسات التصميم المخصصة للمؤشر",
     viewItemDistractionFreeExitTip: "الخروج من الوضع الخالي من المشتتات (Shift+F11)",
     viewItemDistractionFreeTip: "الدخول إلى الوضع الخالي من المشتتات (Shift+F11) — يخفي الترويسة والقائمة والشريط الجانبي واللوحة السفلية",
     viewItemFullscreen: "ملء الشاشة",
@@ -1745,7 +1794,7 @@ const AR: ChromeStrings = {
     viewItemIndentGuidesShowTip: "إظهار خطوط أدلة إزاحة رأسية رفيعة عند كل مستوى إزاحة",
     viewItemStickyScroll: "التمرير اللاصق",
     viewItemStickyScrollOffTip: "إيقاف تثبيت ترويسة def/class الأعمق أعلى جزء الكود أثناء التمرير",
-    viewItemStickyScrollOnTip: "تثبيت ترويسة def/class الأعمق أعلى جزء الكود أثناء التمرير (سلوك VS Code)",
+    viewItemStickyScrollOnTip: "تثبيت ترويسة def/class الأعمق أعلى جزء الكود أثناء التمرير (سلوك التثبيت العلوي)",
     viewItemTypewriterScrolling: "تمرير الآلة الكاتبة",
     viewItemTypewriterScrollingOffTip: "إيقاف توسيط المؤشر رأسيًا أثناء الكتابة",
     viewItemTypewriterScrollingOnTip: "تمرير الآلة الكاتبة — إبقاء المؤشر موسّطًا رأسيًا أثناء الكتابة",
@@ -1844,7 +1893,7 @@ const AR: ChromeStrings = {
     runItemRunQueue: "طابور التشغيل…",
     runItemRunQueueTip: "عرض حي لكل تشغيل يُنفَّذ على الخادم — أماميًّا وخلفيًّا، مع إيقاف لكل تشغيل",
     runItemScheduledRuns: "تشغيلات مجدولة…",
-    runItemScheduledRunsTip: "إعادة تشغيل سكربت بايثون (.py) الحالي بفاصل زمني ثابت أثناء بقاء تبويب براكسيس مفتوحًا",
+    runItemScheduledRunsTip: "إعادة تشغيل سكربت بايثون (.py) الحالي بفاصل زمني ثابت أثناء بقاء تبويب براكسام مفتوحًا",
     runItemScheduledRunsDisabledTip: "الجدولة تشغّل ملفات بايثون (.py)",
     runItemNotifyLabel: "إشعار عند الانتهاء:",
     runItemNotifyOff: "معطّل",
@@ -1865,6 +1914,8 @@ const AR: ChromeStrings = {
     runItemGoToSymbolTip: "القفز إلى أي تعريف دالة / صنف في الملف الحالي (⌘R) — فهرس رموز بايثون (.py)",
     runItemGoToSymbolDisabledTip: "الرموز تأتي من ملفات بايثون (.py)",
     runItemGoToSymbolProject: "الانتقال إلى رمز في المشروع…",
+    runItemToggleHeaderSource: "التبديل بين الترويسة والمصدر (C/C++)",
+    runItemToggleHeaderSourceTip: "الانتقال بين ملف الترويسة ‎.h/.hh/.hpp‎ وملف المصدر ‎.c/.cc/.cpp/.cxx‎ ذي الاسم نفسه (Ctrl/Cmd+Alt+O)",
     runItemGoToSymbolProjectTip: "البحث في الرموز عبر المشروع بأكمله (الدوال، الأصناف، التوابع)",
     runItemBack: "رجوع",
     runItemBackTip: "الرجوع إلى الملف المعروض سابقًا",
@@ -1885,7 +1936,7 @@ const AR: ChromeStrings = {
     aiItemImprove: "تحسين الملف الحالي بالذكاء",
     aiItemImproveTip: "اطلب من الذكاء المدمج اقتراح تحسينات القراءة والأداء والصحة للسكربت الحالي",
     aiItemExternalHint: "أو اختر نقطة نهاية ذكاء خارجية من القائمة الفرعية",
-    aiItemPraxamBuiltIn: "ذكاء براكسيس (مدمج)",
+    aiItemPraxamBuiltIn: "ذكاء براكسام (مدمج)",
     aiItemSidebarHint: "الشريط الجانبي",
     aiSectionExternal: "نقاط نهاية ذكاء خارجية",
     aiItemCopiesHint: "ينسخ",
@@ -1947,8 +1998,8 @@ const AR: ChromeStrings = {
     toolsItemExportSessionReport: "تقرير الجلسة (HTML)…",
     toolsItemExportSessionReportTip: "صفحة HTML منسقة واحدة بالكود وخرجه والأشكال الملتقطة وملاحظاتك — صيغة تسليم الواجبات",
     toolsItemExportLatex: "تقرير LaTeX (.tex)…",
-    toolsItemExportLatexTip: "ملف .tex جاهز لـ pdflatex/Overleaf بالمصدر والخرج كقوائم كود (يعود إلى براكسيس نفسه)",
-    toolsItemExportRst: "reStructuredText (.rst)…",
+    toolsItemExportLatexTip: "ملف .tex جاهز لـ pdflatex/Overleaf بالمصدر والخرج كقوائم كود (يعود إلى براكسام نفسه)",
+    toolsItemExportRst: "تقرير reStructuredText (.rst)…",
     toolsItemExportRstTip: "reStructuredText (.rst) — جاهز لـ Sphinx / أدوات التوثيق",
     toolsItemCopyAsMarkdown: "نسخ كـ Markdown",
     toolsItemCopyAsMarkdownTip: "التقرير كاملًا (المصدر + الخرج + الملاحظات) كـ Markdown في الحافظة — ألصقه في PR أو مشكلة أو محادثة",
@@ -1988,7 +2039,7 @@ const AR: ChromeStrings = {
     toolsItemDuckdb: "منضدة DuckDB…",
     toolsItemDuckdbTip: "منضدة SQL فوق الملفات التحليلية — استعلم عن .parquet / .csv / .feather بـ SQL كامل (دوال نوافذ ووصلات) وصدّر شبكة النتائج. عند نشاط أحد تلك الملفات تستهدفه؛ وإلا تفتح منتقيًا يعرض كل ملف تحليلي في المشروع",
     toolsItemApiClient: "عميل API (.http)…",
-    toolsItemApiClientTip: "عميل REST بأسلوب Postman — يفتح مسودة .http في الذاكرة بلا عنوان (لا يكتب على القرص أبدًا)؛ حفظ باسم (Ctrl/Cmd+S) يختار الوجهة. يعمل بالكامل كلما كان ملف .http/.rest مفتوحًا",
+    toolsItemApiClientTip: "عميل REST كامل — يفتح مسودة .http في الذاكرة بلا عنوان (لا يكتب على القرص أبدًا)؛ حفظ باسم (Ctrl/Cmd+S) يختار الوجهة. يعمل بالكامل كلما كان ملف .http/.rest مفتوحًا",
     toolsItemHexEditor: "المحرر السداسي…",
     toolsItemHexEditorTip: "فاحص ثنائيات — أعمدة سداسية عشرية + ASCII وتنقل بالإزاحات وبحث وتحرير بايتات في المكان بحراسة",
     toolsItemAstExplorer: "مستكشف AST…",
@@ -1997,8 +2048,16 @@ const AR: ChromeStrings = {
     toolsItemBytecodeInspectorTip: "شاهد ما ينفّذه CPython فعلًا — خرج dis موازٍ للمصدر، مع وضع فروق بعد التحرير (ملفات بايثون)",
     toolsItemDocstringStudio: "استوديو نصوص التوثيق…",
     toolsItemDocstringStudioTip: "توليد أو إصلاح نصوص التوثيق (Google / NumPy / Sphinx) مع إثراء بالذكاء — مع تقرير تغطية نصوص توثيق على مستوى المشروع (ملفات بايثون)",
+    toolsItemCodeSmells: "كاشف روائح الكود…",
+    toolsItemCodeSmellsTip: "فحص استكشافي للملف النشط — ملفات ضخمة ودوال طويلة وتداخل عميق وقوائم معاملات طويلة وأرقام سحرية؛ انقر صفًا للانتقال إلى سطره",
     toolsItemTaskRunner: "لوحة مشغّل المهام…",
     toolsItemTaskRunnerTip: "سكربتات npm وأهداف Makefile / justfile ومهام pyproject المكتشفة تلقائيًا — تشغيل بنقرة واحدة ومفضلات مثبتة وقنوات خرج لكل مهمة",
+    toolsItemSchemaDesigner: "مصمّم المخططات…",
+    toolsItemSchemaDesignerTip: "لوحة ER بالسحب والإفلات — بطاقات جداول بأعمدة معمّتها وشارات PK/FK/UNIQUE، اسحب عمودًا فوق آخر لرسم مفتاح أجنبي، لهجتا SQLite / DuckDB مع استيراد وتصدير DDL",
+    toolsItemAnonymizeData: "إخفاء بيانات الهوية…",
+    toolsItemAnonymizeDataTip: "الصق أو ارفع ملف CSV / تفريغ SQL — أعمدة PII المكتشفة تحصل على استراتيجيات إخفاء لكل عمود (حجب / تجزئة / خلط / تزييف) مع معاينة حية وتصدير مجهّل",
+    toolsItemVectorStore: "مستودع المتجهات…",
+    toolsItemVectorStoreTip: "بحث دلالي في المقتطفات يتجاوز تذكّر الأسماء — فهرسة دوال المشروع وأصنافه ومقاطعه النصية في مستودع متجهات محلي (دون اتصال، أو عبر نقطة نهاية التضمينات للمزوّد المُعد)، ثم البحث بالمعنى مع درجات تشابه والانتقال إلى النتائج",
     toolsSectionUtilities: "أدوات مساعدة",
     toolsItemEnvironment: "البيئة",
     toolsItemEnvironmentTip: "مدير التبعيات وسجل التشغيل وصندوق أدوات المطوّر وقائمة الانتقال",
@@ -2024,8 +2083,8 @@ const AR: ChromeStrings = {
     toolsItemDecreaseFontTip: "خفض خط عارض الكود بمقدار 1px",
     toolsItemDyslexiaFriendly: "وضع ملاءم عُسر القراءة",
     toolsItemDyslexiaFriendlyTip: "استخدام تباعد أحرف وارتفاع أسطر أوسع + مجموعة خطوط Atkinson Hyperlegible",
-    toolsItemColorBlind: "وضع عمى الألوان (أزرق/برتقالي)",
-    toolsItemColorBlindTip: "استبدال مؤشرات الحالة الأحمر/الأخضر بأزرق/برتقالي (ملائم لعمى الألوان الأخضر/الأحمر)",
+    toolsItemColorBlind: "لوحة عمى الألوان الآمنة",
+    toolsItemColorBlindTip: "تدوير لوحة عمى الألوان: إيقاف، آمنة للأخضر/الأحمر (أزرق/برتقالي)، ثم آمنة للأزرق/الأصفر (أخضر داكن/أرجواني)",
     toolsItemScreenReader: "وضع قارئ الشاشة",
     toolsItemScreenReaderTip: "إضافة تسميات ARIA إضافية + تلميحات لوحة المفاتيح لمستخدمي قارئ الشاشة",
     toolsItemReduceMotion: "تقليل الحركة",
@@ -2137,18 +2196,24 @@ const AR: ChromeStrings = {
     helpItemTutorial: "إظهار الدليل التعليمي…",
     helpItemTutorialTip: "إعادة عرض جولة الدليل التعليمي عند أول تشغيل (5 خطوات)",
     helpItemInstallApp: "التثبيت كتطبيق…",
-    helpItemInstallAppTip: "تثبيت براكسيس كتطبيق مستقل (نافذة خاصة وإدخال شريط مهام خاص ويعمل دون اتصال). يحتاج متصفحًا من عائلة Chromium — لنافذة سطح مكتب على أي متصفح استخدم: bun run desktop",
+    helpItemInstallAppTip: "تثبيت براكسام كتطبيق مستقل (نافذة خاصة وإدخال شريط مهام خاص ويعمل دون اتصال). يحتاج متصفحًا من عائلة Chromium — لنافذة سطح مكتب على أي متصفح استخدم: bun run desktop",
     helpItemCheckUpdates: "التحقق من التحديثات…",
-    helpItemCheckUpdatesTip: "التحقق من إصدارات GitHub عن إصدار أحدث من براكسيس (الوتيرة قابلة للضبط في الإعدادات ← المتقدم)",
+    helpItemEnvDoctor: "طبيب البيئة…",
+    helpItemEnvDoctorTip: "فحص محلي لعدة python3 وgit وnode وdocker وbun وcurl وmake — يكتشف ويقترح أوامر الإصلاح لكل نظام تشغيل ولا يثبّت شيئًا بنفسه",
+    helpItemWorkspaceStats: "إحصاءات مساحة العمل…",
+    helpItemWorkspaceStatsTip: "لوحة محلية فقط لنشاطك البرمجي (اللغات، الأسطر، مرات التشغيل، تفاعلات الذكاء الاصطناعي) — تُخزّن على هذا الجهاز ولا تُرفع أبدًا",
+    helpItemCheckUpdatesTip: "التحقق من إصدارات GitHub عن إصدار أحدث من براكسام (الوتيرة قابلة للضبط في الإعدادات ← المتقدم)",
     helpSectionAbout: "حول",
     helpItemAboutAuthor: "حول المؤلف…",
-    helpItemAboutAuthorTip: "حول مؤلف براكسيس — حسام مجدي بلحة",
+    helpItemAboutAuthorTip: "حول مؤلف براكسام — حسام مجدي بلحة",
     helpItemViewOnGithub: "العرض على GitHub",
-    helpItemViewOnGithubTip: "فتح مستودع GitHub للمشروع — في نافذة داخل التطبيق أو تبويب متصفح خارجي",
+    helpItemViewOnGithubTip: "فتح مستودع GitHub للمشروع في تبويب متصفح خارجي (noopener + noreferrer — لا يُدمج أي محتوى داخل التطبيق)",
     helpItemReadTheDocs: "اقرأ التوثيق",
-    helpItemReadTheDocsTip: "فتح التوثيق الكامل — في نافذة داخل التطبيق أو تبويب متصفح خارجي",
+    helpItemReadTheDocsTip: "فتح موقع التوثيق الكامل في تبويب متصفح خارجي (noopener + noreferrer — لا يُدمج أي محتوى داخل التطبيق)",
     helpItemSupportProject: "ادعم المشروع ☕",
-    helpItemSupportProjectTip: "دعم المشروع — افتح نافذة رمز QR للقهوة (داخل التطبيق) أو الصفحة الخارجية",
+    helpItemSupportProjectTip: "فتح صفحة القهوة الاختيارية في تبويب متصفح خارجي — غير مطلوبة أبدًا ومقدّرة دائمًا",
+    helpItemSupportQr: "رمز QR للدعم (امسحه بالهاتف)",
+    helpItemSupportQrTip: "فتح نافذة رمز QR للقهوة — امسحه بكاميرا الهاتف للوصول إلى صفحة الدعم؛ النافذة محلية ولا يُدمج أي محتوى",
     // Workspace trust dialog (workspace-trust-dialog.tsx)
     trustTitle: "هل تثق بالملفات في مساحة العمل هذه؟",
     trustBody: "يمكن لـ {root} تشغيل الأكواد وتثبيت الحزم وبدء الطرفيات على هذا الجهاز.",

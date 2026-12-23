@@ -14,7 +14,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {Archive, Check, CloudDownload, CloudUpload, GitBranch, Loader2, Plus, RefreshCw, Trash2} from "lucide-react";
+import {Archive, Check, CloudDownload, CloudUpload, Eraser, GitBranch, ListOrdered, Loader2, Plus, RefreshCw, Trash2} from "lucide-react";
 import {toast, useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 // The stash stack dialog — mounted HERE (the footer chip is always
@@ -23,6 +23,15 @@ import {cn} from "@/lib/utils";
 // point (this popover's button + the diff panel's `Stashes…` menu
 // item via the praxam:git-stash-open event) has a live target.
 import {GitStashDialog} from "@/components/git-stash-dialog";
+// The merged-branch cleanup wizard — same mounting rationale as the
+// stash dialog (the footer chip outlives every panel tab), opened from
+// this popover's header or the command palette via
+// praxam:git-cleanup-open.
+import {GitBranchCleanupDialog} from "@/components/git-branch-cleanup-dialog";
+// The interactive-rebase planner — the todo editor opened from this
+// popover's "Plan interactive rebase…" row (the plan runs as one
+// headless rebase through /api/git-command's rebase-plan action).
+import {RebasePlannerDialog} from "@/components/rebase-planner-dialog";
 
 interface BranchRow {
     name: string;
@@ -66,7 +75,7 @@ function postGitCommand(body: Record<string, unknown>, title: string, onDone: ()
  * branch picker. Clicking the chip opens a popover that lists every
  * local branch (checked row = current), switches on click, and creates
  * new branches from an inline input (git switch -c — create + switch
- * in one step, like VS Code's branch creation).
+ * in one step, like the desktop editor's branch creation).
  *
  * After a switch/create the parent is notified via onBranchSwitched so
  * it can re-fetch git status AND the file tree (a different branch can
@@ -115,6 +124,12 @@ export function GitBranchPicker({
      *  Stashes… button or the diff panel's overflow menu
      *  (praxam:git-stash-open event). */
     const [stashOpen, setStashOpen] = React.useState(false);
+    /** Merged-branch cleanup wizard open state — this popover's header
+     *  button or the command palette (praxam:git-cleanup-open). */
+    const [cleanupOpen, setCleanupOpen] = React.useState(false);
+    /** Interactive-rebase planner open state — the "Plan interactive
+     *  rebase…" row below the sync buttons. */
+    const [planOpen, setPlanOpen] = React.useState(false);
 
     // same event channel as praxam:git-branches-open — the diff
     // panel's overflow menu dispatches this to open the stash manager.
@@ -122,6 +137,15 @@ export function GitBranchPicker({
         const onOpenStash = () => setStashOpen(true);
         window.addEventListener("praxam:git-stash-open", onOpenStash);
         return () => window.removeEventListener("praxam:git-stash-open", onOpenStash);
+    }, []);
+
+    // The command palette's "Clean up merged branches" entry pops the
+    // same wizard open (the picker is always mounted in the footer, so
+    // the event always has a live listener).
+    React.useEffect(() => {
+        const onOpenCleanup = () => setCleanupOpen(true);
+        window.addEventListener("praxam:git-cleanup-open", onOpenCleanup);
+        return () => window.removeEventListener("praxam:git-cleanup-open", onOpenCleanup);
     }, []);
 
     // Overlapping loads (popover open racing a praxam:git-refresh event)
@@ -277,6 +301,17 @@ export function GitBranchPicker({
                             variant="ghost"
                             size="icon"
                             className="size-5"
+                            aria-label="Clean up merged branches"
+                            title="Clean up merged branches — list every branch merged into main/master, check the deletable ones, then git branch -d the selection (safe delete; skipped branches are reported, not forced)"
+                            onClick={() => setCleanupOpen(true)}
+                            disabled={branches === null || (branches?.length ?? 0) === 0}
+                        >
+                            <Eraser className="size-3"/>
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-5"
                             aria-label="Refresh branch list"
                             title="Refresh"
                             onClick={() => void loadList()}
@@ -323,6 +358,23 @@ export function GitBranchPicker({
                             {syncBusy === "Fetch" ? <Loader2 className="size-3 animate-spin"/> :
                                 <CloudDownload className="size-3"/>}
                             Fetch
+                        </Button>
+                    </div>
+
+                    {/* ── The interactive-rebase planner entry — the todo
+            editor (pick / reword / edit / squash / fixup / drop, live
+            todo preview) that runs the arranged plan headless. */}
+                    <div className="px-1.5 pb-1.5 border-b">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-6 w-full gap-1.5 text-[10.5px] px-1"
+                            onClick={() => setPlanOpen(true)}
+                            disabled={branches === null || (branches?.length ?? 0) === 0}
+                            title="Plan an interactive rebase — arrange the todo (pick / reword / edit / squash / fixup / drop) with a live preview, then run it headless onto a chosen branch"
+                        >
+                            <ListOrdered className="size-3"/>
+                            Plan interactive rebase…
                         </Button>
                     </div>
 
@@ -466,6 +518,32 @@ export function GitBranchPicker({
                 open={stashOpen}
                 onOpenChange={setStashOpen}
                 onWorktreeChanged={onBranchSwitched}
+            />
+
+            {/* The merged-branch cleanup wizard — the picker's own list is
+         * its input (names + current), and it reloads the list after its
+         * run (plus broadcasts praxam:git-refresh for every other git
+         * surface). */}
+            <GitBranchCleanupDialog
+                open={cleanupOpen}
+                onOpenChange={setCleanupOpen}
+                branches={(branches ?? []).map((b) => b.name)}
+                current={current}
+                onBranchesChanged={() => void loadList()}
+            />
+
+            {/* The interactive-rebase planner — the branch list feeds the
+         * "onto" picker; a finished or aborted rebase refreshes the
+         * worktree exactly like a branch switch would. */}
+            <RebasePlannerDialog
+                open={planOpen}
+                onOpenChange={setPlanOpen}
+                branches={(branches ?? []).map((b) => b.name)}
+                current={current}
+                onWorktreeChanged={() => {
+                    onBranchSwitched?.();
+                    void loadList();
+                }}
             />
         </>
     );

@@ -220,7 +220,7 @@ export function SchedulerDialog({
         if (s.readyPattern) {
             badges.push(
                 <Badge key="pat" variant="outline"
-                       className="text-[9px] font-normal border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                       className="text-[9px] font-normal border-icon-info/40 bg-icon-info/10 text-icon-info dark:text-icon-info"
                        title={`Only fires when the previous run's output matches /${s.readyPattern}/${(s.waitingCount ?? 0) > 0 ? ` — skipped ${s.waitingCount} period(s) waiting for it` : ""}`}>
                     ready: /{s.readyPattern}/
                     {(s.waitingCount ?? 0) > 0 ? ` · waiting (${s.waitingCount})` : ""}

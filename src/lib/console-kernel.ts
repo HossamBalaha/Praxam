@@ -50,7 +50,7 @@
  * (flushed immediately), so the two never interleave.
  * - matplotlib: imported eagerly with the Agg backend (same as the
  * run prelude); savefig/show are patched to capture figures into
- * PRAXAM_CONSOLE_FIG_DIR. After every submission all REMAINING open
+ * APP_CONSOLE_FIG_DIR. After every submission all REMAINING open
  * figures are also captured + closed — Jupyter's displayhook
  * semantics: `plt.plot(...)` alone shows the figure.
  * - input raises a friendly error: the kernel's stdin belongs to
@@ -170,7 +170,7 @@ def _format_who(detailed):
         return "(the namespace is empty)\\n"
     return "\\n".join(lines) + "\\n"
 
-_FIG_DIR = os.environ.get("PRAXAM_CONSOLE_FIG_DIR", "")
+_FIG_DIR = os.environ.get("APP_CONSOLE_FIG_DIR", "")
 _figures_captured = []
 _fig_counter = [0]
 

@@ -15,7 +15,7 @@ function recentProjectLabel(at: number): string {
     return `${Math.floor(deltaMs / 86_400_000)}d ago`;
 }
 
-/** The File ▸ Recent Projects submenu — the MRU of projects PRAXAM
+/** The File ▸ Recent Projects submenu — the MRU of projects Praxam
  *  itself opened through a DELIBERATE action (select / create /
  *  upload / import / deep link), newest first, at most 10 entries.
  *  Same list as the Open Project submenu above it (Default + the MRU +

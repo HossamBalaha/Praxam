@@ -6,7 +6,7 @@
  *     for consecutive hits and word-boundary starts). Good enough for
  *     file-name-sized lists and cheap enough to run per keystroke over
  *     dozens of tabs, with zero dependencies.
- *   · initialSwitcherIndex — VS Code semantics: opening the switcher
+ *   · initialSwitcherIndex — the desktop editor semantics: opening the switcher
  *     preselects the entry AFTER the active one in the MRU list (the
  *     most-recently-used OTHER tab), wrapping.
  *

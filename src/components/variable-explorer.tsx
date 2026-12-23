@@ -198,7 +198,7 @@ function KindChip({kind}: { kind: string }) {
 }
 
 /** Per-row actions — Copy repr / Grid (tabular kinds — the page's
- *  VariableGridDialogHost claims PRAXAM_OPEN_VARIABLE_GRID) / Plot
+ *  VariableGridDialogHost claims APP_OPEN_VARIABLE_GRID) / Plot
  *  (canPlot) / Run in console. Hidden until hover but always
  *  focusable (focus-within) for keyboards. */
 function VarRowActions({
@@ -566,7 +566,7 @@ export function VariableExplorer({
     /* ── Open a variable in the DataFrame/grid viewer ───────────────────
      * Fetches the tabular serialization from the live kernel session
      * (the same POST /api/console/variable the console panel uses) and
-     * dispatches PRAXAM_OPEN_VARIABLE_GRID — the page-level
+     * dispatches APP_OPEN_VARIABLE_GRID — the page-level
      * <VariableGridDialogHost /> claims it and mounts the grid dialog.
      * One fetch at a time (the clicked row shows its spinner); every
      * failure surfaces as a toast. */
@@ -588,7 +588,7 @@ export function VariableExplorer({
             try {
                 const data = await fetchVariableGrid(sid, expr);
                 const payload: VariableGridPayload = {...data, title: expr, expr};
-                const evt = new CustomEvent("PRAXAM_OPEN_VARIABLE_GRID", {
+                const evt = new CustomEvent("APP_OPEN_VARIABLE_GRID", {
                     detail: payload,
                     cancelable: true,
                 });

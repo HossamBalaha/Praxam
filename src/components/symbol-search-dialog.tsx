@@ -25,7 +25,7 @@ interface SymbolSearchDialogProps {
 }
 
 /**
- * Go to Symbol in Project (⌘T — VS Code's "Go to Symbol in
+ * Go to Symbol in Project (⌘T — the desktop editor's "Go to Symbol in
  * Workspace…"). A cmdk dialog over /api/project-symbols: every def /
  * class / method across every folder, filtered server-side with a
  * 250 ms debounce. Enter (or click) opens the file and jumps to the
@@ -102,7 +102,7 @@ export function SymbolSearchDialog({
         type === "class" ? (
             <Braces className="size-4 text-amber-500 shrink-0 mt-0.5"/>
         ) : (
-            <FunctionSquare className="size-4 text-sky-500 shrink-0 mt-0.5"/>
+            <FunctionSquare className="size-4 text-icon-info shrink-0 mt-0.5"/>
         );
 
     return (

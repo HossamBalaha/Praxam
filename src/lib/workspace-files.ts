@@ -24,7 +24,14 @@ export interface FileRef {
 function readKey<T>(key: string): T | null {
     try {
         const raw = window.localStorage.getItem(key);
-        return raw ? (JSON.parse(raw) as T) : null;
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as unknown;
+        // A stored blob that is not a plain object (a stray number,
+        // string or array) must read as absent — handing it back as T
+        // makes the write paths below assign properties on a primitive
+        // and throw, wedging the feature until the key is hand-cleaned.
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+        return parsed as T;
     } catch {
         return null;
     }

@@ -1,5 +1,11 @@
 import {NextRequest, NextResponse} from "next/server";
 import {openStdins, runningChildren, stdinTimeoutResets} from "@/lib/run-registry";
+// INTERACTIVE INPUT REPLAY — the journal-append helper for the lines
+// clients answer interactive prompts with: every line written here is
+// buffered per runId so the run route's finalize can drain it into the
+// journal entry's `stdinLines` (lib/run-journal.ts owns the bounded
+// accumulator; best-effort, never throws into the run's input path).
+import {recordRunStdinLine} from "@/lib/run-journal";
 
 /**
  * POST /api/run-input (— interactive stdin)
@@ -12,6 +18,11 @@ import {openStdins, runningChildren, stdinTimeoutResets} from "@/lib/run-registr
  * run's stdin is closed at spawn time. A newline is appended to `text`
  * when missing so input returns immediately, matching what a user
  * typing in a terminal does.
+ *
+ * INTERACTIVE INPUT REPLAY: every successful line write is also handed
+ * to lib/run-journal.ts's per-run accumulator (recordRunStdinLine) —
+ * /api/run/route.ts drains the buffer at finalize into the journal
+ * entry's `stdinLines`, so the recorded session can be replayed later.
  *
  * Responses: { ok: true, wrote: n } | { ok: false, error } with 404 for
  * an unknown/finished run and 409 for a non-interactive run.
@@ -78,6 +89,12 @@ export async function POST(request: NextRequest) {
     const line = text.endsWith("\n") ? text : text + "\n";
     try {
         stdin.write(line);
+        // Record the raw ANSWER text for the run journal's stdinLines —
+        // the newline appended for the pipe write is NOT part of the
+        // recorded answer (the replay re-appends it per POST). Done
+        // BEFORE the ok response so a journal hiccup can never silently
+        // drop a line the user actually sent.
+        recordRunStdinLine(runId, text.endsWith("\n") ? text.slice(0, -1) : text);
         // activity keeps the run alive: every answered prompt
         // re-arms the run's hard-kill timer (a fresh full timeout window),
         // so interactive input sessions never die mid-conversation from

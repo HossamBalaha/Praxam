@@ -45,6 +45,7 @@ import {
     Search,
     Shuffle,
     Sparkles,
+    ScrollText,
     SquarePlus,
     TextSelect,
     Type,
@@ -63,6 +64,7 @@ import {
     ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
 import {MenuGroups, MenuHeader} from "@/components/context-menu-groups";
+import {ANALYZE_LOG_EVENT, type AnalyzeLogEventDetail} from "@/components/log-analyzer-dialog";
 import {blockCategories, type CodeBlockTemplate} from "@/lib/code-templates";
 import type {CodeViewerProps} from "@/components/code-viewer-types";
 import type {CaseKind} from "@/lib/editor-block-ops";
@@ -75,6 +77,27 @@ import {
 import {lspLanguageForFile} from "@/lib/lsp-server-registry";
 import {loadSettings} from "@/lib/settings";
 import {applyRangeEdits} from "@/lib/lsp-mapping";
+// The module-level toast (the hook's toaster is mounted once by the
+// page) — the Clipboard ▸ items below copy straight to the clipboard
+// and need the same success/failure feedback their sibling handlers in
+// code-viewer.tsx give (a blocked clipboard used to fail SILENTLY).
+import {toast} from "@/hooks/use-toast";
+
+/** Copy text with the file's toast pattern — success says what landed on
+ *  the clipboard, a blocked/unavailable clipboard surfaces an error
+ *  toast instead of a silent unhandled rejection. */
+function copyWithToast(text: string, successTitle: string): void {
+    void navigator.clipboard
+        .writeText(text)
+        .then(() => toast({title: successTitle, variant: "success"}))
+        .catch(() =>
+            toast({
+                title: "Copy failed",
+                description: "The clipboard is unavailable in this context.",
+                variant: "destructive",
+            })
+        );
+}
 
 /**
  * The code viewer's right-click menus, extracted verbatim from
@@ -276,6 +299,36 @@ function QuickFixesGroup(props: {
     );
 }
 
+/** The log-analyzer gate: .log / .txt files (case-insensitive) get the
+ *  "Analyze log" context-menu item. Pure. */
+function isLogTextFile(fileName: string): boolean {
+    return /\.(log|txt)$/i.test(fileName);
+}
+
+/** Dispatch the open-analyzer event — the page-mounted LogAnalyzerDialog
+ *  listens for it (the content rides the detail when the buffer has it;
+ *  the page refetches the file otherwise). */
+function dispatchAnalyzeLog(detail: AnalyzeLogEventDetail): void {
+    window.dispatchEvent(new CustomEvent<AnalyzeLogEventDetail>(ANALYZE_LOG_EVENT, {detail}));
+}
+
+/** The "Analyze log" menu item for .log/.txt files — the SAME registration
+ *  slot every other action here uses (a ContextMenuItem in the menu's
+ *  body, after the header, gated per file). */
+function AnalyzeLogMenuItem({fileName, content}: {fileName: string; content: string}) {
+    if (!isLogTextFile(fileName)) return null;
+    return (
+        <ContextMenuItem
+            onClick={() => dispatchAnalyzeLog({fileName, ...(content ? {content} : {})})}
+            className="gap-2 cursor-pointer"
+            title="Open the Log Analyzer — pure heuristics (level counts, top error signatures, format + time span); the AI explanation is optional"
+        >
+            <ScrollText className="size-3.5 text-icon-info shrink-0"/>
+            <span className="flex-1">Analyze log…</span>
+        </ContextMenuItem>
+    );
+}
+
 export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
     const {
         editMode,
@@ -408,6 +461,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
           clipboard, insertblock) with the standardized fileName
           header — the Python VIEW mode layout is the master. */}
                     <MenuHeader name={fileName} title={fileName}/>
+                    <AnalyzeLogMenuItem fileName={fileName} content={editMode ? editContent : (editContentRef.current ?? "")}/>
                     {/* — the Quick fixes group sits at the TOP of the
           edit menu (only when the host wired the file identity and the
           server offered actions for the caret; otherwise hidden). */}
@@ -431,13 +485,13 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Find, jump to a line or symbol, toggle a bookmark">
-                                        <ArrowDownToLine className="size-3.5 text-sky-500 shrink-0"/>
+                                        <ArrowDownToLine className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Navigate</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-56">
                                         <ContextMenuItem onClick={() => openFindBar()} className="gap-2 cursor-pointer"
                                                          title="Find in this file (Ctrl+F) — prefills with the current selection">
-                                            <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Search className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Find…</span>
                                             <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                         </ContextMenuItem>
@@ -446,7 +500,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Open the Go to line dialog and jump to a line number"
                                         >
-                                            <ArrowDownToLine className="size-3.5 text-sky-500 shrink-0"/>
+                                            <ArrowDownToLine className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Go To Line…</span>
                                             <span className="text-[10px] text-muted-foreground">⌃G</span>
                                         </ContextMenuItem>
@@ -516,7 +570,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                         >
-                                            <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Open In Split View</span>
                                         </ContextMenuItem>
                                         {/* ── Edit-mode parity with the view menu's File ▸ group (download / reveal / local history work the same while editing — history snapshots every save). */}
@@ -568,9 +622,9 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             title="Re-indent every line to its Python block level in the configured unit (Settings → Editor → Indentation) and normalize the gap before inline # comments (Settings → Formatting, default 2 spaces)"
                                         >
                                             {docOpBusy === "indent" ? (
-                                                <Loader2 className="size-3.5 animate-spin text-sky-500 shrink-0"/>
+                                                <Loader2 className="size-3.5 animate-spin text-icon-info shrink-0"/>
                                             ) : (
-                                                <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                                <IndentIncrease className="size-3.5 text-icon-info shrink-0"/>
                                             )}
                                             <span className="flex-1">{docOpBusy === "indent" ? "Re-indenting…" : "Auto-Indent File"}</span>
                                         </ContextMenuItem>
@@ -646,7 +700,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Rename the symbol under the caret (word-boundary replace across the whole project)"
                                         >
-                                            <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Pencil className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Rename Symbol…</span>
                                             <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                         </ContextMenuItem>
@@ -676,7 +730,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Show every function that calls the symbol under the caret (and everything it calls) — project-wide AST walk"
                                         >
-                                            <Network className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Network className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Call Hierarchy…</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem
@@ -748,7 +802,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     className="gap-2 cursor-pointer"
                                                     title="Inline the variable assignment at the caret (all usages replaced)"
                                                 >
-                                                    <Merge className="size-3.5 text-sky-500 shrink-0"/>
+                                                    <Merge className="size-3.5 text-icon-info shrink-0"/>
                                                     <span className="flex-1">Inline Variable…</span>
                                                 </ContextMenuItem>
                                                 <ContextMenuItem
@@ -780,7 +834,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                     className="gap-2 cursor-pointer"
                                                     title="Generate or repair the docstring for the def/class at the caret (Google / NumPy / Sphinx styles, AI enrichment)"
                                                 >
-                                                    <BookOpen className="size-3.5 text-indigo-500 shrink-0"/>
+                                                    <BookOpen className="size-3.5 text-icon-ai shrink-0"/>
                                                     <span className="flex-1">Docstring Studio…</span>
                                                 </ContextMenuItem>
                                             </ContextMenuSubContent>
@@ -828,7 +882,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Undo / redo, clipboard, comment, duplicate, move lines, convert case, trim whitespace">
-                                        <Type className="size-3.5 text-sky-500 shrink-0"/>
+                                        <Type className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Edit</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-60">
@@ -1064,24 +1118,24 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                 <ContextMenuSub>
                                     <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                            title="Fold or unfold code blocks">
-                                        <FoldVertical className="size-3.5 text-sky-500 shrink-0"/>
+                                        <FoldVertical className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Fold</span>
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-56">
                                         <ContextMenuItem onClick={() => foldCurrentFn()}
                                                          className="gap-2 cursor-pointer"
                                                          title="Fold (or unfold) the innermost def/class block containing the caret">
-                                            <FoldVertical className="size-3.5 text-sky-500 shrink-0"/>
+                                            <FoldVertical className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Fold Current Block</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem onClick={() => foldAllFn()} className="gap-2 cursor-pointer"
                                                          title="Fold every def/class block in the file">
-                                            <FoldVertical className="size-3.5 text-sky-500 shrink-0"/>
+                                            <FoldVertical className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Fold All</span>
                                         </ContextMenuItem>
                                         <ContextMenuItem onClick={() => unfoldAllFn()} className="gap-2 cursor-pointer"
                                                          title="Unfold every block in the file">
-                                            <UnfoldVertical className="size-3.5 text-sky-500 shrink-0"/>
+                                            <UnfoldVertical className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Unfold All</span>
                                         </ContextMenuItem>
                                     </ContextMenuSubContent>
@@ -1101,7 +1155,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Open the inline Edit-with-AI card anchored at the selection — ask for a change, preview the answer, apply it over the selection with one Ctrl+Z undo step"
                                         >
-                                            <Sparkles className="size-3.5 text-indigo-500 shrink-0"/>
+                                            <Sparkles className="size-3.5 text-icon-ai shrink-0"/>
                                             <span className="flex-1">Edit with AI…</span>
                                             <span className="text-[10px] text-muted-foreground">Ctrl+I</span>
                                         </ContextMenuItem>
@@ -1141,7 +1195,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 className="gap-2 cursor-pointer"
                                                 title="Ask the AI to add a docstring to the selection"
                                             >
-                                                <FileText className="size-3.5 text-sky-500 shrink-0"/>
+                                                <FileText className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Generate Docstring</span>
                                             </ContextMenuItem>
                                         )}
@@ -1179,7 +1233,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                     </ContextMenuSubTrigger>
                                     <ContextMenuSubContent className="w-56">
                                         <ContextMenuItem
-                                            onClick={() => void navigator.clipboard.writeText(fileName.replace(/\.[^.]+$/, ""))}
+                                            onClick={() => copyWithToast(fileName.replace(/\.[^.]+$/, ""), "Copied file name")}
                                             className="gap-2 cursor-pointer"
                                             title="Copy the file name without its path or extension — QuickSort.py → QuickSort"
                                         >
@@ -1253,6 +1307,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                     {/* The VIEW menu is data-driven off the SAME spec — the
             Python view layout IS the master template. */}
                     <MenuHeader name={fileName} title={fileName}/>
+                    <AnalyzeLogMenuItem fileName={fileName} content={editMode ? editContent : (editContentRef.current ?? "")}/>
                     <MenuGroups
                         kind="python"
                         surface="editor-view"
@@ -1314,7 +1369,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                         className="gap-2 cursor-pointer"
                                         title="Open the inline Edit-with-AI card at the caret line — ask about the selection, drag the card anywhere"
                                     >
-                                        <Sparkles className="size-3.5 text-indigo-500 shrink-0"/>
+                                        <Sparkles className="size-3.5 text-icon-ai shrink-0"/>
                                         <span className="flex-1">Edit with AI…</span>
                                         <span className="text-[10px] text-muted-foreground">Ctrl+I</span>
                                     </ContextMenuItem>
@@ -1352,21 +1407,21 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                 <>
                                     <ContextMenuItem onClick={() => openFindBar()} className="gap-2 cursor-pointer"
                                                      title="Find in this file (Ctrl+F) — prefills with the current selection">
-                                        <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                        <Search className="size-3.5 text-icon-info shrink-0"/>
                                         <span className="flex-1">Find…</span>
                                         <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                     </ContextMenuItem>
                                     <ContextMenuSub>
                                         <ContextMenuSubTrigger className="gap-2 cursor-pointer"
                                                                title="Find, jump, bookmark, split view, and Select all">
-                                            <ArrowDownToLine className="size-3.5 text-sky-500 shrink-0"/>
+                                            <ArrowDownToLine className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Navigate</span>
                                         </ContextMenuSubTrigger>
                                         <ContextMenuSubContent className="w-56">
                                             <ContextMenuItem onClick={() => openFindBar()}
                                                              className="gap-2 cursor-pointer"
                                                              title="Find in this file (Ctrl+F) — prefills with the current selection">
-                                                <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Search className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Find…</span>
                                                 <span className="text-[10px] text-muted-foreground">Ctrl+F</span>
                                             </ContextMenuItem>
@@ -1375,7 +1430,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 className="gap-2 cursor-pointer"
                                                 title="Open the Go to line dialog and jump to a line number"
                                             >
-                                                <ArrowDownToLine className="size-3.5 text-sky-500 shrink-0"/>
+                                                <ArrowDownToLine className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Go To Line…</span>
                                             </ContextMenuItem>
                                             <ContextMenuItem
@@ -1398,7 +1453,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                                 className="gap-2 cursor-pointer"
                                                 title="Show this file side-by-side in the read-only split pane (Ctrl+\\ toggles it back)"
                                             >
-                                                <Columns2 className="size-3.5 text-sky-500 shrink-0"/>
+                                                <Columns2 className="size-3.5 text-icon-info shrink-0"/>
                                                 <span className="flex-1">Open In Split View</span>
                                             </ContextMenuItem>
                                             <ContextMenuItem
@@ -1455,9 +1510,9 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             title="Re-indent every line to its Python block level in the configured unit and normalize the gap before inline # comments — switches to the editor with the re-indented text"
                                         >
                                             {docOpBusy === "indent" ? (
-                                                <Loader2 className="size-3.5 animate-spin text-sky-500 shrink-0"/>
+                                                <Loader2 className="size-3.5 animate-spin text-icon-info shrink-0"/>
                                             ) : (
-                                                <IndentIncrease className="size-3.5 text-sky-500 shrink-0"/>
+                                                <IndentIncrease className="size-3.5 text-icon-info shrink-0"/>
                                             )}
                                             <span className="flex-1">{docOpBusy === "indent" ? "Re-indenting…" : "Auto-Indent File"}</span>
                                         </ContextMenuItem>
@@ -1483,7 +1538,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             className="gap-2 cursor-pointer"
                                             title="Rename the selected symbol (word-boundary replace across the whole project)"
                                         >
-                                            <Pencil className="size-3.5 text-sky-500 shrink-0"/>
+                                            <Pencil className="size-3.5 text-icon-info shrink-0"/>
                                             <span className="flex-1">Rename Symbol…</span>
                                             <span className="text-[10px] text-muted-foreground">⇧F6</span>
                                         </ContextMenuItem>
@@ -1558,9 +1613,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                             onClick={() => {
                                                 const sel = window.getSelection();
                                                 const text = sel ? sel.toString() : "";
-                                                if (text) {
-                                                    void navigator.clipboard.writeText(text);
-                                                }
+                                                if (text) copyWithToast(text, "Copied selection");
                                             }}
                                             className="gap-2 cursor-pointer"
                                             title="Copy the text currently selected in the view (works on the highlighted code)"
@@ -1587,7 +1640,7 @@ export function CodeViewerContextMenu(props: CodeViewerContextMenuProps) {
                                         </ContextMenuItem>
                                         {/* Copy file NAME (no path, no extension) — matches the tree's Clipboard ▸ additions. */}
                                         <ContextMenuItem
-                                            onClick={() => void navigator.clipboard.writeText(fileName.replace(/\.[^.]+$/, ""))}
+                                            onClick={() => copyWithToast(fileName.replace(/\.[^.]+$/, ""), "Copied file name")}
                                             className="gap-2 cursor-pointer"
                                             title="Copy the file name without its path or extension — QuickSort.py → QuickSort"
                                         >

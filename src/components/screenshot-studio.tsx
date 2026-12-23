@@ -1528,10 +1528,10 @@ export function ScreenshotStudio({
                             <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                                 Pick a shot
                             </p>
-                            {modeCard("window", Monitor, "Window", "The IDE's workspace, rasterized from the live DOM — no OS picker", "text-sky-500")}
+                            {modeCard("window", Monitor, "Window", "The IDE's workspace, rasterized from the live DOM — no OS picker", "text-icon-info")}
                             {modeCard("app", AppWindow, "Full IDE", "The whole app shell — menu bar + Explorer + editor + bottom panel", "text-violet-500")}
                             {modeCard("editor", SquareCode, "Editor", "The editor/viewer pane alone — cropped from the workspace automatically, no chrome", "text-emerald-500")}
-                            {modeCard("sidebar", PanelLeft, "Explorer", "The file-tree sidebar — folders, recents and data files, rasterized on its own", "text-sky-500")}
+                            {modeCard("sidebar", PanelLeft, "Explorer", "The file-tree sidebar — folders, recents and data files, rasterized on its own", "text-icon-info")}
                             {modeCard("selection", Scissors, "Region", "Freeze the IDE, drag a rectangle — the scissors flow, fully internal", "text-amber-500")}
                             {modeCard("code", ImageIcon, "Code", "The whole open file rendered as one image (with line numbers)", "text-emerald-500")}
                             {/* Further capture kinds — the composer's rail grew from

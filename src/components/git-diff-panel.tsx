@@ -8,8 +8,10 @@ import {
     CloudUpload,
     ExternalLink,
     FileCode2,
+    FileUp,
     FolderDown,
     GitCompare,
+    GitCompareArrows,
     GitMerge,
     Loader2,
     Minus,
@@ -82,7 +84,9 @@ interface DiffRow {
 /** Which pair of trees the diff grid compares — the segmented
  *  control in the diff header flips it, and it decides which
  *  direction the per-file / per-hunk action buttons push (stage
- *  INTO the index vs unstage OUT OF it). */
+ *  INTO the index vs unstage OUT OF it). The RANGE mode (compare two
+ *  refs) is a PANEL-level mode, not a per-file scope: it replaces the
+ *  single-file view with the multi-file merge-base diff. */
 type DiffScope = "all" | "unstaged" | "staged";
 
 /** Scope metadata — segmented-control labels, the two column
@@ -432,6 +436,17 @@ interface GitDiffPanelProps {
  *   ▸ STASHES… — the overflow menu opens the stash stack dialog via
  *     the praxam:git-stash-open event (the dialog itself is mounted
  *     by the footer's branch picker, which outlives this tab).
+ *   ▸ COMPARE TWO REFS — the "Compare two refs…" toolbar entry opens
+ *     an inline two-select form (the branch list from /api/git-branch,
+ *     default: current branch vs main/master); confirming switches the
+ *     panel into the RANGE mode — `git diff base...head` (merge-base
+ *     semantics, served by /api/git-diff-content's base+head params)
+ *     rendered with the shared multi-file machinery. A chip shows
+ *     "base...head" and clears back to the modified-file view.
+ *   ▸ APPLY PATCH… — the overflow menu picks a .patch file, runs
+ *     `git apply --check` (dry-run) first, surfaces its errors, then
+ *     applies and refreshes the status list (confirm dialog first —
+ *     the apply rewrites the working tree).
  */
 export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}: GitDiffPanelProps) {
     const {toast} = useToast();
@@ -440,6 +455,26 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
     const [focusPath, setFocusPath] = React.useState<string | null>(null);
     /** Label of the in-flight sync command (disables the row while set). */
     const [busyAction, setBusyAction] = React.useState<string | null>(null);
+
+    /* ── Compare-two-refs (RANGE) mode ───────────────────────────
+     * compare = the active pair (null = the ordinary modified-file
+     * view); compareFormOpen = the inline two-select form's visibility;
+     * branchNames/branchCurrent cache the branch list the form needs
+     * (loaded on demand, when the form opens — the panel itself never
+     * needed branches before). */
+    const [compare, setCompare] = React.useState<{ base: string; head: string } | null>(null);
+    const [compareFormOpen, setCompareFormOpen] = React.useState(false);
+    const [compareBase, setCompareBase] = React.useState("");
+    const [compareHead, setCompareHead] = React.useState("");
+    const [branchNames, setBranchNames] = React.useState<string[] | null>(null);
+    const [branchCurrent, setBranchCurrent] = React.useState<string | null>(null);
+
+    /* ── Apply-patch flow ─────────────────────────────────────────
+     * The picked .patch awaiting its confirm; applyBusy labels the
+     * in-flight step (Check / Apply) and disables the toolbar row. */
+    const [pendingPatch, setPendingPatch] = React.useState<{ name: string; text: string } | null>(null);
+    const [applyBusy, setApplyBusy] = React.useState<string | null>(null);
+    const patchInputRef = React.useRef<HTMLInputElement | null>(null);
 
     // Auto-select the first entry when the list arrives and nothing is
     // selected yet (or when the previously-selected path disappeared).
@@ -495,6 +530,61 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
             window.removeEventListener("praxam:open-git-diff", onActive);
         };
     }, []);
+
+    /* ── Palette / other-surface entry points ───────────────────
+     * The command palette's compare + apply-patch entries dispatch
+     * these (the palette cannot reach this panel's state directly). */
+    React.useEffect(() => {
+        const onCompareOpen = () => setCompareFormOpen(true);
+        const onApplyPatch = () => patchInputRef.current?.click();
+        window.addEventListener("praxam:git-compare-open", onCompareOpen);
+        window.addEventListener("praxam:git-apply-patch", onApplyPatch);
+        return () => {
+            window.removeEventListener("praxam:git-compare-open", onCompareOpen);
+            window.removeEventListener("praxam:git-apply-patch", onApplyPatch);
+        };
+    }, []);
+
+    /* ── The compare form's branch list ─────────────────────────
+     * Loaded on demand (the form opens), through the same
+     * /api/git-branch list action the footer's picker uses — the
+     * defaults land with the list: HEAD side = the current branch,
+     * base = main/master/trunk (the first that exists, else the
+     * current branch). */
+    React.useEffect(() => {
+        if (!compareFormOpen) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch("/api/git-branch", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({action: "list"}),
+                });
+                const data = (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    branches?: Array<{ name: string }>;
+                    current?: string | null;
+                };
+                if (cancelled) return;
+                if (data.ok === true && Array.isArray(data.branches)) {
+                    const names = data.branches.map((b) => b.name).filter(Boolean);
+                    setBranchNames(names);
+                    setBranchCurrent(data.current ?? null);
+                    const trunk = names.find((n) => n === "main" || n === "master" || n === "trunk");
+                    setCompareBase(trunk ?? data.current ?? names[0] ?? "");
+                    setCompareHead(data.current ?? names[0] ?? "");
+                } else {
+                    setBranchNames([]);
+                }
+            } catch {
+                if (!cancelled) setBranchNames([]);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [compareFormOpen]);
 
     /* ── Sync-command runner ───────────────────────────────
      * POSTs /api/git-command, toasts the result, re-fetches the status
@@ -552,7 +642,61 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
         void runCommand({action, branch: branch.trim()}, action === "merge" ? "Merge" : "Rebase");
     };
 
-    const busy = !!busyAction;
+    /* ── Apply-patch flow ────────────────────────────────────────
+     * The confirm dialog's action: `git apply --check` first (a
+     * dry-run — its stderr is surfaced verbatim and NOTHING is
+     * written), then the real `git apply`; a successful apply
+     * refreshes the status list AND broadcasts praxam:git-refresh so
+     * every other git surface (branch chip, log dialog) reloads. */
+    const applyPatchFlow = async (p: { name: string; text: string }) => {
+        setApplyBusy("Check");
+        try {
+            const postCommand = async (body: Record<string, unknown>) => {
+                const res = await fetch("/api/git-command", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(body),
+                });
+                return (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    error?: string;
+                    output?: string;
+                };
+            };
+            const check = await postCommand({action: "applyPatch", patch: p.text, check: true});
+            if (check.ok !== true) {
+                toast({
+                    title: "Patch check failed",
+                    description: check.error ?? "The patch does not apply cleanly — nothing was written.",
+                    variant: "destructive",
+                });
+                return;
+            }
+            setApplyBusy("Apply");
+            const applied = await postCommand({action: "applyPatch", patch: p.text});
+            if (applied.ok !== true) {
+                toast({
+                    title: "Patch apply failed",
+                    description: applied.error ?? "Nothing was written.",
+                    variant: "destructive",
+                });
+                return;
+            }
+            toast({
+                title: "Patch applied",
+                description: applied.output ?? `Working tree updated.`,
+                variant: "success",
+            });
+            onRefresh();
+            window.dispatchEvent(new Event("praxam:git-refresh"));
+        } catch (err) {
+            toast({title: "Patch apply failed", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setApplyBusy(null);
+        }
+    };
+
+    const busy = !!busyAction || applyBusy != null;
 
     return (
         <div className="flex flex-col h-full min-h-0 gap-2">
@@ -599,6 +743,39 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                 onClick={() => setFocusPath(null)}
                 aria-label="Clear the active-file focus"
                 title="Clear the active-file focus"
+            >
+              <X className="size-3"/>
+            </button>
+          </span>
+                )}
+
+                {/* ── Compare-two-refs entry + the active range chip — the
+             * form itself renders below the toolbar while open. */}
+                {!compare && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 text-[11px] px-2 shrink-0"
+                        onClick={() => setCompareFormOpen((v) => !v)}
+                        disabled={busy}
+                        title="Compare two refs — pick a base and a head branch; the panel then shows git diff base...head (merge-base semantics)"
+                    >
+                        {applyBusy ? <Loader2 className="size-3.5 animate-spin"/> : <GitCompareArrows className="size-3.5"/>}
+                        Compare two refs…
+                    </Button>
+                )}
+                {compare && (
+                    <span
+                        className="inline-flex items-center gap-1 h-8 px-2 rounded-md border border-icon-info/30 bg-icon-info/5 text-[10px] font-mono max-w-56 shrink-0"
+                        title={`Comparing ${compare.base}...${compare.head} — git diff with merge-base semantics (click × to return to the modified-file list)`}
+                    >
+            <span className="truncate">{compare.base}...{compare.head}</span>
+            <button
+                type="button"
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={() => setCompare(null)}
+                aria-label="Clear the two-refs comparison"
+                title="Clear the two-refs comparison"
             >
               <X className="size-3"/>
             </button>
@@ -735,9 +912,123 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                         >
                             <Undo2 className="size-3.5"/> Revert last commit
                         </DropdownMenuItem>
+                        <DropdownMenuSeparator/>
+                        {/* ── Apply patch… — the import half of the patch round
+                  * trip (git apply --check dry-run first, then the real
+                  * apply; the confirm dialog + the runner live below). */}
+                        <DropdownMenuItem
+                            className="gap-2 text-xs"
+                            disabled={applyBusy != null}
+                            onClick={() => patchInputRef.current?.click()}
+                        >
+                            {applyBusy ? <Loader2 className="size-3.5 animate-spin"/> : <FileUp className="size-3.5"/>}
+                            Apply patch…
+                        </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
+                {/* The apply-patch picker (hidden file input — the menu item
+             * and the palette entry both click() it). */}
+                <input
+                    ref={patchInputRef}
+                    type="file"
+                    accept=".patch,.diff,text/x-diff,text/x-patch"
+                    className="hidden"
+                    aria-label="Pick a patch file to apply"
+                    onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                            void f
+                                .text()
+                                .then((text) => setPendingPatch({name: f.name, text}))
+                                .catch((err: unknown) =>
+                                    toast({
+                                        title: "Patch read failed",
+                                        description: (err as Error).message,
+                                        variant: "destructive",
+                                    })
+                                );
+                        }
+                        e.target.value = "";
+                    }}
+                />
             </div>
+
+            {/* ── The inline compare-refs form — two selects + the Confirm
+         * pair; hidden unless the toolbar entry opened it. */}
+            {compareFormOpen && !compare && (
+                <div
+                    className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5 shrink-0"
+                    role="group"
+                    aria-label="Compare two refs"
+                >
+                    <GitCompareArrows className="size-3.5 text-muted-foreground shrink-0"/>
+                    {branchNames === null ? (
+                        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <Loader2 className="size-3 animate-spin"/>
+                            Loading branches…
+                        </span>
+                    ) : branchNames.length === 0 ? (
+                        <span className="text-[11px] text-muted-foreground">No branches found — initialize a repository first.</span>
+                    ) : (
+                        <>
+                            <label className="flex items-center gap-1 text-[10px] text-muted-foreground shrink-0">
+                                Base
+                                <Select value={compareBase} onValueChange={setCompareBase}>
+                                    <SelectTrigger className="h-7 w-40 text-xs font-mono" aria-label="Base ref for the comparison">
+                                        <SelectValue placeholder="base branch"/>
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-72">
+                                        {branchNames.map((n) => (
+                                            <SelectItem key={n} value={n} className="text-xs font-mono">
+                                                <span className="truncate">{n}</span>
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </label>
+                            <span className="text-[10px] text-muted-foreground shrink-0" title="git diff base...head — the diff from the merge base of the two refs">…</span>
+                            <label className="flex items-center gap-1 text-[10px] text-muted-foreground shrink-0">
+                                Head
+                                <Select value={compareHead} onValueChange={setCompareHead}>
+                                    <SelectTrigger className="h-7 w-40 text-xs font-mono" aria-label="Head ref for the comparison">
+                                        <SelectValue placeholder="head branch"/>
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-72">
+                                        {branchNames.map((n) => (
+                                            <SelectItem key={n} value={n} className="text-xs font-mono">
+                                                <span className="truncate">{n}{n === branchCurrent ? "  (current)" : ""}</span>
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </label>
+                            <Button
+                                size="sm"
+                                className="h-7 gap-1 text-[11px] px-2 shrink-0"
+                                disabled={!compareBase || !compareHead || compareBase === compareHead}
+                                onClick={() => {
+                                    setCompare({base: compareBase, head: compareHead});
+                                    setCompareFormOpen(false);
+                                }}
+                                title="Run git diff base...head and render every changed file below"
+                            >
+                                <GitCompareArrows className="size-3"/>
+                                Compare
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-7 shrink-0"
+                                onClick={() => setCompareFormOpen(false)}
+                                aria-label="Cancel the compare-refs form"
+                                title="Cancel"
+                            >
+                                <X className="size-3.5"/>
+                            </Button>
+                        </>
+                    )}
+                </div>
+            )}
 
             {/* Body — diff view or status messages */}
             <div className="flex-1 min-h-0 rounded-md border overflow-hidden bg-background">
@@ -746,6 +1037,11 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                         <Loader2 className="size-4 animate-spin"/>
                         Loading git status…
                     </div>
+                ) : compare ? (
+                    /* RANGE mode — the whole-repo merge-base diff between the
+             * two refs, rendered with the shared multi-file machinery
+             * (the same renderer the stash + commit previews use). */
+                    <RangeDiffView base={compare.base} head={compare.head}/>
                 ) : focusPath ? (
                     /* Focus mode (1a): diff the focused path even when it is not
                      * in the modified list — a synthetic entry lets DiffView keep
@@ -778,7 +1074,151 @@ export function GitDiffPanel({entries, loading = false, onRefresh, onCommitted}:
                     <DiffView path={selectedPath} entries={entries} onMutated={onRefresh}/>
                 )}
             </div>
+
+            {/* ── Apply-patch confirmation — the apply rewrites the working
+         * tree, so it asks first (the same destructive-confirm pattern
+         * as the per-file discard). The runner does the --check dry-run
+         * and surfaces its errors BEFORE anything is written. */}
+            <AlertDialog
+                open={!!pendingPatch}
+                onOpenChange={(v) => {
+                    if (!v) setPendingPatch(null);
+                }}
+            >
+                <AlertDialogContent className="max-w-sm">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="flex items-center gap-2">
+                            <FileUp className="size-4 text-red-500"/>
+                            Apply patch?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            <code className="font-mono text-[11px]">{pendingPatch?.name}</code> will be applied to
+                            the working tree (git apply). A dry-run check runs first — if the patch does not apply
+                            cleanly, nothing is written and the conflict is shown instead.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-destructive text-white hover:bg-destructive/90"
+                            onClick={() => {
+                                const p = pendingPatch;
+                                setPendingPatch(null);
+                                if (p) void applyPatchFlow(p);
+                            }}
+                        >
+                            {applyBusy === "Check" ? "Checking…" : "Apply patch"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
+    );
+}
+
+/* ================================================================== */
+/*  RangeDiffView — the two-refs (base...head) multi-file diff        */
+
+/* ================================================================== */
+
+/** The RANGE mode's body: `git diff base...head` (merge-base semantics
+ *  — the route notes it) fetched from /api/git-diff-content's base+head
+ *  params, split at the `diff --git` headers and rendered through the
+ *  SAME shared multi-file machinery the stash + commit previews use —
+ *  read-only review surface, no stage/unstage affordances (those belong
+ *  to the working-tree diff, not a ref comparison). */
+function RangeDiffView({base, head}: { base: string; head: string }) {
+    const [diff, setDiff] = React.useState<string>("");
+    const [loading, setLoading] = React.useState(true);
+    const [error, setError] = React.useState<string | null>(null);
+    const [binary, setBinary] = React.useState(false);
+
+    React.useEffect(() => {
+        const controller = new AbortController();
+        setLoading(true);
+        setError(null);
+        setDiff("");
+        setBinary(false);
+        const qs = new URLSearchParams({base, head});
+        fetch(`/api/git-diff-content?${qs.toString()}`, {
+            signal: controller.signal,
+            cache: "no-store",
+        })
+            .then(async (res) => {
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error((data as {error?: string}).error || `HTTP ${res.status}`);
+                }
+                return res.json() as Promise<{
+                    ok: boolean;
+                    diff?: string;
+                    binary?: boolean;
+                }>;
+            })
+            .then((data) => {
+                setDiff(data.diff ?? "");
+                setBinary(data.binary === true);
+            })
+            .catch((err: Error) => {
+                if (err.name === "AbortError") return;
+                setError(err.message);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoading(false);
+            });
+        return () => controller.abort();
+    }, [base, head]);
+
+    const sections = React.useMemo(() => splitFileDiffSections(diff), [diff]);
+
+    if (loading) {
+        return (
+            <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
+                <Loader2 className="size-4 animate-spin"/>
+                Comparing <code className="font-mono">{base}...{head}</code>…
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="flex items-start gap-2 p-4 text-xs text-destructive">
+                <CircleAlert className="size-4 shrink-0 mt-0.5"/>
+                <span>Failed to compare the refs: {error}</span>
+            </div>
+        );
+    }
+
+    return (
+        <ScrollArea className="h-full">
+            <div className="min-w-full">
+                {/* The range header — the pair, the merge-base note, and the
+             * file count (the chip in the toolbar clears this view). */}
+                <div className="sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-muted/60 border-b backdrop-blur">
+                    <GitCompareArrows className="size-3.5 text-muted-foreground shrink-0"/>
+                    <span className="text-xs font-mono truncate" title={`${base}...${head}`}>
+                        {base}...{head}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-sans shrink-0">
+                        {sections.filter((s) => s.diff.trim()).length} file{sections.filter((s) => s.diff.trim()).length === 1 ? "" : "s"} changed
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-sans ml-auto shrink-0"
+                          title="git diff base...head — measured from the merge base of the two refs">
+                        merge-base range
+                    </span>
+                </div>
+                {binary && !diff.trim() && (
+                    <p className="px-3 py-1.5 text-[10px] text-amber-600 dark:text-amber-400 border-b bg-amber-500/5">
+                        This range includes binary file changes — they cannot be shown line-by-line.
+                    </p>
+                )}
+                <MultiFileDiffPreview
+                    sections={sections}
+                    columns={[`${base} (old)`, `${head} (new)`]}
+                    emptyLabel="No changes between the two refs (from their merge base)."
+                />
+            </div>
+        </ScrollArea>
     );
 }
 

@@ -33,7 +33,7 @@ import {parseSnapshotJson, parseSnapshotPayload} from "@/lib/snapshot-link";
 
 /** The snapshots root (~/.praxam/snapshots unless overridden). */
 function snapshotsDir(): string {
-    const override = process.env.PRAXAM_KEYRING_DIR;
+    const override = process.env.APP_KEYRING_DIR;
     const home = override && override.trim() ? override.trim() : path.join(os.homedir(), ".praxam");
     return path.join(home, "snapshots");
 }

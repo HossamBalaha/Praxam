@@ -191,7 +191,7 @@ function Minimap() {
                             className={cn(
                                 "h-full rounded-[1px]",
                                 kind === "amber" && "bg-amber-400/70",
-                                kind === "sky" && "bg-sky-400/60",
+                                kind === "sky" && "bg-icon-info/60",
                                 kind === "violet" && "bg-violet-400/70"
                             )}
                         />
@@ -233,7 +233,7 @@ function tokenizePythonLine(line: string): Token[] {
         const cls = match[1]
             ? "text-amber-600 dark:text-amber-400"
             : match[2]
-                ? "text-sky-600 dark:text-sky-400"
+                ? "text-icon-info dark:text-icon-info"
                 : match[3]
                     ? "text-orange-600 dark:text-orange-400"
                     : match[4]
@@ -288,7 +288,7 @@ function DemoExplorer({activeFile, onSelect}: {
                     <span
                         className={cn(
                             "size-1.5 shrink-0 rounded-sm",
-                            row.kind === "py" && "bg-sky-500",
+                            row.kind === "py" && "bg-icon-info",
                             row.kind === "csv" && "bg-amber-500",
                             row.kind === "db" && "bg-rose-500"
                         )}
@@ -554,7 +554,7 @@ export function LandingDemo() {
                                     {DEMO_TABLE.map((row) => (
                                         <tr key={row[0]} className="border-b border-border/30 last:border-b-0">
                                             <td className="px-2.5 py-1 text-violet-600 dark:text-violet-400">{row[0]}</td>
-                                            <td className="px-2.5 py-1 text-sky-600 dark:text-sky-400">{row[1]}</td>
+                                            <td className="px-2.5 py-1 text-icon-info dark:text-icon-info">{row[1]}</td>
                                             <td className="px-2.5 py-1 text-muted-foreground">{row[2]}</td>
                                         </tr>
                                     ))}
@@ -569,7 +569,7 @@ export function LandingDemo() {
                                 <span key={name} className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-background px-2 py-1 font-mono text-[10.5px]">
                                     <span className="text-emerald-600 dark:text-emerald-400">{name}</span>
                                     <span className="text-[9px] text-muted-foreground">{type}</span>
-                                    <span className="text-sky-600 dark:text-sky-400">= {value}</span>
+                                    <span className="text-icon-info dark:text-icon-info">= {value}</span>
                                 </span>
                             ))}
                         </div>

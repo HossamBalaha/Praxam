@@ -2,7 +2,7 @@
  * Praxam — UI fixes spec (batch pill + open-file output
  * auto-fill + comment continuation + expanded-by-default viewer + centered
  * Developer Toolbox). Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/ui-fixes-batch-pill.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/ui-fixes-batch-pill.spec.ts
  */
 import {test, expect} from "@playwright/test";
 

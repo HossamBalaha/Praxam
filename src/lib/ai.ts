@@ -3,14 +3,10 @@
  * (`/api/ai-chat`, `/api/ai-completion`, `/api/ai-generate-tests`,
  * `/api/ai-test`).
  *
- * The bundled z-ai-web-dev-sdk path was REMOVED — it only worked
- * where Praxam runs inside Z.AI's own infrastructure (its credentials
- * file `.z-ai-config`) and failed everywhere else with a configuration
- * error.
  * EVERY AI call now routes through an explicit OpenAI-compatible
  * provider configured in Settings → AI:
  *  - local inference servers (Ollama, LM Studio, vLLM, llama.cpp),
- *  - hosted APIs (Z.AI's HTTP API, OpenRouter, OpenAI, Groq, …).
+ *  - hosted APIs (OpenRouter, OpenAI, Groq, …).
  *
  * A request that carries no (or an unusable) provider is rejected with
  * a pointed, actionable message instead of silently attempting the
@@ -26,7 +22,7 @@
 /** The error every AI route returns when no provider is configured —
  * one shared string so the client surfaces a consistent fix-it hint. */
 export const NO_AI_PROVIDER_MESSAGE =
-    "No AI provider is configured — open Settings → AI, add an OpenAI-compatible provider (Ollama, LM Studio, vLLM, llama.cpp, Z.AI's HTTP API, OpenRouter, OpenAI…), and select it as the active provider.";
+    "No AI provider is configured — open Settings → AI, add an OpenAI-compatible provider (Ollama, LM Studio, vLLM, llama.cpp, OpenRouter, OpenAI…), and select it as the active provider.";
 
 /**
  * Error categories the AI routes can return to the client. The client

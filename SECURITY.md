@@ -6,7 +6,7 @@ We actively maintain the code provided in this repository to ensure it remains s
 
 | Version | Supported          |
 |---------|--------------------|
-| 1.0.x   | :white_check_mark: |
+| 0.5.x   | :white_check_mark: |
 
 ## Reporting a Vulnerability
 

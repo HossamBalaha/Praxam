@@ -22,7 +22,7 @@ export interface CommandAction {
     icon: React.ReactNode;
     action: () => void;
     /** Section grouping. */
-    group: "Run" | "File" | "View" | "Tools" | "AI" | "Extensions";
+    group: "Run" | "File" | "View" | "Tools" | "Git" | "AI" | "Extensions";
     /** Optional keyboard shortcut shown on the right. */
     shortcut?: string;
 }
@@ -165,7 +165,7 @@ function pushRecentCommand(id: string): void {
 }
 
 /**
- * VSCode-style command palette (Ctrl+Shift+P). Lists ALL actions
+ * editor-conventional command palette (Ctrl+Shift+P). Lists ALL actions
  * available in the IDE, filterable by name. Reuses the cmdk-based
  * CommandDialog primitive.
  *
@@ -246,7 +246,7 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
     }, [pinnedIds, allActions]);
     /* The fzy + MRU weighting for the command list: pinned and recent
      * entries earn a rank bonus inside cmdk's filter so they surface
-     * above equal-text matches (parity with VS Code's MRU weighting). */
+     * above equal-text matches (parity with the desktop editor's MRU weighting). */
     const rankBonus = React.useCallback((id: string) => {
         if (pinnedIds.includes(id)) return 24;
         const recentIdx = recentIds.indexOf(id);
@@ -258,7 +258,9 @@ export function CommandPalette({open, onOpenChange, actions, symbols, files}: Co
     // commands surface here, matched with the same fzy scoring every
     // built-in action uses, so "word count" finds the Word Count
     // plugin's refresh without any extra wiring on the plugin side).
-    const groupOrder: CommandAction["group"][] = ["Run", "File", "View", "Tools", "AI", "Extensions"];
+    // The GIT group sits before AI — the two-refs compare, the patch
+    // apply and the merged-branch cleanup entries live there.
+    const groupOrder: CommandAction["group"][] = ["Run", "File", "View", "Tools", "Git", "AI", "Extensions"];
     /** Track an invocation + close the palette. */
     const handleSelect = (a: CommandAction) => {
         pushRecentCommand(a.id);

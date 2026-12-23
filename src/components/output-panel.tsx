@@ -56,8 +56,8 @@ import {
     DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-// right-click menu on the output body (VS Code terminal /
-// JetBrains console parity).
+// right-click menu on the output body (the desktop editor terminal /
+// desktop-console parity).
 import {
     ContextMenu,
     ContextMenuContent,
@@ -258,7 +258,7 @@ interface OutputPanelProps {
     tabsPosition?: "top" | "left";
     /** soft-wrap the output body. On = long lines wrap
      *  (whitespace-pre-wrap, the historical behavior); off = lines stay
-     *  on one row with a horizontal scrollbar (JetBrains "Use Soft
+     *  on one row with a horizontal scrollbar (the desktop consoles' "Use Soft
      *  Wraps" toggle, default on). Driven by Settings → Editor → Output. */
     outputWordWrap?: boolean;
     /** max LINES of stdout/stderr the panel RENDERS per run
@@ -489,7 +489,7 @@ const THEMES: OutputTheme[] = [
     {
         id: "github-dark",
         label: "GitHub Dark",
-        swatch: "bg-[#0d1117] border-blue-500/40",
+        swatch: "bg-[#0d1117] border-icon-info/40",
         panelClass: "bg-[#0d1117]",
         headerBorderClass: "border-[#30363d]",
         labelClass: "text-[#58a6ff]",
@@ -2250,8 +2250,8 @@ reads visually distinct from the script's stdout. */}
                                                 may be anywhere). */
                                                 data-run-stdin={awaitingInputHint ? "1" : undefined}
                                                 className={cn(
-                                                    "mt-3 pt-3 border-t border-sky-500/40 rounded-md flex items-center gap-2 px-2 py-1.5",
-                                                    "bg-sky-500/10 dark:bg-sky-500/15 border-l-4 border-l-sky-500"
+                                                    "mt-3 pt-3 border-t border-icon-info/40 rounded-md flex items-center gap-2 px-2 py-1.5",
+                                                    "bg-icon-info/10 dark:bg-icon-info/15 border-l-4 border-l-icon-info"
                                                 )}
                                                 onSubmit={(e) => {
                                                     e.preventDefault();
@@ -2261,7 +2261,7 @@ reads visually distinct from the script's stdout. */}
                   <span
                       className={cn(
                           "text-[10px] font-mono font-bold select-none shrink-0 rounded px-1.5 py-0.5",
-                          "bg-sky-600 text-white dark:bg-sky-500 dark:text-sky-950"
+                          "bg-icon-info text-white dark:bg-icon-info dark:text-icon-info"
                       )}
                       title="Your input goes to the running script's stdin — Enter sends the line"
                   >
@@ -2275,18 +2275,18 @@ reads visually distinct from the script's stdout. */}
                                                     autoComplete="off"
                                                     className={cn(
                                                         "flex-1 min-w-0 bg-transparent border-0 outline-none font-mono text-xs px-1 py-0.5 focus:ring-0",
-                                                        "text-cyan-700 dark:text-cyan-300 placeholder:text-sky-600/60 dark:placeholder:text-sky-400/60 font-semibold"
+                                                        "text-cyan-700 dark:text-cyan-300 placeholder:text-icon-info/60 dark:placeholder:text-icon-info/60 font-semibold"
                                                     )}
                                                 />
                                                 {stdinNote && (
                                                     <span
-                                                        className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 shrink-0">{stdinNote}</span>
+                                                        className="text-[10px] font-semibold text-icon-info dark:text-icon-info shrink-0">{stdinNote}</span>
                                                 )}
                                                 {onSendStdinEof && (
                                                     <button
                                                         type="button"
                                                         onClick={() => void sendStdinLine(true)}
-                                                        className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border border-sky-600/60 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20"
+                                                        className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border border-icon-info/60 text-icon-info dark:text-icon-info hover:bg-icon-info/20"
                                                         title="Send end-of-file (Ctrl+D) — closes the script's stdin"
                                                     >
                                                         EOF
@@ -2295,7 +2295,7 @@ reads visually distinct from the script's stdout. */}
                                                 <button
                                                     type="submit"
                                                     disabled={!stdinDraft.trim()}
-                                                    className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-600 text-white hover:bg-sky-500 disabled:opacity-40 disabled:hover:bg-sky-600 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                                                    className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded bg-icon-info text-white hover:bg-icon-info disabled:opacity-40 disabled:hover:bg-icon-info dark:bg-icon-info dark:text-icon-info dark:hover:bg-icon-info"
                                                     title="Send the line to the running script"
                                                 >
                                                     Send
@@ -2697,7 +2697,7 @@ gets a one-click install of exactly those packages. */}
                     </ContextMenuTrigger>
 
                     {/* output right-click menu — Copy/Save, Find, Word wrap
-(JetBrains "Use Soft Wraps"), Jump to latest + auto-scroll
+(the classic soft-wraps behavior), Jump to latest + auto-scroll
 ("Scroll to the end"), fold runs ("Fold Lines Like This",
 simplified), and Clear. Mirrors the toolbar but discoverable
 where the pointer already is. */}
@@ -2712,7 +2712,7 @@ where the pointer already is. */}
                                 className="gap-2 cursor-pointer"
                                 title="Focus the output search box — matches are highlighted with line numbers"
                             >
-                                <Search className="size-3.5 text-sky-500 shrink-0"/>
+                                <Search className="size-3.5 text-icon-info shrink-0"/>
                                 <span className="flex-1">Find In Output…</span>
                             </ContextMenuItem>
                         )}
@@ -2778,7 +2778,7 @@ where the pointer already is. */}
                                     className="gap-2 cursor-pointer"
                                     title="Scroll to the very bottom of the output"
                                 >
-                                    <ArrowDownToLine className="size-3.5 text-sky-500 shrink-0"/>
+                                    <ArrowDownToLine className="size-3.5 text-icon-info shrink-0"/>
                                     <span className="flex-1">Jump To Latest</span>
                                 </ContextMenuItem>
                                 <ContextMenuItem

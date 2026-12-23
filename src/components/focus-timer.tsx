@@ -722,7 +722,7 @@ export function FocusSessions() {
         phase === "focus"
             ? "text-emerald-500"
             : phase === "short"
-                ? "text-sky-500"
+                ? "text-icon-info"
                 : "text-violet-500";
     const phaseStroke =
         phase === "focus" ? "#10b981" : phase === "short" ? "#0ea5e9" : "#8b5cf6";
@@ -730,7 +730,7 @@ export function FocusSessions() {
         phase === "focus"
             ? "bg-emerald-500"
             : phase === "short"
-                ? "bg-sky-500"
+                ? "bg-icon-info"
                 : "bg-violet-500";
     // The final minute of a running phase pulses amber — a gentle "wrap
     // it up" cue.
@@ -1364,7 +1364,7 @@ surfaces. */}
                             <div className="text-[10px] text-muted-foreground">day streak</div>
                         </div>
                         <div className="rounded-lg bg-muted/50 p-2">
-                            <div className="text-xl font-bold tabular-nums text-sky-500">
+                            <div className="text-xl font-bold tabular-nums text-icon-info">
                                 {stats.totalSessions}
                             </div>
                             <div className="text-[10px] text-muted-foreground">all-time blocks</div>
@@ -1387,7 +1387,7 @@ surfaces. */}
                                 <div
                                     className={cn(
                                         "h-full rounded-full transition-[width] duration-500",
-                                        goalPct >= 1 ? "bg-emerald-500" : "bg-sky-500"
+                                        goalPct >= 1 ? "bg-emerald-500" : "bg-icon-info"
                                     )}
                                     style={{width: `${goalPct * 100}%`}}
                                 />

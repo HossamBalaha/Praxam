@@ -221,15 +221,31 @@ export function SnippetManager({open, onOpenChange}: SnippetManagerProps) {
             const restored = await decryptSyncPack(parsed, importPass);
             if (restored.length === 0) throw new Error("The pack holds no snippets.");
             let imported = 0;
+            let failed = 0;
             for (const s of restored) {
-                await fetch("/api/snippets", {
+                const res = await fetch("/api/snippets", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({name: s.name, content: s.content, tags: s.tags ?? []}),
                 });
+                // Same honesty as the plain-pack importer: a failed POST is
+                // a failed snippet, not a synced one.
+                const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
+                if (!res.ok || !body.ok) {
+                    failed++;
+                    continue;
+                }
                 imported++;
             }
-            toast({title: `Synced ${imported} snippet(s)`, description: "Decrypted and merged into this machine's library.", variant: "success"});
+            if (failed > 0) {
+                toast({
+                    title: `Synced ${imported} snippet(s), ${failed} failed`,
+                    description: "Some snippets from the pack could not be saved (conflict, validation or network error) — they were skipped.",
+                    variant: "destructive",
+                });
+            } else {
+                toast({title: `Synced ${imported} snippet(s)`, description: "Decrypted and merged into this machine's library.", variant: "success"});
+            }
             setImportPass("");
             await reload();
         } catch (err) {

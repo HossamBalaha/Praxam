@@ -12,6 +12,7 @@ Everything about running Praxam outside a browser tab: the Electron dev and buil
 | `bun run desktop`        | dev desktop window over the dev server      |
 | `bun run desktop:native` | native shell variant                        |
 | `bun run desktop:build`  | production distributables (`dist-desktop/`) |
+| `bun run desktop:clean`  | remove a previous `dist-desktop/` alone — the same best-effort clean `desktop:build` runs before packaging (useful after a failed NSIS pass left a half-written archive, or when an AV lock needs clearing) |
 
 Build targets: Windows portable `.exe` + NSIS setup, Linux AppImage + `.deb`, macOS `.zip`. The app bundles the
 standalone Next.js server and boots it on `127.0.0.1:3333` behind a splash window — no browser needed, everything else
@@ -32,24 +33,24 @@ per-user first, then per-machine, through the `com.praxam.desktop` uninstall key
 will REPLACE it while projects, settings and run history are preserved; a silent install (`/S`) skips the notice and
 upgrades directly.
 
-The installer asks NO port question — and deliberately so. An NSIS `nsDialogs` pane is a CHILD of the wizard window's
-inner 1018 control, which does not exist yet at `.onInit` (where electron-builder's `customInit` runs): an installer
-page asking there cannot open, and an earlier build that tried aborted before any UI appeared (the "Setup.exe
-downloaded but never started" report; the Portable target never runs NSIS code, which is why it kept working). The
-port question instead asks ONCE at the FIRST app launch, in the app itself.
+The installer asks NO port question, and neither does the app — a first launch is never interrupted by a port
+dialog. The embedded server simply starts on the default port, and if that port is busy it increments by one
+until a free port is found (the footer's SERVER PORT chip always shows the port actually in use). The port story
+in full:
 
-|               | The first-launch ask                                                |
-|---------------|---------------------------------------------------------------------|
-| Where         | An IDE-styled dialog in the app (the same family as the exit prompt)|
-| Port          | The field opens with 3333; any pick validated 1024–65535 inline     |
-| File written  | `praxam-desktop.json` in the USER-DATA folder (no elevation needed) |
-| Timing        | The pick applies from the NEXT launch; this one already serves       |
-| Suits         | Pinned-port setups (firewalls, port maps) — or defer to Settings     |
+| Behavior     | What happens                                                          |
+|--------------|-----------------------------------------------------------------------|
+| Default      | 3333, tried first on every launch                                       |
+| Busy port    | Auto-increments by 1 (3334, 3335, …) until a free port is found        |
+| Change later | Settings → Advanced → Desktop server port (validated 1024–65535) |
+| Applied      | On the next restart; the current session keeps its port                 |
+| Pinned       | The `APP_PORT` environment variable pins the base port for a launch     |
+| Shown where  | The status footer's SERVER PORT chip (hidden on the 80/443 web ports)  |
 
-An invalid entry is never silently replaced: the exact reason (empty / not a number / below 1024 / above 65535)
-appears as a red line directly under the port field and the dialog stays open. "Pick later in Settings" (or Esc)
-writes nothing — Settings → Advanced → Desktop server port remains the way to choose later, and the ask never shows
-again for the install.
+The installer's NSIS script cannot legally ask either: an `nsDialogs` pane is a CHILD of the wizard window's inner
+1018 control, which does not exist yet at `.onInit` (where electron-builder's `customInit` runs) — an earlier
+build that tried aborted before any UI appeared (the "Setup.exe downloaded but never started" report; the
+Portable target never runs NSIS code, which is why it kept working).
 
 ```mermaid
 flowchart TD
@@ -69,7 +70,7 @@ flowchart TD
 ```
 
 The persisted pick is only one source of the port. At every launch `electron-main.js` resolves the port in order: the
-`PRAXAM_PORT` environment/CLI override, the userData config (what Settings → Advanced → Desktop server port writes
+`APP_PORT` environment/CLI override, the userData config (what Settings → Advanced → Desktop server port writes
 through `POST /api/desktop-port` — writable without elevation), the exe-adjacent file (where the in-app mirror writes it on writable installs), then a resources-dir
 copy, and finally the default 3333; whichever value wins is the BASE of the auto-increment probe, so even a pinned port
 steps upward (up to 100 tries) when something already holds it. The in-app pick is mirrored next to the exe whenever
@@ -129,15 +130,35 @@ motion language; a `prefers-reduced-motion` user gets the static logo immediatel
 
 ## How the desktop build is made
 
-`bun run desktop:build` runs three stages: the Next.js production build (which also runs `scripts/copy-standalone.mjs` —
+`bun run desktop:build` runs four stages: the Next.js production build (which also runs `scripts/copy-standalone.mjs` —
 it copies `.next/static`, `public/`, `bin/`, the `node-unrar-js` WASM binaries and `python_scripts/` into
 `.next/standalone/` so every backend feature survives packaging), then `scripts/dereference-standalone.js` (replaces the
 symlinks Next.js leaves inside `.next/standalone/.next/node_modules` with real copies, avoiding Windows
-`EPERM: operation not permitted, symlink` failures), then `electron-builder` packs `electron-main.js` plus the whole
+`EPERM: operation not permitted, symlink` failures), then `scripts/clean-desktop-output.mjs` (clears the previous
+`dist-desktop/` so no stale artifact can ride into the fresh packaging), then `electron-builder` packs `electron-main.js` plus the whole
 `.next/standalone/` subtree into `dist-desktop/` — `"asar": true` with `"asarUnpack": ".next/standalone/**/*"`, so the
 embedded server, the WASM modules, `python_scripts/` and `bin/` stay as real on-disk files the server and Python can
 read. `electron-main.js` boots the embedded server, polls the port until it answers and opens a native `BrowserWindow`
 with the menu bar hidden.
+
+```mermaid
+flowchart TD
+    B["bun run desktop:build"] --> N["next build<br/>(Turbopack production)"]
+    N --> C["copy-standalone.mjs<br/>static · public · bin · WASM · python_scripts<br/>into .next/standalone/"]
+    C --> PRUNE{"prune + VERIFY:<br/>any stale dist-desktop nested<br/>in the standalone tree?"}
+    PRUNE -->|"leftover survives"| FAIL["fail loudly — remove it<br/>before packaging"]
+    PRUNE -->|"clean"| D["dereference-standalone.js<br/>symlinks become real files<br/>(Windows EPERM guard)"]
+    D --> CL["clean-desktop-output.mjs<br/>clears the previous dist-desktop/"]
+    CL --> EB["electron-builder<br/>asar + asarUnpack:<br/>.next/standalone as real files"]
+    EB --> OUT["dist-desktop/:<br/>Portable + Setup per platform<br/>+ checksums"]
+    B -. also .-> HW["build-highlight-worker.mjs<br/>writes public/highlight-worker.js<br/>before the build"]
+```
+
+The prune-and-verify step inside `copy-standalone.mjs` is a hard post-condition: a stale `dist-desktop/` (installers from
+a previous packaging run) nested under `.next/standalone/` once rode into `app.asar.unpacked` — installers recursively
+packed inside installers — and surfaced as the NSIS `File: failed creating mmap` failure. The script prunes the stale
+directories with a Windows-safe retry and then re-walks the tree to CONFIRM nothing survived; a leftover fails the
+build with its exact path instead of riding into the installer.
 
 - **Windows local builds** need Developer Mode enabled (System → For developers) for the same symlink reason;
   `public/android-chrome-512x512.png` serves as the application icon on every platform (and Windows Explorer

@@ -64,10 +64,28 @@ myst_enable_extensions = ["substitution"]
 # without this mapping they rendered as plain code blocks.
 myst_fence_as_directive = ["mermaid"]
 
-# Pin the mermaid.js version the rendered pages load (the extension's
-# default pulls the latest from the CDN at view time — pinning keeps
-# published diagrams stable and reproducible).
-mermaid_version = "11"
+# VENDORED MERMAID — client-side rendering that no longer depends on the
+# CDN. The pinned mermaid 11 ESM build was downloaded ONCE (curl from
+# https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs, which
+# resolves to 11.17.2) into docs/_static/mermaid/mermaid.esm.min.mjs, and
+# its dist chunks ride along under docs/_static/mermaid/chunks/ — the
+# entry module imports them by RELATIVE specifier, so the vendored tree
+# works offline and on ReadTheDocs without any network egress.
+#
+# How the loader is emitted (verified against sphinxcontrib-mermaid
+# 2.1.1): the extension's per-page initializer is a <script type="module">
+# whose first line is `import mermaid from <url>`; the URL comes from
+# mermaid_use_local when set — its value is resolved RELATIVE to
+# html_static_path into a per-page relative module specifier — while
+# mermaid_version only shapes the jsDelivr CDN URL (it cannot take a
+# local path), so the vendored copy is wired through mermaid_use_local.
+mermaid_use_local = "mermaid/mermaid.esm.min.mjs"
+
+# The version OF THE VENDORED COPY — inert while mermaid_use_local is
+# set, and the CDN fallback (the same jsDelivr artifact) if the vendored
+# file is ever removed. Kept at the exact vendored release so the
+# fallback can never drift from the committed asset.
+mermaid_version = "11.17.2"
 
 # The version surfaced to every page as {{ praxamVersion }} (inline
 # text and, with the :substitutions: option, inside code blocks).
@@ -94,6 +112,13 @@ html_logo = "_static/logo.png"
 # Custom static files (the polish stylesheet lives in docs/_static).
 html_static_path = ["_static"]
 html_css_files = ["extra.css"]
+# The shared layout override (docs/_templates/base.html) — broadcasts
+# the site's analytics container onto every docs page. Furo's page,
+# search and genindex templates extend base.html DIRECTLY (layout.html
+# reaches nothing on this theme), so the base override is the one that
+# broadcasts; the "!" parent reference keeps the theme's real base
+# underneath.
+templates_path = ["_templates"]
 
 # Furo's view/edit-on-GitHub buttons for every page.
 html_theme_options = {

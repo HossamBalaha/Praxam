@@ -164,7 +164,10 @@ function useDecodedAudio(): LoadedAudio {
 
     // Decode ONCE per picked file → AudioBuffer (channels + length +
     // sampleRate). A fresh AudioContext per decode is closed right
-    // after; decodeAudioData detaches the ArrayBuffer, so a copy of the
+    // after — including on the error path, because decodeAudioData
+    // detaching the ArrayBuffer is not the only failure mode and an
+    // abandoned context would eat into the browser's live-context cap.
+    // decodeAudioData detaches the ArrayBuffer, so a copy of the
     // file bytes is read for every new file.
     React.useEffect(() => {
         if (!file) {
@@ -176,21 +179,21 @@ function useDecodedAudio(): LoadedAudio {
         setDecoding(true);
         setError(null);
         void (async () => {
+            const AC = window.AudioContext ?? (window as unknown as {
+                webkitAudioContext: typeof AudioContext
+            }).webkitAudioContext;
+            const ctx = new AC();
             try {
-                const AC = window.AudioContext ?? (window as unknown as {
-                    webkitAudioContext: typeof AudioContext
-                }).webkitAudioContext;
-                const ctx = new AC();
                 const bytes = await file.arrayBuffer();
                 const decoded = await ctx.decodeAudioData(bytes.slice(0));
                 if (!cancelled) {
                     setBuffer(decoded);
                     setError(null);
                 }
-                void ctx.close();
             } catch {
                 if (!cancelled) setError("The browser could not decode this file — try WAV, MP3, OGG, WebM or FLAC.");
             } finally {
+                void ctx.close().catch(() => undefined);
                 if (!cancelled) setDecoding(false);
             }
         })();

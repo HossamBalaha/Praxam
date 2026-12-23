@@ -10,7 +10,7 @@ import {ZIP_LIMITS} from "@/lib/unzip";
  *
  * Zips an entire folder (recursively) and streams it back as an
  * attachment — the explorer's "Download folder as .zip" action,
- * the VS Code "Download…" analogue for folders. `sub` zips
+ * the the desktop editor "Download…" analogue for folders. `sub` zips
  * ONLY that nested subfolder (the subfolder rows get the same Send ▸
  * action as the main folder).
  *

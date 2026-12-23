@@ -21,6 +21,12 @@ import {resolveLanguageRun} from "@/lib/language-runtimes";
 // CreateProcess command line at 32 767 chars (ENAMETOOLONG /
 // uv_spawn error); large wrapped scripts run from a temp file instead.
 import {MAX_INLINE_SCRIPT_BYTES} from "@/lib/spawn-limits";
+// the pure dependency-graph scheduler — queued python files' local
+// imports become edges, the edges become TOPOLOGICAL WAVES (a file
+// starts only after its dependencies finished; independent files still
+// saturate the bounded pool; cycles fall back to queue order and are
+// reported honestly).
+import {ExtractRunOrderEdges, ScheduleRunOrder, type RunOrderFile} from "@/lib/run-order";
 
 /**
  * POST /api/run-all (Server-Sent Events stream)
@@ -53,8 +59,22 @@ import {MAX_INLINE_SCRIPT_BYTES} from "@/lib/spawn-limits";
  * data: {"type":"start","batchId":"...","folder":"...","total":N}
  * data: {"type":"file-start","file":"...","index":i,"total":N}
  * data: {"type":"file-end","result":{...BatchResult...}}
+ * data: {"type":"dep-cycle","cycle":[...],"fallback":[...]}
+ *   (dependency-graph execution: each import CYCLE among the queued
+ *   python files, logged honestly, plus the files that fell back to
+ *   queue order because of it)
  * data: {"type":"end","totalMs":N,"passCount":N,"failCount":N,"stopped":bool}
  * data: {"type":"error","message":"..."} (bad request / not found)
+ *
+ * DEPENDENCY-ORDERED SCHEDULING: before the pool starts, the queued
+ * PYTHON files' local imports (sibling files in the same folder root)
+ * become dependency edges and the queue becomes TOPOLOGICAL WAVES — a
+ * file runs only after its dependencies finished, while the
+ * dependency-free files (all non-Python files included) still fill the
+ * bounded pool in parallel. A CYCLE cannot be topologically scheduled:
+ * the involved files fall back to QUEUE ORDER (one final wave) and the
+ * cycle itself is streamed as dep-cycle events + the end event's
+ * depCycles field.
  *
  * Each per-file child ALSO registers runMeta (label = the file, kind
  * "run-all", truthful startedAt) so the Run Queue (/api/run/queue)
@@ -79,13 +99,13 @@ const MAX_BATCH_FILES = 50;
  *  SMALL on purpose — each parallel file is a real spawned runtime with
  *  its own output caps and temp dir, and a herd of 20 concurrent
  *  interpreters on a laptop thrashes harder than it parallelizes.
- *  Overridable with PRAXAM_RUN_ALL_CONCURRENCY (clamped to [1, 8]; the
+ *  Overridable with APP_RUN_ALL_CONCURRENCY (clamped to [1, 8]; the
  *  default 4 keeps a quad-core dev box busy without starving the
  *  primary run). */
 const MAX_PARALLEL_DEFAULT = 4;
 const MAX_PARALLEL_CEILING = 8;
 const MAX_PARALLEL = (() => {
-    const raw = Number(process.env.PRAXAM_RUN_ALL_CONCURRENCY);
+    const raw = Number(process.env.APP_RUN_ALL_CONCURRENCY);
     if (!Number.isFinite(raw) || raw < 1) return MAX_PARALLEL_DEFAULT;
     return Math.min(MAX_PARALLEL_CEILING, Math.max(1, Math.floor(raw)));
 })();
@@ -513,6 +533,33 @@ export async function POST(request: Request) {
     const started = Date.now();
     const encoder = new TextEncoder();
 
+    // ── DEPENDENCY GRAPH SCHEDULING ──────────────────────
+    // The queued PYTHON files' local imports (sibling files inside the
+    // same folder root) become edges and the queue becomes topological
+    // WAVES (lib/run-order.ts): a file runs only after its dependencies
+    // finished; independent files — every non-Python file included —
+    // keep queue order inside wave 0 and still saturate the bounded
+    // pool. A cycle falls back to queue order for the involved files
+    // and is reported honestly (dep-cycle events + the end event's
+    // depCycles). Reading the python sources here (bounded by
+    // MAX_BATCH_FILES) doubles as the freshness probe runOne relies on.
+    const batchEntryName = (f: (typeof runnableFiles)[number]) => f.path ?? f.name;
+    const orderFiles: RunOrderFile[] = [];
+    for (const f of runnableFiles) {
+        const lang = runLanguageForFile(f.kind, f.name) ?? "python";
+        let source = "";
+        if (lang === "python") {
+            try {
+                source = await fs.readFile(path.join(getScriptsRoot(), folder.name, batchEntryName(f)), "utf-8");
+            } catch {
+                source = ""; // vanished / unreadable — no edges; runOne fails it honestly.
+            }
+        }
+        orderFiles.push({name: batchEntryName(f), python: lang === "python", source});
+    }
+    const depEdges = ExtractRunOrderEdges(orderFiles);
+    const depPlan = ScheduleRunOrder(orderFiles.map((f) => f.name), depEdges);
+
     const stream = new ReadableStream({
         async start(controller) {
             let streamClosed = false;
@@ -547,26 +594,29 @@ export async function POST(request: Request) {
             });
 
             const results: BatchResult[] = [];
-            // ── BOUNDED-PARALLEL WORKER POOL ─────────────────────────
-            // MIN(MAX_PARALLEL, files) workers pull the next file off the
-            // shared cursor; each file's events fire exactly as before
-            // (file-start when a slot picks it up, file-end when its child
-            // resolves) — the batch dialog fills in COMPLETION order now,
-            // which is the honest progressive view of a parallel batch.
-            // A stop request stops every worker's scheduling; the sweep
-            // below kills the still-running children.
-            let nextFileIndex = 0;
-            const runWorker = async () => {
-                while (true) {
-                    // Claim the next file (single cursor, no double claims).
-                    const i = nextFileIndex;
-                    if (i >= runnableFiles.length) return;
-                    nextFileIndex = i + 1;
-                    // Stop requested for the batch → stop scheduling new
-                    // files (the sweep kills the running children).
-                    if (stopRequested.has(batchId)) return;
-                    const file = runnableFiles[i];
-                    send({type: "file-start", file: file.name, index: i, total: runnableFiles.length});
+            // ── DEPENDENCY-ORDERED, BOUNDED-PARALLEL POOL ─────────────────────────
+            // The queue became topological WAVES (lib/run-order.ts): wave
+            // k+1 starts only after wave k fully finished, so a file NEVER
+            // runs before the sibling it imports; within a wave — wave 0
+            // holds every dependency-free file, non-Python files included
+            // in queue order — MIN(MAX_PARALLEL, wave) workers pull the
+            // next file off the shared cursor exactly like the old pool, so
+            // the batch dialog still fills in COMPLETION order (the honest
+            // progressive view of a parallel batch). A stop request stops
+            // every worker's scheduling; the sweep below kills the
+            // still-running children.
+            const fileByName = new Map(runnableFiles.map((f) => [f.path ?? f.name, f] as const));
+            const scheduleIndex = new Map(depPlan.order.map((n, i) => [n, i] as const));
+            // CYCLES — logged honestly, BEFORE the fallback wave runs: one
+            // dep-cycle SSE event per cycle, each naming the files that fall
+            // back to queue order because of it (the end event repeats the
+            // full list in its depCycles field).
+            for (const cycle of depPlan.cycles) {
+                send({type: "dep-cycle", cycle, fallback: depPlan.fallback});
+            }
+            const runScheduledFile = async (file: (typeof runnableFiles)[number], fileIndex: number): Promise<void> => {
+                {
+                    send({type: "file-start", file: file.name, index: fileIndex, total: runnableFiles.length});
                     // nested files carry their relative path in
                     // `path` (their `name` is just the basename) — resolving via
                     // the basename used to ENOENT on every subfolder file.
@@ -628,9 +678,33 @@ export async function POST(request: Request) {
                     });
                 }
             };
-            // Launch the pool — MIN(concurrency, files) workers.
-            const workerCount = Math.min(MAX_PARALLEL, runnableFiles.length);
-            await Promise.all(Array.from({length: workerCount}, () => runWorker()));
+            for (let w = 0; w < depPlan.waves.length; w++) {
+                if (stopRequested.has(batchId)) break;
+                const wave = depPlan.waves[w]!;
+                let waveCursor = 0;
+                const runWaveWorker = async (): Promise<void> => {
+                    while (true) {
+                        // Claim the next file in THIS wave (single cursor,
+                        // no double claims).
+                        const i = waveCursor;
+                        if (i >= wave.length) return;
+                        waveCursor = i + 1;
+                        // Stop requested for the batch → stop scheduling
+                        // new files (the sweep kills the running children).
+                        if (stopRequested.has(batchId)) return;
+                        const name = wave[i]!;
+                        const file = fileByName.get(name);
+                        // A wave entry missing from the queue is scheduler
+                        // noise — skip it instead of crashing the batch.
+                        if (!file) continue;
+                        await runScheduledFile(file, scheduleIndex.get(name) ?? i);
+                    }
+                };
+                // Launch the wave's pool — MIN(concurrency, wave size)
+                // workers saturate the bound within the wave.
+                const workerCount = Math.min(MAX_PARALLEL, wave.length);
+                await Promise.all(Array.from({length: workerCount}, () => runWaveWorker()));
+            }
 
             const stopped = stopRequested.has(batchId);
             // Sweep EVERY composite-registered child of the batch (a stop
@@ -657,6 +731,10 @@ export async function POST(request: Request) {
                 failCount: results.filter((r) => !r.ok).length,
                 stopped,
                 results,
+                // The dependency-graph execution's honest report — every
+                // import cycle the scheduler hit (empty for a clean DAG;
+                // already streamed live as dep-cycle events).
+                depCycles: depPlan.cycles,
             });
             try {
                 controller.close();

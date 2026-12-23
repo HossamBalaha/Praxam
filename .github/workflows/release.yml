@@ -107,6 +107,16 @@ jobs:
           if [ -f "docs/changelog/$VERSION.md" ]; then
             # Skip the file's own header; the section starts at "## [".
             sed -n '/^## \[/,$p' "docs/changelog/$VERSION.md" > "$FULL"
+            if [ ! -s "$FULL" ]; then
+              # Digest-only per-release file (no "## [v]" section of its
+              # own) — the consolidated section lives in the root
+              # CHANGELOG.md; extract exactly that version's slice.
+              awk -v sect="## [$VERSION]" 'BEGIN{flag=0} index($0, sect)==1 {flag=1} flag && /^## / && index($0, sect)!=1 {exit} flag' CHANGELOG.md > "$FULL"
+            fi
+            if [ ! -s "$FULL" ]; then
+              echo "::error::No '## [$VERSION]' section found in docs/changelog/$VERSION.md or CHANGELOG.md — the release body would be empty."
+              exit 1
+            fi
             if [ "$(wc -c < "$FULL")" -le 120000 ]; then
               # The whole section fits a release body — use it verbatim.
               cp "$FULL" "$NOTES"

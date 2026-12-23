@@ -146,10 +146,10 @@ export function FolderCompareDialog({open, onOpenChange, folders, initialFolderS
                             <Badge variant="outline" className="gap-1 text-amber-600 dark:text-amber-400">
                                 {result.counts.modified} modified
                             </Badge>
-                            <Badge variant="outline" className="gap-1 text-sky-600 dark:text-sky-400">
+                            <Badge variant="outline" className="gap-1 text-icon-info dark:text-icon-info">
                                 {result.counts.onlyA} only in {result.labelA}
                             </Badge>
-                            <Badge variant="outline" className="gap-1 text-indigo-600 dark:text-indigo-400">
+                            <Badge variant="outline" className="gap-1 text-icon-ai dark:text-icon-ai">
                                 {result.counts.onlyB} only in {result.labelB}
                             </Badge>
                         </div>
@@ -157,8 +157,8 @@ export function FolderCompareDialog({open, onOpenChange, folders, initialFolderS
                         {(
                             [
                                 ["Modified", result.modified.map((m) => `${m.path}  (${formatBytes(m.sizeA)} → ${formatBytes(m.sizeB)})`), "text-amber-600 dark:text-amber-400"],
-                                [`Only in ${result.labelA}`, result.onlyA, "text-sky-600 dark:text-sky-400"],
-                                [`Only in ${result.labelB}`, result.onlyB, "text-indigo-600 dark:text-indigo-400"],
+                                [`Only in ${result.labelA}`, result.onlyA, "text-icon-info dark:text-icon-info"],
+                                [`Only in ${result.labelB}`, result.onlyB, "text-icon-ai dark:text-icon-ai"],
                                 ["Identical", result.same, "text-muted-foreground"],
                             ] as const
                         ).map(([title, list, cls]) => (

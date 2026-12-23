@@ -152,7 +152,7 @@ export function parseLogTemplate(template: string): LogTemplateSegment[] {
 }
 
 /** Render a template given an expr→value resolver map (missing/failed
- *  expressions render as `<expr failed>` — VS Code parity). */
+ *  expressions render as `<expr failed>` — the desktop editor parity). */
 export function renderLogTemplate(
     segments: readonly LogTemplateSegment[],
     values: ReadonlyMap<string, string>

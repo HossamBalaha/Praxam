@@ -11,11 +11,13 @@ import {
     Lightbulb,
     Loader2,
     PackageX,
+    PenLine,
     Play,
     Rows3,
     Timer,
     Trash2,
     Wand2,
+    X,
 } from "lucide-react";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
@@ -29,6 +31,12 @@ import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {configuredInterpreter, interpreterQuery} from "@/lib/settings";
 import {PipInstallButton} from "@/components/pip-install-button";
+import {Nl2sqlQuestionRow} from "@/components/nl2sql-question-row";
+import {
+    buildWriteVerdict,
+    detectWriteStatement,
+    type WriteStatementVerdict,
+} from "@/lib/sql-write-sandbox";
 
 /**
  * the DuckDB SQL workbench — schema chips + SQL editor + read-only
@@ -251,6 +259,13 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
     const [failure, setFailure] = React.useState<RunFailure | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [history, setHistory] = React.useState<string[]>([]);
+    /** The NL→SQL row's explanation hint (dismissible; cleared on a
+     *  target switch + whenever a new question replaces the editor). */
+    const [nlHint, setNlHint] = React.useState<string | null>(null);
+    /** The write-sandbox review card — a model-produced INSERT /
+     *  UPDATE / DELETE lands HERE instead of the editor, with the
+     *  dry-run validation verdict (never executed by this app). */
+    const [writeReview, setWriteReview] = React.useState<{ sql: string; verdict: WriteStatementVerdict } | null>(null);
     /** the default query injected after the schema loads — replaced on a
      *  file switch unless the user typed something of their own. */
     const defaultSqlRef = React.useRef("");
@@ -341,6 +356,8 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         setSchemaMissing(false);
         setResult(null);
         setFailure(null);
+        setNlHint(null);
+        setWriteReview(null);
         defaultSqlRef.current = "";
         setSql("");
         void (async () => {
@@ -384,6 +401,17 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
         setFailure(null);
         setSchemaNonce((n) => n + 1);
     }, []);
+
+    /** Schema summary for the NL→SQL prompt — the inferred table with its
+     *  typed columns + approximate row count, exactly what the schema
+     *  chips show. */
+    const nl2sqlTables = React.useMemo(() => {
+        if (!schema) return undefined;
+        const cols = schema.columns.map((c) => `${c.name} ${c.type}`).join(", ");
+        const rows =
+            schema.rowCountApprox != null ? ` -- ~${schema.rowCountApprox.toLocaleString()} rows` : "";
+        return `${schema.table}(${cols})${rows}`;
+    }, [schema]);
 
     const runQueryGeneration = React.useRef(0);
     const runQuery = async (text?: string) => {
@@ -582,7 +610,7 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                         </Badge>
                     </DialogTitle>
                     <DialogDescription>
-                        Full analytical SQL (joins, window functions, CTEs) over the file loaded as table{" "}
+                        Read-only (SELECT) queries — joins, window functions, CTEs — over the file loaded as table{" "}
                         <code className="font-mono text-[11px]">{schema ? `"${schema.table}"` : "…"}</code>
                         {schema?.rowCountApprox != null && (
                             <> · ~{schema.rowCountApprox.toLocaleString()} rows</>
@@ -659,6 +687,117 @@ export function DuckDBWorkbench({open, onOpenChange, folderSlug, fileSlug, fileN
                                     onInstalled={handleDuckdbInstalled}
                                 />
                             </div>
+                        </div>
+                    )}
+
+                    {/* ── Ask in plain English — the NL→SQL row over the
+                        configured AI provider (/api/ai-nl2sql). A returned
+                        SELECT only FILLS the editor and the explanation
+                        rides the dismissible hint above — the user still
+                        presses Run themselves. A returned WRITE
+                        statement (the route's dry-run sandbox) never
+                        touches the editor: it renders in the amber
+                        review card below for manual approval. */}
+                    <Nl2sqlQuestionRow
+                        dialect="duckdb"
+                        tables={nl2sqlTables}
+                        disabled={busy}
+                        placeholder={`top 5 rows in "${schema?.table ?? "the table"}" by some column…`}
+                        onSql={({sql: generated, explanation}) => {
+                            if (detectWriteStatement(generated)) {
+                                // The row's pass-through payload does not
+                                // carry the server verdict, so the SAME
+                                // pure sandbox re-runs it here with the
+                                // one table this workbench's catalog has
+                                // — identical lib, identical input,
+                                // identical verdict.
+                                setWriteReview({
+                                    sql: generated,
+                                    verdict: buildWriteVerdict(generated, schema ? [schema.table] : []),
+                                });
+                                setNlHint(explanation || null);
+                                return;
+                            }
+                            setWriteReview(null);
+                            setSql(generated);
+                            setNlHint(explanation || null);
+                        }}
+                    />
+                    {/* ── the write-statement review card (amber) — the
+                        sandboxed INSERT/UPDATE/DELETE with its dry-run
+                        verdict, a code area, a Copy button and the
+                        validation reasons. Read-only engine by design:
+                        review, copy, apply manually elsewhere. */}
+                    {writeReview && (
+                        <div
+                            className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 space-y-2"
+                            role="status"
+                            aria-label="AI write statement — review before use"
+                            data-testid="duckdb-write-review"
+                        >
+                            <div className="flex flex-wrap items-center gap-2">
+                                <PenLine className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden/>
+                                <p className="min-w-0 flex-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                                    {writeReview.verdict.validated
+                                        ? "Write statement — validated, review before use"
+                                        : "Write statement — validation failed, review the reasons"}
+                                </p>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[10px] gap-1"
+                                    onClick={() => void copyText(writeReview.sql, "Write statement")}
+                                    aria-label="Copy the write statement to the clipboard"
+                                    title="Copy the statement — paste it into a writable database yourself after review"
+                                >
+                                    <Copy className="size-3"/> Copy
+                                </Button>
+                                <button
+                                    type="button"
+                                    className="shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+                                    onClick={() => setWriteReview(null)}
+                                    aria-label="Dismiss the write statement review card"
+                                    title="Dismiss the write statement review"
+                                >
+                                    <X className="size-3.5"/>
+                                </button>
+                            </div>
+                            <pre
+                                className="max-h-40 overflow-auto rounded-md border border-amber-500/30 bg-background/60 p-2 font-mono text-[13px] whitespace-pre-wrap break-words"
+                            >{writeReview.sql}</pre>
+                            <ul className="space-y-0.5" aria-label="The dry-run validation reasons">
+                                {writeReview.verdict.reasons.map((reason, i) => (
+                                    <li key={i} className="flex items-start gap-1.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-400">
+                                        <span aria-hidden>•</span>
+                                        <span className="min-w-0 break-words">{reason}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="text-[10px] leading-relaxed text-muted-foreground">
+                                The DuckDB workbench engine is read-only by design — it never executes write statements.
+                                Review the statement, copy it and run it yourself in a connected, writable database.
+                            </p>
+                        </div>
+                    )}
+                    {nlHint && (
+                        <div
+                            className="flex items-start gap-2 rounded-md border border-icon-info/30 bg-icon-info/10 px-3 py-2"
+                            role="status"
+                            aria-label="AI query explanation"
+                        >
+                            <Lightbulb className="size-3.5 shrink-0 text-icon-info mt-0.5" aria-hidden/>
+                            <span className="min-w-0 flex-1 break-words text-xs leading-relaxed">
+                                {nlHint}
+                            </span>
+                            <button
+                                type="button"
+                                className="shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+                                onClick={() => setNlHint(null)}
+                                aria-label="Dismiss the AI query explanation"
+                                title="Dismiss the explanation hint"
+                            >
+                                <X className="size-3.5"/>
+                            </button>
                         </div>
                     )}
 

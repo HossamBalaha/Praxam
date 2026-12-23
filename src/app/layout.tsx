@@ -7,9 +7,10 @@ import {ThemeProvider} from "@/components/theme-provider";
 import {PWARegister} from "@/components/pwa-register";
 import {ErrorBoundary} from "@/components/error-boundary";
 import {MotionConfig} from "framer-motion";
-import {APP_NAME, APP_TAGLINE, STORAGE_PREFIX} from "@/lib/config";
+import {APP_NAME, APP_TAGLINE, APP_VERSION, STORAGE_PREFIX} from "@/lib/config";
 import {SiteAssetUrl} from "@/lib/site-nav";
 import {BrowserSupportGate} from "@/components/browser-support-gate";
+import BroadcastAnalytics from "@/components/broadcast-analytics";
 
 // DEV/Geist used to come from `next/font/google`, which
 // makes every cold dev start (and CI build) reach out to
@@ -60,9 +61,13 @@ const jetbrainsMono = localFont({
 // here and drop the stack override in globals.css.
 
 export const metadata: Metadata = {
-    metadataBase: new URL("https://github.com/HossamBalaha/Praxam"),
+    // The canonical home is the GitHub Pages origin — robots.txt, the
+    // sitemap and every absolute URL in the head resolve against ONE
+    // origin (the previous GitHub-repo base signaled a second, different
+    // canonical home to crawlers).
+    metadataBase: new URL("https://hossambalaha.github.io/Praxam"),
     title: `${APP_NAME} — ${APP_TAGLINE}`,
-    description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly Jupyter alternative for browsing, editing, and running a curated library of Python examples.`,
+    description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly notebook IDE for browsing, editing, and running a curated library of Python examples.`,
     keywords: [
         "Python",
         "Python IDE",
@@ -73,21 +78,39 @@ export const metadata: Metadata = {
         "interactive",
         "matplotlib",
         "pandas",
-        "Jupyter alternative",
+        "notebook IDE",
         "online Python editor",
         APP_NAME.toLowerCase(),
     ],
     authors: [{name: "Hossam Magdy Balaha"}],
     openGraph: {
         title: `${APP_NAME} — ${APP_TAGLINE}`,
-        description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly Jupyter alternative for browsing, editing, and running a curated library of Python examples.`,
+        description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly notebook IDE for browsing, editing, and running a curated library of Python examples.`,
         type: "website",
         siteName: APP_NAME,
+        // The OG image goes through SiteAssetUrl for the same reason as
+        // the manifest/icons below: the resolver resolves "og:image"
+        // against the metadataBase ORIGIN and drops the /Praxam base path
+        // from a root-absolute URL — the crawler would then fetch
+        // hossambalaha.github.io/og-image.png (the author's site root,
+        // 404) instead of the deployed /Praxam/og-image.png. Check-gh-pages
+        // never sees this (it scans href/src, not meta content), so the
+        // head is the only place this can be caught.
+        images: [
+            {
+                url: SiteAssetUrl("/og-image.png"),
+                width: 1200,
+                height: 630,
+                alt: "Praxam — the browser and desktop polyglot IDE",
+            },
+        ],
     },
     twitter: {
+        // Same base-path rule as the OG image above.
+        images: [SiteAssetUrl("/og-image.png")],
         card: "summary_large_image",
         title: `${APP_NAME} — ${APP_TAGLINE}`,
-        description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly Jupyter alternative for browsing, editing, and running a curated library of Python examples.`,
+        description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly notebook IDE for browsing, editing, and running a curated library of Python examples.`,
     },
     // The manifest and every icon URL go through SiteAssetUrl: the
     // Next metadata resolver passes ROOT-ABSOLUTE paths through verbatim —
@@ -146,6 +169,11 @@ export default function RootLayout({
             <meta name="msapplication-TileColor" content="#059669"/>
             <meta name="msapplication-config" content={SiteAssetUrl("/browserconfig.xml")}/>
             <meta name="theme-color" content="#059669"/>
+            {/* Scheme-aware browser/PWA chrome: the light UI's emerald for
+            light scheme, the manifest's dark background color when the
+            visitor's OS is dark — the address bar / title bar tint then
+            matches the app the visitor actually sees. */}
+            <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)"/>
             {/* — badge-host preconnects: README badge rows
             (img.shields.io and friends) load on FIRST paint of any
             markdown file. Pre-resolving DNS + TLS for the two dominant
@@ -156,6 +184,46 @@ export default function RootLayout({
             <link rel="dns-prefetch" href="https://img.shields.io"/>
             <link rel="preconnect" href="https://badgen.net" crossOrigin=""/>
             <link rel="dns-prefetch" href="https://badgen.net"/>
+            <link rel="preconnect" href="https://www.googletagmanager.com" crossOrigin=""/>
+            <link rel="dns-prefetch" href="https://www.googletagmanager.com"/>
+            {/* BROADCAST ANALYTICS — the site's GTM container, one component
+            broadcast to EVERY route from this layout (app pages, the GitHub
+            Pages export, the marketing site — “dynamic broadcasted to all
+            of them”). It self-gates to http(s) origins only (a packaged
+            desktop window never fetches it) and the privacy pages disclose
+            it; blocking it changes nothing functional. */}
+            <BroadcastAnalytics/>
+            {/* STRUCTURED DATA — one SoftwareApplication entity for the
+            whole site. Search engines read JSON-LD for rich results
+            (the name, the category, the author, the release version);
+            every value below mirrors the metadata block and the
+            package facts (name, version, the Pages origin, the repo).
+            It is a static <script> with no user data — nothing here
+            can identify a visitor, it only describes the software. */}
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify({
+                        "@context": "https://schema.org",
+                        "@type": "SoftwareApplication",
+                        name: APP_NAME,
+                        description: metadata.description,
+                        url: "https://hossambalaha.github.io/Praxam/",
+                        applicationCategory: "DeveloperApplication",
+                        applicationSubCategory: "IDE",
+                        operatingSystem: "Web browser, Windows, macOS",
+                        softwareVersion: APP_VERSION,
+                        author: {
+                            "@type": "Person",
+                            name: "Hossam Magdy Balaha",
+                            url: "https://hossambalaha.github.io/",
+                        },
+                        license: "https://github.com/HossamBalaha/Praxam/blob/main/LICENSE",
+                        isAccessibleForFree: true,
+                        sameAs: ["https://github.com/HossamBalaha/Praxam"],
+                    }),
+                }}
+            />
             {/* LEGACY-BROWSER GATE — runs BEFORE hydration, written in
             deliberately ES5-only syntax so even pre-2017 engines can
             parse it. If the browser is legacy or too old (missing the
@@ -234,7 +302,12 @@ export default function RootLayout({
             // Extended accessibility modes — applied
             // pre-hydration to avoid a flash of the default styles.
             if (s.dyslexiaFriendlyMode) document.documentElement.setAttribute('data-dyslexia-friendly', 'true');
-            if (s.colorBlindMode) document.documentElement.setAttribute('data-color-blind', 'true');
+            // The color-blind-safe palette is a THREE-WAY mode: 'red-green'
+            // (and the legacy boolean true) keep the historical 'true'
+            // attribute; 'blue-yellow' sets the tritanopia-safe value; off
+            // (and legacy false) leaves it unset.
+            if (s.colorBlindMode === 'blue-yellow') document.documentElement.setAttribute('data-color-blind', 'blue-yellow');
+            else if (s.colorBlindMode === 'red-green' || s.colorBlindMode === true) document.documentElement.setAttribute('data-color-blind', 'true');
             if (s.alwaysShowShortcutHints) document.documentElement.setAttribute('data-always-show-shortcuts', 'true');
             if (s.stickyCursorIndicator) document.documentElement.setAttribute('data-sticky-cursor', 'true');
             if (s.wrapTabNavigation) document.documentElement.setAttribute('data-wrap-tab', 'true');

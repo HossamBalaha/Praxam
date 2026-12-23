@@ -11,7 +11,7 @@ import {ScrollArea} from "@/components/ui/scroll-area";
 import {Badge} from "@/components/ui/badge";
 import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
 import {Skeleton} from "@/components/ui/skeleton";
-import {ChevronDown, ChevronRight, CircleAlert, FileCode2, GitCommitHorizontal, Loader2, Sparkles} from "lucide-react";
+import {ChevronDown, ChevronRight, CircleAlert, FileCode2, GitCommitHorizontal, Loader2, ShieldAlert, Wand2} from "lucide-react";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
 import {getActiveChatProvider, loadSettings} from "@/lib/settings";
@@ -30,6 +30,23 @@ interface GitEntry {
     path: string;
     indexStatus: string;
     wtStatus: string;
+}
+
+/* ================================================================== */
+/*  Secret-guard finding — the /api/git-commit blocked response        */
+
+/* ================================================================== */
+
+/** One high-confidence secret the pre-commit guard refused the commit
+ *  over (the server's structured findings row — previews are ALREADY
+ *  masked server-side; the middle of a secret never reaches the UI). */
+interface BlockedFinding {
+    file: string;
+    line: number;
+    kind: string;
+    label: string;
+    maskedPreview: string;
+    confidence: "high" | "medium";
 }
 
 /* ================================================================== */
@@ -180,6 +197,10 @@ function CommitForm({
     });
     const [message, setMessage] = React.useState("");
     const [busy, setBusy] = React.useState(false);
+    // The pre-commit secret guard's blocked findings ({file, line, kind,
+    // label, maskedPreview} rows from /api/git-commit's structured
+    // refusal) — surfaced as the dedicated alert below. Null = no block.
+    const [blockedFindings, setBlockedFindings] = React.useState<BlockedFinding[] | null>(null);
     // AI commit-message generation (in flight → spinner).
     const [generating, setGenerating] = React.useState(false);
     // ── "Review changes" — the collapsible preview of exactly what
@@ -197,6 +218,10 @@ function CommitForm({
     const selectedCount = paths.filter((p) => checked[p]).length;
     const trimmed = message.trim();
     const canSubmit = !busy && trimmed.length > 0 && selectedCount > 0;
+    // NO KEY → the disabled button state (the tooltip explains the
+    // Settings → AI path; the click handler additionally toasts the
+    // guidance if the provider vanished between render and click).
+    const aiProviderReady = getActiveChatProvider(loadSettings()) !== null;
 
     const toggleAll = (val: boolean) => {
         setChecked(() => {
@@ -207,14 +232,29 @@ function CommitForm({
     };
 
     // ── Generate commit message with AI ────────────────────
-    // Fetches the diff of every CHECKED file (git-diff-content is
-    // path-based and works for every file kind), then streams a
-    // suggestion from the same chat backend the AI sidebar uses
-    // (/api/ai-chat, with the configured provider) and fills the
-    // textarea. The user can still edit before committing — the message
-    // is a draft, never auto-committed.
+    // POSTs the diff of every CHECKED file (git-diff-content is
+    // path-based and works for every file kind; the checked files'
+    // staged + unstaged changes together are exactly what this commit
+    // will record, because the commit itself `git add`s exactly those
+    // files) to the minimal /api/ai-commit-message route — the same
+    // provider resolution the AI chat sidebar uses, a conventional-
+    // commit system prompt, and a 30k-char server-side diff cap. The
+    // returned proposal only fills the textarea: the user can still
+    // edit before committing — the message is a draft, never
+    // auto-committed.
     const handleGenerateMessage = async () => {
         if (generating || busy || paths.length === 0) return;
+        // NO KEY → the actionable guidance toast (the server would reply
+        // with the same text; this front-check keeps it immediate).
+        const chatProvider = getActiveChatProvider(loadSettings());
+        if (!chatProvider) {
+            toast({
+                title: "No AI provider configured",
+                description: "Open Settings → AI, add an OpenAI-compatible provider (a local inference server or a hosted API), and select it as the active provider — then generate again.",
+                variant: "destructive",
+            });
+            return;
+        }
         const files = paths.filter((p) => checked[p]);
         if (files.length === 0) {
             toast({title: "Check at least one file first.", variant: "destructive"});
@@ -222,8 +262,8 @@ function CommitForm({
         }
         setGenerating(true);
         try {
-            // Compact per-file diffs (truncated — the prompt stays small
-            // even when the change is huge). Failures are non-fatal: the
+            // Compact per-file diffs (truncated — the route caps the
+            // joined diff again server-side). Failures are non-fatal: the
             // file list alone still makes a usable prompt.
             const diffs = await Promise.all(
                 files.slice(0, 12).map(async (p) => {
@@ -247,85 +287,43 @@ function CommitForm({
                     }")`;
                 })
             );
-            const fileList = files
-                .map((p) => `- ${p} (git status: ${gitStatusMap[p] ?? "?"})`)
-                .join("\n");
-            const prompt =
-                `Write a git commit message for the changes below. Rules: the first line is at most 50 characters, imperative mood ("Add …", "Fix …"), no trailing period. If the change needs a short explanation, add a blank line then at most 3 body lines. Reply with ONLY the commit message text — no quotes, no markup.\n\nFiles:\n${fileList}\n\nDiffs (truncated):\n${diffs.join(
-                    "\n\n"
-                )}`;
-
-            // Same provider resolution as the AI chat sidebar — the user's
-            // configured model applies immediately. No provider → the
-            // request still sends and the server replies with the
-            // "add an OpenAI-compatible provider" guidance.
-            const chatProvider = getActiveChatProvider(loadSettings());
-            const res = await fetch("/api/ai-chat", {
+            // projectRoot — best-effort informational label for the
+            // prompt (the route never uses it as a path).
+            let projectRoot = "";
+            try {
+                const info = await fetch("/api/workspace-info");
+                if (info.ok) {
+                    const data = (await info.json()) as { root?: unknown };
+                    if (typeof data.root === "string") projectRoot = data.root;
+                }
+            } catch {
+                /* non-fatal — the diff alone is enough */
+            }
+            const res = await fetch("/api/ai-commit-message", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({
-                    messages: [{role: "user" as const, content: prompt}],
-                    ...(chatProvider
-                        ? {
-                            provider: {
-                                kind: chatProvider.kind,
-                                baseUrl: chatProvider.baseUrl,
-                                apiKey: chatProvider.apiKey,
-                                model: chatProvider.model,
-                            },
-                        }
-                        : {}),
+                    projectRoot,
+                    diff: diffs.join("\n\n"),
+                    provider: {
+                        kind: chatProvider.kind,
+                        baseUrl: chatProvider.baseUrl,
+                        apiKey: chatProvider.apiKey,
+                        model: chatProvider.model,
+                    },
                 }),
             });
-            if (!res.ok || !res.body) {
-                throw new Error(`AI request failed (HTTP ${res.status})`);
+            const data = (await res.json().catch(() => ({}))) as {
+                ok?: boolean;
+                message?: unknown;
+                error?: unknown;
+            };
+            if (!res.ok || data.ok !== true || typeof data.message !== "string") {
+                throw new Error(
+                    typeof data.error === "string" ? data.error : `HTTP ${res.status}`
+                );
             }
-            // Parse the SSE stream: `data: {json}` lines carrying
-            // choices[0].delta.content, terminated by `data: [DONE]`.
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder();
-            let buf = "";
-            let out = "";
-            for (; ;) {
-                const {done, value} = await reader.read();
-                if (done) break;
-                buf += decoder.decode(value, {stream: true});
-                const parts = buf.split("\n\n");
-                buf = parts.pop() ?? "";
-                for (const part of parts) {
-                    const line = part
-                        .split("\n")
-                        .find((l) => l.startsWith("data:"));
-                    if (!line) continue;
-                    const payload = line.slice(5).trim();
-                    if (!payload || payload === "[DONE]") continue;
-                    let obj: {
-                        error?: unknown;
-                        choices?: Array<{
-                            delta?: { content?: unknown };
-                            message?: { content?: unknown };
-                        }>;
-                    };
-                    try {
-                        obj = JSON.parse(payload);
-                    } catch {
-                        continue; // keep-alive comment or split chunk
-                    }
-                    if (obj?.error) {
-                        throw new Error(String(obj.error));
-                    }
-                    const delta =
-                        obj?.choices?.[0]?.delta?.content ??
-                        obj?.choices?.[0]?.message?.content;
-                    if (typeof delta === "string") out += delta;
-                }
-            }
-            // Strip surrounding quotes/backticks some models add.
-            const cleaned = out
-                .trim()
-                .replace(/^["'`]+/, "")
-                .replace(/["'`]+$/, "")
-                .trim();
+            const cleaned = data.message.trim();
             if (!cleaned) {
                 throw new Error(
                     "The AI returned an empty message. Try again or write it manually."
@@ -415,6 +413,9 @@ function CommitForm({
         if (!canSubmit) return;
         const files = paths.filter((p) => checked[p]);
         setBusy(true);
+        // A fresh attempt clears the previous block list (the guard
+        // re-runs server-side on every commit).
+        setBlockedFindings(null);
         try {
             const res = await fetch("/api/git-commit", {
                 method: "POST",
@@ -422,6 +423,18 @@ function CommitForm({
                 body: JSON.stringify({message: trimmed, files}),
             });
             const data = await res.json().catch(() => ({}));
+            // The secret guard's structured refusal — a dedicated alert
+            // (not a plain error toast) so every file:line + masked
+            // preview stays readable while the dialog stays open.
+            if (data.blocked === true && Array.isArray(data.findings)) {
+                setBlockedFindings(data.findings as BlockedFinding[]);
+                toast({
+                    title: "Commit blocked — secrets detected",
+                    description: "High-confidence secret patterns were found in what would be committed. See the list in the dialog.",
+                    variant: "destructive",
+                });
+                return;
+            }
             if (!res.ok || !data.ok) {
                 throw new Error(data.error || `HTTP ${res.status}`);
             }
@@ -430,6 +443,16 @@ function CommitForm({
                 description: data.message || `Committed ${files.length} file${files.length === 1 ? "" : "s"}.`,
                 variant: "success",
             });
+            // Medium-confidence findings that did NOT block — surfaced as
+            // a non-destructive warning so the user can rotate at leisure.
+            if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+                const previews = (data.warnings as BlockedFinding[]).map((w) => w.maskedPreview).join(" · ");
+                toast({
+                    title: `Committed with ${data.warnings.length} secret warning${data.warnings.length === 1 ? "" : "s"}`,
+                    description: `Possible secret-looking values (masked): ${previews}`,
+                    variant: "default",
+                });
+            }
             onCommitted?.();
             onClose();
         } catch (err) {
@@ -460,16 +483,20 @@ function CommitForm({
             <div className="grid gap-2">
                 <div className="flex items-center justify-between">
                     <Label htmlFor="commit-message">Commit message</Label>
-                    {/* AI-generated commit message — drafts from the
-              checked files' diffs; the textarea stays editable. */}
+                    {/* AI-generated commit message — drafts a conventional-commit proposal from the checked files' diffs via the minimal /api/ai-commit-message route; the textarea stays editable. */}
                     <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         className="h-6 gap-1.5 text-[11px] px-2"
                         onClick={() => void handleGenerateMessage()}
-                        disabled={generating || busy || paths.length === 0 || selectedCount === 0}
-                        title="Generate a draft commit message from the selected files' diffs (the integrated AI chat backend) — you can edit it before committing"
+                        disabled={generating || busy || paths.length === 0 || selectedCount === 0 || !aiProviderReady}
+                        aria-label="Generate a draft commit message from the selected files' diff with the configured AI provider"
+                        title={
+                            aiProviderReady
+                                ? "Generate a draft conventional-commit message from the selected files' diffs (the configured AI provider) — you can edit it before committing"
+                                : "No AI provider configured — open Settings → AI, add an OpenAI-compatible provider and select it, then generate a draft message"
+                        }
                     >
                         {generating ? (
                             <>
@@ -478,8 +505,8 @@ function CommitForm({
                             </>
                         ) : (
                             <>
-                                <Sparkles className="size-3 text-violet-500"/>
-                                Generate with AI
+                                <Wand2 className="size-3 text-violet-500"/>
+                                Generate message
                             </>
                         )}
                     </Button>
@@ -488,7 +515,7 @@ function CommitForm({
                     id="commit-message"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Describe what these changes do — or click Generate with AI to draft one from the diffs…"
+                    placeholder="Describe what these changes do — or click Generate message to draft one from the diffs…"
                     autoFocus
                     rows={3}
                     className="font-mono text-sm resize-none"
@@ -506,6 +533,35 @@ function CommitForm({
                     Tip: ⌘↵ (Ctrl+↵) to commit.
                 </p>
             </div>
+
+            {/* The secret guard's block list — the structured refusal from
+       * /api/git-commit (high-confidence secrets in what would be
+       * committed). Every row shows file:line, the pattern and the
+       * MASKED preview; there is deliberately NO "commit anyway"
+       * button — unstage or clean the secret first. */}
+            {blockedFindings && blockedFindings.length > 0 && (
+                <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 space-y-2" role="alert">
+                    <p className="flex items-center gap-2 text-xs font-semibold text-destructive">
+                        <ShieldAlert className="size-4 shrink-0"/>
+                        Commit blocked — {blockedFindings.length} high-confidence secret{blockedFindings.length === 1 ? "" : "s"} detected
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        The pattern scan of the staged changes (added lines) and the commit message found secret-shaped values.
+                        The commit is refused — <span className="font-medium text-foreground">unstage or remove the secret, then commit again</span>.
+                        Previews are masked so nothing sensitive is echoed back; there is no override for this guard.
+                    </p>
+                    <ul className="space-y-1">
+                        {blockedFindings.map((finding, i) => (
+                            <li key={`${finding.file}::${finding.line}::${finding.kind}::${i}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                                <CircleAlert className="size-3.5 shrink-0 text-destructive"/>
+                                <span className="text-foreground">{finding.file || "(commit message)"}:{finding.line}</span>
+                                <Badge variant="outline" className="text-[9px]">{finding.label}</Badge>
+                                <span className="text-muted-foreground">{finding.maskedPreview}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
 
             {/* Review changes — collapsible preview of EXACTLY what this
        * commit will record (the checked files' full diffs, rendered

@@ -128,7 +128,7 @@ interface ConsolePanelProps {
     timeoutSeconds?: number;
     /** "Open in grid" router: when provided, grid payloads are handed to
      *  the host INSTEAD of the panel's built-in dialog (the host can open
-     * them in a tab surface of its own). The PRAXAM_OPEN_VARIABLE_GRID
+     * them in a tab surface of its own). The APP_OPEN_VARIABLE_GRID
      * CustomEvent fires either way — see openVariableGrid. */
     onOpenVariableGrid?: (payload: VariableGridPayload) => void;
 }
@@ -254,7 +254,7 @@ function queueChipLabel(line: string): string {
  * grows an "open in grid" affordance that fetches the LIVE data from
  * the kernel (/api/console/variable) and shows it in the app's grid
  * viewer (the .csv/.xlsx one) — or hands it to the host through
- * onOpenVariableGrid / the PRAXAM_OPEN_VARIABLE_GRID event.
+ * onOpenVariableGrid / the APP_OPEN_VARIABLE_GRID event.
  */
 export function ConsolePanel({
                                  active,
@@ -370,7 +370,7 @@ export function ConsolePanel({
 
     // ── "Open in grid" state: the payload currently shown in the
     //    built-in grid dialog (the fallback viewer — the host may take
-    //    over via onOpenVariableGrid or the PRAXAM_OPEN_VARIABLE_GRID
+    //    over via onOpenVariableGrid or the APP_OPEN_VARIABLE_GRID
     //    event, in which case this stays null), plus the expression
     //    whose data is being fetched right now (drives the affordance's
     //    spinner so a slow frame can't be double-clicked into two
@@ -1019,7 +1019,7 @@ export function ConsolePanel({
      *  /api/console/variable, then routes the payload THREE ways, in
      *  order: (1) the onOpenVariableGrid prop when the host provided one
      *  (its viewer wins — the panel never opens its own), (2) the
-     *  PRAXAM_OPEN_VARIABLE_GRID CustomEvent ({columns, rows, title, ...}
+     *  APP_OPEN_VARIABLE_GRID CustomEvent ({columns, rows, title, ...}
      *  detail — a page-level listener that calls preventDefault() claims
      *  the payload, e.g. <VariableGridDialogHost />), (3) the panel's own
      *  VariableGridDialog as the zero-wiring fallback. Every failure
@@ -1049,7 +1049,7 @@ export function ConsolePanel({
                     onOpenVariableGrid(payload);
                     handled = true;
                 }
-                const evt = new CustomEvent("PRAXAM_OPEN_VARIABLE_GRID", {
+                const evt = new CustomEvent("APP_OPEN_VARIABLE_GRID", {
                     detail: payload,
                     cancelable: true,
                 });
@@ -1347,7 +1347,7 @@ export function ConsolePanel({
                         if (e.kind === "in") {
                             return (
                                 <div key={e.id}
-                                     className="whitespace-pre-wrap break-words text-sky-600 dark:text-sky-400">
+                                     className="whitespace-pre-wrap break-words text-icon-info dark:text-icon-info">
                                     {/* Jupyter-style In [N]: prompt (3b) — N mirrors the
                       kernel's submission counter, so it matches the
                       Out[N] the kernel stamps on result lines. */}
@@ -1606,7 +1606,7 @@ export function ConsolePanel({
                                         acceptMagicSuggestion(s);
                                     }}
                                 >
-                                    <span className="shrink-0 text-sky-600 dark:text-sky-400">{s.name}</span>
+                                    <span className="shrink-0 text-icon-info dark:text-icon-info">{s.name}</span>
                                     <span className="truncate text-muted-foreground">— {s.description}</span>
                                 </li>
                             ))}
@@ -1631,7 +1631,7 @@ export function ConsolePanel({
             </div>
 
             {/* ── "Open in grid" fallback viewer — only reached when NEITHER
-          the onOpenVariableGrid prop NOR a PRAXAM_OPEN_VARIABLE_GRID
+          the onOpenVariableGrid prop NOR a APP_OPEN_VARIABLE_GRID
           listener claimed the payload (see openVariableGrid). A Dialog,
           so it portals out of the bottom-panel overflow anyway. */}
             <VariableGridDialog

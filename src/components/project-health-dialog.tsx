@@ -7,6 +7,8 @@ import {
     ListChecks,
     Package,
     RefreshCw,
+    Scale,
+    ShieldAlert,
     TriangleAlert,
 } from "lucide-react";
 import {
@@ -18,8 +20,11 @@ import {
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {Skeleton} from "@/components/ui/skeleton";
+import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from "@/components/ui/table";
 import {cn} from "@/lib/utils";
 import {
+    AssessLicenseRisk,
+    countNpmAuditVulnerabilities,
     countTests,
     countTodoMarkers,
     healthBarTone,
@@ -27,12 +32,16 @@ import {
     healthTone,
     overallHealth,
     projectLineCoverage,
+    PIP_ADVISORY_WEIGHT,
+    scoreDependencies,
     scoreStaleness,
     scoreTests,
     scoreTodo,
     type HealthFileText,
+    type LicenseEntry,
     type TestStats,
     type TodoStats,
+    type VulnerabilityStats,
 } from "@/lib/project-health";
 
 /**
@@ -75,6 +84,15 @@ interface OutdatedEntry {
 const MAX_SCAN_FILES = 128;
 const SCAN_CAP = 262_144;
 
+/** Parse a JSON string defensively — null when it does not parse. */
+function safeJsonParse(text: string): unknown {
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        return null;
+    }
+}
+
 export function ProjectHealthDialog({
     open,
     onOpenChange,
@@ -102,6 +120,18 @@ export function ProjectHealthDialog({
     const [stalenessLoading, setStalenessLoading] = React.useState(false);
     const [stalenessError, setStalenessError] = React.useState<string | null>(null);
     const [checkedAt, setCheckedAt] = React.useState<number | null>(null);
+    // The Dependencies factor's vulnerability half (pip-audit via
+    // /api/audit + npm audit via /api/health-deps).
+    const [vulnStats, setVulnStats] = React.useState<VulnerabilityStats | null>(null);
+    const [vulnLoading, setVulnLoading] = React.useState(false);
+    const [vulnNotes, setVulnNotes] = React.useState<string[]>([]);
+    // The LICENSE scan (the informational fourth pillar — additive info,
+    // deliberately NOT part of the score blend): entries from
+    // /api/health-licenses (npm node_modules + the Python table), the
+    // honest skip notes, and the loading flag for the skeleton.
+    const [licenseEntries, setLicenseEntries] = React.useState<LicenseEntry[] | null>(null);
+    const [licenseNotes, setLicenseNotes] = React.useState<string[]>([]);
+    const [licenseLoading, setLicenseLoading] = React.useState(false);
 
     const scannable = React.useMemo(
         () =>
@@ -186,12 +216,127 @@ export function ProjectHealthDialog({
         }
     }, [interpreter]);
 
-    // Load everything on open (files scan + staleness in parallel).
+    /** The vulnerability scan — pip-audit (the /api/audit route's
+     *  parsed list) plus npm audit --json for JS projects (the
+     *  /api/health-deps route; absent npm / not-a-JS-project are
+     *  HONEST skips, never fake zeros). */
+    const checkVulnerabilities = React.useCallback(async () => {
+        setVulnLoading(true);
+        setVulnNotes([]);
+        const notes: string[] = [];
+        let pip = 0;
+        let pipSkipped = false;
+        let npm = 0;
+        let npmWeighted = 0;
+        let npmSkipped = false;
+        try {
+            // The Python side — the audit route needs a folder slug; the
+            // project's first file attributes the environment.
+            const folderSlug = files[0]?.folder ?? "";
+            if (folderSlug) {
+                try {
+                    const res = await fetch("/api/audit", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({folder: folderSlug, interpreter}),
+                    });
+                    const data = (await res.json().catch(() => ({}))) as {
+                        ok?: boolean;
+                        count?: number;
+                        hint?: string;
+                        error?: string;
+                    };
+                    if (data.ok) {
+                        pip = data.count ?? 0;
+                    } else {
+                        pipSkipped = true;
+                        notes.push(data.hint ?? data.error ?? "pip-audit was skipped");
+                    }
+                } catch {
+                    pipSkipped = true;
+                    notes.push("pip-audit was skipped (the audit route was unreachable)");
+                }
+            } else {
+                pipSkipped = true;
+                notes.push("pip-audit was skipped (no project files to attribute an environment)");
+            }
+            // The JS side — npm audit --json behind the honest skips.
+            try {
+                const res = await fetch("/api/health-deps", {method: "POST"});
+                const data = (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    npmSkipped?: boolean;
+                    reason?: string;
+                    json?: string;
+                };
+                if (data.ok && data.npmSkipped !== true && data.json) {
+                    const counted = countNpmAuditVulnerabilities(safeJsonParse(data.json));
+                    npm = counted.total;
+                    npmWeighted = counted.weighted;
+                } else {
+                    npmSkipped = true;
+                    notes.push(data.reason ?? "npm audit was skipped");
+                }
+            } catch {
+                npmSkipped = true;
+                notes.push("npm audit was skipped (the route was unreachable)");
+            }
+        } finally {
+            setVulnNotes(notes);
+            setVulnStats({
+                pip,
+                npm,
+                weighted: pip * PIP_ADVISORY_WEIGHT + npmWeighted,
+                pipSkipped,
+                npmSkipped,
+            });
+            setVulnLoading(false);
+        }
+    }, [files, interpreter]);
+
+    /** The license scan — GET /api/health-licenses reads the npm
+     *  manifest's installed packages' license fields (node_modules) and
+     *  looks the Python requirements entries up in the built-in PyPI
+     *  table. The pure AssessLicenseRisk (memoized below) turns the
+     *  entries into flags + the summary line. Honest skips ride the
+     *  notes; the scan never touches the score. */
+    const checkLicenses = React.useCallback(async () => {
+        setLicenseLoading(true);
+        try {
+            const res = await fetch("/api/health-licenses", {cache: "no-store"});
+            const data = (await res.json().catch(() => ({}))) as {
+                ok?: boolean;
+                npm?: LicenseEntry[];
+                python?: LicenseEntry[];
+                notes?: string[];
+            };
+            if (!res.ok || !data.ok) {
+                setLicenseNotes(["The license scan failed — the route was unreachable."]);
+                setLicenseEntries([]);
+                return;
+            }
+            setLicenseNotes(Array.isArray(data.notes) ? data.notes : []);
+            setLicenseEntries([
+                ...(Array.isArray(data.npm) ? data.npm : []),
+                ...(Array.isArray(data.python) ? data.python : []),
+            ]);
+        } catch (err) {
+            setLicenseNotes([`The license scan failed — ${(err as Error).message}`]);
+            setLicenseEntries([]);
+        } finally {
+            setLicenseLoading(false);
+        }
+    }, []);
+
+    // Load everything on open (files scan + staleness + vulnerabilities
+    // + licenses in parallel).
     React.useEffect(() => {
         if (!open) return;
         void scanFiles();
         void checkStaleness();
-    }, [open, scanFiles, checkStaleness]);
+        void checkVulnerabilities();
+        void checkLicenses();
+    }, [open, scanFiles, checkStaleness, checkVulnerabilities, checkLicenses]);
 
     // The derived pillar stats + scores.
     const todoStats: TodoStats | null = React.useMemo(
@@ -212,10 +357,38 @@ export function ProjectHealthDialog({
         const staleness = outdated
             ? scoreStaleness(outdated.length, installedCount || outdated.length)
             : 0;
-        return {todo, tests, staleness};
-    }, [todoStats, testStats, outdated, installedCount]);
+        // The Dependencies factor — the staleness score blended with
+        // the severity-weighted vulnerability penalty (documented in
+        // lib/project-health.ts). Only present once the scan answered
+        // (skips included — they are honest, not absent).
+        const dependencies =
+            outdated && vulnStats
+                ? scoreDependencies(
+                    outdated.length,
+                    installedCount || outdated.length,
+                    vulnStats.weighted
+                )
+                : undefined;
+        return {todo, tests, staleness, ...(dependencies !== undefined ? {dependencies} : {})};
+    }, [todoStats, testStats, outdated, installedCount, vulnStats]);
     const overall = overallHealth(pillars);
-    const ready = !!todoStats && !!testStats && !!outdated;
+    const ready = !!todoStats && !!testStats && !!outdated && !!vulnStats;
+
+    // The informational license assessment (flags + the summary line).
+    // NOT in the score — licenses are additive info by design.
+    const licenseRisk = React.useMemo(
+        () => (licenseEntries ? AssessLicenseRisk(licenseEntries) : null),
+        [licenseEntries]
+    );
+    /** One entry's note cell: the flag's own hint (UNKNOWN carries the
+     *  verify-manually wording), or the honest permissive note. */
+    const licenseNoteFor = (entry: LicenseEntry): string => {
+        const flag = licenseRisk?.flags.find((f) => f.name === entry.name && f.license === (entry.license || "UNKNOWN"));
+        if (!flag) return "no flag — permissive or unlisted";
+        if (flag.risk === "high") return `high-risk copyleft family (${flag.family}) — review before use/distribution`;
+        if (flag.family === "UNKNOWN") return flag.note ?? "license unknown — verify manually";
+        return `copyleft family (${flag.family}) — distribution obligations may apply`;
+    };
 
     // The donut ring geometry.
     const R = 52;
@@ -232,7 +405,8 @@ export function ProjectHealthDialog({
                         </DialogTitle>
                         <DialogDescription className="text-[12.5px]">
                             One glance at the project&apos;s condition — test coverage, TODO density and
-                            dependency staleness, all computed locally on demand. Nothing is sent anywhere.
+                            dependency staleness, all computed locally on demand, plus an informational
+                            license scan of the dependencies. Nothing is sent anywhere.
                         </DialogDescription>
                     </div>
                     {/* The recheck control lives INLINE in the header row (with right
@@ -246,12 +420,14 @@ export function ProjectHealthDialog({
                         onClick={() => {
                             void scanFiles();
                             void checkStaleness();
+                            void checkVulnerabilities();
+                            void checkLicenses();
                         }}
-                        disabled={scanning || stalenessLoading}
-                        aria-label="Recheck — re-run every scan (files, tests, TODOs, outdated packages) and recompute the score"
-                        title="Recheck — re-runs all three scans: re-reads the project's files (test + TODO markers) and re-queries the environment's outdated packages, then recomputes the overall score and grade. Use it after fixing tests, cleaning TODOs or updating packages."
+                        disabled={scanning || stalenessLoading || vulnLoading || licenseLoading}
+                        aria-label="Recheck — re-run every scan (files, tests, TODOs, outdated packages, vulnerabilities, licenses) and recompute the score"
+                        title="Recheck — re-runs every scan: re-reads the project's files (test + TODO markers), re-queries the environment's outdated packages, audits its dependencies and re-scans the dependency licenses, then recomputes the overall score and grade. Use it after fixing tests, cleaning TODOs, updating packages, patching vulnerabilities or changing dependencies."
                     >
-                        <RefreshCw className={cn("size-3.5", (scanning || stalenessLoading) && "animate-spin")}/>
+                        <RefreshCw className={cn("size-3.5", (scanning || stalenessLoading || vulnLoading || licenseLoading) && "animate-spin")}/>
                         Recheck
                     </Button>
                 </DialogHeader>
@@ -282,7 +458,7 @@ export function ProjectHealthDialog({
                             </span>
                         </div>
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
-                            <span className="text-[13px] font-semibold">The three pillars</span>
+                            <span className="text-[13px] font-semibold">The four pillars</span>
                             {(
                                 [
                                     {
@@ -310,6 +486,19 @@ export function ProjectHealthDialog({
                                                 ? `not measured — ${stalenessError}`
                                                 : `${outdated.length} outdated of ${installedCount || "…"} installed${checkedAt ? ` · checked just now` : ""}`
                                             : "checking…",
+                                    },
+                                    {
+                                        icon: ShieldAlert,
+                                        label: "Dependencies (staleness + advisories)",
+                                        score: vulnStats && outdated ? (pillars.dependencies ?? null) : null,
+                                        caption: vulnStats
+                                            ? [
+                                                `${outdated?.length ?? 0} outdated`,
+                                                vulnStats.pipSkipped ? "pip-audit skipped" : `${vulnStats.pip} pip advisories`,
+                                                vulnStats.npmSkipped ? "npm audit skipped" : `${vulnStats.npm} npm advisories`,
+                                                `severity-weighted ${vulnStats.weighted}`,
+                                            ].join(" · ")
+                                            : "auditing…",
                                     },
                                 ] as const
                             ).map((pillar) => {
@@ -424,14 +613,116 @@ export function ProjectHealthDialog({
                         </div>
                     </div>
 
+                    {/* The vulnerability-scan notes — the honest skips. */}
+                    {vulnNotes.length > 0 && (
+                        <div className="flex flex-col gap-1 border-t border-border/60 px-5 py-3">
+                            {vulnNotes.map((note) => (
+                                <p key={note} className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
+                                    <TriangleAlert className="mt-0.5 size-3 shrink-0 text-amber-500" aria-hidden="true"/>
+                                    {note}
+                                </p>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* ── The LICENSES section — the informational fourth
+                        pillar: a table (package | license | note), the
+                        risk summary line and the DISCLAIMER. Additive
+                        info by design — never part of the score blend. */}
+                    <div className="flex flex-col gap-2 border-t border-border/60 px-5 py-4">
+                        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            <Scale className="size-3.5 shrink-0 text-icon-info" aria-hidden="true"/>
+                            Licenses — dependency compliance
+                        </span>
+                        {licenseLoading || !licenseRisk ? (
+                            <div className="flex flex-col gap-1.5">
+                                {Array.from({length: 3}, (_, i) => (
+                                    <Skeleton key={i} className="h-6 w-full"/>
+                                ))}
+                            </div>
+                        ) : (
+                            <>
+                                <p className="text-[11.5px] leading-snug" aria-live="polite">
+                                    {licenseRisk.summary}
+                                </p>
+                                {licenseEntries != null && licenseEntries.length === 0 ? (
+                                    <p className="text-[11.5px] leading-snug text-muted-foreground">
+                                        No dependencies were scanned — see the notes below for the honest skips.
+                                    </p>
+                                ) : (
+                                    <div className="max-h-56 overflow-y-auto rounded-md border">
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead className="h-8 text-xs">Package</TableHead>
+                                                    <TableHead className="h-8 w-36 text-xs">License</TableHead>
+                                                    <TableHead className="h-8 text-xs">Note</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {(licenseEntries ?? []).map((entry) => {
+                                                    const note = licenseNoteFor(entry);
+                                                    const isHigh = note.startsWith("high-risk");
+                                                    const isNotice = note.startsWith("copyleft family") || note.includes("verify manually");
+                                                    return (
+                                                        <TableRow key={`${entry.name}::${entry.license}`}>
+                                                            <TableCell className="py-1.5 font-mono text-[11px]">{entry.name}</TableCell>
+                                                            <TableCell
+                                                                className={cn("py-1.5 font-mono text-[11px]", isHigh && "text-rose-600 dark:text-rose-400", isNotice && !isHigh && "text-amber-600 dark:text-amber-400")}
+                                                                title={entry.license}
+                                                            >
+                                                                {entry.license}
+                                                            </TableCell>
+                                                            <TableCell
+                                                                className={cn("py-1.5 text-[11px] text-muted-foreground", isHigh && "font-medium text-rose-600 dark:text-rose-400", isNotice && !isHigh && "text-amber-700 dark:text-amber-400")}
+                                                                title={note}
+                                                            >
+                                                                {note}
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })}
+                                            </TableBody>
+                                        </Table>
+                                    </div>
+                                )}
+                                {/* The summary line + the disclaimer, stated
+                          clearly: the whole assessment is informational. */}
+                                <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
+                                    <TriangleAlert className="mt-0.5 size-3 shrink-0 text-amber-500" aria-hidden="true"/>
+                                    Informational only, not legal advice — the scan reads installed package metadata
+                                    (node_modules) and a built-in table of common PyPI licenses; AGPL/SSPL/EPL/MPL flag
+                                    high, GPL/LGPL and unknown licenses flag notice. Consult the licenses themselves
+                                    before distribution decisions.
+                                </p>
+                            </>
+                        )}
+                        {/* The license scan's honest skips (no package.json,
+                          absent node_modules, no requirements.txt…). */}
+                        {licenseNotes.length > 0 && (
+                            <div className="flex flex-col gap-1">
+                                {licenseNotes.map((note) => (
+                                    <p key={note} className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
+                                        <TriangleAlert className="mt-0.5 size-3 shrink-0 text-amber-500" aria-hidden="true"/>
+                                        {note}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
                     {/* The honest method note. */}
                     <p className="border-t border-border/60 bg-muted/20 px-5 py-3 text-[11px] leading-relaxed text-muted-foreground">
                         Method — all local: TODO density counts TODO/FIXME/XXX/HACK markers per 1000 lines
                         across the project&apos;s first {MAX_SCAN_FILES} scannable files; test coverage blends
                         test presence (test files vs source files) with the latest coverage run&apos;s covered
                         lines when one exists (run a file with Run ▸ Run with coverage… to measure it);
-                        staleness is the selected environment&apos;s own outdated check. The overall score
-                        weights tests 40%, TODO 30%, staleness 30%.
+                        staleness is the selected environment&apos;s own outdated check; the Dependencies
+                        pillar blends staleness with the audit advisories (pip-audit + npm audit --json,
+                        severity-weighted: critical ×3, high ×2, moderate ×1, low ×0.5 — each weighted
+                        advisory costs 15 points); the Licenses section reads installed package metadata
+                        and a built-in PyPI table (informational, not in the score). The overall score
+                        weights tests 35%, dependencies 25%, TODO 25%, staleness 15%.
                     </p>
                 </div>
             </DialogContent>

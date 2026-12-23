@@ -182,7 +182,7 @@ export function saveEnabled(map: EnabledMap): void {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Installed plugins (user-installed manifests, VSCode/PyCharm-style) */
+/*  Installed plugins (user-installed manifests, the desktop editor/a full Python IDE-style) */
 /* ------------------------------------------------------------------ */
 
 /** Storage key for the installed-plugin manifest list (JSON array). */

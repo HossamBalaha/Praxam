@@ -6,7 +6,7 @@
  * This module owns EVERYTHING about that process's life:
  *
  *   ── Launch resolution (the availability ladder) ───────────────────
- *   1. $PRAXAM_PYRIGHT_PATH — an explicit .js entry (spawned through
+ *   1. $APP_PYRIGHT_PATH — an explicit .js entry (spawned through
  *      process.execPath, so it works on Windows where .cmd shims need
  *      a shell) or a direct executable.
  *   2. <projectRoot>/node_modules/pyright/langserver.index.js — the
@@ -126,7 +126,7 @@ export interface PyrightLspManagerOptions {
     maxAutoRestarts?: number;
     /** TTL for a failed launch resolution. */
     negativeProbeTtlMs?: number;
-    /** Environment override (tests inject PRAXAM_PYRIGHT_PATH). */
+    /** Environment override (tests inject APP_PYRIGHT_PATH). */
     env?: NodeJS.ProcessEnv;
 }
 
@@ -234,7 +234,7 @@ export class PyrightLspManager {
      */
     public resolveLaunch(): LaunchPlan | null {
         // 1. The explicit override.
-        const envPath = (this.env.PRAXAM_PYRIGHT_PATH ?? "").trim();
+        const envPath = (this.env.APP_PYRIGHT_PATH ?? "").trim();
         if (envPath) {
             // A JS entry runs through the current Node/Bun binary — the
             // cross-platform way (no .cmd shim, no shell).
@@ -564,7 +564,7 @@ export class PyrightLspManager {
             // Record the state.
             this.state = "unavailable";
             // The reason the UI shows next to "Pyright: off".
-            this.stateReason = "pyright-langserver not found — install with `bun add -d pyright` or set PRAXAM_PYRIGHT_PATH";
+            this.stateReason = "pyright-langserver not found — install with `bun add -d pyright` or set APP_PYRIGHT_PATH";
             // Negative-cache for the TTL so requests stay cheap.
             this.negativeProbeUntil = Date.now() + this.negativeProbeTtlMs;
             // Not usable.

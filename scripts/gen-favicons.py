@@ -64,6 +64,35 @@ SIZES = {
 # Capture the 512px RGBA render so the transparent splash reuses it.
 logo_512_rgba = None
 
+def BuildMultiSizeIco(sizes):
+  """Build a multi-size .ico binary directly (ICONDIR + one ICONDIRENTRY
+  per size, each frame stored as a compressed PNG blob).
+
+  Pillow's ICO writer collapses the frame set to the FIRST size on the
+  current line (a silent single-frame drop: the shipped icon.ico ended up
+  16x16-only, and a Windows executable embedded from it shows a blurry
+  upscaled 16-px tile at every Explorer size — and the browser's finished-
+  download icon likewise renders the tiny frame). Writing the container
+  by hand keeps EVERY size frame present: 16..256 for the desktop icon,
+  16..48 for the web favicon. PNG-compressed frames are supported by
+  Windows Vista+ and every Electron/app-builder toolchain.
+  """
+  frames = []
+  for s in sizes:
+    png_bytes = cairosvg.svg2png(url=SVG, output_width=s, output_height=s)
+    frames.append((s, png_bytes))
+  import struct
+  header = struct.pack("<HHH", 0, 1, len(frames))
+  offset = 6 + 16 * len(frames)
+  entries = []
+  blobs = []
+  for s, blob in frames:
+    width_byte = 0 if s >= 256 else s
+    entries.append(struct.pack("<BBBBHHII", width_byte, width_byte, 0, 0, 1, 32, len(blob), offset))
+    blobs.append(blob)
+    offset += len(blob)
+  return header + b"".join(entries) + b"".join(blobs)
+
 for name, size in SIZES.items():
   png_bytes = cairosvg.svg2png(url=SVG, output_width=size, output_height=size)
   img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
@@ -74,31 +103,13 @@ for name, size in SIZES.items():
   print(f"  {name} ({size}x{size})")
 
 # favicon.ico — lightweight multi-size web ICO (16/32/48).
-ico_sizes = [16, 32, 48]
-ico_images = []
-for s in ico_sizes:
-  png_bytes = cairosvg.svg2png(url=SVG, output_width=s, output_height=s)
-  ico_images.append(Image.open(io.BytesIO(png_bytes)).convert("RGBA"))
-ico_images[0].save(
-  os.path.join(PUBLIC, "favicon.ico"),
-  format="ICO",
-  sizes=[(s, s) for s in ico_sizes],
-  append_images=ico_images[1:],
-)
+with open(os.path.join(PUBLIC, "favicon.ico"), "wb") as fh:
+  fh.write(BuildMultiSizeIco([16, 32, 48]))
 print("  favicon.ico (web multi-size: 16/32/48)")
 
 # icon.ico — high-DPI desktop ICO (16/32/48/64/128/256) for Windows executables.
-desktop_ico_sizes = [16, 32, 48, 64, 128, 256]
-desktop_ico_images = []
-for s in desktop_ico_sizes:
-  png_bytes = cairosvg.svg2png(url=SVG, output_width=s, output_height=s)
-  desktop_ico_images.append(Image.open(io.BytesIO(png_bytes)).convert("RGBA"))
-desktop_ico_images[0].save(
-  os.path.join(PUBLIC, "icon.ico"),
-  format="ICO",
-  sizes=[(s, s) for s in desktop_ico_sizes],
-  append_images=desktop_ico_images[1:],
-)
+with open(os.path.join(PUBLIC, "icon.ico"), "wb") as fh:
+  fh.write(BuildMultiSizeIco([16, 32, 48, 64, 128, 256]))
 print("  icon.ico (desktop multi-size: 16/32/48/64/128/256)")
 
 # splash-logo.png — transparent-background variant for the Electron splash.

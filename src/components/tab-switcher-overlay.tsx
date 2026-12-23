@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * tab-switcher-overlay.tsx — the VS Code-style Ctrl+Tab tab switcher.
+ * tab-switcher-overlay.tsx — the editor-conventional Ctrl+Tab tab switcher.
  *
  * Two exports:
  *   · <TabSwitcherOverlay /> — the CONTROLLED chrome: while `open`, an
@@ -166,7 +166,7 @@ export function TabSwitcherOverlay({
         [filtered.length, commitCursor, onClose]
     );
 
-    // Releasing the modifier commits the highlighted row — the VS Code
+    // Releasing the modifier commits the highlighted row — the the desktop editor
     // gesture. (Works via bubbling: focus lives inside the overlay.)
     const onKeyUp = React.useCallback(
         (e: React.KeyboardEvent<HTMLDivElement>) => {

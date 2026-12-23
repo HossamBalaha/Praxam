@@ -233,3 +233,167 @@ function pyFlagNames(flags: string): string[] {
     if (flags.includes("x")) names.push("VERBOSE");
     return names;
 }
+
+/* ──────────────────────────────────────────────────────────────────
+ * PERFORMANCE PROFILING — the Lab's "Performance" tab. A pure
+ * function times N passes of the compiled pattern over the sample
+ * with an injectable clock, summarizes them (median + p95), and
+ * probes for catastrophic backtracking by racing ONE execution
+ * against a wall cap with plain time checks between iterations.
+ * ──────────────────────────────────────────────────────────────── */
+
+/** The wall cap (ms) both the probe and the profiling loop race against. */
+export const REGEX_PROFILE_CAP_MS = 1500;
+
+/** The iteration count used when the caller passes nothing usable. */
+export const REGEX_PROFILE_DEFAULT_ITERATIONS = 500;
+
+/** The clamp bounds for the profiling iteration count. */
+export const REGEX_PROFILE_MIN_ITERATIONS = 10;
+export const REGEX_PROFILE_MAX_ITERATIONS = 5000;
+
+/** The result of ProfileRegex — the timing statistics of the timed
+ *  passes plus the two danger flags. */
+export interface RegexProfileResult {
+    /** The median pass duration in milliseconds. */
+    medianMs: number;
+    /** The 95th-percentile pass duration (nearest-rank) in milliseconds. */
+    p95Ms: number;
+    /** Full passes per second, derived from the median. */
+    opsPerSecond: number;
+    /** Matches found in the probe pass (only the first without g). */
+    matchCount: number;
+    /** True when the probe caught a single execution at or over the cap — catastrophic backtracking. */
+    catastrophic: boolean;
+    /** True when the profiling did not finish inside the budget, so the statistics are partial. */
+    timedOut: boolean;
+}
+
+/** The default clock — performance.now when the platform has it, Date.now otherwise. */
+function DefaultProfileClock(): number {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+        return performance.now();
+    }
+    return Date.now();
+}
+
+/** Clamp the requested iteration count to the profiling bounds (10..5000, 500 when unusable). */
+export function ClampProfileIterations(iterations: number): number {
+    const raw = Number.isFinite(iterations) && iterations > 0 ? Math.floor(iterations) : REGEX_PROFILE_DEFAULT_ITERATIONS;
+    return Math.min(REGEX_PROFILE_MAX_ITERATIONS, Math.max(REGEX_PROFILE_MIN_ITERATIONS, raw));
+}
+
+/** The median of the samples — the middle value, or the mean of the two middles. */
+export function MedianOf(samples: number[]): number {
+    if (samples.length === 0) return 0;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    if (sorted.length % 2 === 1) return sorted[mid]!;
+    return (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/** The 95th percentile of the samples, nearest-rank (the ceil(0.95·n)-th smallest). */
+export function Percentile95(samples: number[]): number {
+    if (samples.length === 0) return 0;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const rank = Math.max(1, Math.ceil(0.95 * sorted.length));
+    return sorted[Math.min(sorted.length, rank) - 1]!;
+}
+
+/** One full pass of a compiled regex over the sample — every match when global, the first otherwise. */
+function RunOneProfilePass(re: RegExp, sample: string): void {
+    if (!re.global) {
+        re.exec(sample);
+        return;
+    }
+    re.lastIndex = 0;
+    let guard = 0;
+    for (;;) {
+        const m = re.exec(sample);
+        if (!m) return;
+        if (m[0].length === 0) re.lastIndex += 1;
+        guard += 1;
+        if (guard > 200000) return;
+    }
+}
+
+/** Profile a pattern: run the compiled regex over the sample a clamped
+ *  number of times, measure each pass with the (injectable) clock,
+ *  summarize median + p95, and race one execution against
+ *  REGEX_PROFILE_CAP_MS to detect catastrophic backtracking. A plain
+ *  time check runs between iterations, so a slow-but-finite pattern is
+ *  caught after its first over-cap pass instead of looping N times. */
+export function ProfileRegex(
+    pattern: string,
+    flags: string,
+    sample: string,
+    iterations: number,
+    now: () => number = DefaultProfileClock
+): RegexProfileResult {
+    const count = ClampProfileIterations(iterations);
+    let re: RegExp;
+    try {
+        re = new RegExp(pattern, flags);
+    } catch {
+        // A pattern that does not compile profiles as zeroes — the dialog gates the Run button on a good compile anyway.
+        return {medianMs: 0, p95Ms: 0, opsPerSecond: 0, matchCount: 0, catastrophic: false, timedOut: false};
+    }
+    // The probe pass — one full execution decomposed into per-match steps, each raced against the cap with a plain time check between iterations.
+    let matchCount = 0;
+    let worstStep = 0;
+    if (re.global) {
+        re.lastIndex = 0;
+        let guard = 0;
+        for (;;) {
+            const stepStart = now();
+            const m = re.exec(sample);
+            const stepMs = now() - stepStart;
+            if (stepMs > worstStep) worstStep = stepMs;
+            if (!m) break;
+            matchCount += 1;
+            if (m[0].length === 0) re.lastIndex += 1;
+            if (stepMs >= REGEX_PROFILE_CAP_MS) break;
+            guard += 1;
+            if (guard > 200000) break;
+        }
+    } else {
+        const stepStart = now();
+        const m = re.exec(sample);
+        worstStep = now() - stepStart;
+        matchCount = m ? 1 : 0;
+    }
+    if (worstStep >= REGEX_PROFILE_CAP_MS) {
+        // Catastrophic backtracking: a single execution lost the race, so it is reported as the only sample and the N timed passes are skipped.
+        return {
+            medianMs: worstStep,
+            p95Ms: worstStep,
+            opsPerSecond: worstStep > 0 ? 1000 / worstStep : 0,
+            matchCount,
+            catastrophic: true,
+            timedOut: true,
+        };
+    }
+    // The timed passes — each one measured, with a plain wall-clock check between iterations so a slow pattern stops at the budget.
+    const durations: number[] = [];
+    let timedOut = false;
+    const measureStart = now();
+    for (let i = 0; i < count; i += 1) {
+        const t0 = now();
+        RunOneProfilePass(re, sample);
+        const t1 = now();
+        durations.push(t1 - t0);
+        if (t1 - measureStart >= REGEX_PROFILE_CAP_MS) {
+            timedOut = true;
+            break;
+        }
+    }
+    const medianMs = MedianOf(durations);
+    return {
+        medianMs,
+        p95Ms: Percentile95(durations),
+        opsPerSecond: medianMs > 0 ? 1000 / medianMs : 0,
+        matchCount,
+        catastrophic: false,
+        timedOut,
+    };
+}

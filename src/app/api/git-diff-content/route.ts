@@ -5,10 +5,23 @@ import {getScriptsRoot} from "@/lib/scripts";
 
 /**
  * GET /api/git-diff-content?path=<relative-path>[&untracked=1][&scope=all|unstaged|staged]
+ *     GET /api/git-diff-content?base=<ref>&head=<ref>   — a RANGE diff
  *
  * Runs `git diff HEAD -- <path>` (with cwd=scripts root) and returns
  * the raw unified diff text. Used by the Git Diff bottom-panel tab to
  * render a side-by-side view of every modified file.
+ *
+ * `base` + `head` (both required together) are the RANGE mode: the
+ * panel's “Compare two refs…” view asks for `git diff base...head`
+ * over the WHOLE repository (no pathspec) — the raw multi-file diff it
+ * splits client-side at the `diff --git` headers. The three-dot form
+ * is deliberate: it diffs from the MERGE BASE of the two refs (the
+ * shared ancestor), which is what “what does head change relative to
+ * base” means for a feature branch — two-dot would also show base's
+ * own divergent commits as if head removed them. Both refs run
+ * through the same conservative ref-name validation the sibling git
+ * routes use, BEFORE they reach an argv. Range mode ignores `path`/
+ * `scope`/`untracked` (there is no single file to narrow to).
  *
  * `scope` narrows WHICH pair of trees the diff compares (the panel's
  * staged/unstaged views + its Unstage machinery):
@@ -54,6 +67,19 @@ export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 10_000;
 
+/** Conservative ref-name validation (the same rules as /api/git-branch
+ *  and /api/git-command's validRefName) — friendly errors, and the
+ *  argv-array spawn is the actual injection barrier anyway. */
+function validRefName(raw: string | null): string | null {
+    const name = (raw ?? "").trim();
+    if (!name || name.length > 200) return null;
+    if (name === "HEAD" || name.endsWith(".lock") || name.startsWith(".")) return null;
+    if (name.includes("..") || name.endsWith("/") || name.endsWith(".")) return null;
+    if (name.includes("@{") || name.includes("//")) return null;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)) return null;
+    return name;
+}
+
 /** Spawn one git command (argv array + cwd), capturing output. */
 function runGit(
     scriptsRoot: string,
@@ -91,6 +117,46 @@ function runGit(
 }
 
 export async function GET(request: NextRequest) {
+    const scriptsRoot = getScriptsRoot();
+
+    // ── RANGE MODE — base...head over the whole repo (see the route
+    //    doc above for the merge-base semantics). Validated refs only;
+    //    every exit-code guard below is the SAME as the path mode's
+    //    (128 = not a repo → isRepo:false, 0/1 = ok with git's own
+    //    stdout, null = spawn failure → 500).
+    const baseRef = validRefName(request.nextUrl.searchParams.get("base"));
+    const headRef = validRefName(request.nextUrl.searchParams.get("head"));
+    if (baseRef || headRef) {
+        if (!baseRef || !headRef) {
+            return NextResponse.json(
+                {ok: false, error: "Range diffs need BOTH a 'base' and a 'head' ref (branch or tag name)."},
+                {status: 400}
+            );
+        }
+        // Three-dot = merge-base semantics — see the route doc.
+        const result = await runGit(scriptsRoot, ["diff", "--no-color", `${baseRef}...${headRef}`]);
+        if (result.code === null) {
+            return NextResponse.json(
+                {ok: false, error: result.stderr || "Failed to spawn git."},
+                {status: 500}
+            );
+        }
+        if (result.code === 128) {
+            return NextResponse.json({
+                ok: false,
+                error: result.stderr.trim() || `Unknown ref: ${baseRef}...${headRef}.`,
+            });
+        }
+        return NextResponse.json({
+            ok: true,
+            isRepo: true,
+            diff: result.stdout,
+            binary: /Binary files .* differ/.test(result.stdout),
+            base: baseRef,
+            head: headRef,
+        });
+    }
+
     const rawPath = request.nextUrl.searchParams.get("path") ?? "";
     if (!rawPath) {
         return NextResponse.json(
@@ -98,8 +164,6 @@ export async function GET(request: NextRequest) {
             {status: 400}
         );
     }
-
-    const scriptsRoot = getScriptsRoot();
 
     // Basic input validation: reject empty / absolute / `..`-bearing
     // paths. We don't enforce containment within SCRIPTS_ROOT here

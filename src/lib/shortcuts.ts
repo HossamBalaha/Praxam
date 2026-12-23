@@ -85,6 +85,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
             // pointer gesture, not a key combo — documented in the action text.
             {id: "view.zoomReset", keys: "⌘0", action: "Reset code font size to the default (Ctrl+wheel also zooms)"},
             {id: "view.distractionFree", keys: "⇧F11", action: "Toggle distraction-free mode"},
+            // The C/C++ header ↔ source pairing jump (the Navigate ▸ command's binding).
+            {id: "view.toggleHeaderSource", keys: "⌘⌥O", action: "Toggle between a C/C++ header and its source file (same stem, ⌘⌥O)"},
             {id: "view.fullscreen", keys: "F11", action: "Toggle browser fullscreen (View ▸ Fullscreen)"},
             {id: "view.toggleTerminal", keys: "⌘`", action: "Toggle the integrated Terminal panel"},
         ],
@@ -106,7 +108,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
             {
                 id: "editor.gotoDef",
                 keys: "F12",
-                action: "Go to definition (VS Code binding — same action as ⌘⇧B; also Ctrl/Cmd+click a word)"
+                action: "Go to definition (the alternate binding — same action as ⌘⇧B; also Ctrl/Cmd+click a word)"
             },
             {
                 id: "editor.findReferences",
@@ -118,7 +120,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
                 keys: "Insert",
                 action: "Toggle overtype mode — typed characters replace the next character instead of inserting (editor, edit mode)"
             },
-            {id: "editor.peekDefinition", keys: "⌥F12", action: "Peek definition — the compact definition popup at the caret (Alt+F12, VS Code parity; falls back to the references popup when language tooling is off)"},
+            {id: "editor.peekDefinition", keys: "⌥F12", action: "Peek definition — the compact definition popup at the caret (Alt+F12; falls back to the references popup when language tooling is off)"},
             {id: "editor.findUsages", keys: "⌥F7", action: "Find usages (every occurrence across the project)"},
             {id: "editor.rename", keys: "⇧F6", action: "Rename refactor (word-boundary replace across files)"},
             {id: "editor.quickFix", keys: "⌥↵", action: "Quick fixes / intention actions"},

@@ -87,7 +87,6 @@ test("Settings ▸ History carries the undo + clipboard configuration", async ({
 
     // Edit the grouping timeout + max size and save — the values
     // persist into localStorage.
-    const timeoutInput = dialog.locator('input[type="number"]').filter({hasText: ""}).nth(0);
     // The History tab's first two numeric rows are the timeout + size.
     const numericInputs = await dialog.locator('[role="tabpanel"] input[type="number"]').all();
     expect(numericInputs.length).toBeGreaterThanOrEqual(4);

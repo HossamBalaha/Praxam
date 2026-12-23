@@ -111,6 +111,22 @@ export function MultiPythonRunner({
     const [running, setRunning] = React.useState(false);
     const abortRef = React.useRef<AbortController | null>(null);
 
+    /* Closing the dialog (or unmounting it) must abort an in-flight
+     * matrix: the per-pane SSE readers would otherwise keep draining
+     * runs nobody can see or stop anymore, patching pane state on a
+     * hidden dialog. The same convention the AI dialogs follow for
+     * their streams. */
+    React.useEffect(() => {
+        if (open) return;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        setRunning(false);
+    }, [open]);
+    React.useEffect(() => () => {
+        abortRef.current?.abort();
+        abortRef.current = null;
+    }, []);
+
     // Load the discovered registry + persisted custom paths on open.
     React.useEffect(() => {
         if (!open) return;

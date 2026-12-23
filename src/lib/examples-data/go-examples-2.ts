@@ -1106,8 +1106,8 @@ func main() {
 	home, ok := os.LookupEnv("HOME")
 	fmt.Println("HOME set:", ok, home)
 
-	os.Setenv("PRAXAM_SESSION", "session-1")
-	fmt.Println("session:", os.Getenv("PRAXAM_SESSION"))
+	os.Setenv("APP_SESSION", "session-1")
+	fmt.Println("session:", os.Getenv("APP_SESSION"))
 
 	host, err := os.Hostname()
 	fmt.Println("host:", host, "err:", err == nil)

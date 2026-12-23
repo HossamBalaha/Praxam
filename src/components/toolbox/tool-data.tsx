@@ -99,7 +99,7 @@ export const DATA_TOOLS: TextToolSpec[] = [
                 return "Error: add a first line like  # filter: score > 80  (or # filter: name contains tay) — then the rows.";
             }
             const idx = /^#?(\d+)$/.test(filter.col)
-                ? parseInt(filter.col, 10)
+                ? parseInt(filter.col.replace(/^#/, ""), 10)
                 : t.headers.findIndex((h) => h.trim() === filter!.col);
             if (idx < 0) return `Error: column "${filter.col}" not in the header (${t.headers.join(", ")}).`;
             const kept = rows.filter((r) => {

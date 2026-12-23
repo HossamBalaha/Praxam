@@ -608,8 +608,8 @@ fn main() {
         Err(_) => println!("home unset"),
     }
 
-    env::set_var("PRAXAM_SESSION", "session-1");
-    println!("session: {}", env::var("PRAXAM_SESSION").unwrap_or_default());
+    env::set_var("APP_SESSION", "session-1");
+    println!("session: {}", env::var("APP_SESSION").unwrap_or_default());
 
     std::process::Command::new("echo")
         .arg("spawned").status().ok();

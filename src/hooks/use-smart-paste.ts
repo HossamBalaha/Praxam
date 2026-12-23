@@ -32,6 +32,11 @@ export function useSmartPaste({
 }) {
     const [smartPasteOpen, setSmartPasteOpen] = React.useState(false);
     const [smartPasteText, setSmartPasteText] = React.useState("");
+    // The EDITOR CONTEXT captured at interception time (the "Smart Paste
+    // context awareness" feature): the target textarea's full buffer +
+    // the caret's 1-based line — the dialog adapts indentation, dedupes
+    // imports and renames colliding declarations against THIS snapshot.
+    const [smartPasteContext, setSmartPasteContext] = React.useState<{bufferText: string; cursorLine: number} | null>(null);
     // The editor textarea the intercepted paste landed in (refocused
     // when the chosen conversion inserts).
     const smartPasteTargetRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -64,6 +69,7 @@ export function useSmartPaste({
                 e.preventDefault();
                 smartPasteTargetRef.current = target;
                 setSmartPasteText(mcText);
+                setSmartPasteContext({bufferText: target.value, cursorLine: target.value.slice(0, target.selectionStart).split("\n").length});
                 setSmartPasteOpen(true);
                 return;
             }
@@ -74,6 +80,7 @@ export function useSmartPaste({
             e.preventDefault();
             smartPasteTargetRef.current = target;
             setSmartPasteText(text);
+            setSmartPasteContext({bufferText: target.value, cursorLine: target.value.slice(0, target.selectionStart).split("\n").length});
             setSmartPasteOpen(true);
         };
         document.addEventListener("paste", onPaste, {capture: true});
@@ -119,6 +126,7 @@ export function useSmartPaste({
         setSmartPasteOpen,
         smartPasteText,
         setSmartPasteText,
+        smartPasteContext,
         applySmartPaste,
     };
 }

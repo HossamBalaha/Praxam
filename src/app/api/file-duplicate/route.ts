@@ -10,7 +10,7 @@ import {deslugify, getScriptsRoot, slugify} from "@/lib/scripts";
  *
  * Duplicates a file inside the SAME folder folder. The new name is
  * `<stem> (1).<ext>` (or `(2)`, `(3)`, … if those already exist) — the
- * same convention VSCode uses. Used by the Explorer's right-click
+ * same convention the desktop editor uses. Used by the Explorer's right-click
  * "Duplicate" context menu item.
  *
  * Safety:

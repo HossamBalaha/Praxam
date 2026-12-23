@@ -746,6 +746,66 @@ export function formatExifReport(result: ExifResult, fileName: string): string {
     return [head, "", ...result.entries.map((e) => `${e.label.padEnd(width)}  ${e.value}`)].join("\n");
 }
 
+/* ─── EXIF/metadata stripper (pure — marker walk) ───────────────── */
+
+/** The APPn / COM marker bytes StripExifSegments removes: APP1 (EXIF +
+ *  XMP payloads), APP13 (Photoshop IRB / IPTC), and COM (JPEG
+ *  comments). SOI, APP0 (JFIF), DQT, DHT, SOF and everything from SOS
+ *  onward are preserved untouched. */
+const STRIP_MARKERS: ReadonlySet<number> = new Set([0xe1, 0xed, 0xfe]);
+
+export interface StripExifResult {
+    /** The JPEG with the metadata segments surgically removed. */
+    bytes: Uint8Array;
+    /** How many APP1/APP13/COM segments were removed (0 = nothing to
+     *  strip — the input is returned as a copy). */
+    removed: number;
+}
+
+/**
+ * Strip the metadata segments out of a JPEG by walking its marker
+ * structure: SOI (FFD8) is kept, then every segment header is read as
+ * `FF marker <2-byte big-endian length>` (the length INCLUDES its own
+ * two bytes). APP1 (EXIF/XMP), APP13 (IPTC/IRB) and COM segments are
+ * dropped; every other length-bearing segment is copied verbatim; the
+ * walk stops at SOS (FFDA) — from there to EOI the bytes are entropy
+ * data, not segment headers, so the REST of the file is copied
+ * wholesale and the pixel data survives byte-for-byte.
+ *
+ * Non-JPEG input (no FFD8) returns a copy with removed=0. Standalone
+ * markers (RST 0xD0-D7, TEM 0x01, EOI 0xD9) have no length field and
+ * can only appear after SOS anyway — the walk never meets them.
+ */
+export function StripExifSegments(jpegBytes: Uint8Array): StripExifResult {
+    const out: number[] = [];
+    if (jpegBytes.length < 4 || jpegBytes[0] !== 0xff || jpegBytes[1] !== 0xd8) {
+        return {bytes: new Uint8Array(jpegBytes), removed: 0};
+    }
+    out.push(0xff, 0xd8);
+    let off = 2;
+    let removed = 0;
+    // Walk the length-bearing segments until SOS — SOS and everything
+    // after it (entropy data + EOI) is copied wholesale below.
+    while (off + 4 <= jpegBytes.length) {
+        if (jpegBytes[off] !== 0xff) break;
+        const marker = jpegBytes[off + 1];
+        if (marker === 0xda) break; // start of scan — image data from here
+        const len = (jpegBytes[off + 2] << 8) | jpegBytes[off + 3];
+        if (len < 2) break; // malformed length — stop walking
+        const segEnd = off + 2 + len;
+        if (segEnd > jpegBytes.length) break;
+        if (STRIP_MARKERS.has(marker)) {
+            removed++;
+        } else {
+            for (let i = off; i < segEnd; i++) out.push(jpegBytes[i]);
+        }
+        off = segEnd;
+    }
+    // The remainder (SOS onward, or a malformed tail) verbatim.
+    for (let i = off; i < jpegBytes.length; i++) out.push(jpegBytes[i]);
+    return {bytes: new Uint8Array(out), removed};
+}
+
 /* ─── engine (DOM at call time only) ────────────────────────────── */
 
 export function loadImageFile(file: File): Promise<HTMLImageElement> {

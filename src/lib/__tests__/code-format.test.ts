@@ -39,7 +39,7 @@ describe("reindentJs", () => {
         // Convention change: a call paren whose line ALSO opened
         // the arrow's `{` no longer adds its own indent level — the block
         // brace absorbs the continuation, so the body sits one level
-        // under the statement (what Prettier / VSCode print) instead of
+        // under the statement (what formatters print) instead of
         // the old two-level jsbeautifier drift.
         const src = "a(() => {\nreturn 1;\n});\n";
         expect(reindentJs(src)).toBe("a(() => {\n  return 1;\n});\n");

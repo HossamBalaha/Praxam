@@ -36,13 +36,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SYSTEM_PROMPT =
-    "You are an expert Python test engineer. You generate comprehensive, " +
+    "You are an expert Python test engineer. You generate thorough, " +
     "well-structured pytest test suites that follow best practices: clear " +
     "test names, Arrange-Act-Assert structure, parametrization where " +
     "appropriate, and meaningful assertions. You only output Python code.";
 
 const USER_PROMPT_PREFIX =
-    "Generate comprehensive pytest test functions for this Python code. " +
+    "Generate thorough pytest test functions for this Python code. " +
     "Return ONLY the test code, no explanations, no markdown fences, no " +
     "commentary. The code should be directly runnable with `pytest`.\n\n" +
     "```python\n";

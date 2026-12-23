@@ -17,7 +17,7 @@
 #      only these three events start it.
 #   2. BUILD — `scripts/build-site-export.mjs` exports the REAL
 #      Next.js site as static HTML (output: "export" via
-#      PRAXAM_SITE_EXPORT): the same landing page, tour, download hub,
+#      APP_SITE_EXPORT): the same landing page, tour, download hub,
 #      feature and statement pages visitors see at localhost — the
 #      SAME VIEW, not a separate hand-written page. The IDE is carved
 #      out (it needs the local server: every run/format/LSP feature is
@@ -137,34 +137,58 @@ jobs:
   deploy:
     needs: "build"
     runs-on: "ubuntu-latest"
-    # The deploy lane gets a generous ceiling: the deploy-pages action
-    # itself polls for ~10 minutes before its internal timeout, and the
-    # bounded retry below may need a second full window.
+    # The deploy lane gets a generous ceiling: every deploy-pages
+    # attempt polls for ~10 minutes before its internal timeout, and
+    # the three bounded attempts plus their backoff sleeps must all
+    # fit inside it.
     timeout-minutes: 30
     environment:
       name: "github-pages"
-      # The URL of whichever attempt actually succeeded (the first
-      # attempt's output is empty when its deployment timed out).
-      url: "${{ steps.deployment.outputs.page_url || steps.deploymentRetry.outputs.page_url }}"
+      # The URL of whichever attempt actually succeeded (earlier
+      # attempts' outputs are empty when their deployments timed out).
+      url: "${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}"
     steps:
-      # Deploy the uploaded artifact to GitHub Pages.
+      # Deploy the uploaded artifact to GitHub Pages — ONE deploy lane
+      # with up to THREE deploy-pages attempts and an exponential
+      # backoff sleep between them (10 s before attempt 2, 40 s before
+      # attempt 3 — the schedule's 160 s third term is never reached,
+      # because the third attempt is the last).
+      #
       # RETRY (the 0.4.0 release run): the FIRST attempt can stall in
       # the Pages service's "syncing_files" phase for its whole ~10
       # minute window and abort with "Timeout reached, aborting!" — the
       # action CANCELS its own deployment on that exit, so the Pages
-      # side is left clean and an immediate second attempt redeploys
-      # fresh (the stall is a transient Pages-service condition, not a
-      # property of the artifact). The first attempt is allowed to fail
-      # without failing the job; the retry below is the verdict that
-      # counts. One retry only — a persistently failing deploy must
-      # stay red for a human to look at.
-      - name: "DeployToGitHubPages"
-        id: "deployment"
+      # side is left clean and a fresh re-deploy succeeds (the stall is
+      # a transient Pages-service condition, not a property of the
+      # artifact). The first two attempts may fail without failing the
+      # job; the THIRD attempt carries NO continue-on-error, so its
+      # verdict IS the job's verdict — a persistently failing deploy
+      # must stay red for a human to look at.
+      - name: "DeployToGitHubPages (attempt 1 of 3)"
+        id: "deploy1"
         uses: "actions/deploy-pages@v5"
         continue-on-error: true
 
-      - name: "RetryDeployToGitHubPages"
-        # Runs only when the first attempt failed for any reason.
-        if: "steps.deployment.outcome == 'failure'"
-        id: "deploymentRetry"
+      # The backoff before attempt 2 — the schedule's first term.
+      - name: "DeployBackoff (10s before attempt 2)"
+        if: "steps.deploy1.outcome == 'failure'"
+        run: "sleep 10"
+
+      - name: "DeployToGitHubPages (attempt 2 of 3)"
+        id: "deploy2"
+        if: "steps.deploy1.outcome == 'failure'"
+        uses: "actions/deploy-pages@v5"
+        continue-on-error: true
+
+      # The backoff before attempt 3 — the schedule's second term.
+      - name: "DeployBackoff (40s before attempt 3)"
+        if: "steps.deploy2.outcome == 'failure'"
+        run: "sleep 40"
+
+      - name: "DeployToGitHubPages (attempt 3 of 3)"
+        id: "deploy3"
+        if: "steps.deploy2.outcome == 'failure'"
+        # No continue-on-error here by design: the third failure IS the
+        # job's failure (the file's stated principle — a persistently
+        # failing deploy stays red for a human).
         uses: "actions/deploy-pages@v5"

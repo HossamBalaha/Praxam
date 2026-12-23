@@ -69,7 +69,7 @@ export function CollabHowItWorks({open, onOpenChange}: {open: boolean; onOpenCha
 
                     <section className="space-y-1.5">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                            <Monitor className="size-3.5 text-sky-500"/>
+                            <Monitor className="size-3.5 text-icon-info"/>
                             4 · The remote display — frames in, input back
                         </h3>
                         <ul className="list-disc pl-5 space-y-1">

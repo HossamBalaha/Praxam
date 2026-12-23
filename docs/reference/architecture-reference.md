@@ -208,7 +208,7 @@ short-overflow files show no scrollbar sliver.
 
 `src/components/code-viewer-sticky-header.tsx` (`StickyScrollHeader`, `React.memo`): pins the innermost def/class/method
 containing the first visible line (deepest `indent`, tie → later `line`), but only once that header line has scrolled
-above the first visible line (the VS Code no-pin-at-top behavior: `if (best && best.line >= line) best = null`). It has
+above the first visible line (the no-pin-at-top rule: `if (best && best.line >= line) best = null`). It has
 its own passive rAF-throttled scroll listener on the shared `scrollRef` and only `setState`s when the pinned symbol
 changes. The wrapper is `sticky top-0 z-30 h-0 pointer-events-none`; the inner bar is `absolute left-0 right-0` at
 `rowH` px with the code background, a rotated chevron, `formatSymbol(symbol)`, an optional docstring (md+ only), and a
@@ -620,7 +620,7 @@ incident), a crash before serving accumulates. A successful handshake alone does
 
 **The launch ladder** (`resolveLaunch()`, exact order):
 
-1. The `PRAXAM_PYRIGHT_PATH` env var — a `.js/.cjs/.mjs` path runs through `process.execPath` (works on Windows where
+1. The `APP_PYRIGHT_PATH` env var — a `.js/.cjs/.mjs` path runs through `process.execPath` (works on Windows where
    `.cmd` shims would need a shell); otherwise an X_OK-probed direct executable.
 2. `<projectRoot>/node_modules/pyright/langserver.index.js` — what `bun add -d pyright` installs.
 3. Bare `pyright-langserver` on `PATH` (POSIX only, probed per PATH dir with `fs.accessSync(X_OK)`).

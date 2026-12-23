@@ -1173,7 +1173,7 @@ ignore:
 version: 1.0.{build}
 
 image:
-  - Visual Studio 2022
+  - msvc-2022
 
 environment:
   matrix:

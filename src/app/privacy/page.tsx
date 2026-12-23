@@ -10,6 +10,7 @@ import {
     Sparkles,
     Trash2,
     Users,
+    Globe,
 } from "lucide-react";
 import {SiteShell} from "@/components/site/site-shell";
 
@@ -90,13 +91,18 @@ const LEAVES = [
         title: "4. Images you point an AI vision feature at",
         body: "The only images that can leave are the ones you explicitly ask an AI vision feature to look at — sent to the provider you configured, like every other AI call.",
     },
+    {
+        icon: Globe,
+        title: "5. The optional public-IP lookup",
+        body: "Building a collaboration invite with your device's public IP (Settings \u2192 Collaboration \u2192 Use device public IP) asks one of three public echo services (api.ipify.org, ifconfig.me, icanhazip.com). The request sends no payload — the response, your public IP, is written into the invite text you asked for. Never use the button and no lookup happens.",
+    },
 ] as const;
 
 /** The visible FAQ — mirrors the FAQPage structured data below. */
 const FAQ = [
     {
         q: "Does Praxam collect anything?",
-        a: "No telemetry at all: no analytics, no tracking pixels, no crash reporting, no accounts. The server never receives anything about you beyond the HTTP requests the app itself makes.",
+        a: "The IDE collects nothing: no keystrokes, no files, no run history leave your machine. The WEBSITE pages (not the IDE runs) load one analytics container — Google Tag Manager (GTM-N3HPSS2S) — that measures anonymous page views; it is disclosed on this page, it never touches your code, and blocking it changes nothing.",
     },
     {
         q: "Do AI calls send my whole project?",
@@ -208,11 +214,14 @@ export default function PrivacyPage() {
                             <h3 className="text-[15px] font-semibold">Nothing phones home</h3>
                         </div>
                         <p className="text-[13px] leading-relaxed text-muted-foreground">
-                            No analytics. No tracking pixels. No crash reporting. No accounts. The
-                            server never receives anything about you beyond the HTTP requests the
-                            app itself makes — and there is no Praxam backend to phone home to.
-                            The only automatic outbound call a default install makes is the update
-                            check above, and it can be switched off.
+                            The IDE collects nothing: no keystrokes, no files, no run history, no
+                            crash reports, no accounts — and there is no Praxam backend to phone
+                            home to. The only automatic outbound call a default install makes is
+                            the update check above, and it can be switched off. The one thing the
+                            WEBSITE (not the IDE runs) loads is a disclosed analytics container —
+                            Google Tag Manager (GTM-N3HPSS2S) — measuring anonymous page views
+                            on the public pages; it never touches your code, the packaged desktop
+                            window never loads it, and blocking it changes nothing functional.
                         </p>
                     </div>
                 </div>

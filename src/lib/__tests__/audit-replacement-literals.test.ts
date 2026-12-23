@@ -1,6 +1,6 @@
 /**
  * audit replacement-literal fixes — pins the $-carrying replacement
- * regressions and the empty-key crash found by the robustness audit:
+ * regressions and the empty-key crash found by the hardening audit:
  *   · replaceAllLiteral must treat the user's replacement text as a
  *     LITERAL ($& may not splice the matched text back in);
  *   · replaceWordEverywhere must treat the dictionary suggestion the

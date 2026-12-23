@@ -242,3 +242,158 @@ export function smartPasteOffers(text: string): SmartPasteOffer[] {
     }
     return offers;
 }
+
+/* ──────────────────────────────────────────────────────────────────
+ * CONTEXT AWARENESS — three insertion-time behaviors that adapt a
+ * paste to the file it lands in: (a) indentation adaptation to the
+ * insertion line, (b) import deduplication against the buffer, and
+ * (c) identifier collision renames for pasted top-level
+ * declarations. All pure over (pastedText, bufferText, cursorLine);
+ * ApplyPasteContext composes them in the order the editor applies
+ * them, and the dialog calls it behind the "Match the file's
+ * context" toggle.
+ * ──────────────────────────────────────────────────────────────── */
+
+/** The leading whitespace of one line (spaces and tabs, verbatim). */
+function LeadingWhitespace(line: string): string {
+    const m = /^[ \t]*/.exec(line);
+    return m ? m[0] : "";
+}
+
+/** The buffer line the 1-based cursor line names, clamped into the
+ *  buffer's range (out-of-range lines fall to the nearest edge). */
+function BufferLineAt(bufferText: string, cursorLine: number): string {
+    const lines = bufferText.split("\n");
+    const idx = Math.min(lines.length - 1, Math.max(0, Math.floor(cursorLine) - 1));
+    return lines[idx] ?? "";
+}
+
+/** Re-indent a multi-line pasted block to the insertion line's leading
+ *  whitespace: the block's COMMON indent is stripped first, then the
+ *  target indent is prepended to every non-empty line (whitespace-only
+ *  lines collapse to empty). Single-line pastes are returned as-is —
+ *  there is no block indent to strip. */
+export function AdaptIndentation(pastedText: string, bufferText: string, cursorLine: number): string {
+    if (!pastedText.includes("\n")) return pastedText;
+    const targetIndent = LeadingWhitespace(BufferLineAt(bufferText, cursorLine));
+    const lines = pastedText.split("\n");
+    // The common indent across the non-empty lines — the shared prefix of their leading whitespace.
+    let common: string | null = null;
+    for (const line of lines) {
+        if (line.trim().length === 0) continue;
+        const lead = LeadingWhitespace(line);
+        if (common === null) {
+            common = lead;
+            continue;
+        }
+        let i = 0;
+        while (i < common.length && i < lead.length && common[i] === lead[i]) i += 1;
+        common = common.slice(0, i);
+    }
+    if (common === null) common = "";
+    return lines
+        .map((line) => {
+            if (line.trim().length === 0) return "";
+            return targetIndent + line.slice(common!.length);
+        })
+        .join("\n");
+}
+
+/** Whether a line is a Python import statement (import x [as y] / from x import y). */
+function IsPythonImportLine(line: string): boolean {
+    const t = line.trim();
+    if (t.startsWith("import ")) {
+        return /^import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*/.test(t);
+    }
+    if (t.startsWith("from ")) {
+        return /^from\s+[\w.]+\s+import\s+.+$/.test(t);
+    }
+    return false;
+}
+
+/** Drop the pasted import lines the buffer already declares (the
+ *  comparison is whitespace-normalized), swallowing the blank line
+ *  that followed a dropped import so the paste never opens with a
+ *  stray gap. */
+export function DeduplicateImportLines(pastedText: string, bufferText: string): string {
+    const normalize = (line: string): string => line.trim().replace(/\s+/g, " ");
+    const bufferImports = new Set(
+        bufferText.split("\n").filter((l) => IsPythonImportLine(l)).map(normalize)
+    );
+    const lines = pastedText.split("\n");
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i]!;
+        if (IsPythonImportLine(line) && bufferImports.has(normalize(line))) {
+            // Also swallow one immediately-following blank line.
+            if (i + 1 < lines.length && lines[i + 1]!.trim().length === 0) i += 1;
+            continue;
+        }
+        out.push(line);
+    }
+    return out.join("\n");
+}
+
+/** The names a Python text declares at column 0 — def / class / plain
+ *  assignments (annotations included; == comparisons excluded). */
+function TopLevelDeclaredNames(text: string): string[] {
+    const names: string[] = [];
+    for (const line of text.split("\n")) {
+        let m = /^def\s+([A-Za-z_]\w*)/.exec(line);
+        if (m) {
+            names.push(m[1]!);
+            continue;
+        }
+        m = /^class\s+([A-Za-z_]\w*)/.exec(line);
+        if (m) {
+            names.push(m[1]!);
+            continue;
+        }
+        m = /^([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)/.exec(line);
+        if (m) names.push(m[1]!);
+    }
+    return names;
+}
+
+/** Rename the pasted snippet's top-level declarations (def / class /
+ *  column-0 assignments) that the buffer already declares, applying a
+ *  numeric suffix (name_1, name_2 …) consistently to every reference
+ *  within the pasted snippet. Occurrences are renamed on word
+ *  boundaries; attribute access (obj.name), quoted string literals and
+ *  longer identifiers (nameX) are left alone. */
+export function RenameCollidingDeclarations(pastedText: string, bufferText: string): string {
+    const bufferNames = new Set(TopLevelDeclaredNames(bufferText));
+    if (bufferNames.size === 0) return pastedText;
+    const snippetNames = TopLevelDeclaredNames(pastedText);
+    // A fresh name must avoid the buffer's declarations and every declaration the pasted snippet carries.
+    const taken = new Set<string>([...bufferNames, ...snippetNames]);
+    const renames = new Map<string, string>();
+    for (const name of snippetNames) {
+        if (!bufferNames.has(name)) continue;
+        let n = 1;
+        while (taken.has(`${name}_${n}`)) n += 1;
+        const fresh = `${name}_${n}`;
+        taken.add(fresh);
+        renames.set(name, fresh);
+    }
+    if (renames.size === 0) return pastedText;
+    let out = pastedText;
+    for (const [name, fresh] of renames) {
+        // Declared names are strictly [A-Za-z_]\w*, so they embed in the pattern safely. The leading-separator group replaces a lookbehind (the project targets ES2020): attribute access (obj.name), quoted literals ("name") and longer identifiers (nameX) never match.
+        out = out.replace(new RegExp(`(^|[^\\w.'"])${name}\\b`, "g"), (_all: string, lead: string) => lead + fresh);
+    }
+    return out;
+}
+
+/** Apply the three context behaviors at insertion time, in the order
+ *  the editor needs them: import dedup first, then collision renames
+ *  (dedup keeps declarations at column 0 where the detector looks),
+ *  then indentation adaptation to the cursor line. Without a buffer
+ *  to match there is no context — the paste lands unchanged. */
+export function ApplyPasteContext(pastedText: string, bufferText: string | null | undefined, cursorLine: number): string {
+    if (!bufferText) return pastedText;
+    let out = DeduplicateImportLines(pastedText, bufferText);
+    out = RenameCollidingDeclarations(out, bufferText);
+    out = AdaptIndentation(out, bufferText, cursorLine);
+    return out;
+}

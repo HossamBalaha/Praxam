@@ -14,7 +14,7 @@
  * The chosen port is printed ("[dev] port 3333 is busy — using 3334
  * (+1).") so the shift is never a surprise, and the IDE's footer port
  * chip shows the actual port in the UI. An explicit `--port N` /
- * `PRAXAM_DEV_PORT` pin skips the search entirely.
+ * `APP_DEV_PORT` pin skips the search entirely.
  *
  * Usage:
  *   bun run dev                  # 3333, then +1 while busy
@@ -31,7 +31,7 @@ const portArg =
     portArgIdx >= 0 ? Number(argv[portArgIdx + 1]) : NaN;
 const pinned =
     (Number.isFinite(portArg) && portArg > 0 && portArg < 65536 && portArg) ||
-    (Number(process.env.PRAXAM_DEV_PORT) || NaN);
+    (Number(process.env.APP_DEV_PORT) || NaN);
 
 /** True when nothing is listening on the port (probe binds + releases). */
 function isFree(port) {

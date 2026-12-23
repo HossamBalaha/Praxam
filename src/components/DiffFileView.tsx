@@ -280,7 +280,7 @@ function PatchRowView({row, segs}: {row: PatchRow; segs?: {oldSegs: WordSegment[
     if (row.kind === "hunk") {
         return (
             <div
-                className="flex items-center gap-3 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-700 dark:text-sky-300 border-y border-sky-500/20"
+                className="flex items-center gap-3 bg-icon-info/10 px-2 py-0.5 font-mono text-[11px] text-icon-info dark:text-icon-info border-y border-icon-info/20"
                 role="row"
                 aria-label={`hunk header ${row.newText ?? ""}`}
             >
@@ -429,7 +429,7 @@ export function DiffFileView({content, fileName, sourceView, fontScale = 1}: Dif
         <div className="flex h-full min-h-0 flex-col">
             {/* The toolbar — Patch ⇄ Source + the stats. */}
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-1.5">
-                <FileDiff className="size-4 text-sky-500 shrink-0"/>
+                <FileDiff className="size-4 text-icon-info shrink-0"/>
                 <span className="text-xs font-semibold shrink-0">{fileName}</span>
                 <span className="flex items-center gap-1 text-[10px] font-mono shrink-0">
           <span className="text-emerald-600 dark:text-emerald-400">+{totals.added}</span>

@@ -56,7 +56,7 @@ export interface LiveSessionRejoin {
 export const REJOIN_GRACE_MS = 90_000;
 
 /**
- * Remember a live session for a seamless same-tab rejoin. sessionStorage —
+ * Remember a live session so rejoining happens in the same tab. sessionStorage —
  * NOT localStorage — is deliberate: the record survives a page refresh in
  * THIS tab (the mid-session F5 that used to drop the whole room) but dies
  * with the tab, never touching the shared, disk-backed store. The door
@@ -210,6 +210,20 @@ export interface CollabSettings {
      *  value the room is created with; the server refuses joins past
      *  the cap with "session full". */
     liveSessionMaxParticipants: number;
+    /** The TURN relay the direct P2P datachannel adds to its ICE
+     *  config, appended AFTER the STUN entry (Settings →
+     *  Collaboration → TURN relay server): covers pairs a direct/
+     *  STUN path cannot reach — symmetric NAT, strict firewalls. Must
+     *  be a turn: or turns: URL with a host (IsTurnServerUrl — the
+     *  save path validates and drops anything else). "" = unconfigured
+     *  (STUN + the relay hop remain the reach). */
+    turnUrl: string;
+    /** The TURN server's long-term username (empty = anonymous). */
+    turnUsername: string;
+    /** The TURN server's credential/secret — stored locally only,
+     *  masked in the settings UI, never sent anywhere but the P2P
+     *  handshake's ICE authentication. */
+    turnCredential: string;
 }
 
 /** 10-color peer palette — remote cursors and avatar circles pick
@@ -234,7 +248,13 @@ const DEFAULT_SETTINGS: CollabSettings = {
     displayEngine: "dom",
     domScope: "content",
     confirmDestructiveGuestClicks: true,
-    allowGuestScopeRequests: true,
+    // SCOPE REQUESTS OFF BY DEFAULT — a guest flipping the host's mirror
+    // scope to the themed whole-app shell silently changed what the host
+    // shares ("the mirroring is not too accurate; it should view without
+    // themes/design"): the themeless content scope is the contract, and
+    // the host can grant the switch explicitly in the collaboration
+    // settings when a session truly wants it.
+    allowGuestScopeRequests: false,
     guestTierEscalation: false,
     // The stream defaults start in "auto": the DOM engine resolves to
     // 10 fps + the Sharp tier (fidelity first), the screen engine to
@@ -252,11 +272,47 @@ const DEFAULT_SETTINGS: CollabSettings = {
     liveSessionPassword: "",
     liveSessionRotationMinutes: 0,
     liveSessionMaxParticipants: 8,
+    // The TURN relay starts UNCONFIGURED — a public STUN server covers
+    // most direct pairs, and the relay hop carries what P2P cannot;
+    // the fields exist for the NAT pairs that need the extra hop.
+    turnUrl: "",
+    turnUsername: "",
+    turnCredential: "",
 };
 
 /** Room ids must stay URL- and regex-safe (^[a-z0-9-]{3,40}$ on the
  *  server) — makeRoomCode guarantees that shape by construction. */
 const ROOM_ID_RE = /^[a-z0-9-]{3,40}$/;
+
+/** The length caps the TURN fields accept (shape is validated by
+ *  IsTurnServerUrl; these bound the stored strings themselves). */
+const TURN_URL_MAX_CHARS = 512;
+const TURN_USERNAME_MAX_CHARS = 128;
+const TURN_CREDENTIAL_MAX_CHARS = 256;
+
+/** Whether a TURN server URL is well-formed: the turn: or turns:
+ *  scheme (case-insensitive, per RFC 7065/8444) followed by a host —
+ *  "turn:turn.example.com:3478", "turns:relay.example.com?transport=tcp".
+ *  The host may be a name, an IPv4 literal or a bracketed IPv6
+ *  literal, optionally with a port and query; whitespace anywhere is
+ *  refused. Pure — the transport's ICE builder and the save path
+ *  below share this one contract. */
+export function IsTurnServerUrl(url: string): boolean {
+    const trimmed = url.trim();
+    const schemeMatch = /^(turns?):/i.exec(trimmed);
+    if (!schemeMatch) return false;
+    const rest = trimmed.slice(schemeMatch[0].length);
+    if (rest.length === 0) return false;
+    const authority = rest.replace(/[?#].*$/, "");
+    if (authority.length === 0) return false;
+    // No whitespace survives into an ICE URL; the host is the
+    // authority minus an optional trailing :port (a bracketed IPv6
+    // literal keeps its own colons).
+    if (/\s/.test(rest)) return false;
+    const host = authority.replace(/:(\d{1,5})$/, "");
+    const hostPart = host.startsWith("[") ? host.replace(/\]$/, "").slice(1) : host;
+    return hostPart.length > 0 && !/[/\\]/.test(hostPart);
+}
 
 function randomId(): string {
     // crypto.randomUUID when available (all modern browsers), a
@@ -394,7 +450,7 @@ export function loadCollabSettings(): CollabSettings {
                 displayEngine: parsed.displayEngine === "screen" ? "screen" : "dom",
                 domScope: parsed.domScope === "app" ? "app" : "content",
                 confirmDestructiveGuestClicks: parsed.confirmDestructiveGuestClicks !== false,
-                allowGuestScopeRequests: parsed.allowGuestScopeRequests !== false,
+                allowGuestScopeRequests: parsed.allowGuestScopeRequests === true,
                 guestTierEscalation: parsed.guestTierEscalation === true,
                 // Stream defaults — the legacy 2–10 screenFrameFps migrates
                 // into the fps cap; the "auto" sentinel is preserved and
@@ -460,6 +516,22 @@ export function loadCollabSettings(): CollabSettings {
                     parsed.liveSessionMaxParticipants <= 16
                         ? Math.round(parsed.liveSessionMaxParticipants)
                         : 8,
+                // The TURN fields — typed + length-capped, and the URL's
+                // SHAPE re-checked here too (a hand-edited store must not
+                // smuggle a bogus relay into the ICE config; the transport
+                // re-validates before use regardless).
+                turnUrl:
+                    typeof parsed.turnUrl === "string" && parsed.turnUrl.length <= TURN_URL_MAX_CHARS && IsTurnServerUrl(parsed.turnUrl)
+                        ? parsed.turnUrl.trim()
+                        : "",
+                turnUsername:
+                    typeof parsed.turnUsername === "string" && parsed.turnUsername.length <= TURN_USERNAME_MAX_CHARS
+                        ? parsed.turnUsername
+                        : "",
+                turnCredential:
+                    typeof parsed.turnCredential === "string" && parsed.turnCredential.length <= TURN_CREDENTIAL_MAX_CHARS
+                        ? parsed.turnCredential
+                        : "",
             };
         }
     } catch {
@@ -471,7 +543,12 @@ export function loadCollabSettings(): CollabSettings {
 export function saveCollabSettings(settings: CollabSettings): void {
     if (typeof window === "undefined") return;
     try {
-        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        // VALIDATE ON SAVE — the TURN URL must carry the turn:/turns:
+        // scheme with a host; anything else drops back to unconfigured
+        // (the username/credential stay, so a typo'd URL does not wipe
+        // the credentials the user already typed for it).
+        const turnUrl = IsTurnServerUrl(settings.turnUrl) ? settings.turnUrl.trim() : "";
+        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({...settings, turnUrl}));
     } catch {
         /* storage full/blocked */
     }

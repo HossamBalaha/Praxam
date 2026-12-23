@@ -136,8 +136,8 @@ export function AiModelHelpDialog({
                 </div>
 
                 <div
-                    className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                    <BookOpen className="mr-1 inline size-3.5 align-[-2px] text-sky-500"/>
+                    className="rounded-lg border border-icon-info/30 bg-icon-info/10 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                    <BookOpen className="mr-1 inline size-3.5 align-[-2px] text-icon-info"/>
                     <strong className="text-foreground">Where to configure:</strong> everything lives in{" "}
                     <strong>Settings → AI</strong> (⌘,) — providers, the active model, the system prompt,
                     context size, completion toggles and the pre-chat verification switch. The same

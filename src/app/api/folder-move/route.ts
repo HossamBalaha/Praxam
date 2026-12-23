@@ -21,7 +21,7 @@ import {deslugify, getScriptsRoot, sanitizeSubPath} from "@/lib/scripts";
  *  - Guards: no traversal (sanitizeSubPath on all three relative
  *    paths), source must exist as a directory, destination must NOT
  *    already contain a folder/file with the same name (409 — the
- *    client toasts it; no silent merge, exactly like VS Code).
+ *    client toasts it; no silent merge, exactly like the desktop editor).
  *  - A folder can never be moved INTO ITSELF or one of its own
  *    descendants (that would create an impossible cycle) — 400.
  *  - Same-place drops (identical absolute source/destination) are a

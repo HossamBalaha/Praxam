@@ -1782,7 +1782,7 @@ function ExtensionCard({
                                     "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-medium",
                                     integrity === "signed" && "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
                                     integrity === "modified" && "border-rose-500/40 text-rose-600 dark:text-rose-400",
-                                    integrity === "receipt" && "border-sky-500/40 text-sky-600 dark:text-sky-400",
+                                    integrity === "receipt" && "border-icon-info/40 text-icon-info dark:text-icon-info",
                                     integrity === "unsigned" && "border-zinc-500/30 text-zinc-500"
                                 )}
                                 title={INTEGRITY_BADGE_EXPLANATION[integrity]}

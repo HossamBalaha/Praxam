@@ -4,12 +4,15 @@ import * as React from "react";
 import {
     Activity,
     AlertTriangle,
+    BookOpenCheck,
     Check,
+    Copy,
     FileText,
     Loader2,
     Locate,
     RefreshCw,
     RotateCcw,
+    Save,
     Sparkles,
     TextQuote,
 } from "lucide-react";
@@ -21,9 +24,12 @@ import {Skeleton} from "@/components/ui/skeleton";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
+import {getActiveChatProvider, loadSettings} from "@/lib/settings";
+import {readPersistedSampling} from "@/lib/ai-shared";
+import {RenderReadmeSection, type DocInventory} from "@/lib/doc-inventory";
 
 /**
- * DocstringStudio — two tabs over one dialog:
+ * DocstringStudio — three tabs over one dialog:
  *
  * GENERATE: pick a def/class (a small PURE parser in this file —
  * deliberately NOT imported from lib/python-symbols), see the parsed
@@ -39,6 +45,16 @@ import {cn} from "@/lib/utils";
  * coverage bars + pct badges, the overall stat, and the missing
  * symbols list whose Jump button dispatches the `praxam:goto-line`
  * window event the editor listens for.
+ *
+ * README DRAFT: the project-level documentation generator — GET
+ * /api/doc-inventory?folder=… runs the SHARED pure inventory
+ * (lib/doc-inventory.ts: every module's public functions / classes /
+ * `__all__` exports with line refs — no AI involved), the deterministic
+ * renderer turns it into a Markdown draft the user previews + edits,
+ * ONE optional /api/ai-chat call polishes the prose (disabled with an
+ * honest tooltip while no chat provider is configured), and "Save to
+ * README.md" writes through the ordinary /api/file-write route
+ * (appending under the existing README when one is present).
  */
 
 type DocStyle = "google" | "numpy" | "sphinx";
@@ -469,6 +485,81 @@ function parseParamDescriptions(text: string, paramNames: string[]): Map<string,
     return out;
 }
 
+// ─── the README-draft AI polish helper ───────────────────────────────
+
+/** POST /api/ai-chat and return the full assistant text — the same
+ *  one-shot consumption the ai-review dialog uses (SSE buffer +
+ *  "\n\n" split + `data:` lines; {"error"} events throw; delta text
+ *  accumulates; [DONE] terminates). The active chat provider (Settings
+ *  → AI) and the sidebar's persisted tuning knobs ride the body. */
+async function requestAiChatText(userContent: string, signal: AbortSignal): Promise<string> {
+    // Resolve the provider at SEND time.
+    const chatProvider = getActiveChatProvider(loadSettings());
+    const sampling = readPersistedSampling();
+    const res = await fetch("/api/ai-chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            messages: [{role: "user" as const, content: userContent}],
+            ...(chatProvider
+                ? {
+                    provider: {
+                        kind: chatProvider.kind,
+                        baseUrl: chatProvider.baseUrl,
+                        apiKey: chatProvider.apiKey,
+                        model: chatProvider.model,
+                        ...(sampling ? {sampling} : {}),
+                    },
+                }
+                : {}),
+        }),
+        signal,
+    });
+    if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(errText || `Request failed with status ${res.status}`);
+    }
+    if (!res.body) throw new Error("The AI service returned no response stream.");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let sseBuffer = "";
+    let text = "";
+    /** Apply one SSE event — true means the stream is done. */
+    const applyEvent = (data: string): boolean => {
+        if (data === "[DONE]") return true;
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(data);
+        } catch {
+            return false;
+        }
+        if (parsed && typeof parsed === "object" && "error" in parsed) {
+            const errMsg = (parsed as { error?: unknown }).error;
+            throw new Error(typeof errMsg === "string" ? errMsg : "The AI service returned an error.");
+        }
+        const delta: string =
+            (parsed as { choices?: Array<{ delta?: { content?: string } }> })?.choices?.[0]?.delta?.content ?? "";
+        if (delta) text += delta;
+        return false;
+    };
+    while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, {stream: true});
+        let sepIdx: number;
+        while ((sepIdx = sseBuffer.indexOf("\n\n")) >= 0) {
+            const rawEvent = sseBuffer.slice(0, sepIdx);
+            sseBuffer = sseBuffer.slice(sepIdx + 2);
+            if (!rawEvent) continue;
+            const lines = rawEvent.replace(/\r\n/g, "\n").split("\n");
+            const dataLines = lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, ""));
+            if (dataLines.length === 0) continue;
+            if (applyEvent(dataLines.join("\n"))) return text;
+        }
+    }
+    return text;
+}
+
 // ─── coverage contract ───────────────────────────────────────────────
 
 interface CoverageMissing {
@@ -597,7 +688,7 @@ export function DocstringStudio({
     onEnrichWithAI: (funcName: string, signature: string) => Promise<string>;
 }) {
     const {toast} = useToast();
-    const [tab, setTab] = React.useState<"generate" | "coverage">("generate");
+    const [tab, setTab] = React.useState<"generate" | "coverage" | "readme">("generate");
     const [symbolKey, setSymbolKey] = React.useState<string | null>(null);
     const [preview, setPreview] = React.useState("");
     const [aiBusy, setAiBusy] = React.useState(false);
@@ -605,6 +696,15 @@ export function DocstringStudio({
     const [coverageLoading, setCoverageLoading] = React.useState(false);
     const [coverageError, setCoverageError] = React.useState<string | null>(null);
     const [coverageNonce, setCoverageNonce] = React.useState(0);
+    // ── README-draft state (the project-level documentation generator) ──
+    const [readmeDraft, setReadmeDraft] = React.useState("");
+    const [readmeBusy, setReadmeBusy] = React.useState(false);
+    const [readmeError, setReadmeError] = React.useState<string | null>(null);
+    const [readmeExisting, setReadmeExisting] = React.useState<string | null>(null);
+    const [readmePolishBusy, setReadmePolishBusy] = React.useState(false);
+    const [readmeSaving, setReadmeSaving] = React.useState(false);
+    const [readmeAiConfigured, setReadmeAiConfigured] = React.useState(false);
+    const [readmeTotals, setReadmeTotals] = React.useState<DocInventory["totals"] | null>(null);
 
     const symbols = React.useMemo(() => (code !== undefined ? parsePySymbols(code) : []), [code]);
     const current = React.useMemo(
@@ -630,6 +730,14 @@ export function DocstringStudio({
             setPreview("");
             setAiBusy(false);
             setTab("generate");
+            setReadmeDraft("");
+            setReadmeError(null);
+            setReadmeBusy(false);
+            setReadmePolishBusy(false);
+            setReadmeSaving(false);
+            setReadmeExisting(null);
+            setReadmeTotals(null);
+            setReadmeAiConfigured(getActiveChatProvider(loadSettings()) !== null);
         }
     }, [open]);
 
@@ -670,6 +778,117 @@ export function DocstringStudio({
             cancelled = true;
         };
     }, [open, tab, folderSlug, coverageNonce]);
+
+    // ── README draft: gather the inventory + render the deterministic draft ──
+    /** Fetch the project's pure doc inventory and render the Markdown
+     *  draft (no AI anywhere in this path — the inventory is text
+     *  extraction; the AI polish is a separate, optional button). */
+    const generateReadmeDraft = async () => {
+        if (readmeBusy) return;
+        setReadmeBusy(true);
+        setReadmeError(null);
+        try {
+            const res = await fetch(`/api/doc-inventory?folder=${encodeURIComponent(folderSlug)}`, {cache: "no-store"});
+            const json: unknown = await res.json();
+            const rec = asRecord(json);
+            if (!res.ok || !rec || rec.ok !== true) {
+                setReadmeError(typeof (rec?.error) === "string" ? rec.error : `HTTP ${res.status}`);
+                return;
+            }
+            const inventory = rec.inventory as DocInventory | undefined;
+            if (!inventory || !Array.isArray(inventory.modules)) {
+                setReadmeError("Malformed inventory response.");
+                return;
+            }
+            setReadmeTotals(inventory.totals ?? null);
+            setReadmeExisting(typeof rec.readme === "string" ? rec.readme : null);
+            setReadmeDraft(RenderReadmeSection(inventory, {projectName: folderSlug}));
+        } catch (err) {
+            setReadmeError((err as Error).message);
+        } finally {
+            setReadmeBusy(false);
+        }
+    };
+
+    // ── README draft: the ONE optional AI polish call ──
+    /** Polish the draft's prose through /api/ai-chat (the active chat
+     *  provider) — the button is disabled while none is configured. */
+    const polishReadmeWithAi = async () => {
+        if (readmePolishBusy || readmeDraft.trim().length === 0) return;
+        setReadmePolishBusy(true);
+        const controller = new AbortController();
+        try {
+            const polished = await requestAiChatText(
+                [
+                    "Polish this README API-overview draft. Keep the Markdown structure, the module paths and the (L<line>) references EXACTLY as they are; only improve the prose (clearer descriptions, consistent tone, fix awkward phrasing). Return ONLY the polished Markdown — no fences, no commentary.",
+                    "",
+                    readmeDraft,
+                ].join("\n"),
+                controller.signal
+            );
+            if (polished.trim().length === 0) {
+                toast({title: "AI polish returned no text", variant: "warning"});
+                return;
+            }
+            setReadmeDraft(polished.trim());
+            toast({title: "README draft polished", description: "Review the edit — the structure and line refs were preserved."});
+        } catch (err) {
+            toast({title: "AI polish failed", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setReadmePolishBusy(false);
+        }
+    };
+
+    // ── README draft: copy + save ──
+    /** Copy the draft to the clipboard with the shared toast feedback. */
+    const copyReadmeDraft = async () => {
+        try {
+            await navigator.clipboard.writeText(readmeDraft);
+            toast({title: "README draft copied", variant: "success"});
+        } catch {
+            toast({title: "Clipboard blocked", description: "Copy the draft manually.", variant: "destructive"});
+        }
+    };
+
+    /** Save the draft through the ordinary /api/file-write route —
+     *  APPENDED under the existing README when one is present, a fresh
+     *  README.md otherwise (the file-write route snapshots history). */
+    const saveReadme = async () => {
+        if (readmeSaving || readmeDraft.trim().length === 0) return;
+        setReadmeSaving(true);
+        try {
+            const existing = readmeExisting;
+            const content = existing !== null && existing.trim().length > 0
+                ? `${existing.replace(/\s*$/, "")}\n\n${readmeDraft.trim()}\n`
+                : `${readmeDraft.trim()}\n`;
+            const res = await fetch("/api/file-write", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({folder: folderSlug, fileName: "README.md", content}),
+            });
+            const data: unknown = await res.json().catch(() => ({}));
+            const rec = asRecord(data);
+            if (!res.ok || !rec || rec.ok !== true) {
+                toast({
+                    title: "Could not save README.md",
+                    description: typeof rec?.error === "string" ? rec.error : `HTTP ${res.status}`,
+                    variant: "destructive",
+                });
+                return;
+            }
+            setReadmeExisting(content);
+            toast({
+                title: "README.md saved",
+                description: existing !== null && existing.trim().length > 0
+                    ? "The section was appended under the existing README (a local-history snapshot holds the previous version)."
+                    : "A fresh README.md now sits in the project root.",
+            });
+        } catch (err) {
+            toast({title: "Could not save README.md", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setReadmeSaving(false);
+        }
+    };
 
     // ── AI enrich — host supplies the call; pairs merge, full text drops in ──
     const enrich = async () => {
@@ -772,7 +991,7 @@ export function DocstringStudio({
 
                 <Tabs
                     value={tab}
-                    onValueChange={(v) => setTab(v === "coverage" ? "coverage" : "generate")}
+                    onValueChange={(v) => setTab(v === "coverage" ? "coverage" : v === "readme" ? "readme" : "generate")}
                     className="flex flex-col min-h-0 flex-1 gap-3"
                 >
                     <TabsList className="self-start">
@@ -781,6 +1000,9 @@ export function DocstringStudio({
                         </TabsTrigger>
                         <TabsTrigger value="coverage" className="text-xs gap-1.5">
                             <Activity className="size-3.5"/> Coverage report
+                        </TabsTrigger>
+                        <TabsTrigger value="readme" className="text-xs gap-1.5">
+                            <BookOpenCheck className="size-3.5"/> README draft
                         </TabsTrigger>
                     </TabsList>
 
@@ -1079,6 +1301,105 @@ export function DocstringStudio({
                                 </div>
                             </>
                         )}
+                    </TabsContent>
+
+                    {/* ── README DRAFT tab ── the project-level documentation
+              generator: the pure inventory (no AI) renders a Markdown
+              draft; ONE optional /api/ai-chat call polishes the prose;
+              copy or save through the ordinary file-write route. */}
+                    <TabsContent value="readme" className="flex flex-col gap-3 min-h-0">
+                        {/* The action row — generate (pure), polish (AI, optional), copy, save. */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs gap-1"
+                                onClick={() => void generateReadmeDraft()}
+                                disabled={readmeBusy}
+                                title="Walk the project's .py files and extract every module's public surface (pure — no AI, nothing runs)"
+                            >
+                                {readmeBusy ? <Loader2 className="size-3.5 animate-spin"/> : <RefreshCw className="size-3.5"/>}
+                                Generate README section
+                            </Button>
+                            {readmeTotals !== null && (
+                                <Badge variant="secondary" className="text-[10px] shrink-0">
+                                    {readmeTotals.modules} modules · {readmeTotals.functions} functions · {readmeTotals.classes} classes
+                                </Badge>
+                            )}
+                            <div className="flex-1"/>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs gap-1"
+                                onClick={() => void polishReadmeWithAi()}
+                                disabled={!readmeAiConfigured || readmePolishBusy || readmeDraft.trim().length === 0}
+                                title={
+                                    !readmeAiConfigured
+                                        ? "No AI chat provider is configured — add an OpenAI-compatible endpoint in Settings → AI to enable prose polishing"
+                                        : "One /api/ai-chat call that polishes the prose while keeping the structure and line refs (the pure draft above stays the source of truth)"
+                                }
+                            >
+                                {readmePolishBusy ? (
+                                    <Loader2 className="size-3.5 animate-spin"/>
+                                ) : (
+                                    <Sparkles className="size-3.5"/>
+                                )}
+                                Polish with AI
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs gap-1"
+                                onClick={() => void copyReadmeDraft()}
+                                disabled={readmeDraft.trim().length === 0}
+                                title="Copy the Markdown draft to the clipboard"
+                            >
+                                <Copy className="size-3.5"/> Copy
+                            </Button>
+                            <Button
+                                size="sm"
+                                className="h-8 text-xs gap-1"
+                                onClick={() => void saveReadme()}
+                                disabled={readmeSaving || readmeDraft.trim().length === 0}
+                                title={
+                                    readmeExisting !== null && readmeExisting.trim().length > 0
+                                        ? "Append the draft under the existing README.md through /api/file-write (a local-history snapshot holds the previous version)"
+                                        : "Write a fresh README.md to the project root through /api/file-write"
+                                }
+                            >
+                                {readmeSaving ? <Loader2 className="size-3.5 animate-spin"/> : <Save className="size-3.5"/>}
+                                Save to README.md
+                            </Button>
+                        </div>
+                        {/* The error row. */}
+                        {readmeError !== null && (
+                            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                                {readmeError}
+                            </div>
+                        )}
+                        {/* The editable Markdown draft preview. */}
+                        <div className="flex flex-col gap-1.5 min-h-0">
+                            <label
+                                htmlFor="readme-draft"
+                                className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                README section draft {readmeExisting !== null && readmeExisting.trim().length > 0 ? "(appends under the existing README.md)" : "(a fresh README.md)"}
+                            </label>
+                            <textarea
+                                id="readme-draft"
+                                value={readmeDraft}
+                                onChange={(e) => setReadmeDraft(e.target.value)}
+                                className="h-56 w-full rounded-md border bg-muted/30 p-3 font-mono text-xs resize-y focus-visible:outline-none focus-visible:ring-1"
+                                aria-label="README section draft — editable Markdown"
+                                spellCheck={false}
+                                placeholder="Click “Generate README section” — every module's public functions, classes and exports are extracted purely (no AI), then optionally polished."
+                            />
+                            <p className="text-[10px] text-muted-foreground">
+                                The inventory (modules · functions · classes · exports) is pure text extraction through
+                                /api/doc-inventory; “Polish with AI” is ONE optional /api/ai-chat call that must keep the
+                                structure and line references intact.
+                            </p>
+                        </div>
                     </TabsContent>
                 </Tabs>
             </DialogContent>

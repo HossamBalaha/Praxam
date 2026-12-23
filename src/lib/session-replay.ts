@@ -433,3 +433,262 @@ export function formatTimecode(ms: number): string {
     const s = total % 60;
     return `${m}:${String(s).padStart(2, "0")}`;
 }
+
+/* ── The INTERACTIVE HTML export (the self-contained player) ─────── */
+
+/** The flip-book frame cap — beyond it the player samples every Nth
+ *  frame and says so in its info line. */
+export const MAX_HTML_PLAYER_FRAMES = 2_000;
+
+/** The whole page's character budget — the audio track is the first
+ *  thing dropped (with a note) when the page would exceed it. */
+export const HTML_PLAYER_BUDGET_BYTES = 25 * 1024 * 1024;
+
+/** One decoded, ready-to-embed frame (a data URL the caller built —
+ *  the studio decodes payloads exactly the way the guest popups do). */
+export interface HtmlPlayerFrame {
+    /** The frame's ms offset from the recording's start. */
+    at: number;
+    /** The paintable image as a data: URL (SVG or JPEG). */
+    url: string;
+}
+
+/** The builder's input — the decrypted recording plus the pieces the
+ *  pure builder cannot produce itself (frame decoding and the audio
+ *  concatenation are async/browser work; the studio does them). */
+export interface InteractiveHtmlPlayerInput {
+    recording: ReplayRecording;
+    /** The decoded frame timeline (the caller owns decompression). */
+    frames: HtmlPlayerFrame[];
+    /** The concatenated audio track as one base64 body (the chunks in
+     *  seq order, decoded and re-joined) — null when there is none. */
+    audio?: {mime: string; base64: string} | null;
+    /** The page budget override (tests inject tight budgets; the
+     *  default is HTML_PLAYER_BUDGET_BYTES). */
+    budgetBytes?: number;
+}
+
+/** The builder's result — the page plus the honest note about any
+ *  cap that clipped the export (nothing is dropped silently). */
+export interface InteractiveHtmlPlayerResult {
+    html: string;
+    note?: string;
+}
+
+/** Stride-sample a frame list: every stride-th frame plus always the
+ *  last one — a sampled timeline keeps its tail. Pure. */
+function sampleFramesByStride(frames: HtmlPlayerFrame[], stride: number): HtmlPlayerFrame[] {
+    if (stride <= 1) return frames;
+    const out: HtmlPlayerFrame[] = [];
+    for (let i = 0; i < frames.length; i += stride) {
+        out.push(frames[i]);
+    }
+    const last = frames[frames.length - 1];
+    if (last && out[out.length - 1] !== last) out.push(last);
+    return out;
+}
+
+/** HTML-escape the handful of characters that matter in text nodes and
+ *  attribute values — the page's static labels. Pure. */
+function escapeHtml(text: string): string {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Serialize one payload for embedding inside the page's <script> —
+ *  JSON with every `</` JSON-escaped (`\/` is a legal JSON escape), so
+ *  a transcript line or frame payload can never close the tag early
+ *  or smuggle markup. Pure. */
+function jsonForScript(value: unknown): string {
+    return JSON.stringify(value).replace(/<\//g, "<\\/");
+}
+
+/**
+ * Build the self-contained INTERACTIVE HTML PLAYER for one recording
+ * (the "Export interactive HTML" option): a single .html file with
+ * ZERO external dependencies — the decoded frame timeline embedded as
+ * a flip-book <img> player (play/pause, scrubber, frame counter), the
+ * transcript track highlighted as the playhead passes, and the audio
+ * as an embedded base64 data: URL <audio> element when present.
+ *
+ * Caps, applied honestly and always surfaced in the page's info line
+ * and the returned note: at most MAX_HTML_PLAYER_FRAMES frames (more
+ * sample every Nth frame), and a total page budget of
+ * HTML_PLAYER_BUDGET_BYTES characters — the audio drops first, then
+ * the frame stride doubles until the page fits. Pure.
+ */
+export function BuildInteractiveHtmlPlayer(input: InteractiveHtmlPlayerInput): InteractiveHtmlPlayerResult {
+    const recording = input.recording;
+    const budget = input.budgetBytes ?? HTML_PLAYER_BUDGET_BYTES;
+    const notes: string[] = [];
+    // FRAME SAMPLING — keep at most the cap, every Nth frame, tail
+    // preserved; the info line says exactly what was thinned.
+    const totalFrames = input.frames.length;
+    let stride = Math.ceil(totalFrames / MAX_HTML_PLAYER_FRAMES) || 1;
+    if (totalFrames > MAX_HTML_PLAYER_FRAMES) {
+        notes.push(`The recording holds ${totalFrames.toLocaleString("en-US")} frames — the player samples every ${stride}${stride === 2 ? "nd" : stride === 3 ? "rd" : "th"} frame (the last frame is always kept).`);
+    }
+    let frames = sampleFramesByStride(input.frames, stride);
+    // The tracks the page carries.
+    const transcript = recording.events.filter((e) => e.kind === "transcript").map((e) => ({at: e.at, actor: e.actor, color: e.color ?? "#0ea9e9", label: e.label}));
+    const startedAt = Number.isFinite(recording.startedAt) ? recording.startedAt : 0;
+    const audio = input.audio && input.audio.base64.length > 0 ? input.audio : null;
+    const audioMime = audio && audio.mime.length > 0 ? audio.mime : "audio/webm";
+    // The audio's SELF-CONTAINED data: URL — the <audio> element rides
+    // it directly (the base64 body is attribute-safe by construction;
+    // the recorded mime is entity-escaped on the way in).
+    const audioUrl = audio ? `data:${audioMime};base64,${audio.base64}` : "";
+    /** The budget's honest label — "25 MB" for the default, the exact
+     *  byte count for a tighter injected budget. */
+    const budgetLabel = budget >= 1024 * 1024 ? `${Math.round(budget / (1024 * 1024))} MB` : `${budget.toLocaleString("en-US")}-byte`;
+    /** Assemble the page for the current frame stride + audio pick. */
+    const buildPage = (withAudio: boolean): string => {
+        const shownFrames = frames.map((f) => ({at: f.at, url: f.url}));
+        const data = {
+            durationMs: Math.max(1, Math.round(recording.durationMs)),
+            room: recording.room,
+            startedAt,
+            frames: shownFrames,
+            transcript,
+        };
+        // The info line — the honest caps the export applied.
+        const frameInfo = totalFrames > shownFrames.length
+            ? `${shownFrames.length.toLocaleString("en-US")} of ${totalFrames.toLocaleString("en-US")} frames (sampled)`
+            : `${shownFrames.length.toLocaleString("en-US")} frame${shownFrames.length === 1 ? "" : "s"}`;
+        const audioInfo = audio ? (withAudio ? "audio embedded" : "audio dropped (page budget)") : "no audio track";
+        const title = `Praxam session replay — ${recording.room || "session"}`;
+        const head =
+            "<!DOCTYPE html>\n" +
+            "<html lang=\"en\">\n" +
+            "<head>\n" +
+            "<meta charset=\"utf-8\">\n" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
+            "<title>" + escapeHtml(title) + "</title>\n" +
+            "<style>\n" +
+            "body{margin:0;font:14px/1.5 system-ui,-apple-system,sans-serif;background:#0b0e14;color:#e6e9ef}\n" +
+            "main{max-width:960px;margin:0 auto;padding:20px}\n" +
+            "h1{font-size:18px;margin:0 0 4px}\n" +
+            ".info{font-size:12px;color:#8b93a3;margin:0 0 14px}\n" +
+            ".stage{position:relative;background:#fff;border-radius:10px;overflow:hidden;border:1px solid #2a3142}\n" +
+            ".stage img{display:block;width:100%;height:auto;min-height:120px;object-fit:contain;object-position:top}\n" +
+            ".stage .placeholder{display:flex;align-items:center;justify-content:center;height:160px;color:#667;font-size:13px}\n" +
+            ".controls{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px;background:#151a26;border-radius:10px;border:1px solid #2a3142}\n" +
+            "button{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid #3a4358;background:#1c2233;color:#e6e9ef;cursor:pointer}\n" +
+            "button:hover{background:#232b40}\n" +
+            "input[type=range]{flex:1;accent-color:#10b981}\n" +
+            ".counter{font-variant-numeric:tabular-nums;font-size:12px;color:#8b93a3;white-space:nowrap}\n" +
+            "audio{width:100%;margin:0 0 14px}\n" +
+            "h2{font-size:13px;margin:18px 0 6px;color:#aab3c5;text-transform:uppercase;letter-spacing:0.08em}\n" +
+            "#transcript{list-style:none;margin:0;padding:8px 10px;background:#151a26;border-radius:10px;border:1px solid #2a3142;max-height:280px;overflow-y:auto;font-size:13px}\n" +
+            "#transcript li{display:flex;gap:8px;padding:3px 6px;border-radius:6px;color:#aab3c5}\n" +
+            "#transcript li .t{font-variant-numeric:tabular-nums;color:#66718a;white-space:nowrap}\n" +
+            "#transcript li .who{white-space:nowrap;font-weight:600}\n" +
+            "#transcript li.active{background:rgba(16,185,129,0.14);color:#e6e9ef}\n" +
+            "#transcript li.future{opacity:0.45}\n" +
+            "</style>\n" +
+            "</head>\n" +
+            "<body>\n" +
+            "<main>\n" +
+            "<h1>" + escapeHtml(title) + "</h1>\n" +
+            "<p class=\"info\">" + escapeHtml(frameInfo) + " · duration " + escapeHtml(formatTimecode(recording.durationMs)) + " · " + escapeHtml(audioInfo) + " · recorded " + escapeHtml(new Date(startedAt).toISOString()) + "</p>\n" +
+            "<div class=\"stage\"><img id=\"frame\" alt=\"The recorded host frame at the playhead\" hidden><div id=\"placeholder\" class=\"placeholder\">Scrub forward past the first recorded frame.</div></div>\n" +
+            "<div class=\"controls\">\n" +
+            "<button id=\"play\" type=\"button\" aria-label=\"Play or pause the replay\">Play</button>\n" +
+            "<input id=\"scrub\" type=\"range\" min=\"0\" max=\"" + data.durationMs + "\" value=\"0\" aria-label=\"The replay timeline\">\n" +
+            "<span id=\"clock\" class=\"counter\">0:00 / " + escapeHtml(formatTimecode(recording.durationMs)) + "</span>\n" +
+            "<span id=\"count\" class=\"counter\">– / –</span>\n" +
+            "</div>\n" +
+            (withAudio && audio ? "<audio id=\"audio\" controls preload=\"auto\" src=\"" + escapeHtml(audioUrl) + "\"></audio>\n" : "") +
+            (transcript.length > 0
+                ? "<h2>Transcript</h2>\n<ol id=\"transcript\" aria-label=\"The session transcript\"></ol>\n"
+                : "") +
+            "<script>\n" +
+            "const DATA = " + jsonForScript(data) + ";\n" +
+            "(() => {\n" +
+            "    const frame = document.getElementById('frame');\n" +
+            "    const placeholder = document.getElementById('placeholder');\n" +
+            "    const scrub = document.getElementById('scrub');\n" +
+            "    const playBtn = document.getElementById('play');\n" +
+            "    const clock = document.getElementById('clock');\n" +
+            "    const count = document.getElementById('count');\n" +
+            "    const list = document.getElementById('transcript');\n" +
+            "    const audioEl = document.getElementById('audio');\n" +
+            "    let t = 0, playing = false, raf = 0, lastTick = 0;\n" +
+            "    const fmt = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');\n" +
+            "    for (const line of DATA.transcript) {\n" +
+            "        const li = document.createElement('li');\n" +
+            "        const tEl = document.createElement('span'); tEl.className = 't'; tEl.textContent = fmt(line.at);\n" +
+            "        const who = document.createElement('span'); who.className = 'who'; who.style.color = line.color; who.textContent = line.actor + ':';\n" +
+            "        const body = document.createElement('span'); body.textContent = line.label;\n" +
+            "        li.append(tEl, who, body); list && list.appendChild(li);\n" +
+            "    }\n" +
+            "    const render = () => {\n" +
+            "        let idx = -1;\n" +
+            "        for (let i = 0; i < DATA.frames.length; i++) { if (DATA.frames[i].at <= t) idx = i; else break; }\n" +
+            "        if (idx < 0) { frame.hidden = true; placeholder.hidden = false; count.textContent = '– / ' + DATA.frames.length; }\n" +
+            "        else { frame.hidden = false; placeholder.hidden = true; frame.src = DATA.frames[idx].url; count.textContent = (idx + 1) + ' / ' + DATA.frames.length; }\n" +
+            "        clock.textContent = fmt(t) + ' / ' + fmt(DATA.durationMs);\n" +
+            "        scrub.value = String(Math.round(t));\n" +
+            "        if (list) {\n" +
+            "            const items = list.children;\n" +
+            "            for (let i = 0; i < DATA.transcript.length; i++) {\n" +
+            "                const spoken = DATA.transcript[i].at <= t;\n" +
+            "                const active = spoken && (i === DATA.transcript.length - 1 || DATA.transcript[i + 1].at > t);\n" +
+            "                items[i].classList.toggle('active', active);\n" +
+            "                items[i].classList.toggle('future', !spoken);\n" +
+            "            }\n" +
+            "        }\n" +
+            "    };\n" +
+            "    const step = (now) => {\n" +
+            "        t = Math.min(DATA.durationMs, t + (now - lastTick));\n" +
+            "        lastTick = now;\n" +
+            "        render();\n" +
+            "        if (t >= DATA.durationMs) { pause(); return; }\n" +
+            "        raf = requestAnimationFrame(step);\n" +
+            "    };\n" +
+            "    function pause() { playing = false; playBtn.textContent = 'Play'; cancelAnimationFrame(raf); audioEl && audioEl.pause(); }\n" +
+            "    function play() {\n" +
+            "        if (t >= DATA.durationMs) t = 0;\n" +
+            "        playing = true; playBtn.textContent = 'Pause'; lastTick = performance.now();\n" +
+            "        if (audioEl) { try { audioEl.currentTime = t / 1000; audioEl.play(); } catch (e) { /* seek/play unsupported — the picture still runs */ } }\n" +
+            "        raf = requestAnimationFrame(step);\n" +
+            "    }\n" +
+            "    playBtn.addEventListener('click', () => (playing ? pause() : play()));\n" +
+            "    scrub.addEventListener('input', () => {\n" +
+            "        pause();\n" +
+            "        t = Number(scrub.value);\n" +
+            "        if (audioEl) { try { audioEl.currentTime = t / 1000; } catch (e) { /* best-effort sync */ } }\n" +
+            "        render();\n" +
+            "    });\n" +
+            "    render();\n" +
+            "})();\n" +
+            "</script>\n" +
+            "</main>\n" +
+            "</body>\n</html>";
+        return head;
+    };
+    // BUDGET — the audio drops first (with a note), then the frame
+    // stride doubles until the page fits its budget.
+    let audioDropped = false;
+    let html = buildPage(true);
+    if (audio && html.length > budget) {
+        notes.push(`The audio track was dropped: with it embedded the page would exceed the ${budgetLabel} budget.`);
+        audioDropped = true;
+        html = buildPage(false);
+    }
+    while (html.length > budget && frames.length > 1) {
+        stride *= 2;
+        const thinned = sampleFramesByStride(input.frames, stride);
+        // No further progress possible — the stride already spans the
+        // whole timeline (the two-frame floor: first + last). The page's
+        // fixed shell alone is what exceeds the budget now; keep the
+        // floor instead of looping forever, and say so.
+        if (thinned.length === frames.length) {
+            notes.push(`The frame timeline was held at ${frames.length} frames — the page's fixed player shell alone would not fit the ${budgetLabel} budget, so no further sampling could shrink it.`);
+            break;
+        }
+        notes.push(`The frame timeline was further sampled (every ${stride}${stride === 2 ? "nd" : stride === 3 ? "rd" : "th"} frame) to fit the ${budgetLabel} budget.`);
+        frames = thinned;
+        html = buildPage(!audioDropped);
+    }
+    return notes.length > 0 ? {html, note: notes.join(" ")} : {html};
+}

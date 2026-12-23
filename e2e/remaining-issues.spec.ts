@@ -17,7 +17,7 @@
  *      headers (no truncation).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/remaining-issues.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/remaining-issues.spec.ts
  */
 import {test, expect, type Page, type Locator} from "@playwright/test";
 

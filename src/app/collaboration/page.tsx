@@ -75,7 +75,7 @@ const FAQ_ENTITIES = [
         name: "Can guests on other networks connect?",
         acceptedAnswer: {
             "@type": "Answer",
-            text: "Only when the host's Praxam is reachable from the internet. A localhost or 192.168.x.x invite cannot cross the router's NAT. Either forward the port in the router and open it in the host firewall, then set Access to External with the public base URL — or, recommended, put a tunnel in front: cloudflared tunnel --url http://localhost:3333, ngrok http 3333, or the bundled Caddyfile. The /api/collab relay is exempt from the PRAXAM_ACCESS_TOKEN wall, so the room's own door password is all a public-link guest needs.",
+            text: "Only when the host's Praxam is reachable from the internet. A localhost or 192.168.x.x invite cannot cross the router's NAT. Either forward the port in the router and open it in the host firewall, then set Access to External with the public base URL — or, recommended, put a tunnel in front: cloudflared tunnel --url http://localhost:3333, ngrok http 3333, or the bundled Caddyfile. The /api/collab relay is exempt from the APP_ACCESS_TOKEN wall, so the room's own door password is all a public-link guest needs.",
         },
     },
     {

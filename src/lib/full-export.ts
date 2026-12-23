@@ -648,7 +648,7 @@ export function buildFullExportMarkdownExtra(doc: FullExportDoc): string {
                 }
             } else if (block.kind === "svg") {
                 // The figure — inlined as raw SVG (light palette; renders
-                // in VS Code / Typora / GitHub's sanitized HTML).
+                // in the desktop editor / Typora / GitHub's sanitized HTML).
                 if (block.title) out.push(`### ${block.title}`, "");
                 out.push(`<p align="center">${block.svgLight}</p>`, "");
             } else {

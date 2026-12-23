@@ -443,6 +443,11 @@ export function ImageToolbox({
     // the copy carries the quick-enhance filter so the
     // inspector/loupe report the colors the user is actually LOOKING
     // at (filtered view), not the raw underneath.
+    // `natural` is a dep on purpose: the effect runs before the bitmap
+    // arrives (img.complete is false on first paint), so the post-load
+    // setNatural re-triggers it and the probe canvas gets filled —
+    // without it the inspector would report transparent black pixels
+    // until the user happened to zoom or rotate.
     React.useEffect(() => {
         const img = imgRef.current;
         const canvas = canvasRef.current;
@@ -463,7 +468,7 @@ export function ImageToolbox({
         }
         ctx.drawImage(img, 0, 0);
         ctx.filter = "none";
-    }, [viewSrc, zoom, rotation, onLoaded, enhanceActive, enhanceCss]);
+    }, [viewSrc, zoom, rotation, onLoaded, enhanceActive, enhanceCss, natural]);
 
     const drawLoupe = (x: number, y: number) => {
         const img = imgRef.current;
@@ -701,10 +706,12 @@ the single toolbox entry point. */}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator/>
                         <DropdownMenuLabel className="text-xs text-muted-foreground">Zoom presets</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => zoomAtCenter(2)} className="gap-2 cursor-pointer">
+                        {/* zoom presets — 1 = 100% (the toolbar readout shows
+                            zoom × 100), so labels and set values agree. */}
+                        <DropdownMenuItem onClick={() => zoomAtCenter(1)} className="gap-2 cursor-pointer">
                             <ZoomIn className="size-3.5"/> Actual size (100%)
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => zoomAtCenter(4)} className="gap-2 cursor-pointer">
+                        <DropdownMenuItem onClick={() => zoomAtCenter(2)} className="gap-2 cursor-pointer">
                             <ZoomIn className="size-3.5"/> Double actual size (200%)
                         </DropdownMenuItem>
                         <DropdownMenuSeparator/>

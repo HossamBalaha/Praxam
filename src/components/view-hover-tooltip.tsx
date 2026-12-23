@@ -72,7 +72,7 @@ export function ViewHoverTooltip(props: ViewHoverTooltipProps) {
                             </p>
                         )}
                         {revealed && (
-                            <p className="mt-0.5 text-[10px] leading-snug text-sky-600 dark:text-sky-400"
+                            <p className="mt-0.5 text-[10px] leading-snug text-icon-info dark:text-icon-info"
                                title="mypy — revealed type">
                                 {revealed.name}: {revealed.type}
                             </p>

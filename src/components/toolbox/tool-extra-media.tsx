@@ -453,11 +453,14 @@ function PdfStampTool({spec}: { spec: PdfStampSpec }) {
             const date = new Date().toISOString().slice(0, 10);
             pages.forEach((page, i) => {
                 const {width, height} = page.getSize();
+                // BATES{n} must expand BEFORE the generic {n} pass —
+                // otherwise {n} eats the token inside it and the
+                // zero-padded legal numbering never fires.
                 const label = text
+                    .replace(/BATES\{n\}/g, () => "BATES-" + String((spec.startAt ?? 1) + i).padStart(6, "0"))
                     .replace(/\{n\}/g, String((spec.startAt ?? 1) + i))
                     .replace(/\{total\}/g, String(pages.length))
-                    .replace(/\{date\}/g, date)
-                    .replace(/BATES\{n\}/, () => "BATES-" + String((spec.startAt ?? 1) + i).padStart(6, "0"));
+                    .replace(/\{date\}/g, date);
                 const font = doc.embedStandardFont(lib.StandardFonts.Helvetica);
                 const w = font.widthOfTextAtSize(label, spec.size);
                 let x = (width - w) / 2;
@@ -819,6 +822,10 @@ function ImageTextTool({spec}: { spec: ImageTextSpec }) {
                             void navigator.clipboard.writeText(out).then(() => toast({
                                 title: "Copied to clipboard",
                                 variant: "success"
+                            })).catch(() => toast({
+                                title: "Copy failed",
+                                description: "The clipboard is unavailable in this context.",
+                                variant: "destructive",
                             }));
                         }}
                     >

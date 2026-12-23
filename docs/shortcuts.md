@@ -1,12 +1,12 @@
 # Keyboard Shortcuts
 
 ```{admonition} TL;DR
-Every keyboard shortcut in Praxam: the 52 rebindable bindings (Settings ▸ Shortcuts — with conflict detection, per-item reset and a "custom" badge), the fixed global keys (tab switcher, split, zoom), and the per-surface keys (Python editor, Vim mode, notebooks, terminal, explorer, media). ⌘ means Ctrl on Windows/Linux and Cmd on macOS.
+Every keyboard shortcut in Praxam: the 56 rebindable bindings (Settings ▸ Shortcuts — with conflict detection, per-item reset and a "custom" badge), the fixed global keys (tab switcher, split, zoom), and the per-surface keys (Python editor, Vim mode, notebooks, terminal, explorer, media). ⌘ means Ctrl on Windows/Linux and Cmd on macOS.
 ```
 
-## The 52 rebindable bindings
+## The 56 rebindable bindings
 
-All 52 live in Settings ▸ Shortcuts, grouped as below; rebinds are stored in local storage and applied instantly. Ten of
+All 56 live in Settings ▸ Shortcuts, grouped as below; rebinds are stored in local storage and applied instantly. Ten of
 them display rebindable hints but stay hardcoded in their live handlers (marked ✻) — the binding still changes in the
 trainer and reference; the handler reads the fixed combo. The native textarea trio (cut/copy/paste) is browser-owned.
 
@@ -27,6 +27,7 @@ trainer and reference; the handler reads the fixed combo. The native textarea tr
 | ⌘X       | Cut                                                        | `edit.cut`              |
 | ⌘C       | Copy                                                       | `edit.copy`             |
 | ⌘V       | Paste                                                      | `edit.paste`            |
+| ⌘⇧V 0…9  | Paste from clipboard ring — Ctrl/Cmd+Shift+V then 0-9 pastes ring slot N (slot numbers are shown in the Clipboard History dialog) | `edit.pasteRingSlot` |
 | ⌘F       | Find in current file                                       | `edit.find` ✻          |
 | ⌘⌥F      | Replace in current file                                    | `edit.replace`          |
 | ⌘⇧F      | Format document (black / the offline formatters)           | `edit.format`           |
@@ -46,6 +47,7 @@ trainer and reference; the handler reads the fixed combo. The native textarea tr
 | ⌘-       | Decrease code font size                          | `view.zoomOut`            |
 | ⌘0       | Reset code font size (Ctrl/Cmd+wheel also zooms) | `view.zoomReset`          |
 | ⇧F11     | Toggle distraction-free mode                     | `view.distractionFree` ✻ |
+| ⌘⌥O     | Toggle between a C/C++ header and its source file (same stem) | `view.toggleHeaderSource` ✻ |
 | F11      | Toggle browser fullscreen                        | `view.fullscreen` ✻      |
 | ⌘`       | Toggle the integrated Terminal panel             | `view.toggleTerminal` ✻  |
 
@@ -55,8 +57,10 @@ trainer and reference; the handler reads the fixed combo. The native textarea tr
 |----------|--------------------------------------------------------------------------------|-------------------------------|
 | ⌘R       | Goto symbol palette                                                            | `editor.gotoSymbol` ✻        |
 | ⌘⇧B      | Go-to-declaration                                                              | `editor.gotoDeclaration`      |
-| F12      | Go to definition (VS Code binding — same action as ⌘⇧B; also Ctrl/Cmd+click)   | `editor.gotoDef`              |
+| F12      | Go to definition (the alternate binding — same action as ⌘⇧B; also Ctrl/Cmd+click)   | `editor.gotoDef`              |
 | ⇧F12     | Find references — the peek popup at the caret                                  | `editor.findReferences`       |
+| Insert   | Toggle overtype mode — typed characters replace the next character instead of inserting (editor, edit mode) | `editor.overtype`          |
+| ⌥F12     | Peek definition — the compact definition popup at the caret                    | `editor.peekDefinition`      |
 | ⌥F7      | Find usages (every occurrence across the project)                              | `editor.findUsages`           |
 | ⇧F6      | Rename refactor (word-boundary replace across files)                           | `editor.rename`               |
 | ⌥↵       | Quick fixes / intention actions                                                | `editor.quickFix`             |

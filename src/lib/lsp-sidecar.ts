@@ -3,7 +3,7 @@
  * "a generic LSP adapter behind the same pipe").
  *
  * Where pyright-lsp.ts is a PYRIGHT-specialized manager (interpreter
- * binding, node_modules entry probing, $PRAXAM_PYRIGHT_PATH), this
+ * binding, node_modules entry probing, $APP_PYRIGHT_PATH), this
  * module speaks the SAME wire protocol (JSON-RPC over stdio via
  * lsp-jsonrpc) for ANY stdio LSP server. The server set lives in
  * lsp-server-registry.ts; v0.4.0 ships:
@@ -56,6 +56,16 @@ export interface LspServerSpec {
     initOptions?: Record<string, unknown>;
     /** The language id sent as textDocument/languageId. */
     languageId: string;
+    /** PER-SERVER MEMORY BUDGET (MiB, optional) — the crash-budgeted
+     *  sidecar contract: node-based servers enforce it through
+     *  NODE_OPTIONS --max-old-space-size; Go servers through
+     *  GOMEMLIMIT (a soft limit the runtime trims toward); servers
+     *  without a supported mechanism (rust-analyzer) stay
+     *  UNENFORCED — the auto-restart backoff owns their recovery. */
+    memoryBudgetMb?: number;
+    /** True when the server is a NODE program (the memory budget rides
+     *  NODE_OPTIONS). Set by the registry per server. */
+    nodeBased?: boolean;
 }
 
 export type SidecarState =
@@ -324,8 +334,21 @@ export class GenericSidecarManager {
         this.hookExitOnce();
         return new Promise<boolean>((resolve) => {
             let child: ChildProcess;
+            // PER-SERVER MEMORY LIMITS — the budget from the spec rides the
+            // mechanism the server's runtime supports (NODE_OPTIONS for the
+            // node-based servers, GOMEMLIMIT for Go); an unsupported server
+            // spawns unenforced (the auto-restart backoff owns recovery).
+            const limitEnv: Record<string, string> = {};
+            if (this.spec.memoryBudgetMb && this.spec.memoryBudgetMb > 0) {
+                if (this.spec.nodeBased === true) {
+                    const existingNodeOptions = process.env.NODE_OPTIONS ?? "";
+                    limitEnv.NODE_OPTIONS = `${existingNodeOptions}${existingNodeOptions ? " " : ""}--max-old-space-size=${this.spec.memoryBudgetMb}`.trim();
+                } else if (this.spec.id === "gopls") {
+                    limitEnv.GOMEMLIMIT = `${this.spec.memoryBudgetMb}MiB`;
+                }
+            }
             try {
-                child = spawn(cmd[0], cmd.slice(1), {stdio: ["pipe", "pipe", "pipe"]});
+                child = spawn(cmd[0], cmd.slice(1), {stdio: ["pipe", "pipe", "pipe"], env: {...process.env, ...limitEnv}});
             } catch (err) {
                 this.state = "unavailable";
                 this.stateReason = `spawn failed: ${(err as Error).message}`;

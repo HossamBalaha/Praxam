@@ -15,6 +15,9 @@
  * navbar/page component boundary).
  */
 import * as React from "react";
+// The preset ids the floating timer's arm command accepts — the SAME
+// union the widget itself types its presets with.
+import type {PresetId} from "@/lib/focus-settings";
 
 /** The timer's mode machine, mirrored from focus-timer.tsx. */
 export type FocusTimerMode = "idle" | "armed" | "running" | "paused";
@@ -90,4 +93,51 @@ export function formatFocusRemaining(remainingMs: number): string {
     const m = Math.floor(total / 60);
     const s = total % 60;
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/* ── Command dispatch helpers ──────────────────────────────────────
+ * The FocusSessions widget is the ONLY owner of timer logic; every
+ * other surface (the navbar's Focus menu, the status bar's focus
+ * chip, the command palette) drives it through the same
+ * praxam:focus-command window events. These helpers keep the dispatch
+ * in one place so no caller re-implements the protocol. */
+
+/** The command detail the floating timer's listener understands. */
+export interface FocusCommandDetail {
+    command: "start" | "arm" | "begin" | "pause-resume" | "stop" | "skip" | "show" | "hide" | "settings" | "stats";
+    /** The preset to arm ("start"/"arm" only). */
+    preset?: PresetId;
+}
+
+/** Dispatch one focus command — never duplicates timer logic, the
+ *  widget's own listener executes it. */
+export function dispatchFocusCommand(detail: FocusCommandDetail): void {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent("praxam:focus-command", {detail}));
+}
+
+/** Arm AND immediately begin the default 25-minute pomodoro session
+ *  (the classic one-click entry). The begin dispatch is deferred one
+ *  tick because the widget's listener re-binds its fresh closures only
+ *  after the arm state settles — firing both commands synchronously
+ *  would hand "begin" the pre-arm (idle) closure and no-op it. */
+export function startDefaultFocusSession(): void {
+    dispatchFocusCommand({command: "start", preset: "pomodoro"});
+    window.setTimeout(() => dispatchFocusCommand({command: "begin"}), 80);
+}
+
+/** The one-click toggle the status-bar chip (and the command palette
+ *  entry) share: idle → start the default 25-minute session; armed →
+ *  begin the countdown; running/paused → pause or resume it. */
+export function toggleFocusSession(): void {
+    const mode = getFocusTimerState().mode;
+    if (mode === "idle") {
+        startDefaultFocusSession();
+        return;
+    }
+    if (mode === "armed") {
+        dispatchFocusCommand({command: "begin"});
+        return;
+    }
+    dispatchFocusCommand({command: "pause-resume"});
 }

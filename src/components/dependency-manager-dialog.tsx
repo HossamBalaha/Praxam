@@ -836,8 +836,8 @@ export function DependencyManagerDialog({
             importlib.metadata — explain what is off and how to enable
             it, instead of the old dead-end error. */}
                         {!pipAvailable && packages != null && packages.length > 0 ? (
-                            <p className="text-xs text-muted-foreground flex items-start gap-1.5 px-1 py-2 rounded-md bg-sky-500/5 border border-sky-500/20">
-                                <InfoIcon className="size-3.5 shrink-0 mt-0.5 text-sky-500"/>
+                            <p className="text-xs text-muted-foreground flex items-start gap-1.5 px-1 py-2 rounded-md bg-icon-info/5 border border-icon-info/20">
+                                <InfoIcon className="size-3.5 shrink-0 mt-0.5 text-icon-info"/>
                                 <span>
               This environment has no <span className="font-mono">pip</span> module, so the package list
               was read with Python&apos;s built-in <span className="font-mono">importlib.metadata</span>

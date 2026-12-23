@@ -94,7 +94,7 @@ export const CODE_THEMES: CodeThemeEntry[] = [
     },
     {
         id: "vsc-dark-plus",
-        label: "VS Code Dark+",
+        label: "Studio Dark+",
         bg: "#1e1e1e",
         keyword: "#569cd6",
         str: "#ce9178",

@@ -51,6 +51,8 @@ import {
 import {useToast} from "@/hooks/use-toast";
 import {parseCsv, separatorForExt} from "@/lib/csv-io";
 import {fileUrlFor, takePrefetched} from "@/lib/prefetch";
+import {buildSinglePagePdfJpeg} from "@/lib/pdf-single-page";
+import {cn} from "@/lib/utils";
 
 /**
  * Chart Preview — pick the X column and one or more Y columns of the
@@ -659,7 +661,13 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
     /* ── Delivery helpers — the chart itself is exportable, not just
    *    the matplotlib snippet. The live <svg> is serialized (with
    *    explicit width/height so rasterizers don't collapse it), then
-   *    rasterized to a PNG canvas at 2× for crisp text. */
+   *    rasterized to an offscreen canvas at the PICKED resolution
+   *    (1× / 2× / 4×) for crisp text; the PNG path downloads the
+   *    canvas, the PDF path encodes it as JPEG and embeds the raster
+   *    in a minimal single-page PDF (lib/pdf-single-page.ts). */
+    const baseName = React.useMemo(() => fileName.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "-") || "chart", [fileName]);
+    const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace(/T|(\.\d{3}Z)/g, "").slice(0, 14);
+
     const serializeChartSvg = React.useCallback((): string | null => {
         const svg = chartSvgRef.current;
         if (!svg) return null;
@@ -679,7 +687,13 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
         return new XMLSerializer().serializeToString(clone);
     }, []);
 
-    const chartPngBlob = React.useCallback(async (): Promise<Blob | null> => {
+    /** The export resolution picker's state — 1× / 2× / 4× the chart's
+     *  viewBox size (2× stays the default: crisp text, sane file size). */
+    const [exportScale, setExportScale] = React.useState<1 | 2 | 4>(2);
+
+    /** Rasterize the chart to an offscreen canvas at `scale`× the SVG
+     *  viewBox (white background — PNG/JPEG both want opaque). */
+    const chartCanvas = React.useCallback(async (scale: number): Promise<HTMLCanvasElement | null> => {
         const src = serializeChartSvg();
         if (!src) return null;
         const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
@@ -691,8 +705,8 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
             img.src = url;
         });
         const vb = chartSvgRef.current?.viewBox.baseVal;
-        const W = (vb && vb.width > 0 ? vb.width : 560) * 2;
-        const H = (vb && vb.height > 0 ? vb.height : 300) * 2;
+        const W = (vb && vb.width > 0 ? vb.width : 560) * scale;
+        const H = (vb && vb.height > 0 ? vb.height : 300) * scale;
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(W));
         canvas.height = Math.max(1, Math.round(H));
@@ -701,11 +715,32 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        return await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/png", 0.95));
+        return canvas;
     }, [serializeChartSvg]);
 
-    const baseName = React.useMemo(() => fileName.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "-") || "chart", [fileName]);
-    const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace(/T|(\.\d{3}Z)/g, "").slice(0, 14);
+    const chartPngBlob = React.useCallback(async (scale: number = exportScale): Promise<Blob | null> => {
+        const canvas = await chartCanvas(scale);
+        if (!canvas) return null;
+        return await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/png", 0.95));
+    }, [chartCanvas, exportScale]);
+
+    /** The PDF export — the same offscreen raster, encoded as JPEG and
+     *  embedded in a minimal single-page PDF built in-code (no library,
+     *  no server round-trip). */
+    const chartPdfBlob = React.useCallback(async (scale: number = exportScale): Promise<Blob | null> => {
+        const canvas = await chartCanvas(scale);
+        if (!canvas) return null;
+        const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92));
+        if (!jpeg) return null;
+        const jpegBytes = new Uint8Array(await jpeg.arrayBuffer());
+        const pdfBytes = buildSinglePagePdfJpeg({
+            jpegBytes,
+            widthPx: canvas.width,
+            heightPx: canvas.height,
+            title: `${baseName} chart`,
+        });
+        return new Blob([pdfBytes as BlobPart], {type: "application/pdf"});
+    }, [chartCanvas, exportScale, baseName]);
 
     const copyChartImage = async () => {
         try {
@@ -723,16 +758,36 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
 
     const downloadPng = async () => {
         try {
-            const blob = await chartPngBlob();
+            const blob = await chartPngBlob(exportScale);
             if (!blob) throw new Error("The chart is not rendered yet.");
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = `${baseName}-chart.png`;
+            a.download = `${baseName}-chart@${exportScale}x.png`;
             document.body.appendChild(a);
             a.click();
             a.remove();
             URL.revokeObjectURL(a.href);
-            toast({title: "Chart downloaded", description: `${baseName}-chart.png`, variant: "success"});
+            toast({title: "Chart downloaded", description: `${baseName}-chart@${exportScale}x.png`, variant: "success"});
+        } catch (err) {
+            toast({title: "Download failed", description: (err as Error).message, variant: "destructive"});
+        }
+    };
+
+    /** Download the minimal single-page PDF (the chart raster embedded
+     *  at the picked resolution — vector text is NOT re-created, the
+     *  raster is the honest content). */
+    const downloadPdf = async () => {
+        try {
+            const blob = await chartPdfBlob(exportScale);
+            if (!blob) throw new Error("The chart is not rendered yet.");
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `${baseName}-chart.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(a.href);
+            toast({title: "Chart PDF downloaded", description: `${baseName}-chart.pdf (${exportScale}× raster, single page)`, variant: "success"});
         } catch (err) {
             toast({title: "Download failed", description: (err as Error).message, variant: "destructive"});
         }
@@ -1487,6 +1542,28 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
                         <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                             <p className="text-[11px] text-muted-foreground">{statusLine}</p>
                             <div className="flex flex-wrap items-center gap-1.5">
+                                {/* the export resolution picker — the raster
+                          exports (Copy / Save / PNG / PDF) draw the chart at
+                          1× / 2× / 4× its viewBox size. */}
+                                <div className="inline-flex items-center overflow-hidden rounded-md border" role="group"
+                                     aria-label="Export resolution" title="The raster resolution the PNG / PDF exports draw at">
+                                    {([1, 2, 4] as const).map((s) => (
+                                        <button
+                                            key={s}
+                                            type="button"
+                                            onClick={() => setExportScale(s)}
+                                            aria-pressed={exportScale === s}
+                                            className={cn(
+                                                "px-2 py-1 text-[10px] font-medium transition-colors",
+                                                exportScale === s
+                                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                                    : "text-muted-foreground hover:bg-muted/60"
+                                            )}
+                                        >
+                                            {s}×
+                                        </button>
+                                    ))}
+                                </div>
                                 <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs"
                                         onClick={copyChartImage}
                                         title="Copy the chart itself as a PNG image to the clipboard">
@@ -1498,12 +1575,17 @@ export function ChartPreview({open, onOpenChange, folderSlug, fileSlug, fileName
                                     <FolderInput className="size-3"/> Save PNG
                                 </Button>
                                 <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs"
-                                        onClick={downloadPng} title="Download the chart as a PNG file">
+                                        onClick={downloadPng} title={`Download the chart as a ${exportScale}×-resolution PNG file`}>
                                     <Download className="size-3"/> PNG
                                 </Button>
                                 <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs"
                                         onClick={downloadSvg} title="Download the chart as a vector SVG file">
                                     <Download className="size-3"/> SVG
+                                </Button>
+                                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs"
+                                        onClick={downloadPdf}
+                                        title={`Download the chart as a single-page PDF (the ${exportScale}× raster embedded, built offline)`}>
+                                    <Download className="size-3"/> PDF
                                 </Button>
                                 <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={copyScript}
                                         title="Copy a matplotlib snippet that reproduces this chart">

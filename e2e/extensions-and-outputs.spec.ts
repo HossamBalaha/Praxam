@@ -1,6 +1,6 @@
 /**
  * Praxam — extensions, run-output and workspace semantics spec. Covers
- * the third batch of user-reported issues end-to-end:
+ * user-reported issues end-to-end:
  *
  *   1. The Explorer's collapse/expand keeps working after running the
  *      bundled LongModule.py — BOTH tree layers (top folders + nested
@@ -12,7 +12,7 @@
  *      plugins under a divider and clicking Lorem Ipsum INSERTS its
  *      three paragraphs at the caret; with NO editor open a guidance
  *      toast explains what to do; uninstall removes the menu entry.
- *   4. File ▸ Open Project lists only projects PRAXAM DELIBERATELY
+ *   4. File ▸ Open Project lists only projects Praxam deliberately
  *      opened (the MRU) — an API-created project that merely became
  *      server-active never appears; a deliberate menu open does.
  *   5. A refresh restores the open project through the REAL UI flow
@@ -25,7 +25,7 @@
  *      save leaves the workspace file-less.
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/extensions-and-outputs.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/extensions-and-outputs.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 

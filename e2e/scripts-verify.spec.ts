@@ -1,7 +1,7 @@
 /**
  * Praxam — manual verification spec (Run All live progress +
  * reopen-dismissed-dialog + clean first open). Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/scripts-verify.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/scripts-verify.spec.ts
  *
  * final: the Run All confirmation is now the APP-STYLED
  * AlertDialog (role=alertdialog, "Run all N files" action) — the old

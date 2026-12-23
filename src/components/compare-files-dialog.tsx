@@ -326,7 +326,7 @@ export function CompareFilesDialog({
                 </span>
                                 <span className="text-muted-foreground">vs</span>
                                 <span className="flex items-center gap-1 truncate">
-                  <FileCode2 className="size-3 text-sky-500"/>
+                  <FileCode2 className="size-3 text-icon-info"/>
                                     {rightFolderName}/{rightFileName || "—"}
                 </span>
                                 <span className="flex-1"/>

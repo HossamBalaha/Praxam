@@ -90,7 +90,7 @@ export interface CodeViewerProps {
      *  integrated assistant instead of opening an external AI website. */
     onAiPrompt?: (text: string) => void;
     /** run the SELECTED lines (or the caret's current line
-     *  when nothing is selected — PyCharm's Alt+Shift+E behavior) as a
+     *  when nothing is selected — a full Python IDE's Alt+Shift+E behavior) as a
      *  one-shot Python run. The parent routes it through /api/run's new
      *  `code` override so output streams to the panel like a normal run. */
     onRunSelection?: (code: string) => void;
@@ -284,7 +284,7 @@ export interface CodeViewerHandle {
     swapLineUp: () => void;
     /** Swap current line/selection with the line below. Edit mode only. */
     swapLineDown: () => void;
-    /** Select next occurrence of current word (Sublime Ctrl+D). Edit mode only. */
+    /** Select next occurrence of current word (Ctrl+D). Edit mode only. */
     selectNextMatch: () => void;
     /** Returns the diagnostics currently shown in the editor. */
     getDiagnostics: () => Diagnostic[];
@@ -326,7 +326,7 @@ export interface CodeViewerHandle {
     /** Fold the innermost block containing the caret (edit mode). */
     foldCurrentBlock: () => void;
     /** Run the selection (or the caret's line) in Python via
-     *  onRunSelection — PyCharm's "Execute Selection in Console". */
+     *  onRunSelection — a full Python IDE's "Execute Selection in Console". */
     runSelection: () => void;
     /** True when the textarea has a non-empty selection. */
     hasSelection: () => boolean;

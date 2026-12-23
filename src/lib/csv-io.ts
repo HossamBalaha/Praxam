@@ -1,5 +1,5 @@
 /**
- * robust CSV parsing + stringifying for the editable
+ * strict CSV parsing + stringifying for the editable
  * data grid and the converters. Handles quoted fields, escaped
  * double quotes, CRLF, and the tab separator (.tsv). Pure client-side —
  * no dependency on the server or pandas.

@@ -43,12 +43,12 @@ const LAYERS = [
     {
         icon: KeyRound,
         title: "2. The API guard",
-        body: "An opt-in PRAXAM_ACCESS_TOKEN bearer wall for every /api route, compared without short-circuiting, answering 401 with a token prompt the UI surfaces once. Always-on per-IP sliding-window rate limiting: exec 60/min, AI 40/min, everything else 600/min. The health probe is exempt so uptime monitors can check; the collab relay is exempt because its room door password — a per-room sha256 verifier — authenticates every request itself.",
+        body: "An opt-in APP_ACCESS_TOKEN bearer wall for every /api route, compared without short-circuiting, answering 401 with a token prompt the UI surfaces once. Always-on per-IP sliding-window rate limiting: exec 60/min, AI 40/min, everything else 600/min. The health probe is exempt so uptime monitors can check; the collab relay is exempt because its room door password — a per-room sha256 verifier — authenticates every request itself.",
     },
     {
         icon: ShieldCheck,
         title: "3. Security headers",
-        body: "A strict Content-Security-Policy on every route — default-src 'self', object-src 'none', frame-ancestors 'self', connect-src 'self' — with the two documented relaxations the Next.js runtime needs, and AI calls staying same-origin because they are proxied through the app's own routes. Plus nosniff, a no-referrer policy, a Permissions-Policy that disables camera, microphone, geolocation, payment and USB, and HSTS over HTTPS. The e2e suite asserts the headers are present.",
+        body: "A strict Content-Security-Policy on every route — default-src 'self', object-src 'none', frame-ancestors 'self', connect-src 'self' — with the two documented relaxations the Next.js runtime needs, and AI calls staying same-origin because they are proxied through the app's own routes. Plus nosniff, a no-referrer policy, a Permissions-Policy that disables camera, geolocation, payment and USB and allows the microphone only for the app's own origin (the collaboration session's opt-in voice chat), and HSTS over HTTPS. The e2e suite asserts the headers are present.",
     },
     {
         icon: Boxes,
@@ -70,7 +70,7 @@ const LAYERS = [
 /** The exposed-port deployment checklist. */
 const CHECKLIST = [
     {
-        title: "Set PRAXAM_ACCESS_TOKEN",
+        title: "Set APP_ACCESS_TOKEN",
         body: "Required before exposing the port beyond localhost or through the reverse proxy. One long random string in the server environment; the UI asks for it once.",
     },
     {
@@ -95,7 +95,7 @@ const CHECKLIST = [
 const FAQ = [
     {
         q: "Is the API protected when I expose the port?",
-        a: "Yes — set PRAXAM_ACCESS_TOKEN and every /api route requires the bearer token, with per-IP rate limiting (exec 60/min, AI 40/min, other 600/min) always on. The health probe and the collaboration relay are the two documented exemptions.",
+        a: "Yes — set APP_ACCESS_TOKEN and every /api route requires the bearer token, with per-IP rate limiting (exec 60/min, AI 40/min, other 600/min) always on. The health probe and the collaboration relay are the two documented exemptions.",
     },
     {
         q: "How are collaboration payloads protected?",
@@ -184,12 +184,12 @@ export default function SecurityPage() {
                             aria-label="The access token and rate limit environment variables"
                             className="overflow-x-auto rounded-xl border border-border/60 bg-muted/40 p-4 font-mono text-[12px] leading-relaxed"
                         >{`# the wall, before anything else
-PRAXAM_ACCESS_TOKEN=<long-random-string>
+APP_ACCESS_TOKEN=<long-random-string>
 
 # per-IP rate classes (requests per minute; 0 disables)
-PRAXAM_RATE_LIMIT_EXEC=60      # run, console, term, debug, tests
-PRAXAM_RATE_LIMIT_AI=40        # the ai- routes
-PRAXAM_RATE_LIMIT_OTHER=600    # everything else`}</pre>
+APP_RATE_LIMIT_EXEC=60      # run, console, term, debug, tests
+APP_RATE_LIMIT_AI=40        # the ai- routes
+APP_RATE_LIMIT_OTHER=600    # everything else`}</pre>
                         <pre
                             aria-label="The bundled Caddyfile reverse proxy excerpt"
                             className="overflow-x-auto rounded-xl border border-border/60 bg-muted/40 p-4 font-mono text-[12px] leading-relaxed"
@@ -247,6 +247,8 @@ reverse_proxy localhost:3333 {
                             Everything else — bugs, hardening ideas, documentation gaps — goes to{" "}
                             <a
                                 href="https://github.com/HossamBalaha/Praxam/issues"
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 font-medium text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
                             >
                                 the repository issues
@@ -254,6 +256,8 @@ reverse_proxy localhost:3333 {
                             </a>, and the full policy lives in the repository&apos;s{" "}
                             <a
                                 href="https://github.com/HossamBalaha/Praxam/blob/main/docs/security.md"
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 font-medium text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
                             >
                                 SECURITY.md

@@ -54,8 +54,8 @@ export const SITE_NAV_PROJECT: readonly SiteNavLink[] = [
 /** The deployment base path — "" for the localhost builds (the IDE
  *  server and `bun run dev`), "/Praxam" for the GitHub Pages export.
  *  next.config.ts injects it as NEXT_PUBLIC_BASE_PATH only when the
- *  site-export build runs (PRAXAM_SITE_EXPORT=1 with
- *  PRAXAM_SITE_BASE_PATH), so reading it here stays a compile-time
+ *  site-export build runs (APP_SITE_EXPORT=1 with
+ *  APP_SITE_BASE_PATH), so reading it here stays a compile-time
  *  constant per build, never a runtime branch. */
 export const SITE_BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 

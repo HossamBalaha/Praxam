@@ -405,7 +405,7 @@ function LocalHistoryBody({
                                                 pinIdx === 0
                                                     ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
                                                     : pinIdx === 1
-                                                        ? "bg-sky-500/20 text-sky-600 dark:text-sky-400"
+                                                        ? "bg-icon-info/20 text-icon-info dark:text-icon-info"
                                                         : "text-muted-foreground/70 hover:bg-accent hover:text-foreground"
                                             )}
                                             title={
@@ -441,7 +441,7 @@ function LocalHistoryBody({
                 A {new Date(Number(orderedPair?.a)).toLocaleTimeString()}
               </span>
               <span className="text-muted-foreground">vs</span>
-              <span className="font-mono text-sky-600 dark:text-sky-400 truncate">
+              <span className="font-mono text-icon-info dark:text-icon-info truncate">
                 B {new Date(Number(orderedPair?.b)).toLocaleTimeString()}
               </span>
                             {compareStats && (
@@ -604,7 +604,7 @@ function LocalHistoryBody({
                           line.startsWith("+++") || line.startsWith("---")
                               ? "text-muted-foreground font-semibold"
                               : line.startsWith("@@")
-                                  ? "text-blue-500"
+                                  ? "text-icon-info"
                                   : line.startsWith("+")
                                       ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/5"
                                       : line.startsWith("-")

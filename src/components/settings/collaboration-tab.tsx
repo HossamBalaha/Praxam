@@ -23,6 +23,12 @@
  *     invites are built from, the room password policy (room-code /
  *     custom) and the auto-rotation cadence. The CollabSession
  *     component + /api/collab consume these values at share time.
+ *   • TURN relay server — the direct P2P transport's NAT traversal
+ *     fallback: a turn:/turns: relay URL plus its username/credential,
+ *     appended AFTER the STUN entry in the transport's ICE config
+ *     (both peers configure their own). Stored locally only; the
+ *     credential input is masked and it rides nothing but the P2P
+ *     handshake's ICE authentication.
  */
 import * as React from "react";
 import {
@@ -50,6 +56,7 @@ import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {Switch} from "@/components/ui/switch";
 import {
+    IsTurnServerUrl,
     loadCollabIdentity,
     loadCollabSettings,
     saveCollabSettings,
@@ -76,7 +83,7 @@ export function CollaborationTabSection() {
             displayEngine: base.displayEngine,
             domScope: base.domScope,
             confirmDestructiveGuestClicks: base.confirmDestructiveGuestClicks !== false,
-            allowGuestScopeRequests: base.allowGuestScopeRequests !== false,
+            allowGuestScopeRequests: base.allowGuestScopeRequests === true,
             guestTierEscalation: base.guestTierEscalation === true,
             streamFps: base.streamFps,
             streamResolution: base.streamResolution,
@@ -90,6 +97,9 @@ export function CollaborationTabSection() {
             liveSessionPassword: base.liveSessionPassword,
             liveSessionRotationMinutes: base.liveSessionRotationMinutes,
             liveSessionMaxParticipants: base.liveSessionMaxParticipants ?? 8,
+            turnUrl: base.turnUrl,
+            turnUsername: base.turnUsername,
+            turnCredential: base.turnCredential,
         };
     });
     const persistCollab = React.useCallback(() => {
@@ -699,6 +709,84 @@ export function CollaborationTabSection() {
                     AES-GCM encrypted — the relay only ever forwards ciphertext. External
                     sharing needs a tunnel or reverse proxy (cloudflared, ngrok, Caddy…) whose
                     public address goes in the external host field.
+                </p>
+            </section>
+
+            {/* ── TURN relay server — the direct P2P transport's NAT
+          traversal fallback: appended after STUN in the datachannel's
+          ICE config, so pairs a direct path cannot reach still connect
+          P2P through the user's own relay instead of dropping to the
+          relay hop. All three fields persist in the LOCAL collab
+          settings store only. */}
+            <section className="space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Radar className="size-3"/>
+                    TURN relay server (NAT traversal)
+                </h3>
+                <SettingRow
+                    icon={<Globe className="size-3.5"/>}
+                    label="TURN relay server URL"
+                    hint="A TURN relay for guest↔host pairs a direct/STUN path cannot reach (symmetric NAT, strict firewalls): turn:host:port for UDP/TCP, turns:host:port for TLS. Added after the STUN server in the P2P transport's ICE config. Stored locally only; it rides the P2P handshake (used by this browser's ICE agent against your TURN server — never sent to the Praxam relay). Empty = direct + STUN only."
+                >
+                    <div className="flex flex-col items-end gap-1.5">
+                        <Input
+                            value={collabDraft.turnUrl}
+                            onChange={(e) => setCollabDraft((prev) => ({
+                                ...prev,
+                                turnUrl: e.target.value
+                            }))}
+                            onBlur={() => persistCollab()}
+                            placeholder="turn:turn.example.com:3478  ·  turns:relay.example.com:5349"
+                            className="h-7 w-64 text-xs"
+                            aria-label="TURN relay server URL"
+                        />
+                        {(collabDraft.turnUrl.trim().length > 0 && !IsTurnServerUrl(collabDraft.turnUrl)) && (
+                            <p className="max-w-[26rem] text-right text-[10px] text-amber-600 dark:text-amber-400" role="status">
+                                A TURN URL needs the turn: or turns: scheme and a host — an invalid URL is not saved.
+                            </p>
+                        )}
+                    </div>
+                </SettingRow>
+                <SettingRow
+                    icon={<UserCircle className="size-3.5"/>}
+                    label="TURN username"
+                    hint="The long-term username your TURN server issued (coturn's static-auth user, a cloud relay's access key…). Stored locally only; it rides the P2P handshake's relay authentication."
+                >
+                    <Input
+                        value={collabDraft.turnUsername}
+                        onChange={(e) => setCollabDraft((prev) => ({
+                            ...prev,
+                            turnUsername: e.target.value
+                        }))}
+                        onBlur={() => persistCollab()}
+                        placeholder="(anonymous)"
+                        className="h-7 w-44 text-xs"
+                        aria-label="TURN username"
+                    />
+                </SettingRow>
+                <SettingRow
+                    icon={<KeyRound className="size-3.5"/>}
+                    label="TURN credential"
+                    hint="The TURN server's password/secret. Stored locally only and masked here; it never leaves this browser except as the P2P handshake's ICE authentication against your own TURN server. Takes effect on the next session."
+                >
+                    <Input
+                        type="password"
+                        autoComplete="off"
+                        value={collabDraft.turnCredential}
+                        onChange={(e) => setCollabDraft((prev) => ({
+                            ...prev,
+                            turnCredential: e.target.value
+                        }))}
+                        onBlur={() => persistCollab()}
+                        placeholder="(the TURN secret)"
+                        className="h-7 w-44 text-xs"
+                        aria-label="TURN credential"
+                    />
+                </SettingRow>
+                <p className="text-[10px] text-muted-foreground leading-relaxed pt-1">
+                    One-on-one sessions try the direct datachannel first (STUN, then your TURN relay when
+                    it is configured here); the encrypted relay hop stays the fallback for whatever
+                    P2P cannot carry. Guests bring their own TURN settings from their copy of this tab.
                 </p>
             </section>
         </>

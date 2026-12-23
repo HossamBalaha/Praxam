@@ -4,7 +4,7 @@
  *
  * THE PROBLEM: EventSource cannot send an Authorization header (the
  * browser API has no headers option), so /api/term/stream and
- * /api/preview-stream always 401 when PRAXAM_ACCESS_TOKEN is set —
+ * /api/preview-stream always 401 when APP_ACCESS_TOKEN is set —
  * the terminal and the live-preview watcher go dark exactly in the
  * hardened deployment that needs them.
  *

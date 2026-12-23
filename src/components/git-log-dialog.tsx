@@ -5,6 +5,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} fr
 import {Button} from "@/components/ui/button";
 import {Skeleton} from "@/components/ui/skeleton";
 import {
+    FileDown,
     FileDiff,
     GitBranch,
     GitCommitHorizontal,
@@ -17,6 +18,10 @@ import {
     User
 } from "lucide-react";
 import {useToast} from "@/hooks/use-toast";
+// The repo's shared blob download helper (the same one the tutor /
+// profile / time-travel exports use) — the .patch file lands in the
+// browser's save dialog / Downloads folder.
+import {downloadBlobFile} from "@/lib/trace-export";
 
 interface CommitSummary {
     sha: string;
@@ -76,7 +81,7 @@ function fullDate(unixSec: number): string {
     return new Date(unixSec * 1000).toLocaleString();
 }
 
-/** Lane palette for the graph — VS Code-ish branch colors. */
+/** Lane palette for the graph — editor-ish branch colors. */
 const LANE_COLORS = [
     "#3b82f6", // blue
     "#22c55e", // green
@@ -291,7 +296,7 @@ function PatchLine({line}: { line: string }) {
  *
  *  — a Graph view joined the flat list: a toggle in the
  * header switches the left pane to an SVG commit graph (branch lanes
- * in the VS Code palette, curved merge elbows, branch/HEAD badges
+ * in the the desktop editor palette, curved merge elbows, branch/HEAD badges
  * from the %D decorations). Clicking a row still loads the detail on
  * the right — the graph is a navigation view, not a separate dialog.
  */
@@ -316,6 +321,10 @@ export function GitLogDialog({
     /** Section 6,— per-commit revert: in-flight flag while
      *  git revert --no-edit <sha> runs through /api/git-command. */
     const [reverting, setReverting] = React.useState(false);
+    /** Section 6 — per-commit patch EXPORT: in-flight flag while
+     *  `git format-patch -1 <sha> --stdout` runs through
+     *  /api/git-command and the .patch file downloads. */
+    const [exporting, setExporting] = React.useState(false);
 
     const graphCells = React.useMemo(
         () => (view === "graph" && commits ? computeGraphCells(commits) : []),
@@ -390,6 +399,60 @@ export function GitLogDialog({
         () => (detail ? detail.patch.split("\n") : []),
         [detail]
     );
+
+
+    /* ── Export the selected commit as a .patch file (the export half
+     *  of the patch round trip). `git format-patch -1 --stdout` returns
+     *  the mailbox-format patch for exactly that commit; the file is
+     *  named the way format-patch itself names it (0001-<subject>.patch)
+     *  so applying it elsewhere feels native. The truncated flag (a
+     *  >2 MB patch) warns instead of silently shipping a partial file. */
+    const handleExportPatch = async () => {
+        if (exporting || !selectedSha) return;
+        // The selected commit's SUMMARY (the subject names the .patch
+        // file the way format-patch itself would).
+        const selected = (commits ?? []).find((c) => c.sha === selectedSha) ?? null;
+        if (!selected) return;
+        setExporting(true);
+        try {
+            const res = await fetch("/api/git-command", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({action: "formatPatch", sha: selectedSha}),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                ok?: boolean;
+                error?: string;
+                patch?: string;
+                truncated?: boolean;
+            };
+            if (!res.ok || data.ok !== true || typeof data.patch !== "string" || !data.patch.trim()) {
+                toast({
+                    title: "Export patch failed",
+                    description: data.error ?? `HTTP ${res.status}`,
+                    variant: "destructive",
+                });
+                return;
+            }
+            const slug = selected.subject
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "")
+                .slice(0, 40) || "commit";
+            downloadBlobFile(new Blob([data.patch], {type: "text/x-patch"}), `0001-${slug}.patch`);
+            toast({
+                title: "Patch exported",
+                description: data.truncated === true
+                    ? "The patch exceeded 2 MB and was TRUNCATED — split the commit or export from a terminal for the full file."
+                    : `0001-${slug}.patch — apply it with the Git panel's "Apply patch…" (git apply).`,
+                variant: data.truncated === true ? "warning" : "success",
+            });
+        } catch (err) {
+            toast({title: "Export patch failed", description: (err as Error).message, variant: "destructive"});
+        } finally {
+            setExporting(false);
+        }
+    };
 
     /* ── Revert the selected commit (Section 6,— creates a
      *  NEW commit that undoes the selected one (git revert --no-edit
@@ -614,6 +677,22 @@ export function GitLogDialog({
                                                 {reverting ? <Loader2 className="size-3 animate-spin"/> :
                                                     <Undo2 className="size-3"/>}
                                                 Revert
+                                            </Button>
+                                            {/* ── Export THIS commit as a .patch file —
+                          * git format-patch -1 <sha> --stdout through
+                          * /api/git-command; the apply half lives in the
+                          * diff panel's overflow menu. */}
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-6 gap-1 text-[10px] px-2 shrink-0"
+                                                onClick={() => void handleExportPatch()}
+                                                disabled={exporting || reverting}
+                                                title="git format-patch -1 <sha> --stdout — save this commit as a .patch file (0001-<subject>.patch) you can apply elsewhere with git apply"
+                                            >
+                                                {exporting ? <Loader2 className="size-3 animate-spin"/> :
+                                                    <FileDown className="size-3"/>}
+                                                Export patch
                                             </Button>
                                         </div>
                                         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">

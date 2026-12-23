@@ -21,7 +21,7 @@ Praxam is a browser-and-desktop IDE for Python-first polyglot work: a folder of 
 </p>
 ```
 
-> The browser & desktop polyglot IDE — **Python first, plus 29+ languages**.
+> The browser & desktop polyglot IDE — **Python first, plus 29 more languages**.
 
 Praxam turns a folder of scripts into a full IDE that runs entirely on your machine — a Next.js app in the browser, a
 desktop window via Electron, or a Docker container. No accounts, no telemetry: the projects live on your disk, the runs
@@ -55,16 +55,16 @@ Praxam ships as more than one surface — this table says which surface gives yo
 |----|-------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 🚀 | **{doc}`Getting Started <getting-started>`**    | Clone, install and run your first script in five minutes — then Docker, the production build, the desktop installers, and the first five things worth trying inside the app.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 🧭 | **{doc}`Feature Overview <features-overview>`** | The exhaustive inventory: every feature the app ships, grouped by workflow, with the numbers that matter (see the quick facts below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 🎛️ | **{doc}`Settings Reference <settings>`**        | All **232** indexed settings across the dialog's **17** tabs — control shape, options and default for every row.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 🎛️ | **{doc}`Settings Reference <settings>`**        | All **300** indexed settings across the dialog's **17** tabs — control shape, options and default for every row.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ⌨️  | **{doc}`Keyboard Shortcuts <shortcuts>`**       | Every rebindable binding, every per-surface key and every menu-registered shortcut.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 📚 | **User Guide**                                  | One focused page per workflow: {doc}`editing <guide/editor>`, {doc}`running <guide/running>`, {doc}`Python environments <guide/python-environments>`, {doc}`workbenches <guide/workbenches>`, {doc}`data files <guide/data-files>`, {doc}`AI <guide/ai>`, {doc}`focus & ambient <guide/focus-ambient>`, {doc}`collaboration <guide/collaboration>`, {doc}`templates <guide/templates>`, {doc}`plugins <guide/plugins>`, {doc}`desktop <guide/desktop>`, {doc}`download <guide/download>`, {doc}`updates <guide/updates>` and the {doc}`hosted site map <guide/site>` (every page in the site footer). |
 | 📇 | **Reference**                                   | The deep catalogs: the complete {doc}`menu map <reference/menus-reference>`, every {doc}`file type & runtime <reference/file-types-and-languages>`, the {doc}`API surface <reference/api-reference>`, the {doc}`component <reference/components-reference>` and {doc}`library <reference/lib-reference>` inventories, the {doc}`architecture notes <reference/architecture-reference>` and the {doc}`project layout <reference/project-layout>`.                                                                                                                                                      |
 | 🛠️ | **Developer Guide**                             | How Praxam itself is {doc}`built <developer/architecture>`, {doc}`tested <developer/testing>` and {doc}`secured <security>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 📜 | **Project pages**                               | The {doc}`privacy <privacy>`, {doc}`safety <safety>` and {doc}`accessibility <accessibility>` statements, plus the {doc}`Intellectual Property & Ideas Protection Notice <ip-notice>` (with the license, disclaimer, citation and community files it points to).                                                                                                                                                                                                                                                                                                                                      |
-| 🧾 | **Releases**                                    | The per-release changelog pages — every version's Added/Fixed/Deferred record, generated from the canonical repository-root [`CHANGELOG.md`](https://github.com/HossamBalaha/Praxam/blob/main/CHANGELOG.md): the current {doc}`0.4.0 <changelog/0.4.0>` entry plus the {doc}`0.3.0 <changelog/0.3.0>`, {doc}`0.2.0 <changelog/0.2.0>` and {doc}`0.1.0 <changelog/0.1.0>` archives.                                                                                                                                                                                                                    |
+| 🧾 | **Releases**                                    | The per-release changelog pages — every version's Added/Fixed/Deferred record, generated from the canonical repository-root [`CHANGELOG.md`](https://github.com/HossamBalaha/Praxam/blob/main/CHANGELOG.md): the current {doc}`0.5.0 <changelog/0.5.0>` entry plus the {doc}`0.4.0 <changelog/0.4.0>`, {doc}`0.3.0 <changelog/0.3.0>`, {doc}`0.2.0 <changelog/0.2.0>` and {doc}`0.1.0 <changelog/0.1.0>` archives.                                                                                                                                                                                                                    |
 
 Everything in the Reference set is exhaustive by design — when a page says "all", it means all. The settings page
-catalogs every one of the 232 indexed settings; the shortcuts page lists every rebindable binding and every per-surface
+catalogs every one of the 300 indexed settings; the shortcuts page lists every rebindable binding and every per-surface
 key; the ambient guide names all 121 sounds.
 
 ## Quick facts
@@ -74,15 +74,15 @@ Numbers that look counted are counted — each links to the page that exhaustive
 | Area                                            | Count             | The exhaustive list                                                |
 |-------------------------------------------------|-------------------|--------------------------------------------------------------------|
 | Language runtimes (Python + 29 detected)        | **30**            | {doc}`File Types & Languages <reference/file-types-and-languages>` |
-| File kinds with purpose-built viewers           | **46**            | {doc}`File Types & Languages <reference/file-types-and-languages>` |
-| Formattable languages                           | **34**            | {doc}`Editor & Diagnostics <guide/editor>`                         |
+| File kinds the extension map recognizes (plus `other` for the hex editor) | **49**            | {doc}`File Types & Languages <reference/file-types-and-languages>` |
+| Formattable languages (37 offline + Python via black/ruff)    | **38**            | {doc}`Editor & Diagnostics <guide/editor>`                         |
 | Ambient sounds / one-click blends / wave styles | **121 / 38 / 10** | {doc}`Focus & Ambient <guide/focus-ambient>`                       |
-| Developer Toolbox tools in 20 categories        | **609**           | {doc}`Feature Overview <features-overview>`                        |
+| Developer Toolbox tools in 20 categories        | **615**           | {doc}`Feature Overview <features-overview>`                        |
 | Examples across 27 language groups              | **3,700**         | {doc}`Feature Overview <features-overview>`                        |
-| Indexed settings across 17 tabs                 | **232**           | {doc}`Settings Reference <settings>`                               |
-| Rebindable keyboard shortcuts                   | **52**            | {doc}`Keyboard Shortcuts <shortcuts>`                              |
+| Indexed settings across 17 tabs                 | **300**           | {doc}`Settings Reference <settings>`                               |
+| Rebindable keyboard shortcuts                   | **56**            | {doc}`Keyboard Shortcuts <shortcuts>`                              |
 | Pure-SVG chart types                            | **39**            | {doc}`Feature Overview <features-overview>`                        |
-| Interface themes                                | **47**            | {doc}`Feature Overview <features-overview>`                        |
+| Interface themes                                | **50**            | {doc}`Feature Overview <features-overview>`                        |
 | File templates                                  | **61**            | {doc}`Templates <guide/templates>`                                 |
 
 ## License & attribution
@@ -103,8 +103,8 @@ Cite Praxam via the machine-readable [`CITATION.cff`](https://github.com/HossamB
 ```bibtex
 @software{Balaha_Praxam,
   author = {Balaha, Hossam Magdy},
-  title = {Praxam — Browser and desktop polyglot IDE for Python and 29+ languages},
-  year = {2026},
+  title = {Praxam — Browser and desktop polyglot IDE for Python and 29 more languages},
+  year = {2027},
   url = {https://github.com/HossamBalaha/Praxam}
 }
 ```
@@ -139,6 +139,7 @@ shortcuts.md
 
 guide/editor.md
 guide/running.md
+guide/native-toolchains.md
 guide/python-environments.md
 guide/workbenches.md
 guide/orm-models.md
@@ -186,6 +187,7 @@ security.md
 :titlesonly:
 
 privacy.md
+terms.md
 safety.md
 accessibility.md
 ip-notice.md
@@ -196,6 +198,7 @@ ip-notice.md
 :maxdepth: 1
 :titlesonly:
 
+changelog/0.5.0.md
 changelog/0.4.0.md
 changelog/0.3.0.md
 changelog/0.2.0.md

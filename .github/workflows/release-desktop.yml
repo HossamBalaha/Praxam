@@ -71,6 +71,20 @@ jobs:
 
       - name: Package Desktop App (ElectronBuilder)
         shell: bash # Explicitly use Bash to ensure cross-platform compatibility for ulimit and if-statements
+        env:
+          # OPTIONAL CODE SIGNING - when the repository carries the signing
+          # secrets, electron-builder signs and (on macOS) notarizes the
+          # artifacts automatically; when the secrets are absent the env
+          # vars are empty strings and the build is exactly the unsigned
+          # build of before (the "unknown developer" prompt story stays
+          # honest). Windows: CSC_LINK + CSC_KEY_PASSWORD. macOS:
+          # CSC_LINK + CSC_KEY_PASSWORD + APPLE_ID +
+          # APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID for notarization.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           # Check if the current platform is MacOs to adjust file limits.
           if [ "${{ matrix.platform }}" == "mac" ]; then
@@ -83,11 +97,13 @@ jobs:
           bunx electron-builder --${{ matrix.platform }} --publish never
 
       # ── SHA-256 checksums (v0.2.0) ──────────────────────────────────────
-      # The desktop binaries are NOT code-signed (no purchasing certificate
-      # in this pipeline), so Windows SmartScreen / macOS Gatekeeper show an
+      # When the signing secrets are NOT configured the desktop binaries are
+      # unsigned, so Windows SmartScreen / macOS Gatekeeper show an
       # "unknown source / unidentified developer" confirmation on first
-      # launch. That OS prompt cannot be removed without signing, but every
-      # artifact now ships with a verifiable SHA-256 checksum file so users
+      # launch. The prompt disappears the moment the repository's CSC_LINK /
+      # CSC_KEY_PASSWORD (+ APPLE_* notarization) secrets are set - the
+      # Package step signs and notarizes automatically - and until then every
+      # artifact ships with a verifiable SHA-256 checksum file so users
       # can (a) confirm their download is bit-identical to what CI produced
       # and (b) make an informed decision on the "unknown source" dialog.
       # Generated with Bun itself so the same code runs on all three OSes.
@@ -100,7 +116,7 @@ jobs:
           const crypto = require("node:crypto");
           const dir = "dist-desktop";
           const names = fs.readdirSync(dir)
-            .filter((n) => /\.(exe|AppImage|deb|zip|dmg)$/i.test(n))
+            .filter((n) => /\.(exe|AppImage|deb|zip|dmg)$/i.test(n) || /\.blockmap$/i.test(n))
             .sort();
           const lines = names.map((n) => {
             const h = crypto.createHash("sha256");
@@ -132,13 +148,13 @@ jobs:
 
           ### Why you may see an "unknown source" warning
 
-          These binaries are **not code-signed** (Praxam has no purchased signing certificate), so on first launch the operating system shows its standard caution prompt:
+          When this release was built **without** the repository's signing secrets configured, the binaries are unsigned and the operating system shows its standard caution prompt on first launch (signed builds — the day the signing secrets are set — skip it):
 
           - **Windows** — SmartScreen: *"Windows protected your PC / Unknown publisher."*
           - **macOS** — Gatekeeper: *"...can't be opened because it is from an unidentified developer."*
           - **Linux** — no OS prompt, but `AppImage`/`deb` are unsigned.
 
-          The warning is expected for unsigned builds — it does **not** mean the download is corrupted. (macOS builds are ad-hoc signed, so Apple Silicon Macs get the normal "unidentified developer" prompt instead of a misleading "damaged" error.)
+          The warning is expected for unsigned builds — it does **not** mean the download is corrupted. macOS updates also ship `.blockmap` sidecars so the in-app updater downloads only the changed blocks of a new version instead of the whole package. (macOS builds are ad-hoc signed, so Apple Silicon Macs get the normal "unidentified developer" prompt instead of a misleading "damaged" error.)
 
           ### Verify your download (recommended)
 
@@ -180,6 +196,7 @@ jobs:
           path: |
             ${{ matrix.setup_pattern }}
             dist-desktop/checksums-${{ matrix.platform }}.txt
+            dist-desktop/*.blockmap
           if-no-files-found: error
 
       # Safety net, not the primary ordering: release.yml starts this

@@ -100,17 +100,19 @@ export function AudioTools({src, fileName, folderSlug, fileSlug, onLoaded}: Audi
     const [trimming, setTrimming] = React.useState(false);
 
     /* Decode once per src → waveform min/max + channels/sample rate +
-       honest peak/RMS levels. A fresh AudioContext is closed after. */
+       honest peak/RMS levels. A fresh AudioContext is closed after —
+       also when the fetch/decode fails or the file switches mid-decode,
+       since browsers cap the number of live contexts. */
     React.useEffect(() => {
         let cancelled = false;
         setPeaks(null);
         setInfo(null);
         void (async () => {
+            const AC = window.AudioContext ?? (window as unknown as {
+                webkitAudioContext: typeof AudioContext
+            }).webkitAudioContext;
+            const ctx = new AC();
             try {
-                const AC = window.AudioContext ?? (window as unknown as {
-                    webkitAudioContext: typeof AudioContext
-                }).webkitAudioContext;
-                const ctx = new AC();
                 const res = await fetch(src);
                 const buf = await res.arrayBuffer();
                 const audio = await ctx.decodeAudioData(buf);
@@ -126,9 +128,10 @@ export function AudioTools({src, fileName, folderSlug, fileSlug, onLoaded}: Audi
                     peakDb: dbFromLinear(peak),
                     rmsDb: dbFromLinear(rms),
                 });
-                void ctx.close();
             } catch {
                 if (!cancelled) setPeaks({min: [], max: []});
+            } finally {
+                void ctx.close().catch(() => undefined);
             }
         })();
         return () => {
@@ -241,6 +244,16 @@ export function AudioTools({src, fileName, folderSlug, fileSlug, onLoaded}: Audi
             meterRef.current = null;
         }
     };
+
+    /* The meter's AudioContext is per-mount — release it with the
+       player. Browsers cap the number of simultaneous contexts, and
+       every file open mounts a fresh one, so an unclosed context would
+       eventually starve the next mount (and the level meter with it). */
+    React.useEffect(() => () => {
+        const meter = meterRef.current;
+        meterRef.current = null;
+        if (meter) void meter.ctx.close().catch(() => undefined);
+    }, []);
 
     const togglePlay = () => {
         const el = audioRef.current;

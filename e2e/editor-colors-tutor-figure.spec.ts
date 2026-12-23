@@ -22,7 +22,7 @@
  *      content (stack bottom).
  *
  * Run ad hoc:
- *   PRAXAM_E2E_SERVER=prod bunx playwright test e2e/editor-colors-tutor-figure.spec.ts
+ *   APP_E2E_SERVER=prod bunx playwright test e2e/editor-colors-tutor-figure.spec.ts
  */
 import {test, expect, type Page} from "@playwright/test";
 import * as fs from "node:fs";
@@ -57,16 +57,15 @@ async function openProbeFile(page: Page): Promise<void> {
             body: JSON.stringify({folder, file}),
         }).catch(() => null);
     }, {folder: folderSlug, file: fallbackSlug});
-    const createdSlug = await page.evaluate(async ({folder, name, content}) => {
-        const res = await fetch("/api/file-create", {
+    // The create's 409 refusal is fine here (the self-heal delete above
+    // already cleared a leftover), so the response body goes unread.
+    await page.evaluate(async ({folder, name, content}) => {
+        await fetch("/api/file-create", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({folder, fileName: name, content}),
         }).catch(() => null);
-        const data = res ? await res.json().catch(() => null) : null;
-        return data?.slug ?? null;
     }, {folder: folderSlug, name: PROBE_FILE, content: PROBE_CONTENT});
-    const fileSlug = createdSlug ?? fallbackSlug;
 
     const folderRow = page.locator("[data-vrow]").filter({hasText: "Getting Started"}).first();
     const fileRow = page.locator("[data-vrow]").filter({hasText: PROBE_FILE}).first();

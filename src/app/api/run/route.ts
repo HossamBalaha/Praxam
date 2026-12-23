@@ -8,7 +8,6 @@ import {workspaceTrustGate} from "@/lib/server-trust";
 import {wrapScript} from "@/lib/python-prelude";
 import {findInterpreter} from "@/lib/python-interpreter";
 import {openStdins, runMeta, runningChildren, stdinTimeoutResets, stopRequested} from "@/lib/run-registry";
-import {appendRunJournal} from "@/lib/run-journal";
 // the non-Python language runtimes (node / tsx / MATLAB /
 // Octave / Rscript / bash / java / gcc / g++ / ruby / php / go).
 import {resolveLanguageRun} from "@/lib/language-runtimes";
@@ -17,6 +16,15 @@ import {resolveLanguageRun} from "@/lib/language-runtimes";
 // ~28 KB must run from a temp file there
 // uv_spawn). Linux keeps the 100 KB MAX_ARG_STRLEN guard.
 import {MAX_INLINE_SCRIPT_BYTES} from "@/lib/spawn-limits";
+// the pre-run hook's pure decision core (when it runs, how its output is
+// labeled, how a failure aborts the run — and the "Warn but Continue"
+// mode that downgrades a failed hook to a streamed warning) — kept in
+// lib for unit tests.
+import {FormatHookFailure, FormatHookOutput, FormatHookWarnOutput, NormalizePreRunFailureMode, ShouldRunHook} from "@/lib/pre-run";
+// the structured run journal — one line per finished run, incl. the
+// recorded stdinLines (interactive input replay) and the per-run
+// accumulator /api/run-input records each answered line into.
+import {appendRunJournal, clearRunStdinLines, recordRunStdinLine, takeRunStdinLines} from "@/lib/run-journal";
 // the real per-run isolation layer — an opt-in Linux
 // bubblewrap profile that wraps the interpreter spawn, plus the
 // cached availability probe the fail-safe gate below uses.
@@ -88,6 +96,75 @@ function formatBytes(n: number): string {
     return `${Math.max(1, Math.round(n / 1000))} KB`;
 }
 
+/** The PRE-RUN HOOK runner — executes the user-configured shell command
+ *  in the file's project root BEFORE the interpreter spawns (Settings →
+ *  Python → Run → "Pre-run hook"). Same guards as the run path itself: a
+ *  hard timeout kill (SIGKILL), an output byte cap with the truncation
+ *  marker, a single-fire settle guard and a never-throw contract — the
+ *  hook's stdout+stderr come back captured and labeled for the stream. */
+async function runPreRunHook(
+    command: string,
+    cwd: string,
+    timeoutMs: number,
+    maxOutputBytes: number,
+    sandbox: boolean
+): Promise<{ ok: boolean; exitCode: number | null; output: string; timedOut: boolean }> {
+    return new Promise((resolve) => {
+        let output = "";
+        let total = 0;
+        let truncated = false;
+        let timedOut = false;
+        let settled = false;
+        // The sandbox wrap mirrors the C/C++ compile step: when the run
+        // asked for the bwrap profile, an unsandboxed hook feeding a
+        // sandboxed interpreter would defeat the isolation (no network,
+        // read-only system, writable project dir only).
+        const plan = sandbox
+            ? WrapSandboxSpawn("/bin/sh", ["-c", command], cwd, process.env)
+            : {command, argv: [] as string[]};
+        let child: ChildProcess;
+        try {
+            child = sandbox
+                ? spawn(plan.command, plan.argv, {cwd, stdio: ["ignore", "pipe", "pipe"]})
+                : spawn(plan.command, {shell: true, cwd, stdio: ["ignore", "pipe", "pipe"]});
+        } catch (err) {
+            resolve({ok: false, exitCode: null, output: String((err as Error).message), timedOut: false});
+            return;
+        }
+        const cap = (text: string) => {
+            if (truncated) return;
+            total += Buffer.byteLength(text, "utf-8");
+            output += text;
+            if (total > maxOutputBytes) {
+                truncated = true;
+                output += `\n[praxam] pre-run hook output truncated at ${formatBytes(maxOutputBytes)}.\n`;
+            }
+        };
+        child.stdout?.on("data", (chunk: Buffer) => cap(chunk.toString("utf-8")));
+        child.stderr?.on("data", (chunk: Buffer) => cap(chunk.toString("utf-8")));
+        const killer = setTimeout(() => {
+            timedOut = true;
+            try {
+                child.kill("SIGKILL");
+            } catch { /* already dead */ }
+        }, timeoutMs);
+        if (typeof killer.unref === "function") killer.unref();
+        const settle = (code: number | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(killer);
+            resolve({ok: !timedOut && code === 0, exitCode: code, output, timedOut});
+        };
+        child.on("close", (code) => settle(code));
+        child.on("error", (err) => {
+            // Spawn-level failure (command not found…) — surfaced as the
+            // hook's own output so the abort reason reads truthfully.
+            cap(`\n${err.message}\n`);
+            settle(null);
+        });
+    });
+}
+
 /**
  * the generic (non-Python) run stream: the SAME SSE event
  * shape (start / stdout / stderr / error / end), stop registry,
@@ -114,6 +191,10 @@ function genericRunStream(cfg: {
     timeoutMs: number;
     maxOutputBytes: number;
     note?: string;
+    /** The labeled pre-run hook output block (see runPreRunHook) — emitted
+     *  right after the start event so the console shows the hook's output
+     *  distinctly above the script's own stdout. Null = no hook ran. */
+    preRunOutput?: string | null;
 }): Response {
     const encoder = new TextEncoder();
     // Hoisted so the ReadableStream's cancel can reach the child.
@@ -140,6 +221,12 @@ function genericRunStream(cfg: {
                 file: cfg.fileName,
                 startedAt: started,
             });
+            // The pre-run hook's labeled output block — the FIRST content
+            // event of the stream so the console shows what ran before
+            // the interpreter's own output starts flowing.
+            if (cfg.preRunOutput) {
+                send({type: "stdout", text: cfg.preRunOutput});
+            }
 
             const childEnv = {
                 ...process.env,
@@ -190,6 +277,12 @@ function genericRunStream(cfg: {
             // stdin: write any supplied text, then keep open for interactive
             // runs (the /api/run-input route can answer prompts live).
             if (typeof cfg.stdin === "string" && cfg.stdin.length > 0) {
+                // INTERACTIVE INPUT REPLAY — the pre-supplied stdin lines
+                // are client-sent stdin too: record each one so the run's
+                // journal entry can replay the exact answers.
+                for (const line of cfg.stdin.replace(/\n$/, "").split("\n")) {
+                    recordRunStdinLine(cfg.runId, line);
+                }
                 try {
                     proc.stdin?.write(cfg.stdin);
                     if (!cfg.stdin.endsWith("\n")) proc.stdin?.write("\n");
@@ -330,7 +423,10 @@ function genericRunStream(cfg: {
                 // finished run (.praxam/runs.jsonl), the base the future
                 // run-comparison UI reads. Fire-and-forget: the journal is
                 // best-effort and must never delay or break the stream's
-                // close.
+                // close. stdinLines — the lines /api/run-input recorded
+                // for this run plus any pre-supplied stdin lines — ride
+                // along for the interactive-input replay feature.
+                const recordedStdinLines = takeRunStdinLines(cfg.runId);
                 void appendRunJournal({
                     At: Date.now(),
                     Kind: "run",
@@ -345,6 +441,7 @@ function genericRunStream(cfg: {
                     StdoutBytes: stdoutTotal,
                     StderrBytes: stderrTotal,
                     Figures: 0,
+                    ...(recordedStdinLines.length > 0 ? {stdinLines: recordedStdinLines} : {}),
                 });
                 try {
                     controller.close();
@@ -374,6 +471,9 @@ function genericRunStream(cfg: {
             runMeta.delete(cfg.runId);
             openStdins.delete(cfg.runId);
             stdinTimeoutResets.delete(cfg.runId);
+            // A disconnected run never finalizes — drop its buffered
+            // stdin lines so the replay accumulator stays bounded.
+            clearRunStdinLines(cfg.runId);
         },
     });
 
@@ -436,6 +536,22 @@ export async function POST(request: NextRequest) {
          *  "matlab" | "r" | "shell" | "java" | "c" | "cpp" route through
          *  the runtime registry (resolveLanguageRun). */
         language?: string;
+        /** ── the PRE-RUN HOOK (Settings → Python → Run): when enabled and
+         *  non-blank, this shell command runs in the file's project root
+         *  BEFORE the interpreter spawns. A non-zero exit ABORTS the run
+         *  — the main file never starts — with the hook's captured output
+         *  shown in the console under a "Pre-run hook" label. */
+        preRunCommand?: string;
+        /** Master switch for {@link preRunCommand}. */
+        preRunEnabled?: boolean;
+        /** ── "Warn but Continue" (Settings → Python → Run → pre-run
+         *  failure mode): when "warn", a FAILED hook no longer aborts —
+         *  the route still streams the labeled hook-output block (marked
+         *  as a FAILED hook warning) and then continues into the main
+         *  execution. The default (and any unrecognized value) is the
+         *  legacy "abort". The client derives the value from settings via
+         *  PreRunFailureModeFromSettings (lib/pre-run.ts). */
+        preRunFailureMode?: "abort" | "warn";
     };
     try {
         body = await request.json();
@@ -562,6 +678,77 @@ export async function POST(request: NextRequest) {
             });
         }
         sandboxActive = true;
+    }
+
+    // ── PRE-RUN HOOK (Settings → Python → Run) ──────────────────────
+    // Runs BEFORE any interpreter spawn, for Python AND the generic
+    // language runtimes alike. A failure (non-zero exit / timeout kill /
+    // spawn error) aborts the whole run with a friendly SSE error + end —
+    // exactly the shape the C/C++ compile-failure path above uses — so
+    // the Output panel explains what failed instead of a raw 500. The
+    // hook's captured output rides the normal stream labeled "Pre-run
+    // hook" (the first content event) so the console shows it distinctly.
+    // "Warn but Continue" mode (preRunFailureMode === "warn") downgrades
+    // that verdict: the FAILED hook's output is still streamed — clearly
+    // marked as a FAILED hook warning — and the run CONTINUES into the
+    // main execution instead of aborting.
+    const hookCommand = typeof body.preRunCommand === "string" ? body.preRunCommand : "";
+    const preRunFailureMode = NormalizePreRunFailureMode(body.preRunFailureMode);
+    let preRunOutput: string | null = null;
+    if (ShouldRunHook(body.preRunEnabled === true, hookCommand)) {
+        const hook = await runPreRunHook(
+            hookCommand,
+            path.dirname(resolved.absPath),
+            effectiveTimeoutMs,
+            effectiveMaxBytes,
+            sandboxActive
+        );
+        if (!hook.ok) {
+            if (preRunFailureMode === "warn") {
+                // WARN BUT CONTINUE — the failed hook's output is still
+                // worth a place in the console (labeled + FAILED), and the
+                // main file still runs: the block becomes the stream's
+                // first content event and execution falls through to the
+                // interpreter spawn below.
+                preRunOutput = FormatHookWarnOutput(hookCommand, hook.output, hook.exitCode, hook.timedOut);
+            } else {
+                const encoder = new TextEncoder();
+                const stream = new ReadableStream({
+                    start(controller) {
+                        const send = (obj: Record<string, unknown>) => {
+                            try {
+                                controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+                            } catch { /* client gone */ }
+                        };
+                        send({
+                            type: "start",
+                            runId,
+                            interpreter: language,
+                            folder: resolved.folderName,
+                            file: resolved.fileName,
+                            startedAt: Date.now()
+                        });
+                        send({type: "stderr", text: FormatHookOutput(hookCommand, hook.output)});
+                        send({type: "error", message: FormatHookFailure(hookCommand, hook.exitCode, hook.timedOut)});
+                        send({type: "end", ok: false, exitCode: hook.exitCode ?? -1, durationMs: 0, figures: [], runId});
+                        try {
+                            controller.close();
+                        } catch { /* already closed */ }
+                    },
+                });
+                return new Response(stream, {
+                    headers: {
+                        "Content-Type": "text/event-stream; charset=utf-8",
+                        "Cache-Control": "no-cache, no-transform",
+                        "X-Accel-Buffering": "no",
+                    },
+                });
+            }
+        } else {
+            // The hook succeeded — its output still deserves a place in the
+            // console, labeled, above the script's own output.
+            preRunOutput = FormatHookOutput(hookCommand, hook.output);
+        }
     }
 
     if (language !== "python") {
@@ -700,6 +887,7 @@ export async function POST(request: NextRequest) {
             timeoutMs: effectiveTimeoutMs,
             maxOutputBytes: effectiveMaxBytes,
             note: resolvedRun.note,
+            preRunOutput,
         });
     }
 
@@ -810,6 +998,13 @@ export async function POST(request: NextRequest) {
                 file: resolved.fileName,
                 startedAt: started,
             });
+            // The pre-run hook's labeled output block — the FIRST content
+            // event of the stream so the console shows what ran before the
+            // interpreter's own output starts flowing (see the pre-run
+            // hook gate near the top of POST).
+            if (preRunOutput) {
+                send({type: "stdout", text: preRunOutput});
+            }
 
             // Build the child env ONCE (hoisted out of the spawn options)
             // so the sandbox wrap below derives its minimal pass-through
@@ -882,6 +1077,12 @@ export async function POST(request: NextRequest) {
             // /api/run-input can answer input prompts live while the SSE
             // stream shows the script's output.
             if (typeof stdin === "string" && stdin.length > 0) {
+                // INTERACTIVE INPUT REPLAY — the pre-supplied stdin lines
+                // are client-sent stdin too: record each one so the run's
+                // journal entry can replay the exact answers.
+                for (const line of stdin.replace(/\n$/, "").split("\n")) {
+                    recordRunStdinLine(runId, line);
+                }
                 try {
                     child.stdin?.write(stdin);
                     if (!stdin.endsWith("\n")) child.stdin?.write("\n");
@@ -1197,6 +1398,30 @@ let coverage: Record<string, number[] | {lines?: number[]; arcs?: Array<[number,
                 runMeta.delete(runId);
                 openStdins.delete(runId);
                 stdinTimeoutResets.delete(runId);
+                // The structured run metadata journal — one JSON line per
+                // finished PYTHON run, mirroring the generic stream's
+                // finalize write (the Python path predates the journal and
+                // never wrote one). stdinLines — the lines /api/run-input
+                // recorded plus any pre-supplied stdin lines — ride along
+                // for the interactive-input replay feature. Fire-and-forget
+                // and best-effort; the drain also clears the accumulator.
+                const recordedStdinLines = takeRunStdinLines(runId);
+                void appendRunJournal({
+                    At: Date.now(),
+                    Kind: "run",
+                    File: `${resolved.folderName}/${resolved.fileName}`,
+                    Language: "python",
+                    Interpreter: interpreter,
+                    Ok: ok,
+                    ExitCode: code ?? (finalKilled ? -1 : 0),
+                    DurationMs: durationMs,
+                    TimedOut: killed && !wasStopped,
+                    Stopped: wasStopped,
+                    StdoutBytes: stdoutTotalBytes,
+                    StderrBytes: stderrTotalBytes,
+                    Figures: figures.length,
+                    ...(recordedStdinLines.length > 0 ? {stdinLines: recordedStdinLines} : {}),
+                });
                 try {
                     controller.close();
                 } catch { /* already closed */
@@ -1245,6 +1470,10 @@ let coverage: Record<string, number[] | {lines?: number[]; arcs?: Array<[number,
             runMeta.delete(runId);
             openStdins.delete(runId);
             stdinTimeoutResets.delete(runId);
+            // A disconnected run may never finalize — drop its buffered
+            // stdin lines so the replay accumulator stays bounded (a
+            // finalize that DOES run drains them into the journal first).
+            clearRunStdinLines(runId);
         },
     });
 

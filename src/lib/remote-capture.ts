@@ -55,6 +55,11 @@ interface CssCacheEntry {
     text: string;
     signature: string;
     withFonts: boolean;
+    /** Precomputed cssBlockHash of `text` — capture() used to re-hash
+     *  the ENTIRE cached stylesheet on every frame; in app scope that is
+     *  hundreds of KB of FNV-1a per capture, a pure per-frame tax with
+     *  no signal (the hash changes only when the text does). */
+    hash: string;
 }
 
 let cachedCss: CssCacheEntry | null = null;
@@ -158,8 +163,13 @@ async function inlineFontFaces(css: string, baseUrl: string | null): Promise<str
                     return;
                 }
                 const data = `data:${res.headers.get("content-type") ?? fontMime(raw)};base64,${arrayBufferToBase64(buf)}`;
-                fontBytesInlined += buf.byteLength;
-                fontUrlCache.set(raw, data);
+                // DOUBLE-COUNT GUARD — two concurrent collectors fetching
+                // the same font both pass the has() check above before
+                // either insert; only the first insert charges the budget.
+                if (!fontUrlCache.has(raw)) {
+                    fontBytesInlined += buf.byteLength;
+                    fontUrlCache.set(raw, data);
+                }
             } catch {
                 fontUrlCache.set(raw, ""); // offline/expired — fallback font
             }
@@ -190,6 +200,13 @@ async function collectPageCssCached(inlineFonts: boolean): Promise<string> {
     // change means the sheets are being re-collected anyway — a fresh
     // budget per theme cycle keeps the cap meaningful per theme without
     // the permanent-miss trap.
+    // SIGNATURE-SCOPED FONT CACHE — the budget reset below renews the
+    // byte allowance on every theme cycle, but the map itself only ever
+    // grew: each cycle re-inlined its fonts ON TOP of every prior theme's
+    // entries, pinning ~480 KB per switch for the process lifetime. A
+    // signature change re-collects the sheets wholesale, so the old
+    // entries are unreachable by definition — drop them with the budget.
+    if (cachedCss !== null && cachedCss.signature !== signature) fontUrlCache.clear();
     fontBytesInlined = 0;
     const parts: string[] = [];
     for (const sheet of Array.from(document.styleSheets)) {
@@ -218,9 +235,13 @@ async function collectPageCssCached(inlineFonts: boolean): Promise<string> {
         }
     }
     const text = parts.join("\n");
-    cachedCss = {text, signature, withFonts: inlineFonts};
+    cachedCss = {text, signature, withFonts: inlineFonts, hash: cssBlockHash(text)};
     return text;
 }
+
+/** The plain baseline is a compile-time constant string — its hash is
+ *  computed once per module lifetime instead of once per capture. */
+const PLAIN_CSS_HASH = cssBlockHash(REMOTE_FRAME_PLAIN_CSS);
 
 /** Per-src data-URL cache for external images (a workspace logo
  *  re-appears in every frame; the fetch+encode happens once). */
@@ -241,6 +262,22 @@ let imageCacheBytes = 0;
  *  shows it unloaded rather than freezing the whole stream). */
 const IMAGE_INLINE_FILE_CAP = 8 * 1024 * 1024;
 
+/** The neutral inline placeholder a non-inlinable external image
+ *  degrades to — an <img> that keeps its ORIGINAL external src inside
+ *  the SVG blob frame renders as NOTHING (the blob's opaque origin
+ *  cannot fetch it), a silent blank hole in the mirror. The labeled
+ *  box is honest about what was not inlined. */
+const IMAGE_PLACEHOLDER_DATA_URL =
+    "data:image/svg+xml," +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#f3f4f6"/><rect x="1.5" y="1.5" width="117" height="77" fill="none" stroke="#9ca3af" stroke-dasharray="5 4"/><text x="60" y="45" font-family="system-ui,sans-serif" font-size="12" fill="#6b7280" text-anchor="middle">image not mirrored</text></svg>'
+    );
+/** Remembered image-fetch misses — without the set every capture
+ *  re-fetches a dead/oversized URL forever (per-frame network churn
+ *  for content the mirror cannot show anyway). */
+const imageMissCache = new Set<string>();
+const IMAGE_MISS_CACHE_MAX = 128;
+
 async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
     const imgs = Array.from(clone.querySelectorAll("img"));
     await Promise.all(
@@ -252,21 +289,47 @@ async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
                 img.setAttribute("src", cached);
                 return;
             }
+            // A remembered miss degrades straight to the honest
+            // placeholder — no per-capture refetch of a dead URL.
+            if (imageMissCache.has(src)) {
+                img.setAttribute("src", IMAGE_PLACEHOLDER_DATA_URL);
+                return;
+            }
+            const miss = () => {
+                img.setAttribute("src", IMAGE_PLACEHOLDER_DATA_URL);
+                if (!imageMissCache.has(src)) {
+                    if (imageMissCache.size >= IMAGE_MISS_CACHE_MAX) {
+                        const oldestMiss = imageMissCache.keys().next().value;
+                        if (oldestMiss !== undefined) imageMissCache.delete(oldestMiss);
+                    }
+                    imageMissCache.add(src);
+                }
+            };
             try {
                 const res = await fetch(src, {cache: "force-cache"});
-                if (!res.ok) return;
+                if (!res.ok) {
+                    miss();
+                    return;
+                }
                 const blob = await res.blob();
                 // The per-image cap: an oversized external image never
-                // inlines (see IMAGE_INLINE_FILE_CAP) — the frame keeps
-                // its original src instead of bloating every capture.
-                if (blob.size > IMAGE_INLINE_FILE_CAP) return;
+                // inlines (see IMAGE_INLINE_FILE_CAP) — and keeping its
+                // original src rendered as an invisible hole, so the
+                // labeled placeholder is the honest degradation.
+                if (blob.size > IMAGE_INLINE_FILE_CAP) {
+                    miss();
+                    return;
+                }
                 const dataUrl = await new Promise<string>((resolve) => {
                     const fr = new FileReader();
                     fr.onload = () => resolve(String(fr.result));
                     fr.onerror = () => resolve("");
                     fr.readAsDataURL(blob);
                 });
-                if (!dataUrl) return;
+                if (!dataUrl) {
+                    miss();
+                    return;
+                }
                 // DOUBLE-COUNT GUARD — two elements sharing one src both
                 // miss concurrently, both fetch, and the second insert
                 // used to add the byte length AGAIN while the map holds
@@ -288,7 +351,8 @@ async function inlineImageSourcesCached(clone: HTMLElement): Promise<void> {
                 }
                 img.setAttribute("src", dataUrl);
             } catch {
-                /* offline / expired blob — leave the attribute */
+                /* offline / expired blob — the labeled placeholder */
+                miss();
             }
         })
     );
@@ -387,7 +451,7 @@ const CANVAS_SNAPSHOT_MIN_MS = 160;
  *  sized by CSS). */
 const CANVAS_SNAPSHOT_RASTER_MAX = 1_280;
 const canvasSnapshotCache = new WeakMap<HTMLCanvasElement, {url: string; w: number; h: number; at: number}>();
-function snapshotCanvases(root: Element, clone: HTMLElement): void {
+function snapshotCanvases(root: Element, clone: HTMLElement, plain: boolean): void {
     const liveCanvases = Array.from(root.querySelectorAll("canvas"));
     const copyCanvases = Array.from(clone.querySelectorAll("canvas"));
     if (liveCanvases.length !== copyCanvases.length || liveCanvases.length === 0) return;
@@ -400,6 +464,16 @@ function snapshotCanvases(root: Element, clone: HTMLElement): void {
     // and applied only after the capture() order finishes the repairs
     // (see applyStagedReplacements); the snapshot itself only computes.
     const staged: Array<{node: Node; replacement: Node}> = [];
+    if (plain) {
+        // PLAIN scope — no themed pixels ride the frame (and the whole
+        // toDataURL path is skipped; the honest box keeps the layout).
+        for (let i = 0; i < copyCanvases.length; i++) {
+            const rect = liveCanvases[i].getBoundingClientRect();
+            staged.push({node: copyCanvases[i], replacement: placeholderBox(rect.width, rect.height, `Live canvas #${i + 1} — not shown in the plain view`)});
+        }
+        applyStagedReplacements(staged);
+        return;
+    }
     const now = Date.now();
     const cap = Math.min(liveCanvases.length, CANVAS_SNAPSHOT_CAP);
     for (let i = 0; i < cap; i++) {
@@ -454,12 +528,12 @@ function imgOf(url: string, rect: DOMRect): HTMLImageElement {
 }
 
 /** Apply staged clone-side replacements AFTER the parallel repair walk:
- *  the walk needs the live tree and the clone to pair 1:1 by document
- *  order; an in-place replaceWith inside the snapshot passes broke that
- *  pairing (canvas→img changed the counts) and the walk's guard silently
- *  skipped everything. The snapshot passes now STAGE their replacements
- *  and this helper applies them, so the repair walk always sees the
- *  unmodified clone. No-op for an empty list. */
+ *  the walk pairs the live tree and the clone by document order, and
+ *  every snapshot pass stages 1:1 replacements (canvas→img,
+ *  video→img, iframe→box) that keep the counts aligned — the walk
+ *  itself never sees a modified clone because the passes run BEFORE
+ *  it and only ever swap one node for one node. No-op for an empty
+ *  list. */
 function applyStagedReplacements(staged: ReadonlyArray<{node: Node; replacement: Node}>): void {
     for (const item of staged) {
         try {
@@ -491,7 +565,7 @@ function snapshotCanvasToDataUrl(live: HTMLCanvasElement): string {
 
 /** Snapshot live <video> elements into their current-frame image —
  *  a paused-or-playing video's frame rides as a JPEG still. */
-function snapshotVideos(root: Element, clone: HTMLElement): void {
+function snapshotVideos(root: Element, clone: HTMLElement, plain: boolean): void {
     const liveVideos = Array.from(root.querySelectorAll("video"));
     const copyVideos = Array.from(clone.querySelectorAll("video"));
     if (liveVideos.length !== copyVideos.length || liveVideos.length === 0) return;
@@ -499,6 +573,16 @@ function snapshotVideos(root: Element, clone: HTMLElement): void {
     // snapshotCanvases (the parallel repair walk must see the
     // unmodified clone; see applyStagedReplacements).
     const staged: Array<{node: Node; replacement: Node}> = [];
+    if (plain) {
+        // PLAIN scope — live video pixels are themed host content; the
+        // honest box keeps the layout without the JPEG snapshot cost.
+        for (let i = 0; i < copyVideos.length; i++) {
+            const rect = liveVideos[i].getBoundingClientRect();
+            staged.push({node: copyVideos[i], replacement: placeholderBox(rect.width, rect.height, `Live video #${i + 1} — not shown in the plain view`)});
+        }
+        applyStagedReplacements(staged);
+        return;
+    }
     const cap = Math.min(liveVideos.length, VIDEO_SNAPSHOT_CAP);
     for (let i = 0; i < cap; i++) {
         const live = liveVideos[i];
@@ -529,26 +613,36 @@ function snapshotVideos(root: Element, clone: HTMLElement): void {
 }
 
 /** Swap live <iframe> elements for placeholders — cross-origin frames
- *  cannot be serialized; the box keeps the layout honest. */
-function placeholderIframes(clone: HTMLElement): void {
+ *  cannot be serialized; the box keeps the layout honest. Sizes come
+ *  from the LIVE tree (a detached clone has NO layout — its rects are
+ *  all 0×0, and the old clone-side measurement collapsed every
+ *  mirrored iframe into a 1×1 px box that dragged the whole layout
+ *  with it; canvases and videos already measured the live tree for
+ *  exactly this reason). */
+function placeholderIframes(root: Element, clone: HTMLElement): void {
     // DEFERRED REPLACEMENT — same staged-then-applied contract as the
     // canvas/video snapshot passes (a 1:1 node replacement; the staging
     // keeps this pass consistent with the others and leaves a single
     // apply path). See applyStagedReplacements.
     const staged: Array<{node: Node; replacement: Node}> = [];
-    clone.querySelectorAll("iframe").forEach((el) => {
-        const r = (el as HTMLElement).getBoundingClientRect();
+    const liveFrames = Array.from(root.querySelectorAll("iframe"));
+    const copyFrames = Array.from(clone.querySelectorAll("iframe"));
+    const cap = Math.min(liveFrames.length, copyFrames.length);
+    for (let i = 0; i < cap; i++) {
+        // The LIVE iframe's rect — the box the guest sees must occupy
+        // exactly the hole the real frame leaves in the host layout.
+        const r = liveFrames[i].getBoundingClientRect();
         // The gray box carries the frame's OWN URL (truncated) - the old
         // anonymous "Live embedded frame" box gave no clue WHAT was
         // hidden behind it ("cross-origin iframes render as gray
         // placeholders" - the serialization limit is honest, the label
         // was not).
-        const frameSrc = el.getAttribute("src") ?? "";
+        const frameSrc = liveFrames[i].getAttribute("src") ?? "";
         const label = frameSrc
             ? `Live embedded frame — ${frameSrc.replace(/^https?:\/\//, "").slice(0, 70)}`
             : "Live embedded frame";
-        staged.push({node: el, replacement: placeholderBox(r.width, r.height, label)});
-    });
+        staged.push({node: copyFrames[i], replacement: placeholderBox(r.width, r.height, label)});
+    }
     applyStagedReplacements(staged);
 }
 
@@ -778,6 +872,13 @@ export class DomFrameCapturer {
     private readonly rootProvider: () => Element | null;
     private lastDom = "";
     private lastCss = "";
+    // ONE CAPTURE AT A TIME — the caller schedules a new capture while one
+    // is still awaiting its image/CSS fetches, and two overlapping captures
+    // COMPLETE in either order: the older clone then ships with the HIGHER
+    // seq and the guest keeps a stale picture until the next frame. The
+    // gate makes completion order match invocation order, and a queued
+    // capture re-clones the NEWEST state once its turn comes.
+    private captureQueue: Promise<void> = Promise.resolve();
 
     constructor(rootProvider: () => Element | null) {
         this.rootProvider = rootProvider;
@@ -788,6 +889,23 @@ export class DomFrameCapturer {
     reset(): void {
         this.lastDom = "";
         this.lastCss = "";
+    }
+
+    /** The public capture — SERIALIZED through the captureQueue gate (see
+     *  the field's comment): overlapping schedules queue in invocation
+     *  order instead of racing their async fetches to completion. */
+    async capture(opts: {inlineFonts?: boolean; plain?: boolean} = {}): Promise<{frame: DomFrame; domChanged: boolean; cssChanged: boolean} | null> {
+        const prev = this.captureQueue;
+        let release!: () => void;
+        this.captureQueue = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await prev;
+        try {
+            return await this.captureNow(opts);
+        } finally {
+            release();
+        }
     }
 
     /** Capture the root.
@@ -803,7 +921,7 @@ export class DomFrameCapturer {
      *  fraction of the capture cost (no stylesheet fetch, no font
      *  inlining, a far smaller subtree to clone+serialize — also the
      *  "slower than the other option" part of the report). */
-    async capture(opts: {inlineFonts?: boolean; plain?: boolean} = {}): Promise<{frame: DomFrame; domChanged: boolean; cssChanged: boolean} | null> {
+    private async captureNow(opts: {inlineFonts?: boolean; plain?: boolean} = {}): Promise<{frame: DomFrame; domChanged: boolean; cssChanged: boolean} | null> {
         const root = this.rootProvider();
         if (!root) return null;
         const rect = root.getBoundingClientRect();
@@ -822,9 +940,17 @@ export class DomFrameCapturer {
         const isBody = root === document.body;
         const clone = root.cloneNode(true) as HTMLElement;
         clone.removeAttribute("id");
-        snapshotCanvases(root, clone);
-        snapshotVideos(root, clone);
-        placeholderIframes(clone);
+        // PLAIN-SCOPE PIXEL DISCIPLINE — the canvas/video snapshots carry
+        // the HOST'S THEME COLORS (the minimap, the plots, any canvas-drawn
+        // chrome) and toDataURL is the single most expensive per-capture
+        // step; the content scope is a themeless plain-HTML document, so
+        // live canvases and videos degrade to the honest placeholder box
+        // there ("it should view without themes/design — like html only"),
+        // which is both truer to the scope and faster per frame. APP scope
+        // keeps the full snapshot fidelity.
+        snapshotCanvases(root, clone, opts.plain === true);
+        snapshotVideos(root, clone, opts.plain === true);
+        placeholderIframes(root, clone);
         // The repair walk FIRST — it pairs the live tree against the
         // clone by document order and count; any pass that REMOVES
         // elements (the plain-chrome strip) must stay AFTER it (the
@@ -904,12 +1030,22 @@ export class DomFrameCapturer {
             });
         }
 
+        // The STYLESHEET stays SCROLL-FREE — scroll-offset rules ride
+        // INSIDE the frame's own SVG (a second <style> after the stub)
+        // instead of the CSS channel: baking them into `css` changed the
+        // cssHash on every scroll tick, so a scrolled APP-scope stream
+        // re-shipped the ENTIRE page stylesheet with every frame (the
+        // "collaboration is very slow" bulk case — the CSS channel's
+        // whole point is that the stylesheet ships only when it truly
+        // changes).
         const css = opts.plain
             // CONTENT scope — the neutral baseline ships in the frame
             // itself (tiny; no CSS channel round-trip for the guest).
-            ? REMOTE_FRAME_PLAIN_CSS + scrollRules
-            : (await collectPageCssCached(opts.inlineFonts === true)) + scrollRules;
-        const cssHash = cssBlockHash(css);
+            ? REMOTE_FRAME_PLAIN_CSS
+            : await collectPageCssCached(opts.inlineFonts === true);
+        const cssHash = opts.plain
+            ? PLAIN_CSS_HASH
+            : (cachedCss !== null && cachedCss.text === css ? cachedCss.hash : cssBlockHash(css));
         // CONTENT scope paints a plain white backdrop — the host's theme
         // color must NOT bleed into the mirrored frame.
         const backdrop = opts.plain ? "#ffffff" : pageBackdropColor();
@@ -933,7 +1069,14 @@ export class DomFrameCapturer {
         const inner = isBody
             ? xml.replace(/^<body[^>]*>/, "").replace(/<\/body>\s*$/, "")
             : xml;
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><style><![CDATA[${REMOTE_FRAME_CSS_STUB}]]></style></defs><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"${wrapperClass} style="${wrapperStyle}">${inner}</div></foreignObject></svg>`;
+        // The scroll-emulation rules go in their own <style> AFTER the
+        // CSS stub: the stub is the guest's stitch point for the cached
+        // stylesheet, and the scroll rules must (a) ride every frame —
+        // they describe THIS capture's offsets — and (b) still cascade
+        // after the stylesheet (their declarations are !important, but
+        // keeping source order stable is free).
+        const scrollStyle = scrollRules ? `<style><![CDATA[${scrollRules}]]></style>` : "";
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><style><![CDATA[${REMOTE_FRAME_CSS_STUB}]]></style>${scrollStyle}</defs><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"${wrapperClass} style="${wrapperStyle}">${inner}</div></foreignObject></svg>`;
         const domChanged = svg !== this.lastDom;
         const cssChanged = css !== this.lastCss;
         this.lastDom = svg;
@@ -961,6 +1104,14 @@ export class ScreenFrameCapturer {
         return this.stream !== null;
     }
 
+    /** The share's decoded video element — exposed so the capture loop
+     * can schedule FRAME-SYNCED ticks through requestVideoFrameCallback
+     * (each capture lands right after the source produced a new frame;
+     * null when no share is active). */
+    get videoElement(): HTMLVideoElement | null {
+        return this.video;
+    }
+
     /** Ask for the app window/region. Resolves false when the user
      *  cancelled the picker or the API is unavailable. The ask includes
      *  SYSTEM AUDIO — withSystemAudio (the host's toggle)
@@ -970,9 +1121,22 @@ export class ScreenFrameCapturer {
      *  behavior. */
     async start(withSystemAudio: boolean = true): Promise<boolean> {
         if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) return false;
+        // A start() while a share is still live ORPHANS the old grant —
+        // its tracks keep capturing with no owner stopping them. The
+        // caller's engine guard only flips after this async ask resolves,
+        // so a second ask can slip in; tear the old grant down first.
+        this.stop();
         try {
+            // IDEAL-BASED FRAME RATE — a flat `frameRate: 30` asked the
+            // capturer to produce THIRTY frames per second regardless of
+            // the shipping cap (12 fps auto), so the encoder skipped more
+            // than half of every second's work at the capture source and
+            // the picker/browsers that honor the ask burned CPU on frames
+            // nobody ships. An `ideal` hint lets the browser deliver at
+            // the capped cadence while keeping the `max` headroom for a
+            // guest who explicitly picks a higher fps.
             this.stream = await navigator.mediaDevices.getDisplayMedia({
-                video: {frameRate: 30},
+                video: {frameRate: {ideal: 12, max: 30}},
                 audio: withSystemAudio,
             });
         } catch {
@@ -1094,8 +1258,12 @@ export class ScreenFrameCapturer {
 
     /** Capture one JPEG data-URL frame at ≤ targetW CSS px wide —
      *  null while the decoder has no dimensions yet, and `changed:
-     *  false` for a byte-identical frame (idle screens emit nothing). */
-    capture(targetW: number, quality: number): { dataUrl: string; w: number; h: number; changed: boolean } | null {
+     *  false` for a byte-identical frame (idle screens emit nothing).
+     *  srcW/srcH carry the SOURCE track's device-pixel dims (the
+     *  share-shape detector's input — the shipped frame is downscaled,
+     *  so the wire dims alone cannot tell a whole-monitor share from a
+     *  window or browser-tab share). */
+    capture(targetW: number, quality: number): { dataUrl: string; w: number; h: number; srcW: number; srcH: number; changed: boolean } | null {
         const video = this.video;
         const canvas = this.canvas;
         if (!video || !canvas) return null;
@@ -1114,7 +1282,7 @@ export class ScreenFrameCapturer {
             const dataUrl = canvas.toDataURL("image/jpeg", quality);
             const changed = dataUrl !== this.lastDataUrl;
             this.lastDataUrl = dataUrl;
-            return {dataUrl, w, h, changed};
+            return {dataUrl, w, h, srcW: vw, srcH: vh, changed};
         } catch {
             return null; // tainted canvas (should not happen — own capture)
         }

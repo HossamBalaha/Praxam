@@ -10,9 +10,16 @@ import {
     CommandList,
     CommandSeparator,
 } from "@/components/ui/command";
-import {BookOpen, Clock, CornerDownLeft, FileCode2, FileSearch, Loader2, Play,} from "lucide-react";
+import {BookOpen, Clock, CornerDownLeft, FileCode2, FileSearch, Loader2, Play, X,} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {STORAGE_PREFIX} from "@/lib/config";
+import {subscribeWorkspaceRoots, type SessionRoot} from "@/lib/workspace-sessions";
+import {
+    clearSearchHistory,
+    loadSearchHistory,
+    pushSearchHistoryQuery,
+    removeSearchHistoryQuery,
+} from "@/lib/search-history";
 
 interface SearchFolder {
     name: string;
@@ -45,6 +52,11 @@ interface FtsHit {
     fileSlug: string;
     line: number;
     snippet: string;
+    /** The MULTI-ROOT tag — the root's display name (present only on
+     *  multi-root search responses). */
+    root?: string;
+    /** The MULTI-ROOT tag — the root's absolute path. */
+    rootPath?: string;
 }
 
 /**
@@ -56,6 +68,17 @@ interface FtsHit {
  * Includes a toggle (top-right of the input) to switch between
  * "name search" (default) and "full-text search" (searches inside
  * file contents via /api/full-text-search).
+ *
+ * MULTI-ROOT — when the active workspace session carries MORE THAN
+ * ONE project root (broadcast on praxam:workspace-roots and read
+ * through subscribeWorkspaceRoots), the full-text mode grows a ROOT
+ * FILTER chip row: an "All roots" chip plus one chip per root with
+ * its file count, each root toggleable — the query stays the same, only
+ * the roots the request carries change (repeated roots= params). With
+ * one root (or none — the pre-multi-root default) no chips render and
+ * the search covers the ACTIVE root exactly as before. Every hit of a
+ * multi-root search carries its root's tag so the rows stay
+ * distinguishable when roots share file or folder names.
  */
 export function SearchDialog({
                                  open,
@@ -73,6 +96,105 @@ export function SearchDialog({
     const [query, setQuery] = React.useState("");
     const [ftsHits, setFtsHits] = React.useState<FtsHit[]>([]);
     const [ftsLoading, setFtsLoading] = React.useState(false);
+
+    // The MULTI-ROOT workspace state — the active session's project
+    // roots (the praxam:workspace-roots broadcast; [] until a multi-root
+    // session is restored, which keeps the single-root default).
+    const [roots, setRoots] = React.useState<SessionRoot[]>([]);
+    React.useEffect(() => {
+        const unsubscribe = subscribeWorkspaceRoots((next) => setRoots(Array.isArray(next) ? next : []));
+        return unsubscribe;
+    }, []);
+
+    // The per-root FILE COUNTS for the chips — the same /api/folder-list
+    // scan the project picker shows (scriptCount per root). Fetched
+    // once per root per dialog open, best-effort (a failed fetch keeps
+    // the chip count blank).
+    const [rootCounts, setRootCounts] = React.useState<Record<string, number>>({});
+    React.useEffect(() => {
+        if (!open) return;
+        const wanted = roots.filter((r) => !(r.path in rootCounts));
+        if (wanted.length === 0) return;
+        let cancelled = false;
+        for (const root of wanted) {
+            void fetch(`/api/folder-list?path=${encodeURIComponent(root.path)}`)
+                .then(async (res) => {
+                    const data = (await res.json().catch(() => ({}))) as {scriptCount?: number};
+                    // Capture the narrowed count OUTSIDE the setState
+                    // callback — property narrowing does not cross a
+                    // function boundary.
+                    const count = typeof data.scriptCount === "number" ? data.scriptCount : null;
+                    if (!cancelled && count !== null && count >= 0) {
+                        setRootCounts((prev) => ({...prev, [root.path]: count}));
+                    }
+                })
+                .catch(() => undefined);
+        }
+        return () => {
+            cancelled = true;
+        };
+    }, [open, roots, rootCounts]);
+
+    // The root filter selection — null = "All roots" (every session
+    // root rides with the request); an explicit subset lists the chosen
+    // root paths. An all-off selection falls back to null (a filter
+    // that excludes everything is meaningless, not empty-results).
+    const [selectedRootPaths, setSelectedRootPaths] = React.useState<string[] | null>(null);
+
+    /** Toggle one root chip (off from the all-roots default, or back on). */
+    const toggleRootChip = (rootPath: string) => {
+        setSelectedRootPaths((current) => {
+            const all = roots.map((r) => r.path);
+            const base = current === null ? all : current.filter((p) => roots.some((r) => r.path === p));
+            const next = base.includes(rootPath) ? base.filter((p) => p !== rootPath) : [...base, rootPath];
+            return next.length === 0 ? null : next;
+        });
+    };
+
+    // The roots the current full-text search actually carries — every
+    // root until a subset is chosen (single-root workspaces pass NONE,
+    // which leaves the request on the server's active-root default).
+    const activeRootPaths = React.useMemo(() => {
+        if (roots.length <= 1) return [];
+        const chosen = selectedRootPaths === null ? roots.map((r) => r.path) : selectedRootPaths.filter((p) => roots.some((r) => r.path === p));
+        return chosen.length > 0 ? chosen : roots.map((r) => r.path);
+    }, [roots, selectedRootPaths]);
+
+    // Whether the "All roots" chip is the active state.
+    const allRootsActive = selectedRootPaths === null || selectedRootPaths.filter((p) => roots.some((r) => r.path === p)).length === roots.length;
+
+    // Recent queries — the persisted recent-QUERIES list (the mirror of
+    // the recent-FILES list below). Loaded every time the dialog opens so
+    // the chips reflect searches recorded since the last open.
+    const [history, setHistory] = React.useState<string[]>([]);
+    React.useEffect(() => {
+        if (open) setHistory(loadSearchHistory());
+    }, [open]);
+
+    // The last query the user typed — the close-time recorder below reads
+    // it after the dialog went away, so it lives in a ref, not the state
+    // (the reset effect clears the state when the dialog reopens, but the
+    // ref still holds what was typed during the closed session).
+    const lastQueryRef = React.useRef("");
+    React.useEffect(() => {
+        lastQueryRef.current = query;
+    }, [query]);
+    // Record the final query when the dialog closes with one typed — a
+    // search that found nothing (or the user just navigated away) still
+    // earns its chip so the exact query is one click back.
+    React.useEffect(() => {
+        if (!open) {
+            const q = lastQueryRef.current.trim();
+            if (q) setHistory(pushSearchHistoryQuery(q));
+        }
+    }, [open]);
+
+    /** Record a query into the persisted history (dedupe + cap inside). */
+    const recordQuery = (q: string) => {
+        const trimmed = q.trim();
+        if (!trimmed) return;
+        setHistory(pushSearchHistoryQuery(trimmed));
+    };
 
     // Sync from settings after mount + when dialog opens.
     React.useEffect(() => {
@@ -104,8 +226,15 @@ export function SearchDialog({
             const controller = new AbortController();
             ftsAbortRef.current = controller;
             try {
+                // MULTI-ROOT — the chosen roots ride along as repeated
+                // roots= params (empty = the server's active-root
+                // default); the query itself stays untouched.
+                const params = new URLSearchParams({q: query.trim(), limit: "50"});
+                for (const rootPath of activeRootPaths) {
+                    params.append("roots", rootPath);
+                }
                 const res = await fetch(
-                    `/api/full-text-search?q=${encodeURIComponent(query.trim())}&limit=50`,
+                    `/api/full-text-search?${params.toString()}`,
                     {signal: controller.signal}
                 );
                 const data = await res.json();
@@ -129,7 +258,7 @@ export function SearchDialog({
             ftsAbortRef.current?.abort();
             ftsAbortRef.current = null;
         };
-    }, [query, fullTextMode, open]);
+    }, [query, fullTextMode, open, activeRootPaths]);
 
     const flatScripts = React.useMemo(() => {
         const list: {
@@ -168,7 +297,7 @@ export function SearchDialog({
             // line that doesn't include the search term verbatim). In name
             // mode we keep cmdk's filter for snappy client-side fuzzy match.
             shouldFilter={!fullTextMode}
-            // no X close button — VS Code-style quick input. The
+            // no X close button — editor-conventional quick input. The
             // dialog used to show TWO icons stacked at the top-right (the X
             // from DialogContent + the FileSearch mode toggle inside the
             // input row), which read as a duplicated close affordance.
@@ -186,6 +315,7 @@ export function SearchDialog({
                 />
                 <button
                     onClick={() => setFullTextMode((v) => !v)}
+                    aria-pressed={fullTextMode}
                     className={cn(
                         "absolute right-2 top-1/2 -translate-y-1/2 size-7 rounded-md flex items-center justify-center text-xs",
                         fullTextMode
@@ -201,6 +331,124 @@ export function SearchDialog({
                     <FileSearch className="size-3.5"/>
                 </button>
             </div>
+
+            {/* Multi-root ROOT FILTER — renders only when the workspace
+                session carries more than one project root. "All roots"
+                searches every root; each root chip toggles ITS root out
+                of (or back into) the request — the query stays the same.
+                Plain buttons (not CommandItems) so they never join the
+                keyboard navigation ring of the results list, exactly
+                like the Recent chips row. */}
+            {open && fullTextMode && roots.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1 border-b px-3 py-1.5">
+                    <span
+                        className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                        title="Filter which workspace project roots this search covers"
+                    >
+                        Roots
+                    </span>
+                    <button
+                        type="button"
+                        aria-pressed={allRootsActive}
+                        onClick={() => setSelectedRootPaths(null)}
+                        className={cn(
+                            "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] transition-colors",
+                            allRootsActive
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                : "bg-muted/70 text-muted-foreground hover:text-foreground"
+                        )}
+                        title="Search every root in this workspace"
+                    >
+                        All roots
+                    </button>
+                    {roots.map((root) => {
+                        const active = selectedRootPaths === null || selectedRootPaths.includes(root.path);
+                        return (
+                            <button
+                                key={root.path}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => toggleRootChip(root.path)}
+                                title={`User-supplied workspace root "${root.name}" — click to ${active ? "exclude it from" : "include it in"} this search`}
+                                className={cn(
+                                    "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] transition-colors",
+                                    active
+                                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                        : "bg-muted/40 text-muted-foreground/70 hover:text-foreground"
+                                )}
+                            >
+                                <span className="max-w-40 truncate text-left">{root.name}</span>
+                                <span className="shrink-0 font-mono text-[10px] opacity-70">
+                                    {rootCounts[root.path] ?? "…"}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* Recent queries — the persisted recent-QUERIES chips (the
+                mirror of the "Recently opened" FILES group below): the
+                last 8 searches, newest first; click = re-run, X = forget
+                one, Clear history = forget them all. Plain buttons (not
+                CommandItems) so they never join the keyboard navigation
+                ring of the results list. */}
+            {open && history.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 border-b px-3 py-1.5">
+                    <span
+                        className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                        title="Your last 8 searches, newest first">
+                        Recent
+                    </span>
+                    {history.map((q) => (
+                        <span
+                            key={q}
+                            className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-muted/70 py-0.5 pl-2 pr-1 text-[11px]"
+                        >
+                            <button
+                                type="button"
+                                className="max-w-44 truncate text-left hover:text-foreground"
+                                onClick={() => {
+                                    // Re-run: the query goes back into the input
+                                    // (the FTS effect / name filter does the rest)
+                                    // and the chip rides back to the top.
+                                    setQuery(q);
+                                    recordQuery(q);
+                                }}
+                                title={`Search again: ${q}`}
+                                aria-label={`Search again for ${q}`}
+                            >
+                                {q}
+                            </button>
+                            <button
+                                type="button"
+                                className="shrink-0 rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+                                onClick={() => setHistory(removeSearchHistoryQuery(q))}
+                                title={`Remove ${q} from search history`}
+                                aria-label={`Remove ${q} from search history`}
+                            >
+                                <X className="size-3"/>
+                            </button>
+                        </span>
+                    ))}
+                    <button
+                        type="button"
+                        className="ml-auto shrink-0 text-[10px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                        onClick={() => {
+                            // Destructive (though cheaply re-earned) — confirm,
+                            // the same lightweight pattern the folder tree's
+                            // destructive actions use.
+                            if (!window.confirm("Clear the recent search history?")) return;
+                            clearSearchHistory();
+                            setHistory([]);
+                        }}
+                        title="Remove every recent query from the history"
+                        aria-label="Clear the recent search history"
+                    >
+                        Clear history
+                    </button>
+                </div>
+            )}
 
             <CommandList className="max-h-[60vh]">
                 <CommandEmpty>
@@ -251,6 +499,8 @@ export function SearchDialog({
                                 value={`${hit.file} ${hit.folder} L${hit.line} ${hit.snippet}`}
                                 onSelect={() => {
                                     onSelect(hit.folderSlug, hit.fileSlug);
+                                    // The query that found this hit earned its chip.
+                                    recordQuery(query);
                                     onOpenChange(false);
                                 }}
                                 className="flex items-start gap-2 cursor-pointer"
@@ -269,6 +519,14 @@ export function SearchDialog({
                     {hit.snippet.split("\n").filter(Boolean).slice(0, 2).join(" · ")}
                   </pre>
                                     <span className="text-[10px] text-muted-foreground truncate">
+                    {/* The MULTI-ROOT tag — the hit's root, so rows stay
+                        distinguishable when several roots carry the same
+                        folder or file names. */}
+                    {hit.root && (
+                        <span className="mr-1 rounded bg-emerald-500/10 px-1 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">
+                            {hit.root}
+                        </span>
+                    )}
                     {hit.folder}
                   </span>
                                 </div>
@@ -283,6 +541,7 @@ export function SearchDialog({
                             open={open}
                             onSelect={(c, f) => {
                                 onSelect(c, f);
+                                recordQuery(query);
                                 onOpenChange(false);
                             }}
                         />
@@ -294,6 +553,7 @@ export function SearchDialog({
                                     value={`${c.name} folder`}
                                     onSelect={() => {
                                         onSelect(c.slug, c.files[0]?.slug ?? "");
+                                        recordQuery(query);
                                         onOpenChange(false);
                                     }}
                                 >
@@ -316,6 +576,7 @@ export function SearchDialog({
                                     value={`${s.fileName} ${s.folderName}`}
                                     onSelect={() => {
                                         onSelect(s.folderSlug, s.fileSlug);
+                                        recordQuery(query);
                                         onOpenChange(false);
                                     }}
                                 >
@@ -347,6 +608,7 @@ export function SearchDialog({
                                     // flatScripts[0] (which is just the alphabetically-
                                     // first script in the folder list).
                                     onRun(currentFolderSlug, currentFileSlug);
+                                    recordQuery(query);
                                     onOpenChange(false);
                                 }}
                             >

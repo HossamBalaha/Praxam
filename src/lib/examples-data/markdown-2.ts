@@ -3902,7 +3902,7 @@ sheet keeps only the ones you type every day.
 
 | Usage | Result |
 | --- | --- |
-| 'praxam'.upper() | 'PRAXAM' |
+| 'sample'.upper() | 'SAMPLE' |
 | 'Praxam'.lower() | 'praxam' |
 | '  x  '.strip() | 'x' |
 | '  x  '.lstrip() | 'x  ' |

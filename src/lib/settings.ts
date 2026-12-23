@@ -99,6 +99,18 @@ export interface Settings {
     inspectVariables: boolean;
     /** Hard run timeout in seconds. */
     runTimeoutSeconds: number;
+    /** A shell command executed BEFORE the main file runs (the
+     *  "pre-run hook" — Settings → Python → Run). Empty = off. */
+    preRunCommand: string;
+    /** Master switch for {@link preRunCommand} — the hook only runs
+     *  when this is on AND the command is non-blank. */
+    preRunEnabled: boolean;
+    /** What a FAILING pre-run hook does (the "Pre-Run Hook Continuation
+     *  Mode" setting): "abort" (the default) blocks the run exactly as
+     *  before; "warn" streams the labeled hook-failure block and runs the
+     *  main file anyway. The run request carries the resolved mode — the
+     *  server never reads client settings itself. */
+    preRunFailureMode: "abort" | "warn";
     /** start runs with stdin held open so input
      *  prompts can be answered live from the Output panel. When false,
      *  stdin is closed at spawn (the old behavior) and scripts
@@ -204,7 +216,7 @@ export interface Settings {
     undoHistoryMax: number;
     /** MULTI-CURSOR UNDO GRANULARITY (undo settings — Settings ▸ History):
      *  ▸ "grouped" (default) — one undo group per multi-cursor batch, so a
-     *    single Ctrl+Z reverts every cursor's edit at once (VS Code
+     *    single Ctrl+Z reverts every cursor's edit at once (the desktop editor
      *    semantics);
      *  ▸ "per-caret" — the batch records one group PER edited cursor, so
      *    each Ctrl+Z steps back through the batch one cursor's edit at a
@@ -532,10 +544,12 @@ export interface Settings {
      *  available. Helps readers with dyslexia distinguish similar
      *  glyphs (b/d, p/q, I/l, 0/O). */
     dyslexiaFriendlyMode: boolean;
-    /** Color-blind mode — deuteranopia/protanopia-friendly palette
-     * swaps red/green status indicators for blue/orange so they're
-     * distinguishable by users with red-green color blindness. */
-    colorBlindMode: boolean;
+    /** Color-blind-safe palette mode — "red-green" re-maps the
+     *  red/green status colors to blue/orange (deuteranopia /
+     *  protanopia-friendly); "blue-yellow" re-maps the SAME set to a
+     *  magenta/dark-green pair with luminance separation
+     *  (tritanopia-friendly). "off" keeps the stock palette. */
+    colorBlindMode: "off" | "red-green" | "blue-yellow";
     /** Show keyboard shortcut hints next to every menu item / button
      *  that has one (instead of only in tooltips). */
     alwaysShowShortcutHints: boolean;
@@ -571,6 +585,10 @@ export interface Settings {
      *  LSP feature (hovers, F12, live type diagnostics); the ruff
      *  live-lint and the regex fallbacks stay. */
     lspPythonServerEnabled: boolean;
+    /** Hold the pyright diagnostics for the ACTIVE file back until the
+     *  file is SAVED instead of publishing while typing (the "defer
+     *  until save" option — for slower machines). */
+    pyrightDeferUntilSave: boolean;
     /** the Go group (gopls). */
     lspGoServerEnabled: boolean;
     /** the TypeScript group (typescript-language-server/tsserver). */
@@ -685,6 +703,13 @@ export interface Settings {
      * Enter inserts a newline and Ctrl/Cmd+Enter sends — for users who
      * paste multi-line prompts often (ease-of-use ask). */
     aiChatEnterToSend: boolean;
+    /** "Chat with codebase" (RAG): when ON, every sent message first
+     * runs a semantic kNN search over the project's vector index
+     * (Tools ▸ Workbenches ▸ Vector Store) and injects the top-5 most
+     * similar chunks into the request as additional context. Needs a
+     * built index — without one the chat honestly says so and sends
+     * without context. */
+    aiChatCodebaseRag: boolean;
     // ─── Naming style (Insert-block templates + Examples) ───────
     /** Identifier style per kind — used by the editor's Insert blocks
      *  and the Examples library (variables, functions, classes, dict
@@ -716,7 +741,7 @@ export interface Settings {
      *  found on this machine (runs / lint / tests need one). */
     warnNoPython: boolean;
     // ─── output panel options (Settings → Editor → Output) ─
-    /** Soft-wrap the output body (JetBrains "Use Soft Wraps"). On =
+    /** Soft-wrap the output body (the "Use Soft Wraps" toggle of the desktop consoles). On =
      *  long lines wrap; off = horizontal scrollbar. The output panel's
      *  right-click toggle overrides this locally until reload. */
     outputWordWrap: boolean;
@@ -727,7 +752,7 @@ export interface Settings {
     outputBufferLimit: number;
     // ─── navigation, editor polish & workspace options ────
     /** Sticky scroll — the innermost def/class header stays pinned at
-     *  the top of the code pane while scrolling (VS Code behavior). */
+     *  the top of the code pane while scrolling (the desktop editor behavior). */
     stickyScroll: boolean;
     /** Indent guides — thin vertical lines at each indent level. */
     indentGuides: boolean;
@@ -751,7 +776,7 @@ export interface Settings {
     rulerLastColumn: number;
     /** Multi-cursor placement modifier — the mouse click + this key
      *  adds an extra caret in the editor. Default "alt" (the classic
-     *  VS Code / Sublime gesture); "ctrl" for keyboards/OS layouts
+     *  the desktop-editor gesture); "ctrl" for keyboards/OS layouts
      *  where Alt+Click is taken by the system. */
     multiCursorModifier: "alt" | "ctrl";
     /** Run-value inlay hints — the gray `: type = value` ghosts next
@@ -965,6 +990,12 @@ export const DEFAULT_SETTINGS: Settings = {
     snapshotProvenance: true,
     inspectVariables: true,
     runTimeoutSeconds: 60,
+    // ── Pre-run hook (Settings → Python → Run) — off by default: the
+    // hook is a user-authored shell command, so it stays dormant until
+    // explicitly enabled AND given a command.
+    preRunCommand: "",
+    preRunEnabled: false,
+    preRunFailureMode: "abort",
     interactiveStdin: true,
     maxOutputBytes: 2_000_000,
     // Daylight is the default OUTPUT theme (the user-facing default;
@@ -1125,7 +1156,7 @@ export const DEFAULT_SETTINGS: Settings = {
     enhancedFocusIndicators: false,
     // ─── Extended accessibility defaults ────────────────────────────
     dyslexiaFriendlyMode: false,
-    colorBlindMode: false,
+    colorBlindMode: "off",
     alwaysShowShortcutHints: false,
     stickyCursorIndicator: false,
     wrapTabNavigation: false,
@@ -1142,6 +1173,10 @@ export const DEFAULT_SETTINGS: Settings = {
     // .js/.jsx ride the TypeScript server unless explicitly turned off
     // (the js opt-out).
     lspPythonServerEnabled: true,
+    // Defer-until-save OFF by default — live squiggles are the default
+    // experience; slower machines opt in (Settings → Editor → Language
+    // servers).
+    pyrightDeferUntilSave: false,
     lspGoServerEnabled: true,
     lspTypescriptServerEnabled: true,
     lspRustServerEnabled: true,
@@ -1191,6 +1226,10 @@ export const DEFAULT_SETTINGS: Settings = {
     aiChatVerifyModel: true,
     // Enter sends (Shift+Enter newline); Ctrl/Cmd+Enter always sends.
     aiChatEnterToSend: true,
+    // codebase RAG context is OFF by default — it only does something
+    // once the user built a vector index, and silently enlarging every
+    // request before that would be dishonest.
+    aiChatCodebaseRag: false,
     // ─── Naming style defaults (Python conventions) ──────────
     namingStyleVariables: DEFAULT_NAMING_STYLES.variables,
     namingStyleFunctions: DEFAULT_NAMING_STYLES.functions,
@@ -1353,6 +1392,21 @@ export function migrateSettingsBlob(parsed: Partial<Settings>): void {
         parsed.sessionRestore !== "off"
     ) {
         parsed.sessionRestore = "auto";
+    }
+    // colorBlindMode re-scoped from a boolean to a three-way mode
+    // ("off" / "red-green" / "blue-yellow" — the tritanopia-safe
+    // palette arrived later): legacy true (the old red-green-only
+    // toggle) maps to "red-green", legacy false to "off"; anything
+    // else invalid falls back to "off".
+    const legacyColorBlind = parsed.colorBlindMode as unknown;
+    if (legacyColorBlind === true || legacyColorBlind === false) {
+        parsed.colorBlindMode = legacyColorBlind ? "red-green" : "off";
+    } else if (
+        parsed.colorBlindMode !== "off" &&
+        parsed.colorBlindMode !== "red-green" &&
+        parsed.colorBlindMode !== "blue-yellow"
+    ) {
+        parsed.colorBlindMode = "off";
     }
 }
 

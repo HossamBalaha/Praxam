@@ -8,7 +8,7 @@
  * code: a toggleable, narrow column to the LEFT of the editor's
  * line-number gutter, showing author + relative age once per commit
  * RUN (consecutive lines from the same commit share one label — the
- * VS Code presentation), with the full commit details on hover.
+ * the desktop editor presentation), with the full commit details on hover.
  *
  * SELF-CONTAINED BY CONTRACT — the host (code-viewer) only has to:
  *   1. render <BlameGutter … /> inside a `relative` wrapper that

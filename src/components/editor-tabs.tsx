@@ -140,7 +140,7 @@ function dispatchSplitEditor(orientation: "right" | "down", targets?: SplitTarge
 }
 
 /**
- * VSCode-style multi-tab editor bar. Shows one tab per open script.
+ * editor-conventional multi-tab editor bar. Shows one tab per open script.
  * Click to switch, middle-click or × to close.
  *
  * Tabs can be dragged left/right to reorder (persisted), pinned to the
@@ -513,7 +513,7 @@ export function EditorTabs({
                                         }
                                     }}
                                     onMouseDown={(e) => {
-                                        // Middle-click closes the tab (VSCode convention) —
+                                        // Middle-click closes the tab (the desktop editor convention) —
                                         // but not for pinned tabs (they can't be closed).
                                         if (e.button === 1 && !isPinned) {
                                             e.preventDefault();

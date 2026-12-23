@@ -187,7 +187,7 @@ export function JumpList({open, onOpenChange, recentFiles, onOpenFile, onSelectF
             group: "folders",
             label: name,
             hint: "Folder",
-            icon: <FolderTree className="size-3.5 text-sky-500"/>,
+            icon: <FolderTree className="size-3.5 text-icon-info"/>,
             action: () => onSelectFolder(slug),
         });
     }

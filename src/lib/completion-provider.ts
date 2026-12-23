@@ -11,7 +11,7 @@
  *   on the same fuzzy/rank matcher plus: a curated table of builtin/
  *   method signatures with one-line docs, document-symbol signatures
  *   parsed from the buffer's own def/class lines, snippet triggers
- *   carrying VS Code-style tabstops, and import auto-insert on
+ *   carrying editor-conventional tabstops, and import auto-insert on
  *   accept (importFor / ensureImport).
  *
  * No AI, no network, no dependencies — the popups themselves (keys,
@@ -739,7 +739,7 @@ export function collectDocumentWords(text: string, cap = 2000): string[] {
  * SOURCE (the popup chip). The Python path additionally fills the
  * optional fields: `detail` (a one-line signature), `documentation`
  * (a doc snippet), `insertText`/`hasTabstops` (snippet bodies with
- * VS Code-style tabstops — the same $0/$1/${n:default} syntax
+ * editor-conventional tabstops — the same $0/$1/${n:default} syntax
  * code-viewer's Tab expansion parses), `importModule` (an
  * auto-import hint), and — when the host asks — `score` +
  * `matchSpans` (the matched character ranges, for highlighting). */
@@ -784,7 +784,7 @@ export interface CompletionCandidate {
     /** The text to INSERT when it differs from `label` (snippet
      *  bodies). Hosts replace the typed prefix with this verbatim. */
     insertText?: string;
-    /** True when `insertText` contains VS Code-style tabstops
+    /** True when `insertText` contains editor-conventional tabstops
      *  ($0, $1, ${n:default}) the host can expand and cycle. */
     hasTabstops?: boolean;
     /** The module to auto-import when this item is accepted (the
@@ -1027,7 +1027,7 @@ export function matchCompletions(
 export interface CompletionSnippet {
     /** The trigger word (what the user types). */
     label: string;
-    /** The body to insert — may carry VS Code-style tabstops. */
+    /** The body to insert — may carry editor-conventional tabstops. */
     insertText: string;
     detail?: string;
     documentation?: string;
@@ -1079,7 +1079,7 @@ function firstSnippetLine(body: string): string | undefined {
     return undefined;
 }
 
-/** True when `text` contains VS Code-style tabstops — $0, $1,
+/** True when `text` contains editor-conventional tabstops — $0, $1,
  * ${n:default} — the exact syntax code-viewer's Tab expansion parses
  * (see its BUILTIN_TAB_SNIPPETS handler). */
 export function snippetHasTabstops(text: string): boolean {
