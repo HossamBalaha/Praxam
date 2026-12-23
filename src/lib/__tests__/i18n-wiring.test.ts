@@ -67,14 +67,24 @@ describe("i18n dictionary wiring (drift guard)", () => {
 
     it("every dictionary key is consumed as t(\"key\") somewhere in src/", () => {
         const srcRoot = resolve(__dirname, "../..");
-        const sources = collectSources(srcRoot).map((p) => ({path: p, text: readFileSync(p, "utf8")}));
-        const unconsumed: string[] = [];
-        for (const key of Object.keys(LANGUAGES.en.strings)) {
-            const needle = `t("${key}")`;
-            if (!sources.some((s) => s.text.includes(needle))) unconsumed.push(key);
+        const sources = collectSources(srcRoot);
+        // ONE PASS, THEN SET-DIFFERENCE: harvest every t("key") call
+        // shape into a Set and subtract the dictionary from it. The old
+        // shape re-scanned EVERY file's text for EVERY key (685 keys ×
+        // ~1,000 files of substring searches), which pushed the test
+        // past its 5 s default budget under a loaded runner and flaked
+        // the suite on timeout alone. The call-site regex matches the
+        // reverse guard's own shape exactly (keys are [A-Za-z0-9]+ —
+        // verified), so the two guards stay symmetric.
+        const consumed = new Set<string>();
+        const callSite = /\bt\("([A-Za-z0-9]+)"\)/g;
+        for (const file of sources) {
+            const text = readFileSync(file, "utf8");
+            for (const match of text.matchAll(callSite)) consumed.add(match[1]);
         }
+        const unconsumed = Object.keys(LANGUAGES.en.strings).filter((key) => !consumed.has(key));
         expect(unconsumed, `dictionary keys nothing consumes: ${unconsumed.join(", ")}`).toEqual([]);
-    });
+    }, 30_000);
 
     it("every t(\"key\") call site references a key that exists in BOTH locales (the reverse drift guard)", () => {
       // Resolve the src root the same way the sibling scans do.

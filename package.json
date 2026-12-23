@@ -29,7 +29,7 @@
     "check:examples": "tsx scripts/check-examples.ts",
     "check:counts": "node scripts/check-docs-counts.mjs",
     "gen:integrity": "node scripts/gen-extension-integrity.mjs",
-    "check": "bun scripts/build-highlight-worker.mjs && bun run lint && bun run typecheck && bun run test:unit && node scripts/check-docs-counts.mjs",
+    "check": "node scripts/check-e2e-config.mjs && bun scripts/build-highlight-worker.mjs && bun run lint && bun run typecheck && bun run test:unit && node scripts/check-docs-counts.mjs",
     "db:push": "echo '[praxam] no prisma database in this app'",
     "db:generate": "echo '[praxam] no prisma database in this app'",
     "test:coverage": "vitest run --coverage",

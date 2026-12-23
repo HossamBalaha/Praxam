@@ -367,47 +367,77 @@ process.on("unhandledRejection", failAndCloseBrowser);
         `framesMoved=${viewFramesMoved}`
     );
 
-    // 6b. SUBMENU — the host hover-opens View ▸ Editor.
+    // 6b. SUBMENU — the host hover-opens View ▸ Editor. The baseline is
+    // read BEFORE the hover and the churn is POLLED (the old fixed 1.2 s
+    // beat read the baseline after the hover had already fired — a fast
+    // localhost pipeline could land the submenu frame inside that gap and
+    // the check then stared at a quiet stream).
     const editorSub = host.locator('[data-slot="menubar-sub-trigger"]', {hasText: "Editor"}).first();
     await editorSub.waitFor({state: "visible", timeout: 10_000}).catch(() => null);
-    await editorSub.hover().catch(() => null);
     const srcBeforeSub = await frameSrc();
-    await guest.waitForTimeout(1_200);
-    const subFramesMoved = (await frameSrc()) !== srcBeforeSub;
+    await editorSub.hover().catch(() => null);
+    let subFramesMoved = false;
+    for (let i = 0; i < 20 && !subFramesMoved; i++) {
+        subFramesMoved = (await frameSrc()) !== srcBeforeSub;
+        if (!subFramesMoved) await guest.waitForTimeout(500);
+    }
     check(
         "B6 MIRROR: the host's hover-opened SUBMENU (View ▸ Editor) updates the guest's frames",
-        subFramesMoved
+        subFramesMoved,
+        `framesMoved=${subFramesMoved}`
     );
 
     // 7. CONTEXT MENU — the host right-clicks the EXPLORER TREE (every
     // folder row is a ContextMenu trigger, guaranteed to open), not the
     // code viewer: in view mode that surface has no context-menu
-    // handler, so the old precondition starved (hostOpen=false).
+    // handler, so the old precondition starved (hostOpen=false). The
+    // baseline is read BEFORE the right-click, then the host's menu open
+    // AND the guest's frame churn are both polled: the check's NAME
+    // promises the frames carry the menu, so the churn is asserted, not
+    // assumed (this also guarantees the open frame has LANDED before B8
+    // takes its baseline — B8 then watches a quiet stream whose only
+    // possible next frame is the close).
     await host.locator("footer").first().click({timeout: 5_000}).catch(() => null);
     await host.waitForTimeout(900);
     const treeRow = host.locator("[data-vrow]").filter({hasText: "Getting Started"}).first();
+    const srcBeforeCtx = await frameSrc();
     await treeRow.click({button: "right"});
     let hostCtxOpen = false;
     for (let i = 0; i < 20 && !hostCtxOpen; i++) {
         hostCtxOpen = (await host.locator('[role="menu"]:visible').count()) > 0;
         if (!hostCtxOpen) await host.waitForTimeout(400);
     }
+    let ctxFramesMoved = false;
+    for (let i = 0; i < 20 && !ctxFramesMoved; i++) {
+        ctxFramesMoved = (await frameSrc()) !== srcBeforeCtx;
+        if (!ctxFramesMoved) await guest.waitForTimeout(500);
+    }
     check(
         "B7 MIRROR: the host's RIGHT-CLICK context menu opens and the guest's frames carry it",
-        hostCtxOpen,
-        `hostOpen=${hostCtxOpen}`
+        hostCtxOpen && ctxFramesMoved,
+        `hostOpen=${hostCtxOpen} framesMoved=${ctxFramesMoved}`
     );
 
-    // 8. CLOSE — the host dismisses the context menu; the frames move again.
+    // 8. CLOSE — the host dismisses the context menu; the frames move
+    // again. The baseline is read BEFORE the Escape: the old check read
+    // it only after the host menu was already GONE, and on a fast
+    // localhost pipeline the close frame reaches the guest INSIDE that
+    // host-side poll — the baseline then equals the post-close frame and
+    // the fixed 1.2 s beat stared at an idle stream (framesMoved=false on
+    // CI while the close had actually been mirrored). Baseline first,
+    // then poll the churn for up to 10 s.
+    const srcBeforeClose = await frameSrc();
     await host.keyboard.press("Escape").catch(() => null);
     let hostCtxClosed = false;
     for (let i = 0; i < 20 && !hostCtxClosed; i++) {
         hostCtxClosed = (await host.locator('[role="menu"]:visible').count()) === 0;
         if (!hostCtxClosed) await host.waitForTimeout(400);
     }
-    const srcBeforeClose = await frameSrc();
-    await guest.waitForTimeout(1_200);
-    const closeFramesMoved = (await frameSrc()) !== srcBeforeClose;
+    let closeFramesMoved = false;
+    for (let i = 0; i < 20 && !closeFramesMoved; i++) {
+        closeFramesMoved = (await frameSrc()) !== srcBeforeClose;
+        if (!closeFramesMoved) await guest.waitForTimeout(500);
+    }
     check(
         "B8 MIRROR: the host closing the context menu updates the guest's frames",
         hostCtxClosed && closeFramesMoved,

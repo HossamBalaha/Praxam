@@ -1106,8 +1106,8 @@ export function NotebookView({
             // (stdout/stderr streams, figures EMBEDDED as display_data,
             // failed runs as error outputs) plus the In[n] counter, so a
             // closed-and-reopened notebook shows its outputs and In[]s
-            // exactly like Jupyter. Cells without a fresh run keep the
-            // outputs/counter the file already carried.
+            // exactly like any classic notebook runtime. Cells without a
+            // fresh run keep the outputs/counter the file already carried.
             const cellsWithOutputs = await Promise.all(
                 cellsToWrite.map(async (c, i) => {
                     if (c.cell_type !== "code") {

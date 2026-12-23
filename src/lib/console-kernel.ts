@@ -35,7 +35,7 @@
  *
  * Every submission executes in the SAME global namespace (`__console__`),
  * so state persists across submissions — build a DataFrame once, keep
- * working with it — exactly like a Jupyter kernel, minus the ZMQ.
+ * working with it — exactly like a classic notebook kernel, minus the ZMQ.
  *
  * Design notes:
  * - `eval` mode first tries eval (REPL expression semantics: the
