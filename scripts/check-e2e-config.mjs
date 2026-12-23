@@ -25,13 +25,25 @@
  *       the reverse guard: a spec Playwright cannot see fails the lane
  *       count, not silently skips (this catches a testDir typo the same
  *       way).
+ *   (d) every module the config names must be git-ADDABLE: a file can
+ *       exist on disk and still never reach the repository when an
+ *       ignore rule case-folds onto its directory (the v0.5.0 bare
+ *       `/E2e*` star-directory rule folded onto the real `e2e` tree
+ *       under core.ignorecase, the git default on
+ *       Windows/macOS — `git add .` silently skipped the NEW teardown
+ *       module while tracked specs kept flowing, and three CI runs
+ *       shipped exactly that). Inside a git work tree every named
+ *       module must be tracked or an addable untracked path; an
+ *       ignored module fails HERE, before the push, with the command
+ *       that names the eating rule.
  *
  * The repo root is resolved from THIS FILE's location (the script lives
  * at <root>/scripts/), never from the working directory — the check
  * chain and the pre-commit hook both spawn it from arbitrary cwd values.
  */
+import {spawnSync} from "node:child_process";
 import {existsSync, readdirSync, readFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {dirname, join, relative} from "node:path";
 import {fileURLToPath} from "node:url";
 
 // The repository root (this script lives in <root>/scripts/).
@@ -76,6 +88,8 @@ function ResolveModuleRef(ref) {
   return null;
 }
 
+const resolvedModules = [];
+
 for (const key of ["globalSetup", "globalTeardown"]) {
   // The config may reference its module either as a STRING LITERAL or
   // through an identifier (globalSetup rides the trustedWorkspaceSetup
@@ -103,10 +117,12 @@ for (const key of ["globalSetup", "globalTeardown"]) {
     );
   } else {
     console.log(`[e2e-config] ${key} → ${ref} resolves (present).`);
+    resolvedModules.push(resolved);
   }
 }
 
 // ── (b) the stateful-spec lane list ───────────────────────────────
+const statefulSpecPaths = [];
 const statefulMatch = strippedConfig.match(/statefulSpecs\s*[:=]\s*\[([\s\S]*?)\]/);
 if (statefulMatch) {
   const specNames = [...statefulMatch[1].matchAll(/["\\']([^"\\']+\.spec\.ts)["\\']/g)].map((m) => m[1]);
@@ -119,6 +135,7 @@ if (statefulMatch) {
       );
     } else {
       console.log(`[e2e-config] stateful spec e2e/${name} present.`);
+      statefulSpecPaths.push(specPath);
     }
   }
 }
@@ -141,6 +158,55 @@ if (existsSync(e2eDir)) {
     "[e2e-config] FAILED: the e2e/ directory is missing — every Playwright lane would run zero tests.",
     "  Remediation: restore the e2e/ spec tree."
   );
+}
+
+// ── (d) the named modules must be git-ADDABLE ──────────────────────
+// "Exists on disk" is not "reaches the repository": an ignore rule
+// that case-folds onto a real directory (the v0.5.0 `/E2e*/` → `e2e/`
+// trap under core.ignorecase, the git default on Windows and macOS)
+// makes `git add .` silently skip every NEW file in that directory
+// while the already-tracked files keep flowing — the push looks
+// complete and CI's own guard is the first to notice. Inside a git
+// work tree, every module this config names must therefore be either
+// tracked or an addable untracked path (`git ls-files --others
+// --exclude-standard` lists it); an ignored module fails HERE, on
+// the contributor's machine, before the push ever happens.
+const gitProbe = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+  cwd: repoRoot,
+  encoding: "utf8",
+});
+if (gitProbe.status !== 0) {
+  console.log("[e2e-config] no git work tree — the addability check is skipped (the file checks above still ran).");
+} else {
+  let addableCount = 0;
+  for (const modulePath of [...resolvedModules, ...statefulSpecPaths]) {
+    const rel = relative(repoRoot, modulePath);
+    const tracked = spawnSync("git", ["ls-files", "--error-unmatch", "--", rel], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if (tracked.status === 0) {
+      addableCount++;
+      continue;
+    }
+    const untracked = spawnSync("git", ["ls-files", "--others", "--exclude-standard", "--", rel], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if ((untracked.stdout ?? "").trim().length > 0) {
+      addableCount++;
+      console.log(`[e2e-config] ${rel} is untracked but addable — commit it with the next change set.`);
+      continue;
+    }
+    failures.push(
+      `[e2e-config] FAILED: ${rel} exists on disk but git will NOT add it — an ignore rule is eating it (run \`git check-ignore -v ${rel}\` to name it).`,
+      "  Remediation: the v0.5.0 trap was `/E2e*/` case-folding onto e2e/ under core.ignorecase (the Windows/macOS default):",
+      "  Remediation: git add . silently skipped every NEW file under e2e/ while tracked specs kept flowing. The rule is `/E2e?*/` now — see the .gitignore note — and it must never widen back."
+    );
+  }
+  if (failures.length === 0) {
+    console.log(`[e2e-config] all ${addableCount} named modules are tracked or addable in git (no ignore rule eats them).`);
+  }
 }
 
 // ── the verdict ───────────────────────────────────────────────────

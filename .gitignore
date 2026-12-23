@@ -120,7 +120,19 @@ out/
 # E2eAdoptDecoy-<ts>, E2eDeliberate-<ts>, E2eUiFlow-<ts>) through the
 # real projects API; they land in the projects root next to the app
 # and are never committed.
-/E2e*/
+#
+# THE PATTERN IS `/E2e?*/`, NEVER `/E2e*/`: on a case-insensitive
+# checkout (core.ignorecase=true — the git default on Windows and
+# macOS) a bare `/E2e*/` case-folds onto the REAL e2e/ directory and
+# `git add .` silently skips every NEW file inside it — already-
+# tracked specs keep flowing, so nothing looks wrong until CI's
+# artifact-completeness guard fails on the missing module. That exact
+# trap shipped v0.5.0 three CI runs in a row: the Playwright
+# globalTeardown module existed in the zip, was ignored by git, and
+# never reached the repository. The `?` requires at least one more
+# character after "E2e" (the dir is exactly "e2e" — three chars), so
+# the rule can never fold onto the spec tree.
+/E2e?*/
 # Runtime scratch directory (image/OCR caches) created next to the
 # server process on some platforms — regenerated on demand.
 /cache/
