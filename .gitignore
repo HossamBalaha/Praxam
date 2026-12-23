@@ -3,15 +3,19 @@
 out/
 dist/
 dist-desktop/
-# build/ is ignored EXCEPT the packaging scripts the desktop builds
+# build/ is ignored EXCEPT the packaging files the desktop builds
 # reference (package.json → build.nsis.include for the Windows setup,
-# build.deb.afterInstall for the .deb) — both must live in version
+# build.deb.afterInstall for the .deb, build.nsis.installerIcon and
+# uninstallerIcon for the NSIS wizard) — all three must live in version
 # control, or electron-builder's targets ENOENT on the runner with no
 # local way to see why (the .deb job reads the afterInstall script
-# BEFORE any compile step runs).
+# BEFORE any compile step runs; the v0.5.0 win lane almost shipped
+# exactly this way — the icon was zipped but git-ignored, so a push
+# from the archive silently dropped it).
 build/*
 !build/installer.nsh
 !build/postinst-deb.sh
+!build/installer-icon.ico
 *.tsbuildinfo
 
 # ─── Dependencies ─────────────────────────────────────────────

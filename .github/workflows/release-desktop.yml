@@ -82,6 +82,12 @@ jobs:
       # CSC_KEY_PASSWORD + APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD +
       # APPLE_TEAM_ID for notarization.
       - name: Export signing secrets (only when present)
+        # shell: bash — REQUIRED. windows-latest defaults `run:` to pwsh,
+        # and pwsh cannot parse POSIX test syntax: the v0.5.0 win lane died
+        # at THIS step with "Missing '(' after 'if' in if statement" on
+        # `if [ -n "$CSC_LINK" ]`. The runners ship Git Bash, and the
+        # Package step below already pins bash for the same reason.
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
