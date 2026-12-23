@@ -77,7 +77,7 @@ import {cn} from "@/lib/utils";
 // closed (the hub keeps counting and the next open reads it back).
 import {reportPanelRender} from "@/lib/perf-metrics";
 import {formatSymbol, parsePythonSymbols, type PythonSymbol} from "@/lib/python-symbols";
-// Signature-help scanner + builtin table (extracted from this file in Phase 3).
+// Signature-help scanner + builtin table (extracted from this file).
 import {resolveSignatureHelp, type SignatureHelpResult} from "@/lib/signature-help";
 import {extractFunction, extractVariable} from "@/lib/refactor";
 import {matchesShortcut} from "@/lib/shortcuts";
@@ -86,10 +86,10 @@ import {matchesShortcut} from "@/lib/shortcuts";
 // machinery (/api/full-text-search); dispatchOpenReference hands
 // cross-file popup clicks to page.tsx through a window event.
 import {dispatchOpenReference, hitIsCurrentFile, type ReferenceHit, wordAt} from "@/lib/peek-references";
-// ─── Pyright LSP sidecar (Phase 3) ────────────────────────────────
+// ─── Pyright LSP sidecar (extracted module) ───────────────────────
 // usePyrightLsp owns the session (document sync, typed hovers, F12 /
 // ⇧F12 / F2, live type diagnostics); the ruff live-lint it merges with
-// lives in its own hook since the Phase 3 extraction; the actions lib
+// lives in its own extracted hook; the actions lib
 // keeps the LSP-first ladders out of this (budget-capped) file.
 import {usePyrightLsp} from "@/hooks/use-pyright-lsp";
 import {useLiveLintDiagnostics} from "@/hooks/use-live-lint-diagnostics";
@@ -117,7 +117,7 @@ import {columnSelectionRanges, logicalColOfVisual, logicalLineOfVisualRow, pixel
 import {replaceWordEverywhere, SpellWordSpan, WaveUnderline} from "@/lib/spell-marks";
 import {useToast} from "@/hooks/use-toast";
 import {blocksForFile, renderTemplate, spliceTemplate} from "@/lib/code-templates";
-// ─── Phase 2b decomposition: the pure engines extracted from this
+// ─── Decomposition: the pure engines extracted from this
 // component (all zero-React / zero-DOM, all unit-tested in their own
 // suites) — the clip math, the overlay windowing/row mapping, the
 // edit-mode block operations, find matching, fold-to-view, chunking,
@@ -185,7 +185,7 @@ import {
     writeDebugBreakpointsForFile,
 } from "@/lib/debug-breakpoints-store";
 
-// ─── Phase 2b decomposition: the memoized subcomponents + the props
+// ─── Decomposition: the memoized subcomponents + the props
 // contract extracted into their own files (same JSX, zero behavior
 // change — each file lists exactly what it needs). ────────────────
 import {StickyScrollHeader} from "@/components/code-viewer-sticky-header";
@@ -849,7 +849,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
     // ─── live diagnostics (ruff + pyright) ───────────
     // The disk-based `diagnostics` prop goes STALE the moment the buffer
     // edits ("the zigzag is not updated but moves to the next line").
-    // Since the Phase 3 extraction the machinery lives in TWO hooks:
+    // The machinery lives in TWO extracted hooks:
     // useLiveLintDiagnostics re-lints the edit BUFFER (debounced 700 ms
     // through /api/lint's content mode — the ruff half), and usePyrightLsp
     // runs the Pyright sidecar session (typed hovers, F12/⇧F12/F2 and
@@ -2275,7 +2275,7 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
 
     /** Recompute the signature popup for the CURRENT caret position.
      *  The scanner itself lives in lib/signature-help.ts (extracted in
-     *  Phase 3 — pure string logic, unit-tested there); this wrapper
+     *  an extracted module — pure string logic, unit-tested there); this wrapper
      *  only feeds it the buffer + the edit symbols and publishes the
      *  result. */
     const recomputeSigHelp = React.useCallback(
@@ -7921,7 +7921,7 @@ wavy underline spans the FULL token width. */}
                     );
                 })}
 
-                {/* The view-mode spell chips lives in view-spell-chips.tsx (Phase 2b extraction — same JSX, explicit props). */}
+                {/* The view-mode spell chips lives in view-spell-chips.tsx (extracted module — same JSX, explicit props). */}
                 <ViewSpellChips
                     editMode={editMode}
                     spellEnabled={spellEnabled}
@@ -7970,7 +7970,7 @@ wavy underline spans the FULL token width. */}
                     />
                 ))}
 
-                {/* The view-mode hover tooltip lives in view-hover-tooltip.tsx (Phase 2b extraction — same JSX, explicit props). */}
+                {/* The view-mode hover tooltip lives in view-hover-tooltip.tsx (extracted module — same JSX, explicit props). */}
                 <ViewHoverTooltip
                     hoverTip={hoverTip}
                     editMode={editMode}
@@ -8292,7 +8292,7 @@ wavy underline spans the FULL token width. */}
                     </div>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* The stats chip + grouped toolbar + View/Edit control lives in code-viewer-toolbar.tsx (Phase 2b extraction — same JSX, explicit props). */}
+                    {/* The stats chip + grouped toolbar + View/Edit control lives in code-viewer-toolbar.tsx (extracted module — same JSX, explicit props). */}
                     <CodeViewerToolbar
                         lines={lines}
                         diagCounts={diagCounts}
@@ -8381,7 +8381,7 @@ wavy underline spans the FULL token width. */}
                 )}
             </AnimatePresence>
 
-            {/* The pinned find bars lives in code-viewer-find-bars.tsx (Phase 2b extraction — same JSX, explicit props). */}
+            {/* The pinned find bars lives in code-viewer-find-bars.tsx (extracted module — same JSX, explicit props). */}
             <CodeViewerFindBars
                 showFind={showFind}
                 editMode={editMode}
@@ -8606,7 +8606,7 @@ syntax highlighting stays off for performance). */}
                             </div>
                         ) : editMode ? (
                             <div className="relative flex min-h-full" style={{minHeight: "100%"}}>
-                                {/* The edit-mode fold/line/breakpoint gutters lives in code-viewer-edit-gutters.tsx (Phase 2b extraction — same JSX, explicit props). */}
+                                {/* The edit-mode fold/line/breakpoint gutters lives in code-viewer-edit-gutters.tsx (extracted module — same JSX, explicit props). */}
                                 <CodeViewerEditGutters
                                     codeFolding={codeFolding}
                                     editSymbols={editSymbols}
@@ -11379,7 +11379,7 @@ render sites after the theme-picker bar. */}
                     </div>
                 </ContextMenuTrigger>
                 {/* The right-click menus live in code-viewer-context-menu.tsx
-          (Phase 2b extraction — same JSX, explicit props). */}
+          (extracted module — same JSX, explicit props). */}
                 <CodeViewerContextMenu
                     editMode={editMode}
                     expanded={expanded}

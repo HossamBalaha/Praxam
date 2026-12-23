@@ -77,8 +77,19 @@ test("the landing page carries the search-discovery surface", async ({page}) => 
     const ldJson = await page.locator('script[type="application/ld+json"]').first().textContent();
     expect(ldJson).toBeTruthy();
     const parsed = JSON.parse(ldJson!);
-    expect(parsed["@type"]).toBe("SoftwareApplication");
-    expect(parsed.applicationCategory).toBe("DeveloperApplication");
+    // The structured data is a @graph of entities (the software, the
+    // website with its search action, the author) — the spec locates
+    // each entity inside the graph.
+    const entities: Array<Record<string, unknown>> = parsed["@graph"] ?? [parsed];
+    const app = entities.find((e) => e["@type"] === "SoftwareApplication");
+    expect(app).toBeTruthy();
+    expect(app!.applicationCategory).toBe("DeveloperApplication");
+    const site = entities.find((e) => e["@type"] === "WebSite");
+    expect(site).toBeTruthy();
+    const action = site!.potentialAction as Record<string, unknown> | undefined;
+    expect(action?.["@type"]).toBe("SearchAction");
+    const person = entities.find((e) => e["@type"] === "Person");
+    expect(person?.name).toBe("Hossam Magdy Balaha");
     // The crawler-directive head basics the site relies on.
     const robots = await page.request.get("/robots.txt");
     expect(robots.status()).toBe(200);

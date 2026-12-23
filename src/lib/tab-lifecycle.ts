@@ -2,7 +2,7 @@
  * tab-lifecycle — the pure rules behind editor-tab dirty state,
  * untitled drafts and save-to-disk routing.
  *
- * OWNERSHIP (Phase 2 extraction): every DECISION about the tab
+ * OWNERSHIP (extracted module): every DECISION about the tab
  * lifecycle lives here as pure functions — what makes a tab a
  * workbench surface, how drafts are named and evicted, how ⌘S routes
  * between Save-As / FileViewer-save / CodeViewer-save, and when a tab

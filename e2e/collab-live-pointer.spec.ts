@@ -21,12 +21,15 @@ import {expect, test} from "@playwright/test";
 
 const BASE = "http://localhost:3333";
 
-/** POST one relay action. */
-async function post(body: unknown): Promise<Response> {
+/** POST one relay action — the token comes from the sender's hello
+ *  frame (the relay's anti-spoofing gate requires it on every POST
+ *  once the room has issued tokens; the spec captures it from the
+ *  hello events each participant pumps). */
+async function post(body: Record<string, unknown>, token?: string): Promise<Response> {
     return fetch(`${BASE}/api/collab`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(body),
+        body: JSON.stringify(token ? {...body, token} : body),
     });
 }
 
@@ -118,16 +121,20 @@ test("the host's live-pointer presence op reaches guests with no frame op", asyn
     );
     const hostHello = await pumpUntil(hostStream, (ev) => ev.some((e) => e.kind === "hello"));
     expect(hostHello.some((e) => e.kind === "hello")).toBe(true);
+    // Each participant's identity token rides its hello frame — every
+    // POST below must present it (the relay's anti-spoofing gate).
+    const hostToken = (hostHello.find((e) => e.kind === "hello") as {token?: string} | undefined)?.token ?? "";
 
     const guestStream = await openStream(
         `${BASE}/api/collab?room=${room}&uid=${guestUser.id}&name=${encodeURIComponent(guestUser.name)}&color=%232563eb&pw=${room}&rot=0&guest=1`
     );
     const guestHello = await pumpUntil(guestStream, (ev) => ev.some((e) => e.kind === "hello"));
     expect(guestHello.some((e) => e.kind === "hello")).toBe(true);
+    const guestToken = (guestHello.find((e) => e.kind === "hello") as {token?: string} | undefined)?.token ?? "";
 
     // Announce the host (the relay's roster needs the POST join).
-    await post({room, action: "join", user: hostUser, password: room});
-    await post({room, action: "join", user: guestUser, password: room});
+    await post({room, action: "join", user: hostUser, password: room}, hostToken);
+    await post({room, action: "join", user: guestUser, password: room}, guestToken);
 
     // THE LIVE POINTER OP — no frame op is POSTed at any point in this
     // spec: the arrow movement contract rides the presence channel.
@@ -137,7 +144,7 @@ test("the host's live-pointer presence op reaches guests with no frame op", asyn
         user: hostUser,
         password: room,
         payload: {kind: "pointer", x: 123, y: 45, inside: true},
-    });
+    }, hostToken);
     expect(ptrRes.ok).toBeTruthy();
 
     // The GUEST receives the pointer presence — and NO frame op arrived

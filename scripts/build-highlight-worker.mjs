@@ -70,3 +70,35 @@ writeFileSync(
     "utf-8"
 );
 console.log(`[build-highlight-worker] wrote ${buildIdFile}`);
+
+// VERSION STAMP — the shell cache name (public/sw.js APP_VERSION) and the
+// two installable manifests' versions are written FROM package.json on
+// every build. They used to be hand-maintained copies: a release that
+// bumped package.json but forgot the copies shipped a STALE shell-cache
+// identity (users kept the old cached app) and a stale manifest version.
+// One editable version, stamped everywhere at build time.
+const appVersion = JSON.parse(readFileSync(resolve(projectRoot, "package.json"), "utf-8")).version;
+if (typeof appVersion !== "string" || appVersion.length === 0) {
+    console.error("[build-highlight-worker] package.json carries no usable version — refusing to stamp.");
+    process.exit(1);
+}
+const swFile = resolve(projectRoot, "public", "sw.js");
+const swText = readFileSync(swFile, "utf-8");
+const stampedSw = swText.replace(/const APP_VERSION = "[^"]*";/, `const APP_VERSION = "${appVersion}";`);
+if (stampedSw === swText && !swText.includes(`const APP_VERSION = "${appVersion}";`)) {
+    console.error("[build-highlight-worker] public/sw.js carries no APP_VERSION constant to stamp — the stamp target moved.");
+    process.exit(1);
+}
+if (stampedSw !== swText) {
+    writeFileSync(swFile, stampedSw, "utf-8");
+    console.log(`[build-highlight-worker] stamped public/sw.js APP_VERSION -> ${appVersion}`);
+}
+for (const manifestName of ["manifest.json", "site.webmanifest"]) {
+    const manifestFile = resolve(projectRoot, "public", manifestName);
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf-8"));
+    if (manifest.version !== appVersion) {
+        manifest.version = appVersion;
+        writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n", "utf-8");
+        console.log(`[build-highlight-worker] stamped public/${manifestName} version -> ${appVersion}`);
+    }
+}

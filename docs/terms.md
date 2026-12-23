@@ -2,12 +2,22 @@
 
 ```{admonition} TL;DR
 :class: tip
-Praxam is free for non-commercial use under CC BY-NC 4.0. The app runs on your machine, stores your data locally and sends nothing anywhere unless you deliberately connect an AI endpoint, join a collaboration session or open a hosted page. Tips through Buy Me A Coffee are voluntary gifts, not purchases, and are not refundable by the project. The software is provided as-is, without warranty.
+Praxam is free for non-commercial use under CC BY-NC 4.0. The app runs on your machine, stores your data locally, and its only automatic outbound call is the release update check (a repository name to the GitHub Releases API, switchable off in Settings → Advanced) — everything else leaves only when you deliberately connect an AI endpoint, join a collaboration session, open a hosted page or trigger a download. Tips through Buy Me A Coffee are voluntary gifts, not purchases, and are not refundable by the project. The software is provided as-is, without warranty.
 ```
 
 These terms cover the hosted pages (the marketing site, documentation and
 download hub) and the application (browser and desktop builds) of the
 Praxam project. By using either, you accept what follows.
+
+
+```mermaid
+flowchart TD
+    Q{"What do you want to<br/>do with Praxam?"}
+    Q -- "Study, teach, modify<br/>for personal/research use" --> OK["Allowed — attribution,<br/>non-commercial"]
+    Q -- "Build a product or a paid<br/>service around it" --> ASK["Ask the author first<br/>(see the license)"]
+    Q -- "Redistribute it or<br/>derived material" --> ATTR["Allowed non-commercially<br/>WITH attribution + license copy"]
+    ASK --> EMAIL["Commercial permission:<br/>contact the author"]
+```
 
 ## Using the app
 

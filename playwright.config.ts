@@ -86,6 +86,12 @@ const statefulSpecs = [
 export default defineConfig({
     testDir: "./e2e",
     globalSetup: trustedWorkspaceSetup,
+    // The residue sweep: specs that create probe files through the real
+    // workspace APIs never delete them, so the shipped tree (and the
+    // NEXT spec's view of it — see the Run-All budget note in the
+    // teardown module) would carry them after a run. One teardown pass
+    // deletes every known probe filename under python_scripts/.
+    globalTeardown: "./e2e/probe-residue-teardown.mjs",
     ...(shardMode === "serial"
         ? {testMatch: statefulSpecs}
         : shardMode.includes("/")

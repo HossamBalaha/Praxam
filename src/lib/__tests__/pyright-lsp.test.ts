@@ -7,7 +7,7 @@
  * honest about process behavior (spawn, pipes, exit events, timing)
  * without requiring pyright itself to be installed.
  *
- * Covered, per the Phase 3 contract:
+ * Covered, per the module contract:
  *   - launch resolution ladder + the unavailable fallback (no crash)
  *   - spawn → initialize handshake → ready, with serverVersion read
  *   - hover/definition/references/rename roundtrips after document sync

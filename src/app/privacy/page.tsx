@@ -4,13 +4,14 @@ import {
     Check,
     Cloud,
     CloudOff,
+    Globe,
     HardDrive,
     Image,
+    MousePointerClick,
     RefreshCw,
     Sparkles,
     Trash2,
     Users,
-    Globe,
 } from "lucide-react";
 import {SiteShell} from "@/components/site/site-shell";
 
@@ -57,7 +58,7 @@ const STAYS = [
     },
     {
         title: "Collaboration payloads",
-        body: "Buffer edits and terminal output travel AES-GCM encrypted between participants — the relay only ever forwards ciphertext.",
+        body: "Buffer edits, terminal output, voice chunks and whiteboard strokes travel sealed between participants (AES-GCM on secure origins). The relay holds the room's per-session key in memory and routes packets — it is not a zero-knowledge relay; presence frames (cursors, activity labels) ride as plaintext routing metadata.",
     },
     {
         title: "Extension plugin storage",
@@ -98,11 +99,40 @@ const LEAVES = [
     },
 ] as const;
 
-/** The visible FAQ — mirrors the FAQPage structured data below. */
+/** The user-triggered downloads and requests — none of them is automatic, each one
+ *  follows an explicit click or a tool you started, and each names the host it
+ *  talks to. Disclosed so the "what can leave" list is complete. */
+const TRIGGERED = [
+    {
+        title: "OCR language packs",
+        body: "The OCR engine and its English model ship inside the app; loading an additional language (a confirm dialog) downloads that one pack from tessdata.projectnaptha.com — never any image you processed.",
+    },
+    {
+        title: "Assisted runtime installs",
+        body: "Installing Python, Node or Go through the runtime manager downloads the installer from the language's official host (python.org, nodejs.org, go.dev) with your confirmation.",
+    },
+    {
+        title: "GitHub import, gist sync and PR review",
+        body: "Opening a repository or gist, syncing your encrypted settings profile, or posting a review comment talks to api.github.com / codeload.github.com — only when you invoke that tool, with the token you supplied for it (the settings profile is encrypted before it ever leaves).",
+    },
+    {
+        title: "HTTP workbench, page renderer and SSH",
+        body: "The HTTP request workbench and the page-render tool fetch the URLs you type (with private-address protections); SSH sessions connect to the hosts you configure; pip/npm installs fetch the packages you name from their registries.",
+    },
+    {
+        title: "Download page release info",
+        body: "The download page queries the GitHub Releases API for the latest version number and file sizes so the links always match reality; the desktop build's auto-updater checks the same release feed at launch, and never downloads an update without asking.",
+    },
+    {
+        title: "Markdown badge images",
+        body: "Previews of README-style markdown fetch the badge images a document embeds (for example img.shields.io) — the same images any markdown viewer would show, fetched only while the preview is open.",
+    },
+] as const;
+
 const FAQ = [
     {
         q: "Does Praxam collect anything?",
-        a: "The IDE collects nothing: no keystrokes, no files, no run history leave your machine. The WEBSITE pages (not the IDE runs) load one analytics container — Google Tag Manager (GTM-N3HPSS2S) — that measures anonymous page views; it is disclosed on this page, it never touches your code, and blocking it changes nothing.",
+        a: "The IDE collects nothing: no keystrokes, no files, no run history leave your machine. The WEBSITE pages (not the IDE runs — the loader skips every loopback, private and desktop origin by code) load one analytics container — Google Tag Manager (GTM-N3HPSS2S) — that measures anonymous page views, and only after you accept the consent card (your browser's Do-Not-Track flag or Global Privacy Control signal is honored automatically). After consent, the container's tags may set their own measurement cookies; declining leaves exactly zero third-party requests. It never touches your code, and blocking it changes nothing.",
     },
     {
         q: "Do AI calls send my whole project?",
@@ -142,7 +172,29 @@ export default function PrivacyPage() {
             </section>
 
             {/* ── The two lists ─────────────────────────────────── */}
-            <section aria-label="What stays and what can leave" className="border-b border-border/60">
+            
+            {/* User-triggered requests: the rest of the honest egress list. */}
+            <section aria-label="User-triggered requests" className="border-b border-border/60 bg-muted/20">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 lg:py-16">
+                    <h2 className="text-2xl font-bold tracking-tight">User-triggered requests</h2>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                        None of these happens on its own. Each one starts with a click or a tool
+                        you explicitly started, names the host it talks to, and stops the moment
+                        you close it.
+                    </p>
+                    <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                        {TRIGGERED.map((item) => (
+                            <div key={item.title} className="flex flex-col gap-1.5 rounded-2xl border border-border/60 bg-card p-5">
+                                <MousePointerClick className="size-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true"/>
+                                <h3 className="text-[15px] font-semibold">{item.title}</h3>
+                                <p className="text-[12px] leading-relaxed text-muted-foreground">{item.body}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+<section aria-label="What stays and what can leave" className="border-b border-border/60">
                 <div className="mx-auto w-full max-w-6xl px-4 py-12 lg:py-16">
                     <h2 className="text-2xl font-bold tracking-tight">The two lists</h2>
                     <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
@@ -215,13 +267,18 @@ export default function PrivacyPage() {
                         </div>
                         <p className="text-[13px] leading-relaxed text-muted-foreground">
                             The IDE collects nothing: no keystrokes, no files, no run history, no
-                            crash reports, no accounts — and there is no Praxam backend to phone
+                            crash reports ever leave your machine (the desktop build's opt-in crash
+                            dumps stay on your disk), no accounts — and there is no Praxam backend to phone
                             home to. The only automatic outbound call a default install makes is
                             the update check above, and it can be switched off. The one thing the
                             WEBSITE (not the IDE runs) loads is a disclosed analytics container —
                             Google Tag Manager (GTM-N3HPSS2S) — measuring anonymous page views
-                            on the public pages; it never touches your code, the packaged desktop
-                            window never loads it, and blocking it changes nothing functional.
+                            on the public pages, and only after you accept the consent card — your
+                            browser's Do-Not-Track flag and the Global Privacy Control signal are
+                            honored automatically, and the loader skips every localhost, private
+                            and desktop origin by code, so the packaged desktop window never loads
+                            it. It never touches your code, and blocking it changes nothing
+                            functional.
                         </p>
                     </div>
                 </div>
@@ -269,6 +326,27 @@ export default function PrivacyPage() {
                             security page
                         </Link>
                         .
+                    </p>
+                </div>
+            </section>
+
+
+            {/* Controller / contact block: who is responsible for the public site. */}
+            <section aria-label="Who is responsible" className="border-b border-border/60">
+                <div className="mx-auto w-full max-w-6xl px-4 py-12 lg:py-16">
+                    <h2 className="text-2xl font-bold tracking-tight">Who is responsible</h2>
+                    <p className="mt-3 max-w-3xl text-[13px] leading-relaxed text-muted-foreground">
+                        The public website and documentation are published by the author, Hossam
+                        Magdy Balaha (operator details and contact channels are listed in the
+                        project{"'"}s terms page and the repository profile). The IDE itself is
+                        self-hosted software running on your own machine — there is no operated
+                        service, so no operator sees anything you do with it. For anything touching
+                        the website{"'"}s page-view measurement (access, correction or deletion of
+                        the anonymous measurement records held by the analytics provider), contact
+                        the author through the repository or the portfolio site; the cleanest
+                        self-service option is declining the consent card or enabling Do-Not-Track
+                        / Global Privacy Control, either of which prevents the measurement from
+                        happening at all.
                     </p>
                 </div>
             </section>

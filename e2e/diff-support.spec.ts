@@ -57,7 +57,10 @@ test("PatchDemo.diff: patch view by default, grammar in Source, edit colors kept
             if (cls.includes("bg-emerald-500/10")) added++;
             else if (cls.includes("bg-red-500/10")) removed++;
             else if (cls.includes("bg-amber-500/5")) modified++;
-            else if (cls.includes("bg-sky-500/10")) hunks++;
+            // Hunk bands are counted by their stable aria-label, not a
+            // color token — the band's tint moved to the semantic
+            // icon-info tokens, which broke the old bg-sky-500/10 probe.
+            else if ((r.getAttribute("aria-label") ?? "").startsWith("hunk header")) hunks++;
         }
         wordHighlights = document.querySelectorAll('[class*="bg-emerald-500/25"], [class*="bg-red-500/25"]').length;
         // The line-number gutters: rows carry two 10-wide numeric columns.

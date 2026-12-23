@@ -1,4 +1,10 @@
-"""Read the sample datasets from ../Data & Docs/Data Files (pandas optional)."""
+"""Read the sample datasets from ../Data & Docs/Data Files (pandas optional).
+
+Every loader degrades per file: pandas brings NO engines of its own
+(read_excel needs openpyxl, read_parquet/read_feather need pyarrow), so a
+plain `pip install pandas` environment prints an honest per-file skip
+instead of crashing mid-corpus — the same file runs identically once the
+missing engine is installed."""
 # tags: data, pandas
 
 from pathlib import Path
@@ -26,7 +32,14 @@ if pd is not None:
       continue
     loader = getattr(pd, loaderName)
     loadOptions = {"sep": "\t"} if fileName.endswith(".tsv") else {}
-    frameData = loader(filePath, **loadOptions)
+    try:
+      frameData = loader(filePath, **loadOptions)
+    except ImportError as engineMissing:
+      # pandas loaders raise ImportError (not only the top-level import)
+      # when the file format's optional ENGINE is absent — pyarrow for
+      # parquet/feather, openpyxl for xlsx. Degrade per file, keep going.
+      print(f"{fileName}: skipped — missing engine ({engineMissing.args[0] if engineMissing.args else 'see message'})")
+      continue
     print(f"{fileName}: {frameData.shape[0]} rows x {frameData.shape[1]} cols")
     numericColumn = "temperatureC" if "temperatureC" in frameData else frameData.columns[2]
     print("   ", numericColumn, "mean =", round(float(frameData[numericColumn].mean()), 2))

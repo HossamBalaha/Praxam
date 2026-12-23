@@ -108,7 +108,7 @@ dependencies:
       - numpy>=2.0
       - pandas>=2.2
       - matplotlib>=3.9
-      - jupyterlab>=4
+      - notebook-server>=4
       - -r requirements.txt
 `, "environment.yml"),
     pf("other-ex-pipfile", "Pipfile", "pipenv manifest: packages vs dev-packages with hashes.", "Packaging & deps", "pipfile", "", `[[source]]

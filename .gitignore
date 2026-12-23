@@ -24,7 +24,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# ─── IDE / editors (PyCharm / IntelliJ / VS Code) ─────────────
+# ─── IDE / editor workspace files ──────────────────────────────
 .idea/
 .idea/*
 .vscode/
@@ -109,3 +109,14 @@ docs/_build/
 # output and the route stash it restores after every run.
 out/
 .site-export-stash/
+
+# ── E2e run artifacts ──────────────────────────────────────────
+# Several specs (db-editing-and-workspace, extensions-and-outputs)
+# create throwaway probe projects (E2eReloadProbe-<ts>,
+# E2eAdoptDecoy-<ts>, E2eDeliberate-<ts>, E2eUiFlow-<ts>) through the
+# real projects API; they land in the projects root next to the app
+# and are never committed.
+/E2e*/
+# Runtime scratch directory (image/OCR caches) created next to the
+# server process on some platforms — regenerated on demand.
+/cache/

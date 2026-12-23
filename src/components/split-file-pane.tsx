@@ -1,6 +1,6 @@
 "use client";
 /**
- * split-file-pane — ONE independent split-view pane (Phase 2).
+ * split-file-pane — ONE independent split-view pane (extracted module).
  *
  * Extracted from page.tsx alongside the split-pane engine
  * (src/layout/split-pane-engine.ts): the engine owns the pane MODEL,

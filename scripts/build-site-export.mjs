@@ -215,6 +215,12 @@ function listSitePages(outDir) {
         }
     };
     walk(outDir, "");
+    // The release-notes FEED ships in the bundle (the RSS route is
+    // force-static) — listing it in the sitemap lets crawlers discover
+    // the feed for every release announcement without a page linking it.
+    if (fs.existsSync(path.join(outDir, "release-notes.xml"))) {
+        pages.push("/release-notes.xml");
+    }
     return pages.sort();
 }
 

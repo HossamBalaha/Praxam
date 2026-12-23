@@ -19,11 +19,33 @@ async function slugOf(page: Page, name: string): Promise<string> {
     return page.evaluate((n) => btoa(n).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), name);
 }
 
-/** Read every mm:ss-shaped elapsed text next to the running markers. */
+/** Read every mm:ss-shaped elapsed text next to the running markers.
+ *
+ * SCOPED to the run surfaces: a bare whole-document walk also catches
+ * the focus timer's armed "25:00" clock (a static countdown that never
+ * advances while idle), which then dominates Math.max and fails the
+ * monotonic assertion without anything being wrong with the run's own
+ * counter. The focus timer's floating window (aria-label "Focus
+ * session timer") and its minimized chip are excluded; every mm:ss
+ * under the run panel, the status bar and the "Running script…" row
+ * still counts. */
 async function elapsedSamples(page: Page): Promise<number[]> {
     return page.evaluate(() => {
         const out: number[] = [];
-        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const skip = new Set<Element>();
+        for (const el of document.querySelectorAll(
+            '[aria-label="Focus session timer"], [aria-label^="Focus timer:"], [data-focus-chip]'
+        )) {
+            skip.add(el);
+        }
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                for (let p = node.parentElement; p; p = p.parentElement) {
+                    if (skip.has(p)) return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            },
+        });
         let node = walk.nextNode();
         while (node) {
             const t = (node.textContent ?? "").trim();

@@ -187,6 +187,95 @@ def count_misc() -> "OrderedDict[str, int]":
     ])
 
 
+def count_settings_rows_per_tab() -> "OrderedDict[str, object]":
+    """Settings catalog rows grouped by their tab: every SETTINGS_INDEX row
+    in settings-dialog.tsx carries exactly one ``tab: "..."`` field — the
+    docs' settings page figure is drawn from these per-tab counts."""
+    sd = ROOT / "src" / "components" / "settings-dialog.tsx"
+    text = sd.read_text(encoding="utf-8")
+    start = text.index("const SETTINGS_INDEX")
+    end = re.search(r"\n\];", text[start:])
+    section = text[start:start + (end.start() if end else len(text))]
+    per_tab: dict[str, int] = {}
+    for m in re.finditer(r"\btab:\s*\"([a-z0-9]+)\"", section):
+        per_tab[m.group(1)] = per_tab.get(m.group(1), 0) + 1
+    return OrderedDict([
+        ("settings_rows_per_tab", OrderedDict(sorted(per_tab.items(), key=lambda kv: -kv[1]))),
+    ])
+
+
+def count_shortcut_bindings() -> "OrderedDict[str, object]":
+    """Rebindable shortcuts grouped by their SHORTCUT_GROUPS label in
+    src/lib/shortcuts.ts (one ``id:`` entry per binding inside each
+    group)."""
+    sc = ROOT / "src" / "lib" / "shortcuts.ts"
+    text = sc.read_text(encoding="utf-8")
+    start = text.index("export const SHORTCUT_GROUPS")
+    end = re.search(r"\n\];", text[start:])
+    section = text[start:start + (end.start() if end else len(text))]
+    per_group: dict[str, int] = {}
+    current: str | None = None
+    for line in section.splitlines():
+        m = re.search(r"group:\s*\"([^\"]+)\"", line)
+        if m:
+            current = m.group(1)
+            per_group.setdefault(current, 0)
+        m2 = re.search(r"\bid:\s*\"([A-Za-z0-9.]+)\"", line)
+        if m2 and current:
+            per_group[current] += 1
+    return OrderedDict([
+        ("shortcut_bindings_per_group", OrderedDict(sorted(per_group.items(), key=lambda kv: -kv[1]))),
+        ("shortcut_bindings_total", sum(per_group.values())),
+    ])
+
+
+def count_ambient_tracks() -> "OrderedDict[str, object]":
+    """Ambient sounds per category: every ``category: "..."`` line inside
+    the TRACKS array of src/lib/ambient.ts."""
+    amb = ROOT / "src" / "lib" / "ambient.ts"
+    text = amb.read_text(encoding="utf-8")
+    per_category: dict[str, int] = {}
+    for m in re.finditer(r"category:\s*\"([^\"]+)\"", text):
+        per_category[m.group(1)] = per_category.get(m.group(1), 0) + 1
+    return OrderedDict([
+        ("ambient_tracks_per_category", OrderedDict(sorted(per_category.items(), key=lambda kv: -kv[1]))),
+        ("ambient_tracks_total", sum(per_category.values())),
+    ])
+
+
+def count_examples_per_language() -> "OrderedDict[str, object]":
+    """Curated example library entries per language, counted from the
+    ``ex("...")`` call sites in src/lib/examples-data/*.ts (the _helpers
+    and _tokens modules carry none). The file stem's prefix maps to the
+    language label the docs use."""
+    data = ROOT / "src" / "lib" / "examples-data"
+    label_map = {
+        "python": "Python", "c": "C", "cpp": "C++", "go": "Go", "java": "Java",
+        "json": "JSON", "julia": "Julia", "kotlin": "Kotlin", "lua": "Lua",
+        "markdown": "Markdown", "matlab": "MATLAB", "perl": "Perl", "php": "PHP",
+        "powershell": "PowerShell", "r": "R", "ruby": "Ruby", "rust": "Rust",
+        "shell": "Shell", "sql": "SQL", "swift": "Swift", "text": "Text",
+        "yaml": "YAML", "web-dev": "Web (HTML/CSS/JS)", "web-design": "Web (HTML/CSS/JS)", "web": "Web (HTML/CSS/JS)",
+        "other": "Other configs", "batch": "Batch", "project-files": "Project files",
+    }
+    per_language: dict[str, int] = {}
+    for f in sorted(data.glob("*.ts")):
+        if f.name.startswith("_"):
+            continue
+        stem = f.name.replace("-examples.ts", "").replace("-2.ts", "").replace("-a.ts", "").replace("-b.ts", "")
+        stem = re.sub(r"-(?:examples|2|a|b|3|4|5|6|7)$", "", stem)
+        prefix = stem.split("-")[0]
+        label = label_map.get(prefix, prefix.capitalize() if prefix else "Other")
+        text = f.read_text(encoding="utf-8")
+        n = len(re.findall(r"\bex\(\"", text))
+        if n:
+            per_language[label] = per_language.get(label, 0) + n
+    return OrderedDict([
+        ("examples_per_language", OrderedDict(sorted(per_language.items(), key=lambda kv: -kv[1]))),
+        ("examples_total", sum(per_language.values())),
+    ])
+
+
 def main() -> int:
     counts: "OrderedDict[str, object]" = OrderedDict()
     counts.update(count_api_routes())
@@ -199,6 +288,10 @@ def main() -> int:
     counts.update(count_languages())
     counts.update(count_themes())
     counts.update(count_misc())
+    counts.update(count_settings_rows_per_tab())
+    counts.update(count_shortcut_bindings())
+    counts.update(count_ambient_tracks())
+    counts.update(count_examples_per_language())
     json.dump(counts, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

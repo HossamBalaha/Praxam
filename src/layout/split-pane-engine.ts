@@ -1,7 +1,7 @@
 /**
  * split-pane-engine — the pure model behind the split editor.
  *
- * OWNERSHIP (Phase 2 extraction): everything geometric about the split
+ * OWNERSHIP (extracted module): everything geometric about the split
  * layout lives HERE — the pane model, the gutter topology, the share
  * math and every open/close/retarget/resize transition — as PURE
  * functions over a plain `SplitLayoutState<T>`. `page.tsx` keeps only

@@ -366,16 +366,16 @@ upgrade-strategy = only-if-needed
 `, "pip.conf", ".conf"),
     ex("ot2-018", "notebook IDEs settings override", "overrides.json excerpt that pins theme and editor defaults for the whole team.", "Python tooling", "jupyter_overrides",
         `{
-  "@jupyterlab/apputils-extension:themes": {
+  "@notebook-app/ui-core:themes": {
     "theme": "notebook IDEs Dark",
     "adaptive-theme": true
   },
-  "@jupyterlab/docmanager-extension:document": {
+  "@notebook-app/doc-manager:document": {
     "defaultViewers": {
       "markdown": "Markdown Preview"
     }
   },
-  "@jupyterlab/notebook-extension:tracker": {
+  "@notebook-app/notebook-core:tracker": {
     "codeCellConfig": {
       "autoCloseBrackets": true,
       "autoClosingBrackets": true
@@ -745,7 +745,7 @@ dplyr
 ecdf
 ggplot
 heteroskedasticity
-jupyterlab
+notebook-server
 latexmk
 logit
 mann-whitney
@@ -792,7 +792,7 @@ black       line_length=88, magic trailing comma on, hanging
 google      docstring-adjacent style: force_sort_within_sections,
             straight imports before non-straight ones.
 
-pycharm     like black but keeps direct-as imports grouped first.
+editor-profile     like black but keeps direct-as imports grouped first.
 
 django      injects known_first_party for the standard django
             app layout (models, views, urls, ...).

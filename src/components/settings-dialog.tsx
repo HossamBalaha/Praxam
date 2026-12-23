@@ -7061,8 +7061,8 @@ anchor for its index entry. */}
                                             </Label>
                                             <p className="text-[11px] text-muted-foreground">
                                                 Your own rules, injected as one style element after the theme — the
-                                                live preview is the whole app. @import and javascript: URLs are
-                                                refused; everything else is plain inert CSS.
+                                                live preview is the whole app. @import is followed server-side inside
+                                                a sandbox (max 3 levels, 32 KB per sheet); javascript: URLs are refused.
                                             </p>
                                             <Textarea
                                                 value={userCssDraft}

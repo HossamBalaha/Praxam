@@ -10,6 +10,16 @@ This page is the docs twin of the repository's [
 so a reader of the documentation never has to leave the site to learn the terms. Where this summary and the repository
 file ever differ, the repository file wins: it is the notice of record and it travels with every copy of the project.
 
+
+```mermaid
+flowchart LR
+    A["Your contributions"] --> B{"Contribution accepted<br/>into the repository?"}
+    B -- yes --> C["Licensed under the same<br/>CC BY-NC 4.0 terms"]
+    B -- no --> D["Stay yours"]
+    E["The author's code,<br/>docs and assets"] --> F["© 2026-2027 —<br/>CC BY-NC 4.0"]
+    F --> G["Trademark reserved;<br/>no patent license granted"]
+```
+
 ## The two layers, precisely
 
 | Layer                                    | What it is                                                                               | Status                                                                                                                       |

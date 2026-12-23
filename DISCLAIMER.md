@@ -25,8 +25,10 @@ saving, and work on copies of irreplaceable databases.
 
 ## 4. Data privacy
 
-- Praxam collects **no telemetry and runs no analytics**. There are no accounts and no backend servers of the author's
-  involved.
+- The IDE collects **no telemetry** and makes no measurement of anything you do with it. There are no accounts and no
+  backend servers of the author's involved. The public website and documentation pages (never the IDE runs — the
+  loader skips every localhost, private and desktop origin by code) load one disclosed, consent-gated analytics
+  container for anonymous page views; see the privacy statement for the full disclosure and the opt-outs.
 - Settings, run history and cached outputs live in **your browser's localStorage**; projects are your folders on disk.
 - **AI features are opt-in and bring-your-own-endpoint**: code you submit through them is sent to the provider you
   configure (base URL + API key stored locally in your browser). Read that provider's privacy policy before use.

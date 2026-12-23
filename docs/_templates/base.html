@@ -1,20 +1,90 @@
 {# The docs' shared layout override — broadcasts the SAME analytics
    container the app site loads (src/components/broadcast-analytics.tsx)
-   onto EVERY rendered docs page. furo's page/search/genindex templates
-   all extend base.html, so this override (extending the theme's real
-   base through the "!" parent reference) reaches every rendered page
-   without touching a single .md source. The privacy page
-   (docs/privacy.md) discloses it; blocking it changes nothing
-   functional. #}
+   onto EVERY rendered docs page, behind the same CONSENT gate the app
+   site runs: the container only fetches after an explicit "granted" in
+   localStorage (key praxam.analyticsConsent), Do-Not-Track and the
+   Global Privacy Control signal auto-decline with no banner, and an
+   undecided or declined visitor generates ZERO third-party requests.
+   furo's page/search/genindex templates all extend base.html, so this
+   override (extending the theme's real base through the "!" parent
+   reference) reaches every rendered page without touching a single .md
+   source. The privacy page (docs/privacy.md) discloses the container;
+   blocking it changes nothing functional. ReadTheDocs always serves the
+   docs from the public praxam.readthedocs.io host, so — unlike the app
+   site — no local-host gate is needed here. #}
 {% extends "!base.html" %}
 
 {% block extrahead %}
   {{ super() }}
-  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N3HPSS2S"></script>
   <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
+    (function () {
+      // The same opt-out + consent gates the app site runs — DNT
+      // ("1"/"yes"), GPC, or a stored "denied"/absent decision suppress
+      // the container entirely; only a stored "granted" loads it.
+      var nav = window.navigator || {};
+      var dnt = (nav.doNotTrack || "").trim();
+      var gpc = nav.globalPrivacyControl === true;
+      var consent = null;
+      try { consent = window.localStorage.getItem("praxam.analyticsConsent"); } catch (e) { /* blocked storage = undecided */ }
+      if (dnt === "1" || dnt === "yes" || gpc || consent !== "granted") return;
+      var s = document.createElement("script");
+      s.async = true;
+      s.src = "https://www.googletagmanager.com/gtm.js?id=GTM-N3HPSS2S";
+      document.head.appendChild(s);
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag("js", new Date());
+    })();
   </script>
   <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin>
+  <style>
+    /* The consent card — small, fixed, dismissible; matches Furo's
+       variables so it reads as part of the page. */
+    .praxam-consent{position:fixed;bottom:12px;left:12px;z-index:60;max-width:380px;font-size:12px;line-height:1.5;
+      background:var(--color-background-primary,#fff);color:var(--color-foreground-primary,#111);
+      border:1px solid var(--color-foreground-border,#ccc);border-radius:8px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+    .praxam-consent p{margin:0}
+    .praxam-consent .row{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+    .praxam-consent button{font:inherit;font-weight:600;border-radius:6px;padding:6px 12px;cursor:pointer}
+    .praxam-consent .deny{background:transparent;border:1px solid var(--color-foreground-border,#ccc)}
+    .praxam-consent .grant{background:#059669;border:1px solid #059669;color:#fff}
+    .praxam-consent small{display:block;margin-top:6px;opacity:.7}
+  </style>
+{% endblock %}
+
+{% block body %}
+  {{ super() }}
+  <div class="praxam-consent" id="praxam-consent" role="region" aria-label="Analytics consent" hidden>
+    <p>This public site loads one anonymous analytics container (page views and coarse referrer — no accounts, no cross-site profiles).</p>
+    <div class="row">
+      <button type="button" class="deny" id="praxam-consent-deny">Essential only</button>
+      <button type="button" class="grant" id="praxam-consent-grant">Accept analytics</button>
+    </div>
+    <small>Do-Not-Track and Global Privacy Control are honored automatically. See the privacy page.</small>
+  </div>
+  <script>
+    (function () {
+      var card = document.getElementById("praxam-consent");
+      if (!card) return;
+      var nav = window.navigator || {};
+      var dnt = (nav.doNotTrack || "").trim();
+      var gpc = nav.globalPrivacyControl === true;
+      var stored = null;
+      try { stored = window.localStorage.getItem("praxam.analyticsConsent"); } catch (e) { /* undecided */ }
+      if (dnt === "1" || dnt === "yes" || gpc || stored !== null) return; // answered or auto-declined
+      card.hidden = false;
+      var decide = function (choice) {
+        try { window.localStorage.setItem("praxam.analyticsConsent", choice); } catch (e) { /* blocked — in-memory only */ }
+        card.hidden = true;
+        if (choice === "granted") window.location.reload(); // loads the container through the head gate
+      };
+      document.getElementById("praxam-consent-grant").addEventListener("click", function () { decide("granted"); });
+      document.getElementById("praxam-consent-deny").addEventListener("click", function () { decide("denied"); });
+      card.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") decide("denied"); // the keyboard decline path
+      });
+      card.tabIndex = -1;
+      document.getElementById("praxam-consent-deny").focus(); // keyboard users land on the decline first
+    })();
+  </script>
 {% endblock %}

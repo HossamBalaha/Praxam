@@ -708,10 +708,10 @@ export const JSON_EXAMPLES: FileExample[] = [
   "sourceMaps": "inline"
 }
 `, ".babelrc.json"),
-    ex("js-ex-035", "notebook IDEs user settings", "notebook IDEs user overrides for notebooks, the extension manager and the editor key map.", "Tooling configs", "jupyterlab_settings",
+    ex("js-ex-035", "notebook IDEs user settings", "notebook IDEs user overrides for notebooks, the extension manager and the editor key map.", "Tooling configs", "notebook_ide_settings",
         `
 {
-  "@jupyterlab/notebook-extension:tracker": {
+  "@notebook-app/notebook-core:tracker": {
     "windowingMode": "defer",
     "codeCellConfig": {
       "autoClosingBrackets": true,
@@ -720,13 +720,13 @@ export const JSON_EXAMPLES: FileExample[] = [
     },
     "defaultCell": "code"
   },
-  "@jupyterlab/extensionmanager-extension": {
+  "@notebook-app/extension-manager": {
     "enabled": false
   },
-  "@jupyterlab/codemirror-extension": {
+  "@notebook-app/editor-core": {
     "defaultConfig": {"keyMap": "desktop"}
   },
-  "@jupyterlab/fileeditor-extension": {
+  "@notebook-app/file-editor": {
     "editorConfig": {"rulers": [88]}
   }
 }

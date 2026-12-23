@@ -12,58 +12,13 @@
 #     number here to match. Raising it requires explicit justification
 #     in the change that touches this file.
 #
-# Why a budget instead of "fix all 368 now": the debt is concentrated
-# in categories where mechanical fixes are genuinely risky —
-#   159 x @typescript-eslint/no-unused-vars  (case-by-case judgment)
-#    88 x react-hooks/exhaustive-deps        (rewriting hook dependency
-#                                             arrays changes effect
-#                                             re-execution semantics —
-#                                             a dedicated refactor)
-#    49 x no-mixed-spaces-and-tabs           (mostly inside template
-#                                             literals holding embedded
-#                                             Python source, where the
-#                                             whitespace IS the program)
-#    25 x no-useless-escape, 13 x prefer-const, plus assorted small counts.
-# Blindly "fixing" these in one pass is exactly the kind of sweep that
-# causes the layout and save-semantics regressions this pipeline exists
-# to prevent. The ratchet lets the debt shrink safely over time.
-#
-# Baseline recorded 2026-11-21: 368 warnings, 0 errors.
-# 2026-11-21 (Phase 2): lowered to 367 — the split-engine / tab-lifecycle
-# extraction removed one legacy unused-var warning outright.
-# 2026-11-21 (Phase 2b): lowered to 360 — the code-viewer decomposition
-# moved seven more warning-carrying lines into extracted modules (and
-# pruned 82 imports the extraction orphaned).
-# 2026-11-21 (Phase 3, Pyright LSP): lowered to 358 — the integration
-# itself landed warning-neutral after cleanups: the hover-tooltip memo's
-# deps went complete (dropping one stale eslint-disable directive) and
-# the two view-mode mouse/click handlers list `lines` outright instead
-# of the lines.length shorthand their new LSP branches invalidate.
-# 255
-# 2026-11-28 (v0.2.0 final fixes round): lowered to 255 — the v0.2.0
-# component extractions (line-profile-dialog, scheduler tick planner to
-# lib/scheduler.ts, the DuckDB picker, the dependency-manager env row)
-# landed warning-neutral while earlier v0.2.0 extractions had already
-# carried the count from 358 down to 255; `bun run lint:raw` verified
-# the new total (0 errors, 255 warnings).
-# 2026-11-28 (v0.2.0 round 3, "export EVERYTHING"): lowered to 253 —
-# the round removed four stranded warnings the in-flight round-3 work
-# had added (unused shortVal/isDunder/DictVal imports in tutor-view,
-# and the slowest `?? []` memo-deps churn in line-profile-panel);
-# `bun run lint:raw` verified the new total (0 errors, 253 warnings).
-# 2026-11-28 (v0.2.0 lint-debt cleanup, "make `bun run check` clean"):
-# lowered to 0 — the dedicated warning-elimination pass fixed ALL 253:
-# dead code removed (unused vars/imports, dead buffers/flags, the
-# unwired json-inspector leaf-edit cluster), all escape-character and
-# prefer-const sites, the two no-fallthrough comment placements, every
-# exhaustive-deps array completed (incl. the menu accelerator table's
-# full dependency list and ~40 `toast` deps in folder-tree — the module
-# level toast fn is referentially stable, so the additions are
-# behavior-neutral), the React-Compiler memoization arrays aligned,
-# the 12 stale eslint-disable directives pruned, and the config gained
-# the standard ^_ unused-arg ignore patterns the codebase already
-# followed. TanStack useReactTable sites carry documented
-# incompatible-library disables (the compiler skips them by design).
-# `bun run lint:raw` verified 0 errors, 0 warnings; tsc --noEmit clean;
-# vitest 1911/1911 green.
+# Why a budget instead of "fix everything now": warning debt tends to
+# concentrate in categories where mechanical fixes are genuinely risky
+# (unused vars needing case-by-case judgment, hook dependency arrays
+# whose rewrites change effect re-execution semantics, whitespace
+# inside template literals holding embedded Python source where the
+# whitespace IS the program). The ratchet lets the debt shrink safely
+# over time — component extractions, dead-code removal, completed
+# dependency arrays and config-level ignore patterns carried the count
+# down to zero, and `bun run lint:raw` verified 0 errors / 0 warnings.
 0

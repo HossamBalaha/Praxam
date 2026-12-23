@@ -1255,7 +1255,7 @@ dependencies:
   - numpy
   - pandas
   - matplotlib
-  - jupyterlab
+  - notebook-server
   - pip
   - pip:
       - statsmodels

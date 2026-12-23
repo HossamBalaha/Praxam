@@ -8,6 +8,20 @@ The orientation page over the 150-route API contract: the shared conventions (no
 The complete contract inventory (150 routes) lives in {doc}`../reference/api-reference` — one section per domain. This
 page is the orientation plus the newer routes.
 
+
+The API layer's place in the architecture:
+
+```mermaid
+flowchart TD
+    UI["The IDE page<br/>(src/app/ide)"] --> API["The API routes<br/>src/app/api/**/route.ts"]
+    UI --> PROXY["The bearer + origin wall<br/>src/proxy.ts"]
+    PROXY --> API
+    API --> LIB["The lib layer<br/>src/lib/*.ts"]
+    API --> FS["Your folders"]
+    API --> TERM["Terminal sessions<br/>(in-memory, TTL)"]
+    DESK["The desktop shell"] -->|"embedded localhost<br/>server"| API
+```
+
 ## Conventions (short form)
 
 - Every disk-touching route is `runtime = "nodejs"`, `dynamic = "force-dynamic"`.

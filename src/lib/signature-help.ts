@@ -1,6 +1,6 @@
 /**
  * signature-help.ts — the pure scanner behind the editor's signature
- * help popup, extracted from code-viewer.tsx in Phase 3 (the viewer is
+ * help popup, extracted from code-viewer.tsx (the viewer is
  * line-budget-capped; this is ~120 lines of string logic with no
  * React in it).
  *

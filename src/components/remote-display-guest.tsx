@@ -401,9 +401,10 @@ export function RemoteDisplayGuest({
         if (frame.url === shownFrame?.url) return;
         const commit = () => {
             if (unmountedRef.current) return;
-            // Coalesce to ONE commit per animation frame — only the
-            // newest decoded frame in the burst ever paints.
-            pendingCommitRef.current = frame;
+            // One commit per frame; SEQ-GUARDED so an older decode never steals the slot.
+            if (pendingCommitRef.current === null || (typeof frame.seq === "number" && frame.seq >= (pendingCommitRef.current.seq ?? 0))) {
+                pendingCommitRef.current = frame;
+            }
             if (commitRafRef.current === 0) {
                 commitRafRef.current = window.requestAnimationFrame(flushCommit);
             }

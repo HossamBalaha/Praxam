@@ -8,6 +8,29 @@ The menu bar is one Radix `Menubar`: 16 menus, hover-to-switch while open, real 
 
 Menu labels follow the UI language (English/Arabic). Kind gating uses the capability engine with the concrete file types named in the tooltips (e.g. "Runs need a runnable file (.py, or an installed runtime's own extension…)"). In the tables below "☑ toggle" marks a checkbox item (the description says what the checked state means), "▸" marks a submenu opener, "—" means no shortcut is displayed, and items whose labels are built at runtime are described by their shape.
 
+
+The whole menubar at a glance (the 16 top-level menus, counted from the `<MenubarMenu>` values in the component tree):
+
+```mermaid
+flowchart TD
+    MENUBAR["The menu bar<br/>16 top-level menus"] --> FILE["File<br/>open · save · import"]
+    MENUBAR --> EDIT["Edit<br/>undo · clipboard · find"]
+    MENUBAR --> VIEW["View<br/>panels · theme · zoom"]
+    MENUBAR --> RUN["Run<br/>run · run all · stop"]
+    MENUBAR --> DATA["Data<br/>data-file workbenches"]
+    MENUBAR --> AI["AI<br/>chat · review · completion"]
+    MENUBAR --> GIT["Git<br/>status · commit · diff"]
+    MENUBAR --> COLLAB["Collaborate<br/>sessions · mirror · voice"]
+    MENUBAR --> FOCUS["Focus<br/>timer · ambient mixer"]
+    MENUBAR --> EXAMPLES["Examples<br/>the curated library"]
+    MENUBAR --> TEMPLATES["Templates<br/>starter kits"]
+    MENUBAR --> EXTENSIONS["Extensions<br/>plugins · integrity"]
+    MENUBAR --> BOOKMARKS["Bookmarks<br/>lines and files"]
+    MENUBAR --> TOOLS["Tools<br/>the toolbox windows"]
+    MENUBAR --> WINDOW["Window<br/>tabs · splits · layout"]
+    MENUBAR --> HELP["Help<br/>docs · updates · about"]
+```
+
 ## The 16 top menus
 
 ### File

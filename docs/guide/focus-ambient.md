@@ -4,6 +4,14 @@
 The complete catalog of the focus timer and the ambient mixer: every setting of both, all 121 synthesized ambient sounds (grouped by their 8 categories), all 38 one-click blends with exactly what each mixes, and all 10 wave styles. Everything is synthesized locally with Web Audio — no audio files, no downloads, works offline. Open the mixer from the Focus menu, the focus timer's settings, or Settings ▸ Focus.
 ```
 
+
+```{figure} /_static/ambient-categories.png
+:alt: A horizontal bar chart of the ambient sounds per category.
+:width: 100%
+
+The 121 generated ambient sounds by category, counted from the `TRACKS` array in `src/lib/ambient.ts`.
+```
+
 ## The focus timer
 
 A floating, draggable Pomodoro-style timer with presets, session stats and its own settings (Settings ▸ Focus):

@@ -3,7 +3,7 @@
  * use-tab-lifecycle — the React wiring for editor-tab dirty state,
  * untitled drafts and save-to-disk routing.
  *
- * Phase 2 extraction: this hook owns the STATE and the I/O (the draft
+ * Extracted module: this hook owns the STATE and the I/O (the draft
  * map, the Save As picker, the file-create fetch), while every
  * DECISION is delegated to the pure rules in src/lib/tab-lifecycle.ts
  * (100% branch-covered by __tests__/tab-lifecycle.test.ts). page.tsx

@@ -142,9 +142,17 @@ test("a guest watches the owner's live screen in their own popup and their click
     }
 
     // 4. LIVE MODE SWITCH: the host flips the room to Individual; the
-    //    guest popup's badge follows without a reconnect.
-    await host.getByRole("button", {name: "Session"}).first().click();
-    const card = host.locator("[role='dialog']").first();
+    //    guest popup's badge follows without a reconnect. The toolbar's
+    //    card button is targeted BY ITS EXACT aria-label — a substring
+    //    {name: "Session"} also matches a dozen unrelated buttons that
+    //    merely CONTAIN "session" earlier in the DOM (focus-session
+    //    chrome, console session tabs…), and .first() then clicks one
+    //    of THOSE, the card never opens and the wait hangs. The card
+    //    itself is also targeted BY ITS TITLE ("Live session"): the
+    //    page's first [role=dialog] can be the persistent focus-timer
+    //    dialog, so a positional .first() is not a selector.
+    await host.getByRole("button", {name: "Open the session card", exact: true}).click();
+    const card = host.getByRole("dialog").filter({hasText: "Live session"}).first();
     await card.waitFor({state: "visible", timeout: 10_000});
     await card.getByRole("button", {name: "Individual mode"}).first().click();
     await expect(popup.getByText("Individual")).toBeVisible({timeout: 15_000});

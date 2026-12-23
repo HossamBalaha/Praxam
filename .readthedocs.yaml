@@ -14,6 +14,9 @@ build:
 
 sphinx:
   configuration: docs/conf.py
+  # The docs build is warning-free; treat any new warning as a failure so
+  # it stays that way (a warning-free claim is only honest when enforced).
+  fail_on_warning: true
 
 python:
   install:

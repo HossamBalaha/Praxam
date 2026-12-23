@@ -330,6 +330,16 @@ type ValidOp =
     cx?: number;
     cy?: number;
     engine: "dom" | "screen";
+    /* DOM-engine mirror scope — "content" (the themeless workspace
+     *  plain-HTML mirror) or "app" (the whole themed shell). Guests
+     *  badge the scope, drive the popup's scope radios and pick the
+     *  white content surface from it; a relay that dropped the field
+     * mislabeled every content stream as the whole app. */
+    scope?: "content" | "app";
+    /* DOM-engine disclosure: the serialization walk hit its cap —
+     *  deep scrolled regions render pinned; the guest badges the
+     *  simplification. */
+    capped?: boolean;
     /* Screen-engine disclosure (residual): the host's window
      *  carries non-standard chrome (docked DevTools/side panel) — the
      *  guest badges "Cursor approximate" from it. */
@@ -910,7 +920,7 @@ function validateOp(
     user: CollabUser
 ): ValidOp | null {
     if (kind === "frame") {
-        const {data, cssData, styleHash, fmt, enc, w, h, seq, ox, oy, cx, cy, sw, sh, engine, chromeSkew} = payload;
+        const {data, cssData, styleHash, fmt, enc, w, h, seq, ox, oy, cx, cy, sw, sh, engine, chromeSkew, scope, capped} = payload;
         if (typeof data !== "string" || data.length === 0 || data.length > MAX_FRAME_CHARS) {
             return null;
         }
@@ -983,6 +993,13 @@ function validateOp(
         // The screen-engine chromeSkew disclosure flag — a boolean, or
         // absent; a hostile value must never reach the guest's badge.
         if (chromeSkew !== undefined && chromeSkew !== null && typeof chromeSkew !== "boolean") return null;
+        // The DOM-engine mirror scope + walk-cap disclosure — enum /
+        // boolean or absent. Dropped here, every guest would default to
+        // "app" (the whole-app badge) on a content stream and the
+        // anti-flicker white surface would never engage; the relay
+        // re-stamps them so the popup badges tell the truth.
+        if (scope !== undefined && scope !== null && scope !== "content" && scope !== "app") return null;
+        if (capped !== undefined && capped !== null && typeof capped !== "boolean") return null;
         const out: ValidOp = {
             ...base,
             ...(ox !== undefined && ox !== null ? {ox} : {}),
@@ -991,6 +1008,8 @@ function validateOp(
             ...(sh !== undefined && sh !== null ? {sh} : {}),
             ...(cx !== undefined && cx !== null ? {cx} : {}),
             ...(cy !== undefined && cy !== null ? {cy} : {}),
+            ...(scope === "content" || scope === "app" ? {scope} : {}),
+            ...(capped === true ? {capped: true} : {}),
             ...(chromeSkew === true ? {chromeSkew: true} : {}),
         };
         return out;

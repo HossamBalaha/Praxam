@@ -9,8 +9,10 @@ import {ErrorBoundary} from "@/components/error-boundary";
 import {MotionConfig} from "framer-motion";
 import {APP_NAME, APP_TAGLINE, APP_VERSION, STORAGE_PREFIX} from "@/lib/config";
 import {SiteAssetUrl} from "@/lib/site-nav";
+import {PUBLIC_CSP_META} from "@/lib/public-csp";
 import {BrowserSupportGate} from "@/components/browser-support-gate";
 import BroadcastAnalytics from "@/components/broadcast-analytics";
+import AnalyticsConsent from "@/components/analytics-consent";
 
 // DEV/Geist used to come from `next/font/google`, which
 // makes every cold dev start (and CI build) reach out to
@@ -88,6 +90,11 @@ export const metadata: Metadata = {
         description: `${APP_NAME} is an interactive Python IDE and code browser: explore folders of Python scripts, view source code with syntax highlighting, and run any script in place to see stdout, figures (matplotlib), and data tables (pandas). A fast, offline-friendly notebook IDE for browsing, editing, and running a curated library of Python examples.`,
         type: "website",
         siteName: APP_NAME,
+        // og:url — the canonical home page; OG consumers (social cards,
+        // link unfurlers) prefer it over inferring from og:image alone.
+        // Resolved against the metadataBase origin like every other
+        // relative URL in this block.
+        url: "/",
         // The OG image goes through SiteAssetUrl for the same reason as
         // the manifest/icons below: the resolver resolves "og:image"
         // against the metadataBase ORIGIN and drops the /Praxam base path
@@ -169,6 +176,33 @@ export default function RootLayout({
             <meta name="msapplication-TileColor" content="#059669"/>
             <meta name="msapplication-config" content={SiteAssetUrl("/browserconfig.xml")}/>
             <meta name="theme-color" content="#059669"/>
+            {/* Referrer policy as a META tag — the served builds send the
+            same value as an HTTP header (next.config.ts), but the static
+            GitHub Pages export cannot set headers, so the meta keeps the
+            deployed pages equally silent about where a visitor came
+            from. */}
+            <meta name="referrer" content="no-referrer"/>
+            {/* CSP for the STATIC export — the same enforced policy the
+            server sends as a header (src/lib/public-csp.ts is the one
+            shared source), carried as a meta tag because GitHub Pages
+            cannot set response headers. On served builds the meta and
+            the header are identical, so their intersection changes
+            nothing. */}
+            <meta http-equiv="Content-Security-Policy" content={PUBLIC_CSP_META}/>
+            {/* Frame-buster (anti-clickjacking) — the served builds carry
+            X-Frame-Options/frame-ancestors, the static export cannot; if
+            this page ever lands inside a third-party frame, take over the
+            top window. Deliberately ES5 + try/catch so nothing here can
+            break a legacy engine either. */}
+            <script dangerouslySetInnerHTML={{
+                __html: `
+          try {
+            if (window.top !== window.self) {
+              window.top.location = window.self.location;
+            }
+          } catch (e) { /* cross-origin frame — CSS/frame-ancestors still guards */ }
+        `
+            }}/>
             {/* Scheme-aware browser/PWA chrome: the light UI's emerald for
             light scheme, the manifest's dark background color when the
             visitor's OS is dark — the address bar / title bar tint then
@@ -187,40 +221,70 @@ export default function RootLayout({
             <link rel="preconnect" href="https://www.googletagmanager.com" crossOrigin=""/>
             <link rel="dns-prefetch" href="https://www.googletagmanager.com"/>
             {/* BROADCAST ANALYTICS — the site's GTM container, one component
-            broadcast to EVERY route from this layout (app pages, the GitHub
-            Pages export, the marketing site — “dynamic broadcasted to all
-            of them”). It self-gates to http(s) origins only (a packaged
-            desktop window never fetches it) and the privacy pages disclose
-            it; blocking it changes nothing functional. */}
+            broadcast to the PUBLIC routes from this layout (the Pages
+            export, the marketing site). It self-gates to PUBLIC http(s)
+            hosts (loopback, private and IP-literal origins — the IDE's
+            own runs and the packaged desktop window — never fetch it)
+            and the privacy pages disclose it; blocking it changes
+            nothing functional. */}
             <BroadcastAnalytics/>
-            {/* STRUCTURED DATA — one SoftwareApplication entity for the
-            whole site. Search engines read JSON-LD for rich results
-            (the name, the category, the author, the release version);
-            every value below mirrors the metadata block and the
-            package facts (name, version, the Pages origin, the repo).
-            It is a static <script> with no user data — nothing here
-            can identify a visitor, it only describes the software. */}
+            {/* The consent gate for the container above — a small banner
+            on public hosts ONLY (IDE runs never see it); undecided and
+            declined visitors generate zero third-party requests. */}
+            <AnalyticsConsent/>
+            {/* STRUCTURED DATA — a three-entity @graph: the software
+            (SoftwareApplication), the website (WebSite + SearchAction —
+            the in-SERP search box targets the REAL documentation search
+            on the ReadTheDocs site), and the author (Person, tied to the
+            portfolio). Search engines read JSON-LD for rich results; every
+            value below mirrors the metadata block and the package facts
+            (name, version, the Pages origin, the repo). It is a static
+            <script> with no user data — nothing here can identify a
+            visitor, it only describes the software. */}
             <script
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{
                     __html: JSON.stringify({
                         "@context": "https://schema.org",
-                        "@type": "SoftwareApplication",
-                        name: APP_NAME,
-                        description: metadata.description,
-                        url: "https://hossambalaha.github.io/Praxam/",
-                        applicationCategory: "DeveloperApplication",
-                        applicationSubCategory: "IDE",
-                        operatingSystem: "Web browser, Windows, macOS",
-                        softwareVersion: APP_VERSION,
-                        author: {
-                            "@type": "Person",
-                            name: "Hossam Magdy Balaha",
-                            url: "https://hossambalaha.github.io/",
-                        },
-                        license: "https://github.com/HossamBalaha/Praxam/blob/main/LICENSE",
-                        isAccessibleForFree: true,
-                        sameAs: ["https://github.com/HossamBalaha/Praxam"],
+                        "@graph": [
+                            {
+                                "@type": "SoftwareApplication",
+                                name: APP_NAME,
+                                description: metadata.description,
+                                url: "https://hossambalaha.github.io/Praxam/",
+                                applicationCategory: "DeveloperApplication",
+                                applicationSubCategory: "IDE",
+                                operatingSystem: "Web browser, Windows, macOS",
+                                softwareVersion: APP_VERSION,
+                                author: {"@type": "Person", name: "Hossam Magdy Balaha", url: "https://hossambalaha.github.io/"},
+                                license: "https://github.com/HossamBalaha/Praxam/blob/main/LICENSE",
+                                isAccessibleForFree: true,
+                                sameAs: ["https://github.com/HossamBalaha/Praxam"],
+                            },
+                            {
+                                "@type": "WebSite",
+                                name: `${APP_NAME} — ${APP_TAGLINE}`,
+                                url: "https://hossambalaha.github.io/Praxam/",
+                                inLanguage: "en",
+                                publisher: {"@type": "Person", name: "Hossam Magdy Balaha"},
+                                potentialAction: {
+                                    "@type": "SearchAction",
+                                    target: {
+                                        "@type": "EntryPoint",
+                                        urlTemplate: "https://praxam.readthedocs.io/en/latest/search.html?q={search_term_string}",
+                                    },
+                                    "query-input": "required name=search_term_string",
+                                },
+                            },
+                            {
+                                "@type": "Person",
+                                name: "Hossam Magdy Balaha",
+                                url: "https://hossambalaha.github.io/",
+                                jobTitle: "AI Researcher & Senior Full-Stack / Cross-Platform Engineer",
+                                knowsAbout: ["Python", "Machine Learning", "Deep Learning", "Medical Image Analysis", "Software Engineering"],
+                                sameAs: ["https://github.com/HossamBalaha", "https://hossambalaha.github.io/"],
+                            },
+                        ],
                     }),
                 }}
             />

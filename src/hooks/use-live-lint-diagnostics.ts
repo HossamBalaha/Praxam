@@ -2,7 +2,7 @@
 
 /**
  * use-live-lint-diagnostics.ts — the edit-mode ruff re-lint, extracted
- * from code-viewer.tsx in Phase 3 so the live-diagnostics machinery
+ * from code-viewer.tsx so the live-diagnostics machinery
  * (ruff + pyright) lives in ONE place outside the 8.6k-line viewer.
  *
  * The problem it solves (unchanged since the original effect): the

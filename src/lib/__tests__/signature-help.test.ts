@@ -1,6 +1,6 @@
 /**
  * signature-help.test.ts — unit tests for src/lib/signature-help.ts
- * (the scanner extracted from code-viewer.tsx in Phase 3).
+ * (the scanner extracted from code-viewer.tsx).
  *
  * Fixture convention: a literal `|` marks the caret's index in the
  * source string (the caret sits ON the marker, i.e. `pos` = the

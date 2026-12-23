@@ -12,8 +12,8 @@
  *   - wrappedRowCount — total visual rows.
  *
  * The split-pane share-math tests that used to live here moved with
- * the code to src/layout/__tests__/split-pane-engine.test.ts (Phase 2
- * extraction), where they run alongside the full transition suite.
+ * the code to src/layout/__tests__/split-pane-engine.test.ts
+ * (its new home), where they run alongside the full transition suite.
  */
 import {describe, expect, it} from "vitest";
 import {

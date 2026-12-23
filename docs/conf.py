@@ -31,14 +31,25 @@ except Exception:
   _package_version = ""
 
 # The short X.Y version and the full version, including alpha/beta/rc tags.
-version = _package_version or "0.3.0"
-release = _package_version or "0.3.0"
+# The fallback only fires when package.json is unreadable (a docs build
+# from an exotic context) — "unknown" is honest; a stale hard-coded
+# version number would silently mislabel every built page.
+version = _package_version or "unknown"
+release = _package_version or "unknown"
 
 # -- General configuration ---------------------------------------------------
 
 extensions = [
   "myst_parser",
   "sphinxcontrib.mermaid",
+  # SOCIAL CARDS + SITEMAP for the docs site: sphinxext-opengraph emits
+  # og:title/og:description/og:type (and twitter:card) on every page so
+  # shared praxam.readthedocs.io links unfurl on social/Slack instead of
+  # rendering bare; sphinx-sitemap emits sitemap.xml from html_baseurl
+  # (the docs host then becomes submittable to search engines — the site
+  # side always had one, the docs side never did).
+  "sphinxext.opengraph",
+  "sphinx_sitemap",
 ]
 
 # -- MyST (Markdown) options -------------------------------------------------
@@ -102,6 +113,21 @@ html_title = "Praxam"
 
 # Canonical URL of the published docs (ReadTheDocs).
 html_baseurl = "https://praxam.readthedocs.io/"
+
+# -- Open Graph (social cards) + sitemap --------------------------------------
+
+# Per-page og:description comes from each page's content summary (the
+# extension derives one); the card image is the project logo rendered
+# onto the docs favicon art. og:type=website for every docs page; the
+# docs carry no per-page images (the og:image is site-wide).
+ogp_site_url = "https://praxam.readthedocs.io/"
+ogp_image = "https://praxam.readthedocs.io/en/latest/_static/logo.png"
+ogp_type = "website"
+ogp_enable_meta_description = True
+
+# sitemap.xml is generated from html_baseurl above (the canonical docs
+# origin) — no extra configuration needed; the file lands in the HTML
+# output root and is served at /sitemap.xml by ReadTheDocs.
 
 # The app icon ("Prism Play" squircle) — the browser TAB icon and the
 # sidebar logo, copied from public/ into docs/_static (96px favicon,

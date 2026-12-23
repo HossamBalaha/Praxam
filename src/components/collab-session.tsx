@@ -1425,7 +1425,7 @@ export function CollabSession({
             w: number,
             h: number,
             fromEngine: RemoteCaptureEngine,
-            css?: {text: string; hash: string},
+            css?: {text?: string; hash: string},
             frameOriginX = 0,
             frameOriginY = 0,
             sourceW = 0,
@@ -1447,16 +1447,18 @@ export function CollabSession({
             seq += 1;
             const mySeq = seq;
             try {
-                // Decide the CSS channel: too-large-to-seal stylesheets
-                // fall back to a self-contained (stitched) frame.
+                // CSS channel: oversized sheets stitch into the frame; a
+                // HASH-ONLY css is a steady stub keyed for the guests' cache.
                 let cssText: string | undefined;
                 let styleHash: string | undefined;
                 let frameText = text;
-                if (css && (css.text.length * 4) / 3 + 128 <= REMOTE_FRAME_CSS_MAX_CHARS) {
+                if (css && css.text !== undefined && (css.text.length * 4) / 3 + 128 <= REMOTE_FRAME_CSS_MAX_CHARS) {
                     cssText = css.text;
                     styleHash = css.hash;
-                } else if (css) {
+                } else if (css && css.text !== undefined) {
                     frameText = stitchFrameCss(text, css.text);
+                } else if (css) {
+                    styleHash = css.hash;
                 }
                 let enc: "z" | "p" = "p";
                 let payload = frameText;
@@ -1647,13 +1649,10 @@ export function CollabSession({
                 /* the recorder (if any) sees one fewer chunk — never fatal */
             }
         };
-
-        /** Run one DOM capture — only when guests are watching, only
-         *  when the serialization or the stylesheet actually changed.
-         *  The tier decides whether the webfonts ride the frame
-         *  ("sharp"); the stylesheet rides the CSS channel (once per
-         *  change, plus on every cssmiss re-ship ask and the session's
-         *  first frame). */
+        /** Run one DOM capture — only when guests are watching, only when
+         *  the serialization or the stylesheet changed. The tier decides
+         *  whether webfonts ride the frame ("sharp"); the stylesheet
+         *  rides the CSS channel (once per change, every cssmiss ask). */
         const runDomCapture = async () => {
             if (stopped || engineRef.current !== "dom") return;
             if (streamPausedRef.current) return; // host paused the stream
@@ -1673,7 +1672,7 @@ export function CollabSession({
             const css =
                 cssChanged || reship || shippedCssHash !== frame.cssHash
                     ? {text: frame.css, hash: frame.cssHash}
-                    : undefined;
+                    : {text: undefined, hash: frame.cssHash};
             await shipFrame(frame.dom, "svg", frame.width, frame.height, "dom", css, frame.originX, frame.originY);
         };
 

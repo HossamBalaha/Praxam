@@ -2,7 +2,12 @@
 <browserconfig>
     <msapplication>
         <tile>
-            <square150x150logo src="/mstile-150x150.png"/>
+            <!-- A RELATIVE tile path — the site deploys under the /Praxam/
+                 base path on GitHub Pages, where a root-absolute
+                 /mstile-150x150.png resolves to the author's site root
+                 and 404s. Relative resolves against the deployed
+                 location on every host. -->
+            <square150x150logo src="mstile-150x150.png"/>
             <TileColor>#059669</TileColor>
         </tile>
     </msapplication>

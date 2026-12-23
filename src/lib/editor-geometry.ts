@@ -18,7 +18,7 @@
  * Pure module — unit-tested in __tests__/editor-geometry.test.ts.
  *
  * (The split-pane share math that used to live here moved to
- * src/layout/split-pane-engine.ts in the Phase 2 extraction, with its
+ * src/layout/split-pane-engine.ts in the extracted engine, with its
  * own dedicated test suite.)
  */
 

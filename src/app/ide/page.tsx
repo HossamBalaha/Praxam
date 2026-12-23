@@ -5,7 +5,7 @@ import {cn} from "@/lib/utils";
 import {useStableEvent} from "@/lib/use-stable-event";
 import {useSmartPaste} from "@/hooks/use-smart-paste";
 import {rafThrottle} from "@/lib/raf-batch";
-/* Phase 2 extraction — ALL split-pane geometry and transitions live in
+/* Extraction — ALL split-pane geometry and transitions live in
  * the pure engine module (src/layout/split-pane-engine.ts): the pane
  * model, the gutter topology (gutter count === panes − 1, proven by
  * unit tests), the share math and every open/close/retarget/resize
@@ -26,7 +26,7 @@ import {
     type SplitLayoutState,
     toggleSplitLayout,
 } from "@/layout/split-pane-engine";
-/* Phase 2 extraction — the tab-lifecycle RULES (surface detection,
+/* Extraction — the tab-lifecycle RULES (surface detection,
  * draft naming, ⌘S routing, switch guards) are pure and unit-tested in
  * lib/tab-lifecycle.ts; the React wiring lives in
  * hooks/use-tab-lifecycle.ts, called below. */
@@ -188,7 +188,7 @@ import {useTheme} from "next-themes";
 // (the editor is a 10.5k-line module; the type never ships JS).
 import type {CodeViewerHandle} from "@/components/code-viewer";
 import {FileViewer, EDITABLE_TEXT_KINDS} from "@/components/file-viewer";
-/* Phase 2 — the split-view pane + the shared empty-state card moved to
+/* The split-view pane + the shared empty-state card moved to
  * their own files (the engine lives in src/layout/split-pane-engine.ts). */
 import {EmptyState} from "@/components/empty-state";
 import {
@@ -2047,7 +2047,7 @@ Rapid clicking coalesces into one tree update too. */
     // Default sidebar width 300px (was 240 — too narrow for long names).
     const [sidebarWidth, setSidebarWidth] = React.useState(300);
     const [codePanelHeight, setCodePanelHeight] = React.useState(55);
-    /* ─── Split editor — ONE engine state (Phase 2) ──────────────────
+    /* ─── Split editor — ONE engine state (extracted module) ─────────
    * The EditorTabs "Split"/"Split Down" buttons + Ctrl+\ dispatch the
    * `praxam:split-editor` events carrying the multi-selected tabs.
    * Each pane shows an INDEPENDENT file (not a mirror of the main
@@ -2125,7 +2125,7 @@ Rapid clicking coalesces into one tree update too. */
     // Multi-tab editing: array of open tabs + active tab ID.
     const [openTabs, setOpenTabs] = React.useState<EditorTab[]>([]);
     const [activeTabId, setActiveTabId] = React.useState<string | null>(null);
-    /* ─── Phase 2 — the tab lifecycle (untitled drafts, Save As routing,
+    /* ─── Tab lifecycle (untitled drafts, Save As routing,
    * dirty-state guards) lives in hooks/use-tab-lifecycle.ts over the
    * pure rules in lib/tab-lifecycle.ts. The hook call sits after
    * refreshFolders (its last dependency) below; this comment marks
@@ -4236,7 +4236,7 @@ Rapid clicking coalesces into one tree update too. */
         void refreshFolders();
     }, [announceAction, refreshFolders, collabMirror]);
 
-    /* ─── Tab lifecycle (Phase 2) ─────────────────────────────────────
+    /* ─── Tab lifecycle (extracted module) ────────────────────────────
    * The untitled-draft machinery, the Save As picker and the draft GC
    * live in hooks/use-tab-lifecycle.ts; every decision inside them is
    * a pure rule from lib/tab-lifecycle.ts (unit-tested). The page
@@ -11835,7 +11835,7 @@ Rapid clicking coalesces into one tree update too. */
         (id: string) => {
             if (id === activeTabId) return;
             const current = openTabs.find((t) => t.id === activeTabId);
-            /* Phase 2 — the switch guard is the pure shouldGuardTabSwitch
+            /* The switch guard is the pure shouldGuardTabSwitch
        * rule: a dirty REAL tab guards, the viewer-dirty mirror guards,
        * and an untitled draft NEVER guards (its builder edits are
        * live-synced into the draft map, so leaving loses nothing; the
@@ -12180,7 +12180,7 @@ Rapid clicking coalesces into one tree update too. */
             const idx = prev.findIndex((t) => t.id === id);
             if (idx === -1) return prev;
             const closed = prev[idx];
-            /* Phase 2 — the close DECISIONS are pure rules (lib/
+            /* The close DECISIONS are pure rules (lib/
        * tab-lifecycle.ts): confirm-before-close, reopen-history push,
        * and which neighbour activates — shared with the confirm path
        * below so the two can never drift apart. */
@@ -13116,7 +13116,7 @@ Rapid clicking coalesces into one tree update too. */
     // writes when the buffer is dirty, then confirms with
     // praxam:file-viewer-saved). ⌘S / File ▸ Save now reach BOTH editors.
     const saveActiveFile = useStableEvent(() => {
-        /* Phase 2 — the ROUTING decision is the pure routeSaveIntent rule
+        /* The ROUTING decision is the pure routeSaveIntent rule
      * (lib/tab-lifecycle.ts): an untitled draft opens the Save As
      * picker (it has no disk file and no mounted editor); real files
      * route by kind — FileViewer event for non-Python, CodeViewer

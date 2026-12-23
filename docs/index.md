@@ -37,6 +37,20 @@ This documentation covers the current Praxam release; the release log lives in O
 the [release notes](https://github.com/HossamBalaha/Praxam/releases) feed at `/release-notes.xml`). The app checks
 GitHub for newer releases on startup (configurable in Settings → Advanced, see {doc}`Update Checks <guide/updates>`).
 
+
+The documentation's surfaces and how they connect:
+
+```mermaid
+flowchart LR
+    HOME["This documentation<br/>praxam.readthedocs.io"] --> GS[Getting started]
+    HOME --> FEAT[Features overview]
+    HOME --> REF[Reference set<br/>menus · settings · API]
+    GS --> GUIDES[Task guides<br/>running · editing · collaboration]
+    GUIDES --> DEV[Developer docs<br/>architecture · testing · release]
+    APP["The app<br/>localhost / desktop"] -. "Help ▸ Read The Docs<br/>(opens external)" .-> HOME
+    SITE["The public site<br/>hossambalaha.github.io/Praxam"] -. links .-> HOME
+```
+
 ## Where things run
 
 Praxam ships as more than one surface — this table says which surface gives you what, and where each one lives:

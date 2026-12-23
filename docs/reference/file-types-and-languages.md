@@ -4,6 +4,30 @@
 Every file kind Praxam recognizes — 49 kinds mapped from extensions (plus `other` for the hex editor), 40 extensionless file names, and the 8 KB content sniff for everything else — with exactly what the app does with each one (highlight, edit, format, run, preview, inspect). Plus the complete runtime registry: 30 languages (Python's deep pipeline plus 29 auto-detected runtimes with their detection commands, run commands and install hints). Use it to answer "can Praxam open/run X?".
 ```
 
+
+```{figure} /_static/examples-languages.png
+:alt: A horizontal bar chart of the curated example entries per language.
+:width: 100%
+
+The curated example library by language (the 14 most populated), counted from the `ex(...)` entries in `src/lib/examples-data/`.
+```
+
+How a file decides which engine handles it:
+
+```mermaid
+flowchart LR
+    A["Open a file"] --> B{"Language server<br/>registered?"}
+    B -- yes --> C["LSP highlighting<br/>+ hover/completion"]
+    B -- no --> D{"Prism grammar<br/>for the kind?"}
+    D -- yes --> E["Prism highlighting<br/>(worker-side)"]
+    D -- no --> F["Plain text view"]
+    C --> G{"Runnable<br/>runtime?"}
+    E --> G
+    G -- python --> H["Run ▸ Run<br/>SSE console + figures"]
+    G -- other registered --> I["Run via the runtime<br/>definitions"]
+    G -- none --> J["View only"]
+```
+
 ## The FileKind registry — every extension
 
 The single extension→kind lookup (`fileKindFromExt`):

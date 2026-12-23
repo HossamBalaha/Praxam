@@ -101,7 +101,7 @@ function copyWithToast(text: string, successTitle: string): void {
 
 /**
  * The code viewer's right-click menus, extracted verbatim from
- * code-viewer.tsx (Phase 2b): the edit-mode menu (native clipboard +
+ * code-viewer.tsx (extracted module): the edit-mode menu (native clipboard +
  * undo/redo, the line utilities, Insert blocks, Convert Case, the AI
  * group) and the read-only view menu (Run, navigation, selection
  * actions, file utilities, appearance) — same JSX, same handlers,

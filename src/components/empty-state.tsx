@@ -1,7 +1,7 @@
 /**
  * empty-state — the generic "nothing here" card.
  *
- * Extracted from page.tsx in the Phase 2 monolith work so both the
+ * Extracted from page.tsx so both the
  * main editor surface (src/app/page.tsx) and the split-pane view
  * (src/components/split-file-pane.tsx) share ONE implementation.
  */

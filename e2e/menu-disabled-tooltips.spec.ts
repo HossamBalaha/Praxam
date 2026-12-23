@@ -54,7 +54,10 @@ test("a DISABLED Run item shows its styled tooltip naming the file types", async
         window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
     });
     await page.goto("/ide/?project=default");
-    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    // The boot sentinel — the welcome card's HEADING, not the bare text
+    // (a plain getByText also matches the viewer-mode placeholder span
+    // once the mode switch renders it, and strict mode fails on two).
+    await expect(page.getByRole("heading", {name: "No file open"})).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
     // Open the Run & Go menu with NO runnable file open — every run
@@ -89,7 +92,10 @@ test("an ENABLED menu item shows its styled tooltip too", async ({page}) => {
         window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
     });
     await page.goto("/ide/?project=default");
-    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    // The boot sentinel — the welcome card's HEADING, not the bare text
+    // (a plain getByText also matches the viewer-mode placeholder span
+    // once the mode switch renders it, and strict mode fails on two).
+    await expect(page.getByRole("heading", {name: "No file open"})).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
     await page.getByRole("menuitem", {name: /Run & Go/}).first().click();
@@ -109,7 +115,10 @@ test("the menubar's own top-level triggers show styled tooltips", async ({page})
         window.localStorage.setItem("praxam.settings", JSON.stringify({menuTooltips: true}));
     });
     await page.goto("/ide/?project=default");
-    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    // The boot sentinel — the welcome card's HEADING, not the bare text
+    // (a plain getByText also matches the viewer-mode placeholder span
+    // once the mode switch renders it, and strict mode fails on two).
+    await expect(page.getByRole("heading", {name: "No file open"})).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 
     // Hovering the Run & Go bar trigger itself shows its summary

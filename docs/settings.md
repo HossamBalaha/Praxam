@@ -8,6 +8,27 @@ Open the dialog with **⌘,** (Ctrl/Cmd+Comma), the gear button on the menu bar'
 
 Three settings families live OUTSIDE this dialog and persist immediately: **Collaboration** (its own store, `praxam.collab.settings`), **Focus** (the timer + ambient engine, `praxam.focus-settings` / `praxam.ambient`), and **custom keyboard shortcuts** (`praxam-custom-shortcuts`). They are included here so the catalog is complete.
 
+```{figure} /_static/settings-rows.png
+:alt: A horizontal bar chart of the indexed settings rows per tab.
+:width: 100%
+
+The indexed settings rows per tab, counted from the dialog's own `SETTINGS_INDEX` (the same numbers the search box walks).
+```
+
+The dialog's search is flat across every tab — one query, one ranked list, one jump:
+
+```mermaid
+flowchart LR
+    A["Type in the search box"] --> B{"Match in the<br/>flat index?"}
+    B -- no --> C["“No settings match” —<br/>the list stays empty"]
+    B -- yes --> D["Ranked matches<br/>(name + description)"]
+    D --> E["Click / Enter a match"]
+    E --> F["Switch to the row's tab"]
+    F --> G["Scroll the row into view"]
+    G --> H["Emerald ring highlight<br/>fades after a beat"]
+    H --> I["Edit → Save<br/>(draft-until-save)"]
+```
+
 ```{note}
 Every row in the dialog is also listed in its search index — 300 entries — so the dialog's own search finds anything below. A handful of index entries point at a shared row (e.g. the three screenshot-kind rows share one key); those are marked below.
 ```
@@ -22,7 +43,7 @@ The largest tab: interface, code viewer, typography, naming style, editor assist
 |-----------------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|
 | Interface theme | Select  | 50 themes — 23 light (Praxam Light, Studio Light, GitHub Light, One Light, Quiet Light, Nord Light, Material Lighter, Ayu Light, Everforest Light, Catppuccin Latte, Solarized Light, Gruvbox Light, Paper Sepia, High Contrast Light, Alabaster, Tomorrow, Horizon, Rosé Pine Dawn, Winter Is Coming (Light), Blueprint, Deuteranopia Safe, Protanopia Safe, Tritanopia Safe) and 27 dark (Praxam Dark, One Dark, Studio Dark+, Monokai, Dracula, Nord, Gruvbox Dark, Solarized Dark, Tokyo Night, Rosé Pine, GitHub Dark, Catppuccin Mocha, Catppuccin Frappé, Ayu Dark, Everforest Dark, Kanagawa Wave, Moonlight, Shades of Purple, Vesper, Synthwave '84, High Contrast Dark, Night Owl, Material Ocean, Arc Dark, Rosé Pine Moon, Panda Syntax, Terminal Green) | Praxam Light |
 | Modal resizing  | Select  | Free — independent edges · Ratio — proportional                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Free         |
-| Custom CSS      | Textarea | your own CSS rules, injected as one style element after the theme; `@import` and `javascript:` URLs are refused, everything else is inert; Applied live and persisted under its own key; Reset clears it | (empty)      |
+| Custom CSS      | Textarea | your own CSS rules, injected as one style element after the theme; `@import` is followed server-side inside a sandbox (max 3 levels, 32 KB per sheet, 32 files) and `javascript:` URLs are refused; everything else is inert CSS; Applied live and persisted under its own key; Reset clears it | (empty)      |
 | Semantic palette | 7 color pickers | the per-class colors of the semantic-highlighting fallback (function · method · class · type · macro · variable · namespace) for files without a language server; every class follows the active theme's accent by default — pick a color to override, ✕ to follow the theme again, "Follow the theme for all" clears every override | Follow the theme |
 
 The interface theme applies live as you pick (restored if you cancel); the same picker lives on the menu bar's right edge. Modal resizing controls how resizable dialogs (Chart Preview, Transform Pipeline, the workbenches) resize.

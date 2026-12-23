@@ -10,6 +10,12 @@ the installers instead.
 The site's **footer** carries three link columns (Product · Resources · Project). This page is the exhaustive map of
 every destination those columns hold — what each page is, and where the deep documentation for that surface lives.
 
+
+```{admonition} TL;DR
+:class: tip
+The public website (the GitHub Pages deployment) is the project's introduction and download hub: what it contains, how it is built and exported, and how the deployment regenerates its sitemap and robots files for the real origin.
+```
+
 ## Product (the first column)
 
 | Footer link           | What the page is                                                                                                                                                                            | Where the docs cover it                                                            |

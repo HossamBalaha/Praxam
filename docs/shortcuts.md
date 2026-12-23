@@ -4,6 +4,27 @@
 Every keyboard shortcut in Praxam: the 56 rebindable bindings (Settings ▸ Shortcuts — with conflict detection, per-item reset and a "custom" badge), the fixed global keys (tab switcher, split, zoom), and the per-surface keys (Python editor, Vim mode, notebooks, terminal, explorer, media). ⌘ means Ctrl on Windows/Linux and Cmd on macOS.
 ```
 
+```{figure} /_static/shortcut-groups.png
+:alt: A horizontal bar chart of the rebindable shortcut bindings per group.
+:width: 100%
+
+The 56 rebindable bindings by group, counted from `SHORTCUT_GROUPS` in `src/lib/shortcuts.ts`.
+```
+
+Rebinding goes through a checked flow — a conflict is never silently applied:
+
+```mermaid
+flowchart LR
+    A["Open Settings ▸ Shortcuts"] --> B["Focus a binding's<br/>“Press keys…” well"]
+    B --> C["Press the new chord"]
+    C --> D{"Chord already used<br/>by another binding?"}
+    D -- yes --> E["Conflict chip:<br/>names both bindings"]
+    E --> F["Keep editing / pick another"]
+    D -- no --> G["Badge turns “custom”<br/>+ a Reset appears"]
+    G --> H["Applied instantly,<br/>stored in praxam-custom-shortcuts"]
+    H --> I["Reset restores the default<br/>for that one binding"]
+```
+
 ## The 56 rebindable bindings
 
 All 56 live in Settings ▸ Shortcuts, grouped as below; rebinds are stored in local storage and applied instantly. Ten of

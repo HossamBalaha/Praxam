@@ -15,7 +15,7 @@
  * /api/full-text-search endpoint the Find Usages dialog and the
  * Go-to-declaration handler use — one references "data machinery"
  * for the whole app, so the popup's list is exactly what ⌥F7 shows.
- * Since Phase 3 the host may instead pass `hitsOverride` — SEMANTIC
+ * The host may instead pass `hitsOverride` — SEMANTIC
  * references from the Pyright sidecar (⇧F12 asks the LSP first); when
  * present the popup skips its fetch and shows those verbatim (the
  * same ReferenceHit shape, so rendering and jumping never branch).

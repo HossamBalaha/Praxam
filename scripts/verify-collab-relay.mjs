@@ -88,6 +88,16 @@ const check = (name, ok, note) => {
     console.log(`${ok ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`);
 };
 
+/** Poll until a condition turns true (bounded) — the connections' hello
+ *  frames (and their identity tokens) arrive asynchronously, so every
+ *  posting section waits for the tokens it needs before the first POST. */
+async function waitFor(predicate, timeoutMs = 2_000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!predicate() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+    }
+}
+
 const room = `probe-${Math.random().toString(36).slice(2, 10)}`;
 const pw = room;
 const hostUrl = `${BASE}/api/collab?room=${room}&uid=host-1&name=Host&color=%23059669&pw=${encodeURIComponent(pw)}&rot=0&max=8`;
@@ -105,27 +115,37 @@ const hostRead = sseReader(hostRes, (frame) => {
     if (frame.kind === "presence" && frame.payload?.kind === "uiaction") seen.uiaction.push(frame.payload);
 }, 6000).catch(() => null);
 
+// The guest's hello frame carries its SERVER-ISSUED identity token — the
+// relay's anti-spoofing gate honors a POST's claimed `user` only together
+// with that connection's live token, so every guest-1 POST must present it
+// (the 401 wall the pre-token script hit on 36 of its 45 checks).
+let guestToken = null;
+const guestRead = sseReader(guestRes, (frame) => {
+    if (frame.kind === "hello" && typeof frame.token === "string") guestToken = frame.token;
+}, 6000).catch(() => null);
+
 await new Promise((r) => setTimeout(r, 700));
-const post = (body) => fetch(`${BASE}/api/collab`, {
+await waitFor(() => Boolean(guestToken));
+const post = (body, token) => fetch(`${BASE}/api/collab`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body),
+    body: JSON.stringify(token ? {...body, token} : body),
 });
 // The join POST announces the guest (the client's EventSource onopen
-// posts the same action).
-await post({room, password: pw, action: "join", user: {id: "guest-1", name: "Guest", color: "#2563eb"}});
+// posts the same action, presenting the connection's identity token).
+await post({room, password: pw, action: "join", user: {id: "guest-1", name: "Guest", color: "#2563eb"}}, guestToken);
 
 // 1. A valid uiaction label round-trips.
-const okPost = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "opened the File menu"}});
+const okPost = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "opened the File menu"}}, guestToken);
 check("valid uiaction accepted (200)", okPost.ok, String(okPost.status));
 
 // 2. Hostile labels are rejected server-side.
-const bad1 = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "x".repeat(200)}});
+const bad1 = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "x".repeat(200)}}, guestToken);
 check("over-length label rejected (400)", bad1.status === 400, String(bad1.status));
-const bad2 = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "opened\u0007the\u001bmenu"}});
+const bad2 = await post({room, password: pw, action: "presence", user: {id: "guest-1", name: "Guest", color: "#2563eb"}, payload: {kind: "uiaction", label: "opened\u0007the\u001bmenu"}}, guestToken);
 check("control-character label rejected (400)", bad2.status === 400, String(bad2.status));
 
-await hostRead;
+await Promise.all([hostRead, guestRead]);
 check("host saw the guest join", seen.join >= 1, `join frames: ${seen.join}`);
 check("uiaction frame reached the host", seen.uiaction.length === 1 && seen.uiaction[0].label === "opened the File menu", JSON.stringify(seen.uiaction[0] ?? null));
 check("hostile labels were never relayed", seen.uiaction.length === 1, `relayed: ${seen.uiaction.length}`);
@@ -144,11 +164,18 @@ check("reachability: non-http scheme rejected", reachBad.ok === false, JSON.stri
  * never opens them — the frame metadata is routing-safe plaintext). */
 const MODE_ROOM_DELAY = 8_000;
 
-function makeCollector() {
+function makeCollector(onHello) {
     const ops = [];
     const modes = [];
     const presences = [];
-    return {ops, modes, presences, onFrame(frame) {
+    // The collector's connection token (captured from its hello frame) —
+    // every POST presented as this user must carry it.
+    let token = null;
+    return {ops, modes, presences, getToken: () => token, onFrame(frame) {
+        if (frame.kind === "hello" && typeof frame.token === "string") {
+            token = frame.token;
+            if (onHello) onHello(frame);
+        }
         if (frame.kind === "op") ops.push(frame.payload);
         if (frame.kind === "mode") modes.push(frame.mode);
         if (frame.kind === "presence") presences.push(frame.payload);
@@ -177,13 +204,18 @@ const hostRead2 = sseReader(modeHostRes, hostCol.onFrame, MODE_ROOM_DELAY).catch
 const gaRead = sseReader(modeGuestARes, guestACol.onFrame, MODE_ROOM_DELAY).catch(() => null);
 const gbRead = sseReader(modeGuestBRes, guestBCol.onFrame, MODE_ROOM_DELAY).catch(() => null);
 await new Promise((r) => setTimeout(r, 600));
+// Wait for every participant's hello token — a POST without it hits the
+// relay's anti-spoofing 401 before any routing contract can be checked.
+await waitFor(() => Boolean(hostCol.getToken() && guestACol.getToken() && guestBCol.getToken()));
 
 const users = {
     host: {id: "m-host", name: "Host", color: "#10b981"},
     ga: {id: "m-ga", name: "GuestA", color: "#10b981"},
     gb: {id: "m-gb", name: "GuestB", color: "#10b981"},
 };
-const modePost = (action, user, payload) => post({room: modeRoom, password: modePw, action, user, payload});
+// The identity token each user's POST must present (from its hello).
+const tokenOf = (user) => (user.id === "m-host" ? hostCol.getToken() : user.id === "m-ga" ? guestACol.getToken() : guestBCol.getToken()) ?? "";
+const modePost = (action, user, payload) => post({room: modeRoom, password: modePw, action, user, payload, token: tokenOf(user)});
 const frameOp = (data, seq) => ({kind: "frame", data, fmt: "svg", enc: "p", w: 1280, h: 800, seq, engine: "dom", cx: 5, cy: 5});
 
 // MIRROR (the room's default): the host's FRAME reaches BOTH guests.
@@ -350,19 +382,26 @@ await new Promise((r) => setTimeout(r, 400));
 const roGuestRes = await fetch(roGuestUrl);
 check("read-only room: host + guest connected", roHostRes.ok && roGuestRes.ok, `host=${roHostRes.status} guest=${roGuestRes.status}`);
 const roSeen = {inputs: 0, frames: 0};
+// Both connections' identity tokens (from their hello frames) — the
+// read-only door contract is checked BEHIND the anti-spoofing gate, so
+// both the host's frame post and the guest's refused input need them.
+const roTokens = {host: null, ga: null};
 const roRead = sseReader(roGuestRes, (frame) => {
+    if (frame.kind === "hello" && typeof frame.token === "string") roTokens.ga = frame.token;
     if (frame.kind === "op" && frame.payload?.kind === "input") roSeen.inputs += 1;
     if (frame.kind === "op" && frame.payload?.kind === "frame") roSeen.frames += 1;
 }, 6000).catch(() => null);
 const roHostRead = sseReader(roHostRes, (frame) => {
+    if (frame.kind === "hello" && typeof frame.token === "string") roTokens.host = frame.token;
     if (frame.kind === "op" && frame.payload?.kind === "input") roSeen.inputs += 1;
 }, 6000).catch(() => null);
 await new Promise((r) => setTimeout(r, 600));
+await waitFor(() => Boolean(roTokens.host && roTokens.ga));
 
 // The read-only guest still RECEIVES the host's frames…
-await post({room: roRoom, password: roPw, action: "op", user: {id: "ro-host", name: "Host", color: "#10b981"}, payload: frameOp("enc:v0:ro-frame", 1)});
+await post({room: roRoom, password: roPw, action: "op", user: {id: "ro-host", name: "Host", color: "#10b981"}, payload: frameOp("enc:v0:ro-frame", 1)}, roTokens.host);
 // …but their input op is refused outright.
-const roInput = await post({room: roRoom, password: roPw, action: "op", user: {id: "ro-ga", name: "GuestA", color: "#2563eb"}, payload: {kind: "input", data: "enc:v0:ro-click"}});
+const roInput = await post({room: roRoom, password: roPw, action: "op", user: {id: "ro-ga", name: "GuestA", color: "#2563eb"}, payload: {kind: "input", data: "enc:v0:ro-click"}}, roTokens.ga);
 check("read-only room: the guest's input op is refused (400)", roInput.status === 400, String(roInput.status));
 await new Promise((r) => setTimeout(r, 500));
 await Promise.all([roRead, roHostRead]);
