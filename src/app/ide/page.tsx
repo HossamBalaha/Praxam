@@ -2336,6 +2336,13 @@ Rapid clicking coalesces into one tree update too. */
      * text; the capture may only DELETE an entry once the open file's
      * state is actually known). Written by handleViewerContentKnown. */
     const [viewerContentLoadedFor, setViewerContentLoadedFor] = React.useState<string>("");
+    /* Ref mirror of the state above — the capture callback below reads
+     * the ref (not the state) so its identity stays stable: listing the
+     * state (and `code`) in the useCallback deps would rebuild the 4 s
+     * capture interval and the beforeunload listener on every content
+     * load / keystroke. Same mirror pattern as codeRef above. */
+    const viewerContentLoadedForRef = React.useRef<string>(viewerContentLoadedFor);
+    viewerContentLoadedForRef.current = viewerContentLoadedFor;
     const captureDirtyBuffer = React.useCallback((debounceMs = 400) => {
         const snap = wsRef.current;
         if (!snap || !selectedFolderSlug || !selectedFileSlug) return;
@@ -2376,8 +2383,8 @@ Rapid clicking coalesces into one tree update too. */
                 ?.files.find((f) => f.slug === selectedFileSlug);
             const contentKnown = openFileMeta
                 ? openFileMeta.kind === "python"
-                    ? code !== null
-                    : viewerContentLoadedFor === openFileMeta.name
+                    ? codeRef.current !== null
+                    : viewerContentLoadedForRef.current === openFileMeta.name
                 : true;
             if (contentKnown) delete next[key];
             // else: keep the stored entry — the load's outcome decides.

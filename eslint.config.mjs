@@ -246,8 +246,10 @@ const eslintConfig = [
   // 22267 — the correctness sweep: the terminal-session-count event,
   // the ⌘⇧K global-find key with isTyping gates, the artifacts auto-hide
   // now toggling the terminal tab too, and the GitHub-import done-select.
-  // 22500 — the both-editors session capture + the failed-load stale-buffer
+  // 22352 — the both-editors session capture + the failed-load stale-buffer
   // clear + the git-status entries fix + the restore toasts.
+  // 22500 — the E2E stability pass: the synchronous (non-cancellable)
+  // restore + the still-loading capture guard's comments grew the page.
   rules: {"max-lines": ["error", {max: 22500}]},
 }, {
   files: ["src/components/code-viewer.tsx"],
