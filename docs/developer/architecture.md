@@ -40,7 +40,7 @@ The counted composition as a figure (values from `docs/_static/counts.json`, gen
 ```{figure} ../_static/composition.svg
 :alt: Horizontal bar chart of the module composition — lib modules, unit test files, components, API routes, e2e specs and hooks, with the counted values labeled.
 :width: 100%
-The module composition, counted from the repository tree: 285 lib modules, 260 unit test files, 188 components, 165 API routes, 38 e2e specs and 8 hooks. The counter script and its JSON output are committed with the docs and re-run at release time, so the figure cannot drift from the tree.
+The module composition, counted from the repository tree: 287 lib modules, 261 unit test files, 189 components, 165 API routes, 39 e2e specs and 8 hooks. The counter script and its JSON output are committed with the docs and re-run at release time, so the figure cannot drift from the tree.
 ```
 
 ```mermaid

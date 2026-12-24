@@ -1343,6 +1343,27 @@ export async function resolveScriptPath(
     const rel = path.relative(scriptsRoot, absPath);
     if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
 
+    // SYMLINK GUARD — the check above is purely LEXICAL: a symlink
+    // created inside the project (by a user script, or restored from a
+    // GitHub/uploaded zip through the system `unzip` path — Info-ZIP
+    // materializes symlink entries, unlike the pure-JS extractor)
+    // passes it and then resolves OUTSIDE the root on read/write/run.
+    // lstat does not follow the final link; a symlink (or a file whose
+    // PARENT folder is one) is refused outright. The walk checks every
+    // segment from the root down so a symlinked SUBFOLDER cannot smuggle
+    // a deeper path either.
+    try {
+        const segments = path.relative(scriptsRoot, absPath).split(path.sep).filter(Boolean);
+        let cursor = scriptsRoot;
+        for (const seg of segments) {
+            cursor = path.join(cursor, seg);
+            const lst = await fs.lstat(/* turbopackIgnore: true */ cursor);
+            if (lst.isSymbolicLink()) return null;
+        }
+    } catch {
+        return null;
+    }
+
     // Verify it actually exists and is a file.
     try {
         const stat = await fs.stat(/* turbopackIgnore: true */ absPath);

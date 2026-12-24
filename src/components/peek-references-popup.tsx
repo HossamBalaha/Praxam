@@ -106,12 +106,21 @@ export function PeekReferencesPopup({
     // interfere with the editor's own key/click handling. Capture-phase
     // so the popup sees the event before any editor handler could stop
     // its propagation.
+    // LAYERED-MODAL GUARD — this window-capture listener fires BEFORE
+    // a Radix modal's own document-capture Escape handler, so
+    // defaultPrevented cannot help here (the ClipboardHistoryDialog's
+    // non-capture twin CAN rely on it). The DOM query is the truth: an
+    // open dialog ABOVE the popup takes the first Esc, and the popup
+    // closes only on the next one (the old unconditional close+
+    // stopPropagation swallowed the key: the topmost dialog the user
+    // aimed at stayed open behind it).
     React.useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                e.stopPropagation();
-                onClose();
-            }
+            if (e.key !== "Escape") return;
+            if (e.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+            e.stopPropagation();
+            onClose();
         };
         const onPointerDown = (e: PointerEvent) => {
             if (

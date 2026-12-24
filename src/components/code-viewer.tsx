@@ -1034,8 +1034,15 @@ const CodeViewerInner = React.forwardRef<CodeViewerHandle, CodeViewerProps & {de
         return () => clearTimeout(t);
     }, [spellEnabled, editMode, editContent, code, runSpellCheck]);
     // File switch: drop the marks immediately (the debounce would let
-    // the previous file's zigzags ride the new file for half a second).
+    // the previous file's zigzags ride the new file for half a second)
+    // AND invalidate any in-flight spell response — the sequence guard
+    // only drops a response when a NEWER request bumped the counter, and
+    // the switch merely re-arms the debounce, so an already-flying
+    // request for the OLD file still satisfied the guard and painted its
+    // misspellings over the new buffer (the file-viewer's twin bumps the
+    // counter on switch for exactly this reason).
     React.useEffect(() => {
+        spellSeqRef.current += 1;
         setSpellIssues([]);
     }, [folderSlug, fileSlug]);
 
@@ -7948,8 +7955,17 @@ wavy underline spans the FULL token width. */}
             CURRENT occurrence rendered stronger so the find bar's ↑/↓
             arrows visibly step through the hits. Same metrics as the
             squiggles above, so the rects line up with the glyphs.
-            pointer-events-none keeps the code clickable. */}
-                {showFind && !editMode && viewFindMatches.length > 0 && viewFindMatches.filter((m) => m.row >= overlayFirst && m.row <= overlayLast).map((m, i) => (
+            pointer-events-none keeps the code clickable.
+            The CURRENT-match comparison uses the FULL-list index
+            (viewFindMatches.indexOf(m)) — `i` here is the WINDOWED
+            array's index (virtualized rows only), so the old
+            `i === currentMatch` highlighted the wrong rect (or none)
+            once earlier matches scrolled out of the window while the
+            find bar's counter kept stepping through the full list. */}
+                {showFind && !editMode && viewFindMatches.length > 0 && viewFindMatches.filter((m) => m.row >= overlayFirst && m.row <= overlayLast).map((m, i) => {
+                    const fullIdx = viewFindMatches.indexOf(m);
+                    const isCurrent = fullIdx === currentMatch;
+                    return (
                     <div
                         key={`fm${i}`}
                         aria-hidden="true"
@@ -7962,13 +7978,14 @@ wavy underline spans the FULL token width. */}
                             width: `${Math.max(2, (m.end - m.start) * charWidth)}px`,
                             height: `${lineHeightPx}px`,
                             background:
-                                i === currentMatch ? "rgba(245, 158, 11, 0.45)" : "rgba(234, 179, 8, 0.22)",
+                                isCurrent ? "rgba(245, 158, 11, 0.45)" : "rgba(234, 179, 8, 0.22)",
                             boxShadow:
-                                i === currentMatch ? "0 0 0 1px rgba(245, 158, 11, 0.8)" : undefined,
-                            zIndex: i === currentMatch ? 2 : 1
+                                isCurrent ? "0 0 0 1px rgba(245, 158, 11, 0.8)" : undefined,
+                            zIndex: isCurrent ? 2 : 1
                         }}
                     />
-                ))}
+                    );
+                })}
 
                 {/* The view-mode hover tooltip lives in view-hover-tooltip.tsx (extracted module — same JSX, explicit props). */}
                 <ViewHoverTooltip
@@ -8082,7 +8099,10 @@ wavy underline spans the FULL token width. */}
                         return;
                     }
                 }
-                if ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R")) {
+                if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "r" || e.key === "R")) {
+                    // SHIFT excluded — ⌘⇧R is the registry's view.refreshTree
+                    // (the old missing guard made the refresh combo ALSO
+                    // flash this symbol palette).
                     e.preventDefault();
                     window.dispatchEvent(new CustomEvent("praxam:goto-symbol"));
                     return;
@@ -8175,11 +8195,14 @@ wavy underline spans the FULL token width. */}
                         return;
                     }
                 }
-                if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) {
+                if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "f" || e.key === "F")) {
                     // Find works in BOTH edit mode and read mode. In edit mode
                     // it opens the in-textarea find bar with prev/next + match
                     // counter. In read mode it opens a simpler search that
                     // scrolls to the first matching line.
+                    // SHIFT is excluded — ⌘⇧F is the registry's edit.format
+                    // (the old missing guard made ONE press of the format
+                    // combo BOTH open this find bar and format the file).
                     e.preventDefault();
                     openFindBar();
                     return;

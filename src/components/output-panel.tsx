@@ -2414,7 +2414,7 @@ icon made the empty panel look centered. */
                               No stdout lines match &ldquo;{outputSearch.trim()}&rdquo;.
                             </span>
                             )
-                        ) : collapsibleOutput !== false ? (
+                        ) : foldOn ? (
                             renderStdoutBlocks(
                                 stdoutSegments,
                                 expandedSections,
@@ -2422,8 +2422,15 @@ icon made the empty panel look centered. */
                                 activeTheme
                             )
                         ) : (
-                            // collapsibleOutput === false — render raw stdout
-                            // verbatim.
+                            // folding OFF (setting or the context-menu
+                            // override) — render raw stdout verbatim. The
+                            // branch keys on foldOn, NOT the prop: the
+                            // "Fold Identical Lines" context toggle drives
+                            // foldOn, and the old prop check made the
+                            // toggle blank the finished stdout in one
+                            // direction (segments memo went [] while the
+                            // fold render branch still ran) and no-op in
+                            // the other.
                             <MemoizedAnsi text={stdoutText} useClasses={false}/>
                         )}
                       </pre>
@@ -2472,7 +2479,13 @@ icon made the empty panel look centered. */
                             </span>
                             )
                         ) : (
-                            <MemoizedAnsi text={result.stderr.trimEnd()} useClasses={false}/>
+                            // The render-limited stderr — the raw trimEnd()
+                            // here used to bypass the Settings → Editor
+                            // output render limit, so a multi-megabyte
+                            // stderr fully tokenized on every render (the
+                            // exact freeze the limit exists to prevent)
+                            // while its "Show more" button assumed the cap.
+                            <MemoizedAnsi text={stderrText} useClasses={false}/>
                         )}
                       </pre>
                                                     )}

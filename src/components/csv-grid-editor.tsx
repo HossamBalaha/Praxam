@@ -610,7 +610,13 @@ export function CsvGridEditor({
                         <tr
                             key={srcIdx}
                             role="row"
-                            aria-rowindex={(filterRow ? 3 : 2) + viewIdx}
+                            // aria-rowindex must be the row's position in the
+                            // FULL table (aria-rowcount counts all rows), not
+                            // its VISUAL slot — after a sort or filter the
+                            // visual slot contradicts the gutter's srcIdx+1
+                            // label AND the announced rowcount, so screen
+                            // readers called row 3 what the gutter called 8.
+                            aria-rowindex={(filterRow ? 3 : 2) + srcIdx}
                             className={cn(srcIdx % 2 === 1 && "bg-muted/20")}
                         >
                             <td role="gridcell" aria-colindex={1}

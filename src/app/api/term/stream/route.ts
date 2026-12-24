@@ -38,9 +38,15 @@ export async function GET(request: Request) {
         // never expires out from under them.
         session.lastUsedAt = Date.now();
         // Keep-alive COMMENT every 20 s so proxies don't idle the stream —
-        // the comment channel writes `: ping` (never a data event).
+        // the comment channel writes `: ping` (never a data event). Each
+        // ping ALSO re-stamps the TTL: the prune sweep used to judge a
+        // watched-but-idle session (a REPL sitting at its prompt) by
+        // lastUsedAt alone and SIGTERM'd it under the watcher after the
+        // 30-minute idle window — liveness now counts as activity (the
+        // collab relay stamps its rooms the same way).
         const keepAlive = setInterval(() => {
             comment("ping");
+            session.lastUsedAt = Date.now();
         }, 20_000);
         return () => {
             clearInterval(keepAlive);

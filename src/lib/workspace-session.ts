@@ -468,7 +468,17 @@ let pending: WorkspaceSession | null = null;
 
 export function saveWorkspaceSession(session: WorkspaceSession, debounceMs = 500): void {
     if (typeof window === "undefined") return;
-    pending = {...session, savedAt: Date.now()};
+    // dirtyBuffers is COPIED, not shared: the flush's LRU trim used to
+    // reach through the shallow spread and delete entries from the
+    // CALLER's live map (wsRef.current.dirtyBuffers — the app's own F5
+    // restore source), so the write-time persistence cap silently
+    // dropped the oldest tabs' recovery snapshots from the in-memory
+    // state too, not just the persisted store.
+    pending = {
+        ...session,
+        savedAt: Date.now(),
+        dirtyBuffers: {...session.dirtyBuffers},
+    };
     if (debounceMs === 0) {
         if (writeTimer) clearTimeout(writeTimer);
         writeTimer = null;

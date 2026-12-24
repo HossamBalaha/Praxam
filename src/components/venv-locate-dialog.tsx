@@ -133,9 +133,21 @@ export function VenvLocateDialog({open, onOpenChange, onLocated}: VenvLocateDial
         const qs = params.toString();
         const url = qs ? `/api/folder-list?${qs}` : "/api/folder-list";
         fetch(url, {cache: "no-store"})
-            .then((res) => res.json())
-            .then((data: LocateListResponse) => {
+            .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
                 if (gen !== genRef.current) return;
+                // A 404/500 body is {error} — NOT a listing. The old
+                // code set it as the listing (a paste of a bad path
+                // rendered the 404 as an empty folder browser with no
+                // error row). Route failures into the error state.
+                if (!res.ok) {
+                    setError((data as {error?: string}).error ?? `HTTP ${res.status}`);
+                    return;
+                }
+                return data as LocateListResponse;
+            })
+            .then((data) => {
+                if (gen !== genRef.current || !data) return;
                 setListing(data);
                 setManualPath(data.path ?? "");
                 currentPathRef.current = data.path ?? "";

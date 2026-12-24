@@ -14,6 +14,7 @@ import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Skeleton} from "@/components/ui/skeleton";
 import {cn} from "@/lib/utils";
+import {messageOfHttpError} from "@/lib/http-error";
 import {getActiveChatProvider, loadSettings} from "@/lib/settings";
 import {readPersistedSampling} from "@/lib/ai-shared";
 import {
@@ -114,7 +115,10 @@ async function requestAiChatText(
 
     if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        throw new Error(errText || `Request failed with status ${res.status}`);
+        // The readable extraction (JSON .error first, HTTP {status}
+        // fallback) — the raw body used to show as {"error":...} or
+        // an HTML fragment in the toast.
+        throw new Error(messageOfHttpError(res.status, errText));
     }
     if (!res.body) {
         throw new Error("The AI service returned no response stream.");

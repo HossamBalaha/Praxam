@@ -9,10 +9,18 @@ import {extractAll as extractAllJs, parseZipCentralDirectory} from "@/lib/unzip"
  * POST /api/github-import — shallow-import a GitHub repo (zip archive)
  * or a gist into a NEW workspace folder.
  *
- * Body: { url, mode?: "repo" | "gist", ref?, subpath?, into? }
+ * Body: { url, mode?: "repo" | "gist", ref?, subpath?, into?, token? }
  *   url      github.com/<owner>/<repo>[/tree/<ref>[/subpath]]
  *            or gist.github.com/<id>
  *   into     desired target folder name (sanitized; uniquified on clash)
+ *   token    optional GitHub personal access token (classic or
+ *            fine-grained) used ONLY for this one request — it is
+ *            never persisted (source.json records no token) and never
+ *            logged. With a token the archive comes from the
+ *            api.github.com zipball endpoint, which serves PRIVATE
+ *            repositories the token can read; anonymous imports keep
+ *            the codeload form. A 401/403 from a bad token surfaces a
+ *            clean error instead of a raw HTTP code.
  *
  * Repo: the archive comes from codeload.github.com (refs/heads/<ref>,
  * falling back to refs/tags/<ref>; with no ref the default branch is
@@ -151,12 +159,20 @@ function offlineResponse(detail: string): NextResponse {
 
 /* ── shared fetch helper ─────────────────────────────────────────── */
 
+/** Auth headers for an optional PAT — Bearer covers the modern token
+ *  forms (ghp_ / github_pat_ / gho_). Empty for anonymous use. */
+function authHeaders(token: string | undefined): Record<string, string> {
+    if (!token) return {};
+    return {Authorization: `Bearer ${token}`};
+}
+
 async function fetchGithubJson(
-    url: string
+    url: string,
+    token?: string
 ): Promise<{ ok: true; data: unknown } | { ok: false; offline: boolean; status: number; message: string }> {
     try {
         const res = await fetch(url, {
-            headers: GH_HEADERS,
+            headers: {...GH_HEADERS, ...authHeaders(token)},
             signal: AbortSignal.timeout(API_TIMEOUT_MS),
         });
         if (!res.ok) {
@@ -164,7 +180,9 @@ async function fetchGithubJson(
                 ok: false,
                 offline: false,
                 status: res.status,
-                message: `GitHub API returned HTTP ${res.status}${res.status === 403 ? " (rate limit?)" : ""}.`,
+                message: `GitHub API returned HTTP ${res.status}${
+                    res.status === 403 ? " (rate limit? or a token without access?)" : ""
+                }${res.status === 401 ? " (bad or expired token?)" : ""}.`,
             };
         }
         return {ok: true, data: await res.json()};
@@ -428,6 +446,7 @@ export async function POST(request: Request) {
         ref?: string;
         subpath?: string;
         into?: string;
+        token?: string;
     };
     try {
         body = await request.json();
@@ -441,6 +460,9 @@ export async function POST(request: Request) {
             {status: 400}
         );
     }
+    // The optional PAT: trimmed, length-capped, whitespace-stripped. It
+    // lives only for this request — never persisted, never logged.
+    const token = (body.token ?? "").replace(/\s+/g, "").slice(0, 200) || undefined;
     const parsed = parseGithubUrl(rawUrl);
     if (!parsed) {
         return NextResponse.json(
@@ -463,9 +485,9 @@ export async function POST(request: Request) {
     const into = (body.into ?? "").trim();
 
     if (parsed.kind === "gist") {
-        return importGist(parsed, rawUrl, into);
+        return importGist(parsed, rawUrl, into, token);
     }
-    return importRepo(parsed, rawUrl, body, cleanSub, into);
+    return importRepo(parsed, rawUrl, body, cleanSub, into, token);
 }
 
 /* ── repo import ────────────────────────────────────────────────── */
@@ -475,17 +497,30 @@ async function importRepo(
     rawUrl: string,
     body: { ref?: string },
     cleanSub: string,
-    into: string
+    into: string,
+    token?: string
 ): Promise<NextResponse> {
     // Resolve the ref: body > URL tree segment > the repo's default branch
     // (GitHub API) > literal HEAD (codeload resolves it without a branch).
     let ref = (body.ref ?? "").trim() || parsed.ref || "";
     if (!ref) {
         const meta = await fetchGithubJson(
-            `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`
+            `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`,
+            token
         );
         if (!meta.ok) {
             if (meta.offline) return offlineResponse(meta.message);
+            // 404 on an AUTHED lookup is almost always a private repo the
+            // token cannot read (or a typo) — say so instead of falling
+            // through to an anonymous codeload 404 below.
+            if (token && meta.status === 404) {
+                return NextResponse.json(
+                    {
+                        error: `GitHub reports no visible repository at ${parsed.owner}/${parsed.repo} for this token — check the spelling, and that the token's permissions cover this repository (private repositories need read access).`,
+                    },
+                    {status: 404}
+                );
+            }
             // API hiccup (rate limit, 403 on anonymous datacenter IPs, …) —
             // not fatal: codeload resolves HEAD to the default branch anyway.
             ref = "HEAD";
@@ -498,24 +533,34 @@ async function importRepo(
         }
     }
 
-    // Fetch the archive — refs/heads first, then refs/tags (tree URLs also
-    // carry tags); a literal HEAD uses the branch-free codeload form.
+    // Fetch the archive. Authenticated imports use the api.github.com
+    // zipball endpoint (the ONLY form that serves private repos —
+    // codeload ignores Authorization headers); anonymous imports keep
+    // the codeload refs/heads → refs/tags chain. Both wrappers
+    // (<repo>-<ref>/ and <owner>-<repo>-<sha>/) collapse the same way —
+    // collapseArchiveRoot detects any single root directory.
+    const zipballBase = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/zipball`;
     const candidates =
-        ref === "HEAD"
-            ? [
-                `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/HEAD`,
-            ]
-            : [
-                `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/refs/heads/${ref}`,
-                `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/refs/tags/${ref}`,
-            ];
+        token
+            ? ref === "HEAD"
+                ? [zipballBase]
+                : [`${zipballBase}/${encodeURIComponent(ref)}`]
+            : ref === "HEAD"
+                ? [
+                    `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/HEAD`,
+                ]
+                : [
+                    `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/refs/heads/${ref}`,
+                    `https://codeload.github.com/${parsed.owner}/${parsed.repo}/zip/refs/tags/${ref}`,
+                ];
     let res: Response | undefined;
     let offline: string | null = null;
     for (const candidate of candidates) {
         try {
             const attempt = await fetch(candidate, {
-                headers: {"User-Agent": "praxam-ide-import"},
+                headers: {...GH_HEADERS, ...authHeaders(token)},
                 signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS),
+                redirect: "follow",
             });
             if (attempt.ok) {
                 res = attempt;
@@ -534,7 +579,7 @@ async function importRepo(
     if (!res) {
         return NextResponse.json(
             {
-                error: `GitHub did not serve the archive for ${parsed.owner}/${parsed.repo} (ref "${ref}") — check that the branch or tag exists and the repository is public.`,
+                error: `GitHub did not serve the archive for ${parsed.owner}/${parsed.repo} (ref "${ref}") — check that the branch or tag exists${token ? " and that the token can read this repository" : " and that the repository is public (private repositories need a token)"}.`,
             },
             {status: 404}
         );
@@ -625,16 +670,18 @@ async function importRepo(
 async function importGist(
     parsed: ParsedGist,
     rawUrl: string,
-    into: string
+    into: string,
+    token?: string
 ): Promise<NextResponse> {
     const gist = await fetchGithubJson(
-        `https://api.github.com/gists/${parsed.gistId}`
+        `https://api.github.com/gists/${parsed.gistId}`,
+        token
     );
     if (!gist.ok) {
         if (gist.offline) return offlineResponse(gist.message);
         return NextResponse.json(
             {
-                error: `Gist ${parsed.gistId} could not be read (HTTP ${gist.status}) — check that it exists and is public.`,
+                error: `Gist ${parsed.gistId} could not be read (HTTP ${gist.status}) — check that it exists${token ? " and that the token can read it" : " and is public (secret gists need a token)"}.`,
             },
             {status: 404}
         );
@@ -722,9 +769,12 @@ async function importGist(
             }
             let content = typeof r.content === "string" ? r.content : null;
             if (content === null && typeof r.raw_url === "string") {
-                // Truncated gist body — re-fetch the raw content, best-effort.
+                // Truncated gist body — re-fetch the raw content, best-effort
+                // (authed when a token was supplied: secret gist raw URLs
+                // reject anonymous readers).
                 try {
                     const rawRes = await fetch(r.raw_url, {
+                        headers: {...GH_HEADERS, ...authHeaders(token)},
                         signal: AbortSignal.timeout(API_TIMEOUT_MS),
                     });
                     if (rawRes.ok) content = await rawRes.text();

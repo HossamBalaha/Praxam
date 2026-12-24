@@ -70,7 +70,7 @@ call.
   every feature degrades gracefully to the built-in text heuristics when Pyright isn't installed.
   ([docs/reference/architecture-reference.md](https://praxam.readthedocs.io/en/latest/reference/architecture-reference/))
 - **Engineered like infrastructure.** Strict-mode TypeScript (`strict: true` with the one deliberate relaxation,
-  `noImplicitAny: false`), 4,048 unit tests across 260 files (vitest is the canonical gate; see `docs/CountDocsStats.py` for the live count), serial Playwright
+  `noImplicitAny: false`), 4,057 unit tests across 261 files (vitest is the canonical gate; see `docs/CountDocsStats.py` for the live count), serial Playwright
   e2e, a lint warning-budget ratchet, a file-size ratchet, and a written architecture contract
   ([docs/developer/architecture.md](https://praxam.readthedocs.io/en/latest/developer/architecture/)).
 - **Local-first but complete.** Offline app-shell + file caching, an offline write queue, F5-proof session restore (a
@@ -337,7 +337,7 @@ generic "Px" text tile — the wordmark, the favicons and the desktop icon now r
 
 15 pages (the marketing site plus the IDE at `/ide`), 165 API route files, 188 app components (+ 21 toolbox / 3
 settings / 6 site / 32 UI primitives), 285 pure lib modules (+91 example-content modules), 2 pure layout engines, 8
-hooks, 3 workers, 38 e2e specs, 25 build/dev/verify scripts — and the layered rules that govern them:
+hooks, 3 workers, 39 e2e specs, 25 build/dev/verify scripts — and the layered rules that govern them:
 
 | Measured              | Count                                |
 |-----------------------|--------------------------------------|
@@ -368,7 +368,7 @@ AI-content disclaimers live in [DISCLAIMER.md](./DISCLAIMER.md).**
 ```bash
 bun run typecheck  # tsc --noEmit against strict TypeScript.
 bun run lint    # ESLint behind the warning-budget ratchet (.lint-warning-budget = 0 — warning-free).
-bun run test:unit # Vitest — 260 files, 4,048 tests (lib + layout engines).
+bun run test:unit # Vitest — 261 files, 4,057 tests (lib + layout engines).
 bun test    # The same files under Bun's own runner — vitest is the canonical gate.
 bun run test:e2e  # Playwright — 38 serial specs, zero retries.
 bun run check:examples # Compiles + executes all 3,700 embedded examples.

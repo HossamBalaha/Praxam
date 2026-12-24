@@ -49,6 +49,7 @@ import {Skeleton} from "@/components/ui/skeleton";
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from "@/components/ui/table";
 import {Check, Copy, FileCheck2, Loader2, SearchCheck, Sparkles, TriangleAlert, Wand2} from "lucide-react";
 import {cn} from "@/lib/utils";
+import {messageOfHttpError} from "@/lib/http-error";
 import {useToast} from "@/hooks/use-toast";
 import {
     applyRegionRefactor,
@@ -143,7 +144,10 @@ async function streamAiAnswer(
     });
     if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        throw new Error(errText || `Request failed with status ${res.status}`);
+        // The readable extraction (JSON .error first, HTTP {status}
+        // fallback) — the raw body used to show as {"error":...} or
+        // an HTML fragment in the toast.
+        throw new Error(messageOfHttpError(res.status, errText));
     }
     if (!res.body) {
         throw new Error("The AI service returned no response stream.");

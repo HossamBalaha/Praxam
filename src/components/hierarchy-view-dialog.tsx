@@ -74,6 +74,11 @@ export function HierarchyViewDialog() {
     const [busy, setBusy] = React.useState(false);
     const [view, setView] = React.useState<CallHierarchyView | TypeHierarchyView | null>(null);
     const [notFound, setNotFound] = React.useState(false);
+    /* A SERVER failure (Python runtime missing, trust gate, 500) —
+     * distinct from "symbol not found": the old code mapped both to
+     * notFound, telling the user their symbol does not exist when the
+     * walk itself never ran. */
+    const [serverError, setServerError] = React.useState<string | null>(null);
     /* pin state lives in the component (page.tsx mounts this
      * dialog unconditionally, so it survives close/reopen). */
     const [pinned, setPinned] = React.useState(false);
@@ -88,16 +93,24 @@ export function HierarchyViewDialog() {
     const load = React.useCallback((d: OpenDetail, refresh = false) => {
         setBusy(true);
         setNotFound(false);
+        setServerError(null);
         (async () => {
             try {
                 const qs = new URLSearchParams({name: d.symbol, kind: d.kind});
                 if (refresh) qs.set("refresh", "1");
                 const res = await fetch(`/api/hierarchy?${qs}`);
-                const data = (await res.json()) as {found?: boolean; view?: CallHierarchyView | TypeHierarchyView};
+                const data = (await res.json()) as {found?: boolean; view?: CallHierarchyView | TypeHierarchyView; error?: string};
+                if (!res.ok) {
+                    // The walk failed server-side — report the failure,
+                    // not a misleading "symbol not found".
+                    setServerError(data.error ?? `HTTP ${res.status}`);
+                    setView(null);
+                    return;
+                }
                 setNotFound(data.found !== true);
                 setView(data.view ?? null);
-            } catch {
-                setNotFound(true);
+            } catch (err) {
+                setServerError((err as Error).message || "The hierarchy request failed.");
                 setView(null);
             } finally {
                 setBusy(false);
@@ -345,6 +358,11 @@ export function HierarchyViewDialog() {
                 {busy ? (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
                         <Loader2 className="size-4 animate-spin"/> Walking the project…
+                    </div>
+                ) : serverError ? (
+                    <div className="py-6 text-center space-y-1">
+                        <p className="text-sm text-amber-600 dark:text-amber-400">The hierarchy could not be built.</p>
+                        <p className="text-xs text-muted-foreground">{serverError}</p>
                     </div>
                 ) : notFound ? (
                     <p className="text-sm text-muted-foreground py-6 text-center">

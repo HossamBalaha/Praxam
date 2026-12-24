@@ -133,7 +133,7 @@ trainer and reference; the handler reads the fixed combo. The native textarea tr
 | ⌃⇧V                                     | Toggle the Clipboard History floating panel (Win+V style)                                                           |
 | Ctrl+- / Ctrl+Shift+- and Alt+← / Alt+→ | Editor-history Back / Forward                                                                                       |
 | Alt+1…Alt+9                             | Jump to tab N (fires even while typing)                                                                             |
-| ⌘⇧H                                     | Project-wide Find-in-Files dialog (double-bound with run history — the documented conflict)                         |
+| ⌘⇧⌥F / Ctrl+Shift+Alt+F                 | Project-wide Find-in-Files dialog (⌘⇧H is the run-history drawer's alone — the old double binding opened both at once)                                                            |
 | Ctrl/Cmd+wheel                          | Code font zoom                                                                                                      |
 | Ctrl+\ (or Ctrl+\|)                     | Split editor right (with the current multi-selection)                                                               |
 | Ctrl+Z (capture-phase)                  | The newest multi-file undo group (multi-file edits revert as one)                                                   |

@@ -426,7 +426,7 @@ function SceneExplorer() {
                         ))}
                     </div>
                     <div className="mt-auto flex items-center gap-2 rounded-md border border-border/40 bg-background px-2 py-1 text-[9px] text-muted-foreground">
-                        <span>4 folders · 8 files</span>
+                        <span>4 folders · 7 files</span>
                         <span className="ml-auto flex items-center gap-1"><span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true"/>git · main ✓</span>
                     </div>
                 </div>

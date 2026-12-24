@@ -17,8 +17,19 @@
  * The teardown walks `python_scripts/` and deletes every file whose
  * name is in the probe list below — the names are unique, never
  * shipped, and only ever created by specs. Shipped files are never
- * touched. The per-project runtime state (`.praxam/`) is NOT the
- * teardown's business: it is gitignored, recreated on demand, and
+ * touched.
+ *
+ * ONE runtime-state exception: the TERMINAL SESSION RECORD is part of
+ * the residue contract. Each suite run leaves its shell/split sessions
+ * in `.praxam/terminal-sessions.json`, and the next run RESTORES them
+ * (the restart-persistence contract) — after a few local runs the
+ * panel opens with five tabs and the terminal-split spec's exact
+ * count assertion reads the accumulated state instead of its own two
+ * sessions (CI's fresh runner never sees this, but the suite must be
+ * deterministic everywhere). The file is deleted; the app recreates it
+ * on demand — the same "recreated when needed" rule the rest of
+ * `.praxam/` already follows. Everything else in `.praxam/` is NOT
+ * the teardown's business: gitignored, recreated on demand, and
  * excluded by the packaging scripts.
  */
 import {readdir, rm} from "node:fs/promises";
@@ -80,6 +91,11 @@ async function collectProbes(dir, depth) {
 
 export default async function probeResidueTeardown() {
     const root = fileURLToPath(new URL("..", import.meta.url));
+    // Reset the terminal-session record — see the header note: the
+    // next suite run must not inherit THIS run's live sessions.
+    try {
+        await rm(join(root, "python_scripts", ".praxam", "terminal-sessions.json"), {force: true});
+    } catch { /* already gone */ }
     const probes = await collectProbes(join(root, "python_scripts"), 0);
     for (const file of probes) {
         await rm(file, {force: true}).catch(() => null);

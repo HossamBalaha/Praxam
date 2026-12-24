@@ -51,7 +51,17 @@ async function openStream(url: string): Promise<ReadableStream<Uint8Array>> {
  *
  * The 250 ms race resolves a TIMEOUT marker (not {done}) so an idle
  * quarter-second no longer ends the pump early — the predicate or the
- * overall deadline is what stops it. */
+ * overall deadline is what stops it.
+ *
+ * ONE READ AT A TIME: when the clock tick wins the race, the in-flight
+ * read is KEPT for the next iteration (never abandoned, never
+ * re-issued). Abandoning it used to cost exactly the events this spec
+ * pins — a quiet stream ticks, the read stays pending, the next loop
+ * issued a SECOND read(), and the chunk that later resolved into the
+ * abandoned first read was consumed and silently discarded; the
+ * pointer event reached the guest's socket but never the events list,
+ * and the spec failed as "pointerEv undefined". Reusing the pending
+ * read (only re-issuing after it resolves) keeps every chunk. */
 async function pumpUntil(
     body: ReadableStream<Uint8Array>,
     want: (events: Array<Record<string, unknown>>) => boolean,
@@ -64,18 +74,20 @@ async function pumpUntil(
     const deadline = Date.now() + timeoutMs;
     // The in-flight read (when the clock tick wins the race) — kept so
     // its eventual rejection can be swallowed instead of becoming an
-    // unhandled promise rejection after releaseLock().
+    // unhandled promise rejection after releaseLock(), and REUSED by
+    // the next loop iteration instead of being abandoned.
     let pending: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
     try {
         while (Date.now() < deadline) {
-            pending = reader.read();
+            if (!pending) pending = reader.read();
             const r = (await Promise.race([
                 pending,
                 new Promise<{__tick: true}>((resolve) => setTimeout(() => resolve({__tick: true}), 250)),
             ])) as ReadableStreamReadResult<Uint8Array> & {__tick?: boolean};
             if (r.__tick) {
                 // The clock won the race — the read is still pending;
-                // loop (the deadline check bounds the total wait).
+                // loop WITHOUT re-issuing it (the deadline bounds the
+                // total wait; the next iteration races the SAME read).
                 continue;
             }
             pending = null;

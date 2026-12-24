@@ -243,7 +243,12 @@ const eslintConfig = [
   // 21852 — the command palette's Git group (the two-refs compare,
   // the patch apply and the merged-branch cleanup entries, opened via
   // the same window events their own surfaces dispatch).
-  rules: {"max-lines": ["error", {max: 22210}]},
+  // 22267 — the correctness sweep: the terminal-session-count event,
+  // the ⌘⇧K global-find key with isTyping gates, the artifacts auto-hide
+  // now toggling the terminal tab too, and the GitHub-import done-select.
+  // 22352 — the both-editors session capture + the failed-load stale-buffer
+  // clear + the git-status entries fix + the restore toasts.
+  rules: {"max-lines": ["error", {max: 22352}]},
 }, {
   files: ["src/components/code-viewer.tsx"],
   // 9553 — the state-sync pass: the view/edit MODE mirror (emit + the
@@ -298,7 +303,8 @@ const eslintConfig = [
   // 11547 — the ratchet catch-up: the file outgrew the 11365 cap while
   // the ratchet script's parser was broken (it matched 0 overrides, so
   // --check always said "holds"); raised to the honest current size.
-  rules: {"max-lines": ["error", {max: 11630}]},
+  // 11635 — the find-overlay index + spell-seq invalidation fixes.
+  rules: {"max-lines": ["error", {max: 11635}]},
 }, {
   files: ["src/components/folder-tree.tsx"],
   // 12105 — the onSelectFolder prop (the
@@ -325,7 +331,9 @@ const eslintConfig = [
   // cache-buster memo) netted +2 — ratcheted to the shipped count.
   // 12731 — the 0.5.0 a11y pass: the header sort triggers gained the
   // shared click/keyboard activation path; ratcheted to the shipped count.
-  rules: {"max-lines": ["error", {max: 12731}]},
+  // 12743 — the import-progress banner teardown fix (two sites).
+  // 12775 — the overwrite ghost-success + the create-project browse checks.
+  rules: {"max-lines": ["error", {max: 12775}]},
 }, {
   files: ["src/components/file-viewer.tsx"],
   // 8585 — the EDITABLE_TEXT_KINDS list gained its
@@ -362,7 +370,11 @@ const eslintConfig = [
   // debounce, the dbMeta per-file reset, the read-only lock on snippet
   // insert, the format-apply disarm on cancel, and the loud auto-save
   // failure toast.
-  rules: {"max-lines": ["error", {max: 9359}]},
+  // 9387 — the find-bar off-by-one + the mdActiveHeading reset on switch.
+  // 9495 — the session-restore pass: the FileViewerHandle (getEditState/
+  // restoreEditState through an explicit forwardRef) + the validation
+  // error-verdict fix + the completion combobox wiring.
+  rules: {"max-lines": ["error", {max: 9495}]},
 }, {
   files: ["src/components/settings-dialog.tsx"],
   // 7588 — the Editor tab gained the Undo
@@ -409,7 +421,8 @@ const eslintConfig = [
   // settings-search jump poll is superseded and torn down (a stale
   // poll can no longer wipe a newer jump's ring), and Enter on the
   // profile-name input honors the empty-name guard.
-  rules: {"max-lines": ["error", {max: 10235}]},
+  // 10240 — the backup blob-revoke fix (URLs freed on unmount/revoke).
+  rules: {"max-lines": ["error", {max: 10240}]},
 }, {
   files: ["src/components/menu-bar.tsx"],
   // 4546 — the Focus menu's session controls went
@@ -529,14 +542,19 @@ const eslintConfig = [
   // 3758 — the voice-mixer teardown pass: the session's spatial voice
   // players are closed on unmount (the per-sender WebAudio graphs no
   // longer leak past the session into the next open).
-  rules: {"max-lines": ["error", {max: 3758}]},
+  // 3857 — the collab correctness pass: screen-engine dead start,
+  // terminal-share teardown, guest frame freeze after host restart,
+  // room-switch state reset, dangling remote drag, participant counter,
+  // waiting-for-host poll, dispose guards, side-effect-free state updaters.
+  rules: {"max-lines": ["error", {max: 3857}]},
 }, {
   files: ["src/components/remote-display-guest.tsx"],
   // 2061 — the 0.5.0 two-cursor pass: the guest popup's A/B flip
   // buffer + the host/local cursor split (the two-mice and
   // hidden-cursor fixes) landed over the global 2,000 cap;
   // ratcheted to the shipped count.
-  rules: {"max-lines": ["error", {max: 3132}]},
+  // 3175 — the seq-guard + frame-apply hardening pass.
+  rules: {"max-lines": ["error", {max: 3175}]},
 }, {
   files: ["src/components/sqlite-workbench.tsx"],
   // 2579 — the workbench gained the visual Schema edit
@@ -558,10 +576,12 @@ const eslintConfig = [
   rules: {"max-lines": ["error", {max: 2056}]},
 }, {
   files: ["src/components/toolbox/tool-extra.tsx"],
-  rules: {"max-lines": ["error", {max: 7500}]},
+  // 7564 — the DMS parse + wordsToNumber scale fixes.
+  rules: {"max-lines": ["error", {max: 7564}]},
 }, {
   files: ["src/components/output-panel.tsx"],
-  rules: {"max-lines": ["error", {max: 4000}]},
+  // 4012 — the finished-stderr render-limit + Stop-All loop fixes.
+  rules: {"max-lines": ["error", {max: 4012}]},
 }, {
   files: ["src/components/diagnostics-panel.tsx"],
   // 3743 — the ratchet catch-up: the panel outgrew the 3500 cap while
@@ -622,7 +642,8 @@ const eslintConfig = [
   // as an escaped unhandled rejection), and the mirror-synced session
   // list inside closeSession (the kill-all loop can no longer
   // resurrect chips).
-  rules: {"max-lines": ["error", {max: 2111}]},
+  // 2141 — the split-pane history staleness + drag interrupt fallback.
+  rules: {"max-lines": ["error", {max: 2141}]},
 }, {
   // examples-data/** files are CONTENT libraries — hundreds of
   // example source files embedded as template strings — not logic.

@@ -6,16 +6,16 @@
   "components_settings": 3,
   "components_site": 6,
   "components_ui": 32,
-  "lib_modules": 286,
+  "lib_modules": 287,
   "lib_examples_data_modules": 91,
   "hooks": 8,
-  "unit_test_files": 260,
+  "unit_test_files": 261,
   "unit_test_files_by_dir": {
     "src/components/ui/__tests__": 1,
     "src/layout/__tests__": 2,
-    "src/lib/__tests__": 257
+    "src/lib/__tests__": 258
   },
-  "e2e_specs": 38,
+  "e2e_specs": 39,
   "menus": 16,
   "menus_by_value": {
     "ai": "src/components/menu-bar.tsx",

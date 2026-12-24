@@ -2641,10 +2641,15 @@ last. */
             }
             const blob = await res.blob();
             const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
+            const url = URL.createObjectURL(blob);
+            a.href = url;
             a.download = "praxam-settings-backup.zip";
             a.click();
-            URL.revokeObjectURL(a.href);
+            // Delayed revoke — the sibling exports here use the same
+            // pattern: revoking synchronously after click() can abort the
+            // download on browsers that pin the blob lazily (an empty or
+            // failed praxam-settings-backup.zip).
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             toast({
                 title: "Backup exported",
                 description: "praxam-settings-backup.zip holds this project's .praxam folder (settings, appearance, notes, spell-ignore). Import it on any machine to restore.",

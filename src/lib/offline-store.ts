@@ -433,6 +433,16 @@ export function queueOfflineWrite(payload: OfflineWritePayload): QueueOfflineWri
         };
     }
 
+    // CROSS-TAB MERGE — the read-modify-write below used to clobber
+    // another tab's queued write in the same window (both tabs
+    // loadQueue() the same base; the second setItem overwrites the
+    // first's entry; the storage-event mirror drop then made the loss
+    // permanent). localStorage has no transactions, so the honest fix
+    // is a verify-and-merge retry: after the commit, RE-READ the store;
+    // if another tab's entry interleaved (the store is not exactly what
+    // we wrote), merge by unique entry id and commit the union again
+    // (bounded passes — a pathological writer gives up, its own entry
+    // already safe).
     const queue = loadQueue();
     queue.push({...payload, id: makeId(), queuedAt: Date.now(), attempts: 0});
     if (queue.length > MAX_QUEUED_WRITES) {
@@ -445,7 +455,7 @@ export function queueOfflineWrite(payload: OfflineWritePayload): QueueOfflineWri
         queue.splice(0, dropped);
     }
 
-    const stored = commitQueue(queue);
+    let stored = commitQueue(queue);
     if (stored === null) {
         return {
             ok: false,
@@ -453,7 +463,22 @@ export function queueOfflineWrite(payload: OfflineWritePayload): QueueOfflineWri
             description: `"${payload.label}" could not be queued — the browser rejected the write. Copy your changes somewhere safe.`,
         };
     }
-
+    for (let pass = 0; pass < 3; pass++) {
+        // What is ACTUALLY in the store now? A different tail means
+        // another tab committed after our load — fold it in (id-keyed,
+        // no duplicates) and re-commit.
+        const current = loadQueue();
+        const currentJson = JSON.stringify(current);
+        if (currentJson === JSON.stringify(stored)) break;
+        const seen = new Set(stored.map((e) => e.id));
+        const merged = [
+            ...stored,
+            ...current.filter((e) => !seen.has(e.id)),
+        ];
+        const mergedStored = commitQueue(merged.slice(-MAX_QUEUED_WRITES));
+        if (mergedStored === null) break;
+        stored = mergedStored;
+    }
     emit();
     return {ok: true, pending: stored.length};
 }

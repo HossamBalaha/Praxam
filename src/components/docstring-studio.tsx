@@ -24,6 +24,7 @@ import {Skeleton} from "@/components/ui/skeleton";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {useToast} from "@/hooks/use-toast";
 import {cn} from "@/lib/utils";
+import {messageOfHttpError} from "@/lib/http-error";
 import {getActiveChatProvider, loadSettings} from "@/lib/settings";
 import {readPersistedSampling} from "@/lib/ai-shared";
 import {RenderReadmeSection, type DocInventory} from "@/lib/doc-inventory";
@@ -517,7 +518,10 @@ async function requestAiChatText(userContent: string, signal: AbortSignal): Prom
     });
     if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        throw new Error(errText || `Request failed with status ${res.status}`);
+        // The readable extraction (JSON .error first, HTTP {status}
+        // fallback) — the raw body used to show as {"error":...} or
+        // an HTML fragment in the toast.
+        throw new Error(messageOfHttpError(res.status, errText));
     }
     if (!res.body) throw new Error("The AI service returned no response stream.");
     const reader = res.body.getReader();

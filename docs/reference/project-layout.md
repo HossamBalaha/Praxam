@@ -10,7 +10,7 @@ the [architecture contract](../developer/architecture.md) §1). The catalogs of 
 `components-reference` · {doc}`lib-reference`.
 
 ```{image} /_static/repo-layers.png
-:alt: A horizontal bar chart of the repository by layer — 236 lib modules, 193 components, 185 unit test files, 150 API route files, 38 e2e specs, 32 UI primitives, 15 app pages.
+:alt: A horizontal bar chart of the repository by layer — 287 lib modules, 189 components, 261 unit test files, 165 API route files, 39 e2e specs, 32 UI primitives, 15 app pages.
 :width: 100%
 :align: center
 ```

@@ -358,6 +358,17 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
     activeIdRef.current = activeId;
     sessionsRef.current = sessions;
 
+    // ─── Publish the live session count (Terminal ▸ menu disables its
+    // session-management items until a session exists — the terminal
+    // twin of the Run & Go menu's "nothing runnable selected" state).
+    // One event on every change (and once at mount with the restored
+    // count) so the menu bar's badge + disabled states stay true.
+    React.useEffect(() => {
+        window.dispatchEvent(
+            new CustomEvent("praxam:terminal-sessions", {detail: {count: sessions.length}})
+        );
+    }, [sessions.length]);
+
     // ─── Batched output flush: SSE chunks can arrive in bursts; render
     // at most every 60 ms so typing-heavy REPL output stays smooth.
     const scheduleFlush = React.useCallback(() => {
@@ -940,6 +951,16 @@ export function TerminalPanel({projectRoot, active}: TerminalPanelProps) {
         }
         if (e.key === "ArrowUp") {
             e.preventDefault();
+            // ENTERING history fresh (idx === -1) — RE-SYNC from the
+            // persisted store first: the SPLIT pane (or another app
+            // window) pushes commands into the same store, and a
+            // mount-only snapshot made ↑ replay a stale tail (commands
+            // typed in the other pane after this one opened never
+            // appeared here). Mid-navigation keeps the snapshot — the
+            // indexes must stay stable while walking.
+            if (historyIdxRef.current === -1) {
+                historyRef.current = loadHistory();
+            }
             const h = historyRef.current;
             if (h.length === 0) return;
             if (historyIdxRef.current === -1) {
@@ -2064,6 +2085,15 @@ function TerminalSidePane({
                         }
                         if (e.key === "ArrowUp") {
                             e.preventDefault();
+                            // ENTERING history fresh (idx === -1) — RE-SYNC
+                            // from the persisted store first: the MAIN pane
+                            // (or another app window) pushes commands into
+                            // the same store, and this pane's mount-only
+                            // snapshot made ↑ replay a stale tail. See the
+                            // main pane's twin for the full story.
+                            if (historyIdxRef.current === -1) {
+                                historyRef.current = loadHistory();
+                            }
                             const h = historyRef.current;
                             if (h.length === 0) return;
                             if (historyIdxRef.current === -1) {

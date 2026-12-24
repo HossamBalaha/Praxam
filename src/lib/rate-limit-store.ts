@@ -146,6 +146,9 @@ export interface RedisLike {
     zrange(key: string, start: number, stop: number, withScores?: "WITHSCORES"): Promise<string[]>;
     /** Expire the whole set once the window empties. */
     expire(key: string, seconds: number): Promise<unknown>;
+    /** ATOMIC window evaluation (Lua) — OPTIONAL: the real ioredis has it;
+     * test doubles without it fall back to the sequential path. See hit(). */
+    eval?(script: string, numKeys: number, ...args: Array<string | number>): Promise<unknown>;
 }
 
 /** A key namespace prefix so several Praxam instances can share one
@@ -159,11 +162,47 @@ export class RedisRateLimitStore implements RateLimitStore {
 
     /** Record one hit — a sorted-set sliding window: expired members
      *  leave first, the count decides, the new timestamp joins, and the
-     *  TTL keeps idle sets from accumulating. */
+     *  TTL keeps idle sets from accumulating.
+     *
+     *  ATOMIC when the client speaks Lua: the old prune→count→add ran
+     *  as four INDEPENDENT round-trips, so concurrent requests from
+     *  separate replicas could BOTH read count < max and both add —
+     *  the multi-instance cap overshot under bursts (exactly the
+     *  scenario this tier exists for). The script below is the whole
+     *  window in ONE server-side evaluation; clients without eval()
+     *  (the unit-test doubles) keep the sequential shape. */
     async hit(key: string, windowMs: number, max: number): Promise<RateLimitCount> {
         const now = Date.now();
         const windowStart = now - windowMs;
         const redisKey = `${REDIS_KEY_PREFIX}${key}`;
+        if (typeof this.client.eval === "function") {
+            const ttlSeconds = Math.ceil(windowMs / 1000) + 1;
+            const member = `${now}:${randomUUID()}`;
+            const script = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, tonumber(ARGV[1]))
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[2]) then
+  local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+  local oldestScore = #oldest >= 2 and tonumber(oldest[2]) or tonumber(ARGV[3])
+  local retryAfter = math.max(1, oldestScore + tonumber(ARGV[5]) - tonumber(ARGV[3]))
+  return {count, 0, retryAfter}
+end
+redis.call('ZADD', KEYS[1], tonumber(ARGV[3]), ARGV[4])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[6]))
+return {count + 1, 1, 0}`;
+            const res = (await this.client.eval(
+                script, 1, redisKey,
+                Math.round(windowStart), max, Math.round(now), member, Math.round(windowMs), ttlSeconds
+            )) as number[];
+            if (Array.isArray(res) && res.length >= 3) {
+                return {
+                    count: Number(res[0]),
+                    allowed: Number(res[1]) === 1,
+                    retryAfterMs: Math.max(0, Number(res[2])),
+                };
+            }
+            // Unexpected shape — fall through to the sequential path.
+        }
         // Drop everything that aged out of the window.
         await this.client.zremrangebyscore(redisKey, 0, windowStart);
         // Count what is left — the decision basis.

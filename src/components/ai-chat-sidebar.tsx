@@ -40,6 +40,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/
 import {useToast} from "@/hooks/use-toast";
 import {STORAGE_PREFIX} from "@/lib/config";
 import {cn} from "@/lib/utils";
+import {messageOfHttpError} from "@/lib/http-error";
 import {useChromeLanguage} from "@/lib/i18n-react";
 import {type AiChatProvider, getActiveChatProvider, loadSettings, saveSettings,} from "@/lib/settings";
 import {type SamplingParams, sanitizeSampling,} from "@/lib/ai-shared";
@@ -369,6 +370,15 @@ export function AiChatSidebar({
     // Abort controller for the in-flight stream — lets us cancel on
     // unmount, when the user clears the chat, or when they click Stop.
     const abortRef = React.useRef<AbortController | null>(null);
+    // RE-ENTRANCY GUARD (synchronous) — `isStreaming` is STATE: it flips
+    // only after React commits, so the RAG path's `await fetchRetrieved`
+    // window leaves a gap where a second Enter still passes the
+    // `!text || isStreaming` check and starts a SECOND concurrent stream
+    // (both then share abortRef/deltaBufRef — Stop aborts only the newer,
+    // and the 60 ms delta coalescer duplicates chunks across bubbles).
+    // This ref closes the gap: set synchronously at sendCore's top,
+    // cleared only in its finally.
+    const sendBusyRef = React.useRef(false);
 
     // Auto-scroll anchor — keeps the latest message in view as tokens
     // arrive. We pause auto-scroll when the user scrolls away from the
@@ -642,6 +652,12 @@ export function AiChatSidebar({
             // populates it (retry re-sends the stored question).
             retrieved: Array<{ file: string; line: number; text: string }> = []
         ) => {
+            // One stream at a time — synchronous check AND set (the state
+            // `isStreaming` cannot close the RAG-retrieval window; see
+            // sendBusyRef's comment).
+            if (sendBusyRef.current) return;
+            sendBusyRef.current = true;
+            try {
             // LOCAL-ONLY STATS — every outgoing message counts one AI interaction (localStorage only; nothing leaves the device).
             RecordAiInteraction();
             const userMsg: ChatMessage = {
@@ -774,9 +790,10 @@ export function AiChatSidebar({
 
                 if (!res.ok) {
                     const errText = await res.text().catch(() => "");
-                    throw new Error(
-                        errText || `Request failed with status ${res.status}`
-                    );
+                    // Readable extraction (JSON .error first, HTTP
+                    // {status} fallback) — the raw body used to show as
+                    // {"error":...} or an HTML fragment in the toast.
+                    throw new Error(messageOfHttpError(res.status, errText));
                 }
                 if (!res.body) {
                     throw new Error("The AI service returned no response stream.");
@@ -967,6 +984,11 @@ export function AiChatSidebar({
                 if (mountedRef.current) setIsStreaming(false);
                 abortRef.current = null;
             }
+            } finally {
+                // The busy-guard release — OUT here so a preamble throw
+                // (before the inner try) also releases it.
+                sendBusyRef.current = false;
+            }
         },
         [code, fileName, folderName, extraContext, systemPromptOverride, maxContextChars, sampling, toast]
     );
@@ -1014,6 +1036,10 @@ export function AiChatSidebar({
     const sendMessage = React.useCallback(() => {
         const text = input.trim();
         if (!text || isStreaming) return;
+        // The RAG retrieval is async — the state flag alone cannot cover the
+        // window, so the synchronous busy ref is checked here too (see
+        // sendCore for the full story).
+        if (sendBusyRef.current) return;
         // The mention chips ride along two ways: as serialized "@path" /
         // "@path ▸ symbol" tags INSIDE the outgoing message text (so the
         // stored history + the model both show what was referenced) and as

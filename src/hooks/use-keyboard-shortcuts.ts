@@ -153,12 +153,25 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
             //    gate below (Alt-modified keys carry no Ctrl/Meta). Resolved
             //    via e.code so macOS's special-character Alt combos can't
             //    spoof the digit, and it works on every keyboard layout.
+            //    TYPING GATE — on macOS Option+digit TYPES a special
+            //    character (¡ ™ £ …); while the caret is in an input,
+            //    textarea or contenteditable the switch must NOT fire
+            //    (it used to preventDefault() the character AND yank the
+            //    tab out from under the user mid-typing — every sibling
+            //    branch below gates on isTyping; this one ran first).
+            const tabSwitchTarget = e.target as HTMLElement | null;
+            const altTyping =
+                !!tabSwitchTarget &&
+                (tabSwitchTarget.tagName === "INPUT" ||
+                    tabSwitchTarget.tagName === "TEXTAREA" ||
+                    tabSwitchTarget.isContentEditable);
             if (
                 e.altKey &&
                 !e.metaKey &&
                 !e.ctrlKey &&
                 !e.shiftKey &&
                 !e.repeat &&
+                !altTyping &&
                 /^Digit[1-9]$/.test(e.code) &&
                 ref.current.onTabByIndex
             ) {
@@ -168,7 +181,16 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers) {
             }
 
             const mod = e.metaKey || e.ctrlKey;
-            if (!mod) return;
+            if (!mod) {
+                // MOD RELEASED — the chord state dies with the modifier:
+                // the disarm check below used to sit AFTER this early
+                // return, so keys typed with Ctrl/Cmd released never
+                // disarmed the chord and a later ⌘⇧<digit> fired a phantom
+                // ring paste (the documented contract is "any other key
+                // disarms").
+                if (ringChordArmed) ringChordArmed = false;
+                return;
+            }
             if (e.repeat) return;
 
             // ── CLIPBOARD RING PASTE (parity): Ctrl/Cmd+Shift+V followed

@@ -142,6 +142,9 @@ export async function POST(request: Request) {
         if (!cmd) {
             return NextResponse.json({error: "Empty command."}, {status: 400});
         }
+        if (cmd.length > 4_000) {
+            return NextResponse.json({error: "Command too long (4,000-character cap)."}, {status: 400});
+        }
         const cwd = resolveCwd(body.cwd);
         const shell = shellCommand();
         const args = isWindows() ? ["/c", cmd] : ["-c", cmd];
@@ -158,11 +161,43 @@ export async function POST(request: Request) {
             );
         }
         const started = Date.now();
+        // HARD TIMEOUT — SIGTERM first, then a SIGKILL escalation 5 s
+        // later (a process that traps/ignores SIGTERM must not outlive
+        // its window; the run engine's stop ladder has the same shape).
+        const killHard = (sig: NodeJS.Signals) => {
+            killChildGroup(child, sig);
+            if (sig === "SIGTERM") {
+                const esk = setTimeout(() => {
+                    if (child.exitCode === null && !child.killed) killChildGroup(child, "SIGKILL");
+                }, 5_000);
+                esk.unref?.();
+            }
+        };
         const timeout = setTimeout(() => {
-            killChildGroup(child);
+            killHard("SIGTERM");
         }, EXEC_TIMEOUT_MS);
         return sseResponse((send, done, comment) => {
-            const onData = (c: Buffer) => send(JSON.stringify({out: c.toString("utf-8")}));
+            // OUTPUT CAP — the one-shot exec used to forward EVERY byte for
+            // up to 12 minutes (`yes`, `cat hugefile`): the run engine caps
+            // its streams, exec now does too — past the cap the stream
+            // stops forwarding, says so once, and the child is killed.
+            let sent = 0;
+            let truncated = false;
+            const MAX_EXEC_OUTPUT_BYTES = 2 * 1024 * 1024;
+            const onData = (c: Buffer) => {
+                if (truncated) return;
+                sent += c.length;
+                if (sent > MAX_EXEC_OUTPUT_BYTES) {
+                    truncated = true;
+                    send(JSON.stringify({
+                        out: "\n[output truncated at 2 MB — the command kept running and was killed]\n",
+                        truncated: true,
+                    }));
+                    killHard("SIGTERM");
+                    return;
+                }
+                send(JSON.stringify({out: c.toString("utf-8")}));
+            };
             child.stdout?.on("data", onData);
             child.stderr?.on("data", onData);
             child.on("error", (err) => {
@@ -170,7 +205,7 @@ export async function POST(request: Request) {
             });
             child.on("close", (code) => {
                 clearTimeout(timeout);
-                send(JSON.stringify({exit: code, durationMs: Date.now() - started}));
+                send(JSON.stringify({exit: code, durationMs: Date.now() - started, truncated}));
                 done();
             });
             // Keep-alive COMMENT so proxies don't idle the one-shot exec
@@ -180,7 +215,7 @@ export async function POST(request: Request) {
             return () => {
                 clearInterval(keepAlive);
                 clearTimeout(timeout);
-                killChildGroup(child);
+                killHard("SIGTERM");
             };
         });
     }

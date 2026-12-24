@@ -417,6 +417,7 @@ export interface ChromeStrings {
     terminalItemSendSelectionTip: string;
     terminalItemFocus: string;
     terminalItemFocusTip: string;
+    terminalItemNoSessionTip: string;
     // ─── Bookmarks menu (menu-bar.tsx Bookmarks ▸) ─────
     bookmarksItemTriggerTip: string;
     bookmarksSectionJumpTo: string;
@@ -1150,6 +1151,7 @@ const EN: ChromeStrings = {
     terminalItemSendSelectionTip: "Send the editor's current selection (or line) to the active terminal",
     terminalItemFocus: "Focus Terminal",
     terminalItemFocusTip: "Focus the terminal input (⌘`)",
+    terminalItemNoSessionTip: "Needs a terminal session — start one with New Shell / New Python Session first",
     // Bookmarks menu (menu-bar.tsx Bookmarks ▸)
     bookmarksItemTriggerTip: "Bookmarks — jump to favorites and editor line bookmarks",
     bookmarksSectionJumpTo: "Jump To",
@@ -1854,6 +1856,7 @@ const AR: ChromeStrings = {
     terminalItemSendSelectionTip: "إرسال تحديد المحرر الحالي (أو السطر) إلى الطرفية النشطة",
     terminalItemFocus: "التركيز على الطرفية",
     terminalItemFocusTip: "التركيز على مدخل الطرفية (⌘`)",
+    terminalItemNoSessionTip: "يتطلب جلسة طرفية — ابدأ واحدة من «جلسة قشرة جديدة» أو «جلسة REPL جديدة» أولاً",
     // Bookmarks menu (menu-bar.tsx Bookmarks ▸)
     bookmarksItemTriggerTip: "العلامات — انتقل إلى المفضلة وعلامات أسطر المحرر",
     bookmarksSectionJumpTo: "انتقل إلى",

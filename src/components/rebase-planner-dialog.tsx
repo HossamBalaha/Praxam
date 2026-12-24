@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {cn} from "@/lib/utils";
+import {messageOfHttpError} from "@/lib/http-error";
 import {toast} from "@/hooks/use-toast";
 import {buildRebaseTodo, type RebaseAction} from "@/lib/rebase-planner";
 import {
@@ -141,7 +142,10 @@ async function requestAiText(prompt: string, signal: AbortSignal): Promise<strin
     });
     if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        throw new Error(errText || `Request failed with status ${res.status}`);
+        // The readable extraction (JSON .error first, HTTP {status}
+        // fallback) — the raw body used to show as {"error":...} or
+        // an HTML fragment in the toast.
+        throw new Error(messageOfHttpError(res.status, errText));
     }
     if (!res.body) {
         throw new Error("The AI service returned no response stream.");

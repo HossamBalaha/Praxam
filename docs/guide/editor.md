@@ -105,6 +105,37 @@ stream self-closes every 5 minutes and reconnects (the initial snapshot heals an
 be established — an offline route, an old deployment, the JSON "no server" answer — the hook falls back to the original
 1500 ms poll (`src/app/api/lsp/diagnostics/route.ts`) unchanged.
 
+## Crash recovery: what survives a reload
+
+Unsaved edits are captured to the workspace session (`praxam.session`) every 4 seconds and synchronously on close —
+and the capture now asks **both** editors, so a `.py` buffer and a markdown/SQL/JSON/text buffer survive identically.
+The restore feeds a stored buffer back into whichever viewer owns the file, but only into an editor you have not
+touched since it opened (your live typing always wins over the snapshot).
+
+```mermaid
+flowchart TD
+    A["edit any file"] --> B["4 s capture tick / beforeunload"]
+    B --> C["getEditState()"]
+    C --> D{"buffer dirty?"}
+    D -->|yes| E["praxam.session dirtyBuffers[key]"]
+    D -->|no| F["entry removed"]
+    E --> G["reload / F5"]
+    G --> H["file loads"]
+    H --> I{"stored buffer for this file?"}
+    I -->|yes| J{"user already typing?"}
+    J -->|no| K["restore + caret + scrollTop"]
+    J -->|yes| L["live session wins"]
+    I -->|no| M["normal open"]
+```
+
+| What is restored                                    | Python editor | Every other editor (markdown, SQL, JSON, text, HTML…) | Notes                                                                                                    |
+|-----------------------------------------------------|---------------|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| The unsaved edit buffer                             | yes           | yes                                                    | one shot per open; a file you already typed in keeps YOUR buffer                                          |
+| Caret position and exact scroll offset              | yes           | yes                                                     | scroll round-trips even when the caret sits mid-screen                                                   |
+| Open tabs, split layout, bottom panel, terminal contexts | yes      | yes                                                     | the whole workspace session doc (`src/lib/workspace-session.ts`)                                         |
+| Undo history                                        | yes           | yes                                                     | per-file timeline re-hydrated from sessionStorage + the IndexedDB mirror                                  |
+| Storage corruption after an interrupted upgrade     | —             | —                                                       | the one-time migration pass (`src/lib/storage-migrations.ts`) deletes the stale `.v1` twin keys a v1 pass left behind — cleared galleries stay cleared |
+
 ## Markdown studio
 
 `.md` files offer Studio mode: editor + live preview with synced scrolling and outline, plus format, front-matter

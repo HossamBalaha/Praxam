@@ -561,10 +561,24 @@ function verifyPassword(room: CollabRoom, roomId: string, attempt: string): bool
 }
 
 function clientIpOf(request: Request): string {
-    const fwd = request.headers.get("x-forwarded-for") ?? "";
-    const first = fwd.split(",")[0]?.trim();
-    if (first) return first;
-    return request.headers.get("x-real-ip") ?? "unknown";
+    // PROXY-TRUST GATE — X-Forwarded-For / X-Real-IP are CLIENT-WRITABLE
+    // headers. When the relay is reached directly (the documented LAN
+    // sharing deployment), trusting them let a brute-forcer mint a fresh
+    // fake IP per password attempt — every attempt landed in a NEW
+    // limiter bucket and the 10-fails/60 s bound never triggered (while
+    // the registry climbed toward its key cap). The headers are honored
+    // ONLY when the operator explicitly fronted the app with a proxy and
+    // said so (TRUST_PROXY=1); direct deployments bucket every
+    // peer as "local" — which is exactly one bucket per room, and the
+    // limiter becomes airtight for the local single-user case.
+    const trustProxy = process.env.TRUST_PROXY === "1";
+    if (trustProxy) {
+        const fwd = request.headers.get("x-forwarded-for") ?? "";
+        const first = fwd.split(",")[0]?.trim();
+        if (first) return first;
+        return request.headers.get("x-real-ip") ?? "local";
+    }
+    return "local";
 }
 
 /** The failure-registry key — per IP AND per room, so one room's

@@ -30,12 +30,45 @@ describe("migrateLocalStorage", () => {
         expect(JSON.parse(dump["praxam.outputZoomTabs"]!)).toEqual({output: 1.3});
     });
 
-    it("identity-moves the versioned renames", () => {
-        const store = makeStore({"praxam.bookmarks": "[[1,2]]"});
+    it("drops the stale .v1 twins the v1 pass left behind (healing rows)", () => {
+        // The v1 pass moved live values INTO the legacy .v1 key; the
+        // consumer's fallback copied them back, leaving a frozen twin.
+        // A later "clear" of the canonical key resurrected from it.
+        const store = makeStore({
+            "praxam.bookmarks": "[[1,2]]",
+            "praxam.bookmarks.v1": "[[9,9]]",
+            "praxam.plots.v1": "[]",
+            "praxam.session.v1": "{}",
+            "praxam.schedules.v1": "[]",
+        });
+        const out = migrateLocalStorage(store);
+        expect(out.ran).toBe(true);
+        expect(out.dropped).toBe(4);
+        const dump = store.dump();
+        // The twins are gone; the canonical key was never touched.
+        expect(dump["praxam.bookmarks.v1"]).toBeUndefined();
+        expect(dump["praxam.plots.v1"]).toBeUndefined();
+        expect(dump["praxam.session.v1"]).toBeUndefined();
+        expect(dump["praxam.schedules.v1"]).toBeUndefined();
+        expect(dump["praxam.bookmarks"]).toBe("[[1,2]]");
+    });
+
+    it("a healed user who had CLEARED the canonical key keeps it cleared", () => {
+        // No canonical key (the user cleared the gallery) — the stale
+        // .v1 twin must NOT resurrect it; the drop removes the twin.
+        const store = makeStore({"praxam.plots.v1": "[\"stale\"]"});
         migrateLocalStorage(store);
         const dump = store.dump();
-        expect(dump["praxam.bookmarks.v1"]).toBe("[[1,2]]");
-        expect(dump["praxam.bookmarks"]).toBeUndefined();
+        expect(dump["praxam.plots"]).toBeUndefined();
+        expect(dump["praxam.plots.v1"]).toBeUndefined();
+    });
+
+    it("fresh installs see nothing (no sources exist, no-op rows)", () => {
+        const store = makeStore({});
+        const out = migrateLocalStorage(store);
+        expect(out.ran).toBe(true);
+        expect(out.moved).toBe(0);
+        expect(out.dropped).toBe(0);
     });
 
     it("drops unreadable payloads instead of copying garbage", () => {
@@ -68,7 +101,6 @@ describe("migrateLocalStorage", () => {
         expect(out.ran).toBe(false);
         expect(store.dump()["praxam.bookmarks"]).toBe("[[1,2]]"); // untouched
     });
-
     it("stamps the version after a run", () => {
         const store = makeStore();
         migrateLocalStorage(store);

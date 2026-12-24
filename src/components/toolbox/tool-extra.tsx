@@ -124,7 +124,11 @@ const WORD_VALUE: Record<string, number> = {
     forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
 const WORD_SCALE: Record<string, number> = {
+    // quadrillion matches the numberToWords SCALES list — the tool's own
+    // output ("one quadrillion") used to fail the round-trip with
+    // "unknown words ignored".
     hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12,
+    quadrillion: 1e15,
 };
 
 function wordsToNumber(text: string): string {
@@ -633,13 +637,34 @@ export const EXTRA_CONVERTER_TOOLS = [
                 const s = (mFull - m) * 60;
                 return `${h} ${d}° ${m}' ${roundTo(s, 3)}"`;
             };
-            if (/^\s*\d+\s*°/.test(input)) {
-                const nums = input.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-                if (nums.length >= 6) {
-                    const lat = nums[0] + nums[1] / 60 + nums[2] / 3600;
-                    const lon = nums[3] + nums[4] / 60 + nums[5] / 3600;
-                    return `Decimal: ${roundTo(lat, 6)}, ${roundTo(lon, 6)}`;
+            if (/[°]/.test(input)) {
+                // DMS → decimal. The old parser read digits only: the
+                // hemisphere letters were IGNORED (southern/western
+                // coordinates came back positive) and the tool's OWN
+                // decimal→DMS output ("S 33° 51' 54"") failed its
+                // digit-first regex outright. The parser accepts both
+                // shapes — "S 33° 51' 54"" (letter first, the tool's own
+                // emission) and "33° 51' 54" S" (letter last) — and
+                // applies the sign.
+                const dmsRe = /([NSEWnsew])?\s*(\d+(?:\.\d+)?)\s*°\s*(\d+(?:\.\d+)?)\s*['′’]\s*(\d+(?:\.\d+)?)\s*(?:["″”]|'')?\s*([NSEWnsew])?/g;
+                const found: Array<{ letter: string; value: number }> = [];
+                for (const m of input.matchAll(dmsRe)) {
+                    const letter = (m[1] ?? m[5] ?? "").toUpperCase();
+                    const value = Math.abs(Number(m[2])) + Number(m[3]) / 60 + Number(m[4]) / 3600;
+                    // The LAST coordinate in the pair wins the letter if a
+                    // stray earlier match grabbed one (the letter-first
+                    // shape puts it in group 1, letter-last in group 5).
+                    found.push({letter, value});
                 }
+                const signed = (entry: { letter: string; value: number }) =>
+                    entry.letter === "S" || entry.letter === "W" ? -entry.value : entry.value;
+                if (found.length >= 2) {
+                    return `Decimal: ${roundTo(signed(found[0]), 6)}, ${roundTo(signed(found[1]), 6)}`;
+                }
+                if (found.length === 1) {
+                    return `Decimal: ${roundTo(signed(found[0]), 6)}`;
+                }
+                return "Paste a DMS pair like \"S 33° 51' 55\\\", E 151° 12' 31\\\"\" (or decimal degrees).";
             }
             const [lat, lon] = parts;
             return [
@@ -950,10 +975,15 @@ function base45Encode(bytes: Uint8Array): string {
             out += B45_ALPHABET[n % 45] + B45_ALPHABET[Math.floor(n / 45)];
         } else {
             const n = bytes[i] * 256 + bytes[i + 1];
+            // RFC 9285 digit order is LEAST-significant first
+            // (n = c0 + c1*45 + c2*2025) — the decoder below reads
+            // exactly that. The old emission wrote most-significant
+            // first, so the tool's own output failed its own decode
+            // ("AB" → "8BB" instead of the RFC vector "BB8").
             out +=
-                B45_ALPHABET[Math.floor(n / 2025)] +
+                B45_ALPHABET[n % 45] +
                 B45_ALPHABET[Math.floor(n / 45) % 45] +
-                B45_ALPHABET[n % 45];
+                B45_ALPHABET[Math.floor(n / 2025)];
         }
     }
     return out;
@@ -1047,13 +1077,20 @@ function ascii85Decode(text: string): Uint8Array {
     const out: number[] = [];
     for (let i = 0; i < expanded.length; i += 5) {
         const chunk = expanded.slice(i, i + 5);
+        if (chunk.length === 1) throw new Error("Truncated Ascii85 group.");
+        // A partial final group (k+1 chars, k = 1..3 bytes) carries the
+        // MOST-SIGNIFICANT digits of the zero-padded 32-bit value — the
+        // old loop decoded it as the LEAST-significant digits, so every
+        // input whose length is not a multiple of 4 round-tripped to
+        // garbage. The standard decode pads the group with the MAXIMUM
+        // digit 'u' to 5 chars, then keeps the first k bytes.
+        const full = chunk.padEnd(5, "u");
         let n = 0;
-        for (const ch of chunk) {
+        for (const ch of full) {
             const v = ch.charCodeAt(0) - 33;
             if (v < 0 || v > 84) throw new Error(`Bad Ascii85 char: ${ch}`);
             n = n * 85 + v;
         }
-        // A group of k chars encodes k-1 bytes (k = 2..5).
         const byteCount = chunk.length - 1;
         const bytes = [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
         for (let b = 0; b < byteCount; b++) out.push(bytes[b]);
@@ -5449,13 +5486,28 @@ export const EXTRA_TIME_TOOLS = [
             const t = input.trim();
             if (/^\d+(\.\d+)?$/.test(t)) {
                 const serial = Number(t);
-                // Excel's day 1 = 1900-01-01; the fake Feb 29 1900 shifts serials ≥ 61.
-                const ms = (serial - (serial >= 61 ? 1 : 0) - 25569) * 86400000;
+                // Excel's day 1 = 1900-01-01; the fake Feb 29 1900 means
+                // serials ≥ 61 map ONE PAST the real day count — a serial
+                // from March 1900 onward must be DECREMENTED by one to
+                // land on the true date... and in fact the clean identity
+                // is: Excel serial 25569 === 1970-01-01 EXACTLY for every
+                // serial ≥ 61 (the leap-day distortion and the epoch
+                // offset cancel). The old code ALSO subtracted 1 for ≥61,
+                // pushing every modern date one day early ("2024-01-01"
+                // → serial 45293 instead of 45292). No adjustment for the
+                // post-Feb-1900 range; the pre-61 range keeps the +1 fix
+                // (it genuinely needs it).
+                const ms = (serial - (serial < 61 ? -1 : 0) - 25569) * 86400000;
                 return new Date(ms).toISOString();
             }
             const d = parseDateSafe(t);
             if (!d) return "Paste an Excel serial number or an ISO date.";
-            const serial = Math.floor(d.getTime() / 86400000) + 25569 + (d.getTime() / 86400000 + 25569 >= 61 ? 1 : 0);
+            // The date→serial twin: serial = days-since-epoch + 25569 for
+            // every real-world date (the phantom Feb 29 cancels the epoch
+            // offset); ONLY dates before 1900-03-01 (serial < 61) use the
+            // pre-phantom epoch (+ 25568 instead — serial 1 IS 1900-01-01).
+            const days = Math.floor(d.getTime() / 86400000);
+            const serial = days + (days + 25569 < 61 ? 25568 : 25569);
             return `${serial} (Excel serial)\n${roundTo(d.getTime() / 86400000 + 2440587.5, 3)} (Julian Day Number)`;
         },
     }),
@@ -5699,12 +5751,25 @@ export const EXTRA_TIME_TOOLS = [
                 const limits = [59, 23, 31, 12, 7];
                 const vals = new Set<number>();
                 for (const part of f.split(",")) {
-                    const stepM = /^(\*|\d+(?:-\d+)?)\/(\d+)$/.exec(part);
+                    // RANGE-STEP support — "9-17/2" is valid cron; the old
+                    // step regex captured the range whole and
+                    // Number("9-17") → NaN produced an EMPTY matcher (the
+                    // expression then never matched anything).
+                    const stepM = /^(\*|(?:\d+(?:-\d+)?))\/(\d+)$/.exec(part);
                     const rangeM = /^(\d+)-(\d+)$/.exec(part);
                     if (stepM) {
-                        const step = Number(stepM[2]);
-                        const lo = stepM[1] === "*" ? 0 : Number(stepM[1]);
-                        const hi = stepM[1] === "*" ? limits[i] : Number(stepM[1]);
+                        const step = Math.max(1, Number(stepM[2]));
+                        let lo = i === 2 || i === 3 ? 1 : 0;
+                        let hi = limits[i];
+                        if (stepM[1] !== "*") {
+                            const r = /^(\d+)-(\d+)$/.exec(stepM[1]);
+                            if (r) {
+                                lo = Number(r[1]);
+                                hi = Number(r[2]);
+                            } else {
+                                lo = hi = Number(stepM[1]);
+                            }
+                        }
                         for (let v = lo; v <= hi; v += step) vals.add(v);
                     } else if (rangeM) {
                         for (let v = Number(rangeM[1]); v <= Number(rangeM[2]); v++) vals.add(v);
@@ -5717,32 +5782,85 @@ export const EXTRA_TIME_TOOLS = [
                 }
                 return vals;
             });
+            if (matchers.some((m) => m.size === 0)) {
+                return "One of the fields matched no value at all — check the ranges (e.g. 9-17/2, 60, 24 …).";
+            }
+            // The NEXT-RUN search — a top-down CLAMP, not a skip-forward.
+            // The old loop jumped whole units on mismatch
+            // (setUTCMinutes(59) / setUTCDate(31)+23:59), which skipped
+            // REAL runs inside the unit: */15 from 14:37 returned 15:00
+            // (14:45 exists), and "0 0 1 * *" from Nov 20 returned Jan 1
+            // (Dec 1 exists) because setUTCDate(31) rolled short months
+            // over and the 23:59 stomp ate the month's first days. Each
+            // field now clamps to its NEXT allowed value; when a field
+            // moves, every SMALLER field resets to its minimum and the
+            // pass repeats until a whole pass changes nothing (the date
+            // is then a true match, strictly after the input).
+            const mins = [...matchers[0]].sort((a, b) => a - b);
+            const hours = [...matchers[1]].sort((a, b) => a - b);
+            const doms = [...matchers[2]].sort((a, b) => a - b);
+            const months = [...matchers[3]].sort((a, b) => a - b);
+            const firstMin = mins[0];
+            const firstHour = hours[0];
+            const firstDom = doms.find((v) => v >= 1) ?? 1;
+            const resetTime = (d: Date) => d.setUTCHours(firstHour, firstMin, 0, 0);
             const next = (from: Date): Date | null => {
                 const d = new Date(from.getTime());
                 d.setUTCSeconds(0, 0);
-                for (let guard = 0; guard < 400 * 24 * 60; guard++) {
-                    d.setUTCMinutes(d.getUTCMinutes() + 1);
-                    const minute = d.getUTCMinutes();
-                    if (!matchers[0].has(minute)) {
-                        d.setUTCMinutes(59);
-                        continue;
+                d.setUTCMinutes(d.getUTCMinutes() + 1);
+                for (let guard = 0; guard < 4 * 366 * 24 * 2; guard++) {
+                    let changed = false;
+                    const mo = d.getUTCMonth() + 1;
+                    if (!matchers[3].has(mo)) {
+                        const nm = months.find((v) => v > mo);
+                        if (nm === undefined) {
+                            d.setUTCFullYear(d.getUTCFullYear() + 1, months[0] - 1, firstDom);
+                        } else {
+                            d.setUTCMonth(nm - 1, firstDom);
+                        }
+                        resetTime(d);
+                        changed = true;
                     }
-                    if (!matchers[1].has(d.getUTCHours())) {
-                        d.setUTCHours(23, 59);
-                        continue;
+                    const dom = d.getUTCDate();
+                    if (!matchers[2].has(dom)) {
+                        const nd = doms.find((v) => v > dom);
+                        if (nd === undefined) {
+                            d.setUTCMonth(d.getUTCMonth() + 1, firstDom);
+                        } else {
+                            d.setUTCDate(nd);
+                        }
+                        resetTime(d);
+                        changed = true;
                     }
-                    if (!matchers[2].has(d.getUTCDate()) || !matchers[3].has(d.getUTCMonth() + 1)) {
-                        d.setUTCDate(31);
-                        d.setUTCHours(23, 59);
-                        continue;
-                    }
-                    const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
+                    const dowRaw = d.getUTCDay();
+                    const dow = dowRaw === 0 ? 7 : dowRaw;
                     if (!matchers[4].has(dow)) {
                         d.setUTCDate(d.getUTCDate() + 1);
-                        d.setUTCHours(0, 0);
-                        continue;
+                        resetTime(d);
+                        changed = true;
                     }
-                    return d;
+                    const hh = d.getUTCHours();
+                    if (!matchers[1].has(hh)) {
+                        const nh = hours.find((v) => v > hh);
+                        if (nh === undefined) {
+                            d.setUTCDate(d.getUTCDate() + 1);
+                        } else {
+                            d.setUTCHours(nh);
+                        }
+                        d.setUTCMinutes(firstMin, 0, 0);
+                        changed = true;
+                    }
+                    const mm = d.getUTCMinutes();
+                    if (!matchers[0].has(mm)) {
+                        const nm2 = mins.find((v) => v > mm);
+                        if (nm2 === undefined) {
+                            d.setUTCHours(d.getUTCHours() + 1, firstMin, 0, 0);
+                        } else {
+                            d.setUTCMinutes(nm2, 0, 0);
+                        }
+                        changed = true;
+                    }
+                    if (!changed) return d;
                 }
                 return null;
             };
@@ -6978,7 +7096,26 @@ export const EXTRA_FORMAT_TOOLS = [
         transform: (input, opts) => {
             const upper = String(opts.case || "upper") === "upper";
             const re = new RegExp(`\\b(${SQL_KEYWORDS.join("|")})\\b`, "gi");
-            return input.replace(re, (kw) => (upper ? kw.toUpperCase() : kw.toLowerCase()));
+            // STRING-LITERAL AWARENESS — the old plain replace ran over the
+            // whole input, upper-casing keywords INSIDE '…' literals
+            // ("select 'select where from' from t" mangled the literal)
+            // while the tool's own description promised strings stay
+            // untouched. The walk splits on literals first (single and
+            // double quotes, with '' / "" escapes) and only rewrites the
+            // segments BETWEEN them.
+            const parts: Array<{ text: string; literal: boolean }> = [];
+            const walk = /('(?:[^']|'')*'|"(?:[^"]|"")*")/g;
+            let last = 0;
+            let m: RegExpExecArray | null;
+            while ((m = walk.exec(input)) !== null) {
+                if (m.index > last) parts.push({text: input.slice(last, m.index), literal: false});
+                parts.push({text: m[0], literal: true});
+                last = m.index + m[0].length;
+            }
+            if (last < input.length) parts.push({text: input.slice(last), literal: false});
+            return parts
+                .map((p) => (p.literal ? p.text : p.text.replace(re, (kw) => (upper ? kw.toUpperCase() : kw.toLowerCase()))))
+                .join("");
         },
         options: [{
             key: "case",
@@ -6987,7 +7124,7 @@ export const EXTRA_FORMAT_TOOLS = [
             choices: [["upper", "UPPERCASE keywords"], ["lower", "lowercase keywords"]],
             default: "upper"
         }],
-        note: "Uses the core reserved-word list from the Reference tab — string literals pass through untouched.",
+        note: "Uses the core reserved-word list from the Reference tab — string literals pass through untouched (single and double quoted, with doubled-quote escapes).",
     }),
     makeTextTool({
         id: "x-fixed-width",
@@ -7191,6 +7328,7 @@ export const EXTRA_VALIDATE_TOOLS = [
             const first = Number(digits[0]);
             const two = Number(digits.slice(0, 2));
             const four = Number(digits.slice(0, 4));
+            const six = Number(digits.slice(0, 6));
             let brand = "unknown";
             let lengths = "";
             if (first === 4) {
@@ -7202,13 +7340,16 @@ export const EXTRA_VALIDATE_TOOLS = [
             } else if (two === 34 || two === 37) {
                 brand = "American Express";
                 lengths = "15 digits";
-            } else if (four === 6011 || two === 65 || (four >= 622126 && four <= 622925)) {
+            } else if (four === 6011 || two === 65 || (six >= 622126 && six <= 622925)) {
                 brand = "Discover";
                 lengths = "16 or 19 digits";
-            } else if (two >= 35 && two <= 39) {
+            } else if (two === 35) {
+                // JCB is 3528–3589 (35xx with the 2nd pair 28-89) — the old
+                // 35-39 range swallowed Diners' 36/38/39 prefixes and the
+                // dead Diners branch below it was reachable only via 3095.
                 brand = "JCB";
                 lengths = "16-19 digits";
-            } else if (four === 3095 || (two >= 36 && two <= 38) || two === 39) {
+            } else if (four === 3095 || two === 30 || (two >= 36 && two <= 39)) {
                 brand = "Diners Club / Carte Blanche";
                 lengths = "14-19 digits";
             } else if (four === 6065) {

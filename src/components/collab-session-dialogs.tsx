@@ -102,6 +102,13 @@ export function CollabSessionDialogs({
     const [createMode, setCreateMode] = React.useState<CollabInteractionMode>("mirror");
     const [copied, setCopied] = React.useState<"link" | "password" | null>(null);
     const copyTimer = React.useRef<number | undefined>(undefined);
+    // The copied-chip timer dies with the dialog (a route change within
+    // the 1.6 s window used to fire setState on an unmounted component).
+    React.useEffect(() => {
+        return () => {
+            if (copyTimer.current) window.clearTimeout(copyTimer.current);
+        };
+    }, []);
 
     // ── Join dialog state ───────────────────────────────────────────
     const [joinInput, setJoinInput] = React.useState("");

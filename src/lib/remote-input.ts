@@ -757,8 +757,16 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
                     view: window,
                     clientX: Math.round(x),
                     clientY: Math.round(y),
-                    deltaX: parsed.deltaX ?? 0,
-                    deltaY: parsed.deltaY ?? 0,
+                    // The BUDGETED deltas — the engine scrolls by the
+                    // clampWheelDelta values; the dispatched event must
+                    // carry the SAME numbers so host components with their
+                    // own wheel handlers (canvas zoom, custom scrollers)
+                    // never see the un-clamped wire values (up to
+                    // REMOTE_WHEEL_MAX) that the per-op budget exists to
+                    // stop (a trackpad flick used to over-scroll them by
+                    // whole pages per event).
+                    deltaX: dx,
+                    deltaY: dy,
                     deltaMode: 0,
                 })
             );
@@ -804,13 +812,20 @@ export function injectRemoteInput(op: RemoteInputOp, ctx: InjectionContext): boo
                 textPending.set(sender, queue);
                 const drained = drainTextQueue(queue, textNextSeq.get(sender), Date.now());
                 if (drained.held.length === 0) {
-                    // SENDER CLEANUP — a fully drained sender used to keep
-                    // an empty held array (plus its next-seq marker) in
-                    // the maps forever, so departed guests accumulated
-                    // stale queue entries for the host page's lifetime.
-                    // The entries go when the held queue empties.
+                    // SENDER CLEANUP — the PENDING QUEUE goes when it
+                    // empties, but textNextSeq STAYS: the next-expected
+                    // marker is what makes out-of-order arrivals AFTER a
+                    // fully-drained paste hold for reassembly (the drain
+                    // treats `next === undefined` as "deliver everything
+                    // now"). The old delete() here made every drain a cold
+                    // map — the documented ordered-reassembly feature
+                    // never engaged, and a reordered >2 KB guest paste
+                    // injected garbled. The wedge sweep below retires the
+                    // marker for senders that went quiet.
                     textPending.delete(sender);
-                    textNextSeq.delete(sender);
+                    if (drained.next !== undefined) {
+                        textNextSeq.set(sender, drained.next);
+                    }
                 } else {
                     textPending.set(sender, drained.held);
                     textNextSeq.set(sender, drained.next);

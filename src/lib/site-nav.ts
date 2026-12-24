@@ -83,9 +83,12 @@ export function SiteAssetUrl(assetPath: string): string {
  *  deployed root on a project-page host. */
 export const SITE_RELEASE_FEED_URL = SiteAssetUrl("/release-notes.xml");
 
-/** The single source of truth for the site's canonical pages — the
- *  sitemap.xml generator reads exactly this list (plus the IDE route
- *  and the landing page). */
+/** The canonical public-site page paths (nav-primary + nav-secondary +
+ *  the IDE route + the landing page). Kept as a small reference list
+ *  for docs and checks — the SITEMAP GENERATOR itself walks the export
+ *  bundle at build time (scripts/build-site-export.mjs's listSitePages),
+ *  which stays correct even when routes are added outside the nav. The
+ *  old comment claimed this constant fed the generator — it never did. */
 export const SITE_SITEMAP_PATHS: readonly string[] = [
     "/",
     "/ide/",

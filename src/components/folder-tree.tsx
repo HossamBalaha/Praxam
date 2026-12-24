@@ -4205,7 +4205,19 @@ export const FolderTree = React.memo(function FolderTree({
         try {
             const url = target ? `/api/folder-list?path=${encodeURIComponent(target)}` : "/api/folder-list";
             const res = await fetch(url);
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            // A 404 body is {error} — NOT a listing. Spreading it below
+            // opened the browser with a blank path, zero directories
+            // and no error (the catch only covered network throws).
+            if (!res.ok || (data as {error?: string}).error) {
+                setProjectBrowse(null);
+                toast({
+                    variant: "destructive" as const,
+                    title: "Could not browse that location.",
+                    description: (data as {error?: string}).error ?? `HTTP ${res.status}`
+                });
+                return;
+            }
             setProjectBrowse({
                 open: true,
                 path: data.path ?? "",
@@ -5486,7 +5498,13 @@ export const FolderTree = React.memo(function FolderTree({
                 });
             }
         }
-        if (pending.length === 0) return;
+        if (pending.length === 0) {
+            // Retire the progress banner on the nothing-imported path too —
+            // the early return used to skip the try/finally below and the
+            // "Importing…" banner stayed on screen forever.
+            onImportProgress?.(null);
+            return;
+        }
         setUploadingFiles(true);
         try {
             const targetLabel = target.sub ? `${target.name}/${target.sub}` : target.name;
@@ -5519,7 +5537,7 @@ export const FolderTree = React.memo(function FolderTree({
                     // Re-import the skipped files with overwrite:true.
                     const skippedNames = new Set(data.skipped.map((s: { name: string }) => s.name));
                     const toOverwrite = pending.filter((p) => skippedNames.has(p.name));
-                    await fetch("/api/files-import", {
+                    const overwriteRes = await fetch("/api/files-import", {
                         method: "POST",
                         headers: {"Content-Type": "application/json"},
                         body: JSON.stringify({
@@ -5528,6 +5546,26 @@ export const FolderTree = React.memo(function FolderTree({
                             overwrite: true
                         }),
                     });
+                    // The overwrite pass can FAIL like any request (a
+                    // 4xx/5xx body) — the old code toasted "(N
+                    // overwritten)" unconditionally, fired the refresh,
+                    // and the files were never written: ghost success.
+                    let overwriteFailed: string | null = null;
+                    try {
+                        const overwriteJson = await overwriteRes.json();
+                        if (!overwriteRes.ok || !overwriteJson.ok) {
+                            overwriteFailed = overwriteJson.error ?? `HTTP ${overwriteRes.status}`;
+                        }
+                    } catch {
+                        overwriteFailed = `HTTP ${overwriteRes.status}`;
+                    }
+                    if (overwriteFailed) {
+                        toast({
+                            variant: "destructive" as const,
+                            title: `Overwrite failed: ${overwriteFailed}`
+                        });
+                        return;
+                    }
                     toast({
                         variant: "warning" as const,
                         title: `Uploaded ${pending.length} file(s) into "${targetLabel}" (${skipped} overwritten).`
@@ -5664,7 +5702,13 @@ export const FolderTree = React.memo(function FolderTree({
                 });
             }
         }
-        if (pending.length === 0) return;
+        if (pending.length === 0) {
+            // Retire the progress banner on the nothing-imported path too —
+            // the early return used to skip the try/finally below and the
+            // "Importing…" banner stayed on screen forever.
+            onImportProgress?.(null);
+            return;
+        }
         // Initial dry-run import (overwrite:false) — we'll discover which
         // files already exist on disk.
         setImporting(true);

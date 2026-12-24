@@ -1218,7 +1218,12 @@ app.whenReady().then(async () => {
       // documented no-preload bridge; the IDE runs the currently open
       // file through the same handleRun the toolbar's Run button uses).
       const dispatchTrayRun = () => {
-        const win = BrowserWindow.getAllWindows()[0];
+        // The MAIN window — during early boot window #0 is the frameless
+        // splash (the deep-link path below filters it out the same way);
+        // dispatching the run event into the splash did nothing.
+        const win = mainWindowInstance !== null && !mainWindowInstance.isDestroyed()
+          ? mainWindowInstance
+          : (BrowserWindow.getAllWindows().find((candidateWindow) => candidateWindow !== splashWindowInstance) ?? null);
         if (!win) return;
         if (win.isMinimized()) win.restore();
         win.show();
@@ -1226,7 +1231,9 @@ app.whenReady().then(async () => {
       };
       trayInstance.setContextMenu(Menu.buildFromTemplate([
         {label: "Show Praxam", click: () => {
-          const win = BrowserWindow.getAllWindows()[0];
+          const win = mainWindowInstance !== null && !mainWindowInstance.isDestroyed()
+            ? mainWindowInstance
+            : (BrowserWindow.getAllWindows().find((candidateWindow) => candidateWindow !== splashWindowInstance) ?? null);
           if (win) {
             if (win.isMinimized()) win.restore();
             win.show();
@@ -1272,7 +1279,13 @@ app.whenReady().then(async () => {
         LogMessage(`Update channel: ${channel}.`);
       } // no config — the stable default applies
       autoUpdater.on("update-available", (info) => {
-        const win = BrowserWindow.getAllWindows()[0];
+        // The MAIN window — the update check resolves while the app may
+        // still be on the SPLASH (window #0 during early boot); parenting
+        // the dialog to the splash made it vanish with the crossfade and
+        // the download was never offered.
+        const win = mainWindowInstance !== null && !mainWindowInstance.isDestroyed()
+          ? mainWindowInstance
+          : (BrowserWindow.getAllWindows().find((candidateWindow) => candidateWindow !== splashWindowInstance) ?? null);
         if (!win) return;
         dialog.showMessageBox(win, {
           type: "info",

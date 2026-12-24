@@ -364,7 +364,21 @@ export function RemoteDisplayGuest({
         const next = pendingCommitRef.current;
         pendingCommitRef.current = null;
         if (next === null || unmountedRef.current) return;
-        if (next.seq >= shownSeqRef.current) {
+        // SEQ GUARD + RESET RE-ANCHOR — `>= shown` accepts the newer
+        // frame; a LARGE backward jump (shown - 8+) is the host's ENGINE
+        // RESTART (the engine effect re-mounts with seq back at 0 — most
+        // visibly on a mid-session host refresh, a flow the relay
+        // explicitly supports). The old plain `>=` guard froze the popup
+        // on the pre-restart frame forever after that: fresh frames
+        // 1,2,3… kept arriving but every one was "below" the stale
+        // anchor (~500). The arrivals health-window twin below re-anchors
+        // on any backward step for the same reason; the -8 band here
+        // still drops the decode-race reorders (those lag by 1-3 seqs
+        // only, well inside the band).
+        if (
+            next.seq >= shownSeqRef.current ||
+            shownSeqRef.current - next.seq > 8
+        ) {
             shownSeqRef.current = next.seq;
             setShownFrame(next);
             // Advance the flip buffer: the committed frame lands on
@@ -401,8 +415,15 @@ export function RemoteDisplayGuest({
         if (frame.url === shownFrame?.url) return;
         const commit = () => {
             if (unmountedRef.current) return;
-            // One commit per frame; SEQ-GUARDED so an older decode never steals the slot.
-            if (pendingCommitRef.current === null || (typeof frame.seq === "number" && frame.seq >= (pendingCommitRef.current.seq ?? 0))) {
+            // One commit per frame; SEQ-GUARDED so an older decode never steals the slot
+            // (the >8 backward jump is the engine-restart reset — see
+            // flushCommit's guard for the full story).
+            if (
+                pendingCommitRef.current === null ||
+                (typeof frame.seq === "number" &&
+                    (frame.seq >= (pendingCommitRef.current.seq ?? 0) ||
+                        (pendingCommitRef.current.seq ?? 0) - frame.seq > 8))
+            ) {
                 pendingCommitRef.current = frame;
             }
             if (commitRafRef.current === 0) {
@@ -925,7 +946,13 @@ export function RemoteDisplayGuest({
             const expected = audioExpectedRef.current;
             // A STALE/DUPLICATE arrival (a late-landing older chunk after
             // a flush re-anchored the stream) is dropped — never rewound.
-            if (expected !== null && seq < expected) return;
+            // A LARGE backward jump (>8) is the host's ENGINE RESTART
+            // (audioSeq resets with the recorder): accept it and let
+            // ShouldFlush/NextExpectedSeq re-anchor — the old plain `seq <
+            // expected` return muted the audio forever after a host
+            // refresh (every fresh chunk 1,2,3… was "below" the stale
+            // anchor).
+            if (expected !== null && seq < expected && expected - seq <= 8) return;
             // A GAP (the relay dropped a chunk — audio ops are droppable
             // like frames) breaks the sealed stream: flush, re-anchor the
             // offset counter on THIS chunk and continue from it.
@@ -1920,8 +1947,24 @@ export function RemoteDisplayGuest({
 
     /** The hand LEFT the surface — broadcast the pointer-presence hide
      *  op (every other participant's arrow for THIS guest disappears)
-     *  and clear the local prediction marker at once. */
+     *  and clear the local prediction marker at once.
+     *  A REMOTE DRAG in flight is ALSO closed here: the local drag paths
+     *  all set pointer capture, but the remote-drag path does not — a
+     *  mouse drag that crosses the popup border gets pointerleave (not
+     *  pointerup), and without this close the host's injected drag (a
+     *  slider thumb, a tab reorder) stayed pressed forever and the next
+     *  hover RESUMED the stale drag session. The pointer-leave position
+     *  is the last known frame point; the release lands there. */
     const onSurfacePointerLeave = () => {
+        const remote = remoteDragRef.current;
+        if (remote) {
+            remoteDragRef.current = null;
+            // The last known arrow position (frame coordinates) is the
+            // best release point — the pointer is already outside the
+            // surface, so there is no fresh event coordinate to map.
+            const p = localArrow ? {x: localArrow.x, y: localArrow.y} : framePointAt(0, 0);
+            onSendInput({type: "dragend", x: p.x, y: p.y, button: remote.button});
+        }
         onSendGuestPointer(0, 0, false);
         setLocalArrow(null);
     };

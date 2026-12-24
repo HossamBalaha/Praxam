@@ -475,6 +475,15 @@ export function NotebookView({
     const [execCounts, setExecCounts] = React.useState<Record<string, number>>({});
     const [saving, setSaving] = React.useState(false);
     const [savedNote, setSavedNote] = React.useState<string | null>(null);
+    // The "saved" chip's timer — cleared on unmount AND on re-save (the
+    // old bare setTimeout stacked across consecutive saves and outlived
+    // the component).
+    const savedNoteTimer = React.useRef<number | undefined>(undefined);
+    React.useEffect(() => {
+        return () => {
+            if (savedNoteTimer.current) window.clearTimeout(savedNoteTimer.current);
+        };
+    }, []);
     const [dirty, setDirty] = React.useState(false);
     const [kernel, setKernel] = React.useState<KernelStatus>("off");
     const [kernelNote, setKernelNote] = React.useState<string | null>(null);
@@ -985,14 +994,38 @@ export function NotebookView({
     /** cycle code → markdown → raw → code (the type chip
      *  still cycles with ONE click). */
     const toggleCellType = (idx: number) => {
+        // The EXECUTION state goes with the outputs — the old code cleared
+        // cell.outputs but left runs[id]/execCounts[id] alive, so a run
+        // code cell converted to markdown still showed its stdout panel
+        // and OK/failed chip under the rendered markdown, and cycling
+        // code→markdown→code resurrected the In [n] badge AND re-persisted
+        // the run outputs into the .ipynb on save (clearCellOutputs clears
+        // all three — this now matches).
+        let clearedId: string | null = null;
         setCells((prev) =>
             prev.map((c, i) => {
                 if (i !== idx) return c;
+                const cid = c.id;
+                clearedId = typeof cid === "string" ? cid : null;
                 const next =
                     c.cell_type === "code" ? "markdown" : c.cell_type === "markdown" ? "raw" : "code";
                 return {...c, cell_type: next, outputs: []};
             })
         );
+        if (clearedId) {
+            setRuns((prev) => {
+                if (!(clearedId! in prev)) return prev;
+                const next = {...prev};
+                delete next[clearedId!];
+                return next;
+            });
+            setExecCounts((prev) => {
+                if (!(clearedId! in prev)) return prev;
+                const next = {...prev};
+                delete next[clearedId!];
+                return next;
+            });
+        }
         touch();
     };
 
@@ -1143,7 +1176,11 @@ export function NotebookView({
             await onSaveEdit(JSON.stringify(nb, null, 2) + "\n", {folderSlug, fileSlug});
             setDirty(false);
             setSavedNote("saved");
-            setTimeout(() => setSavedNote(null), 1800);
+            // One LIVE timer — consecutive saves used to STACK timers, so
+            // an older save's expiry cleared the newer save's "saved" chip
+            // early.
+            if (savedNoteTimer.current) window.clearTimeout(savedNoteTimer.current);
+            savedNoteTimer.current = window.setTimeout(() => setSavedNote(null), 1800);
             return true;
         } catch (err) {
             // A corrupt .ipynb (JSON.parse of `content` throws) or a failed

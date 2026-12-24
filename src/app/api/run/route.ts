@@ -371,10 +371,15 @@ function genericRunStream(cfg: {
            answering: every /api/run-input write re-arms this kill timer
            (a full fresh timeout window per answer), so a script blocked
            at input is never cut off mid-conversation. An abandoned
-           session is still reaped after one idle window. */
+           session is still reaped after one idle window.
+           refresh() alone re-arms a LIVE timer — the old
+           clearTimeout-then-refresh sequence DESTROYED it first (a
+           cleared timer never fires again), so one answered stdin
+           prompt permanently disarmed the hard kill for non-Python
+           interactive runs. The Python path below already uses the
+           bare refresh. */
             if (cfg.interactive) {
                 stdinTimeoutResets.set(cfg.runId, () => {
-                    clearTimeout(timeoutHandle);
                     timeoutHandle.refresh();
                 });
             }
@@ -578,6 +583,34 @@ export async function POST(request: NextRequest) {
             : MAX_OUTPUT_BYTES,
         MAX_OUTPUT_BYTES_LIMIT
     );
+
+    // PAYLOAD CAPS — `stdin`, `code` and the pre-run command ride the
+    // request body verbatim; App Router handlers impose no body-size
+    // bound of their own, so a single oversized field buffered the whole
+    // payload in memory (the same resource-exhaustion class the timeout
+    // and output clamps above already closed). Caps sized generously
+    // above any legitimate use (the largest real stdin payload is a
+    // pasted CSV; run-selection code is one file's worth).
+    const MAX_STDIN_CHARS = 2 * 1024 * 1024; // 2 MB of typed/pasted stdin
+    const MAX_CODE_CHARS = 2 * 1024 * 1024; // 2 MB of run-selection/cell code
+    if (typeof body.stdin === "string" && body.stdin.length > MAX_STDIN_CHARS) {
+        return new Response(
+            JSON.stringify({error: `stdin exceeds the ${MAX_STDIN_CHARS}-character cap.`}),
+            {status: 413, headers: {"Content-Type": "application/json"}}
+        );
+    }
+    if (typeof body.code === "string" && body.code.length > MAX_CODE_CHARS) {
+        return new Response(
+            JSON.stringify({error: `code exceeds the ${MAX_CODE_CHARS}-character cap.`}),
+            {status: 413, headers: {"Content-Type": "application/json"}}
+        );
+    }
+    if (typeof body.preRunCommand === "string" && body.preRunCommand.length > 4_000) {
+        return new Response(
+            JSON.stringify({error: "preRunCommand exceeds the 4,000-character cap."}),
+            {status: 413, headers: {"Content-Type": "application/json"}}
+        );
+    }
 
     const {folder, file, stdin} = body;
     if (!folder || !file) {
@@ -1021,13 +1054,18 @@ export async function POST(request: NextRequest) {
                 STATCOMP_RUN_ID: runId,
                 // Merge in any user-supplied env vars (override existing),
                 // minus keys that can hijack the dynamic linker or the
-                // interpreter startup of the child.
+                // interpreter startup of the child. Count + size capped —
+                // the payload clamp above cannot see object field values
+                // (a single request could otherwise attach unbounded
+                // env strings alongside a tiny body).
                 ...(body.env && typeof body.env === "object"
                     ? Object.fromEntries(
-                        Object.entries(body.env).filter(
-                            ([k, v]) =>
-                                typeof v === "string" && !BLOCKED_ENV_KEYS.test(k)
-                        )
+                        Object.entries(body.env)
+                            .slice(0, 64)
+                            .filter(
+                                ([k, v]) =>
+                                    typeof v === "string" && v.length <= 16_384 && !BLOCKED_ENV_KEYS.test(k)
+                            )
                     )
                     : {}),
             };

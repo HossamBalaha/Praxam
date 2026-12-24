@@ -55,23 +55,23 @@ interface PluginCard {
     commands: string[];
 }
 
-/** The twelve example plugins — names, descriptions, permissions and command titles verbatim from the registry. */
+/** The twelve example plugins — names, descriptions, permissions and command titles verbatim from the registry's EXAMPLE_PLUGINS (the landing-page spotlight links each card by id; the old list carried two FIRST-PARTY builtins instead of the registry's snippet-pack and line-ends entries, so those two spotlight weeks linked to a card that did not exist). */
 const EXAMPLE_PLUGINS: PluginCard[] = [
     {
-        id: "hello-praxam",
-        name: "Hello Praxam",
+        id: "snippet-pack-markdown",
+        name: "Snippet Pack: Markdown",
         description:
-            "A command that greets you through a notification and, when a text editor is open, also inserts a comment into it at the cursor.",
-        permissions: ["commands", "notify", "editor.insertText"],
-        commands: ["Say hello"],
+            "Three Markdown snippets — a table skeleton, a task list and a fenced code block. Declarative contributions, so the code barely runs.",
+        permissions: [],
+        commands: [],
     },
     {
-        id: "word-count",
-        name: "Word Count",
+        id: "line-ends-report",
+        name: "Line Ends Report",
         description:
-            "Status-bar item with the live word and character count of the active file, polled from the host every two seconds.",
-        permissions: ["statusbar", "editor.insertText"],
-        commands: ["Count words now"],
+            "Notifies the line-ending mix of the active document — CRLF, LF and lone CR counts.",
+        permissions: ["commands", "notify", "editor.insertText"],
+        commands: ["Report line endings"],
     },
     {
         id: "timestamp-inserter",

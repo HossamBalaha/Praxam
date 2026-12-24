@@ -71,33 +71,52 @@ export async function GET(request: Request) {
     }
 
     // Walk the folder recursively (depth-first, sorted for determinism).
+    // DIRENT-based — readdir(withFileTypes) reports types WITHOUT
+    // following symlinks (the old fs.stat walk followed them): a cyclic
+    // symlink (`ln -s . loop`) looped the stack forever (directories
+    // never counted against any cap) and a link to an external tree
+    // exfiltrated files outside the project into the archive. A symlink
+    // entry itself is kept as a zero-byte file (honest archive content,
+    // no escape) and its target is never read.
     const entries: ZipInput[] = [];
     let totalBytes = 0;
     const walkStack: string[][] = [[""]];
+    let visitedDirs = 0;
     while (walkStack.length > 0) {
         const [relDir] = walkStack.pop()!;
         const absDir = relDir ? path.join(folderDir, relDir) : folderDir;
-        let names: string[];
+        let dirents: import("node:fs").Dirent[];
         try {
-            names = await fs.readdir(absDir);
+            dirents = await fs.readdir(absDir, {withFileTypes: true});
         } catch {
             continue; // unreadable subfolder — skip rather than fail the zip
         }
-        names.sort();
-        for (const name of names) {
-            const relPath = relDir ? `${relDir}/${name}` : name;
-            const absPath = path.join(absDir, name);
+        visitedDirs += 1;
+        // A DIRECTORY CAP too — the file cap cannot bound a tree of
+        // millions of EMPTY folders (a pathological tree must fail fast
+        // instead of grinding readdir).
+        if (visitedDirs > 5_000) {
+            return NextResponse.json(
+                {error: "Folder has more than 5,000 subfolders — too deep to zip."},
+                {status: 413}
+            );
+        }
+        dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        for (const dirent of dirents) {
+            const relPath = relDir ? `${relDir}/${dirent.name}` : dirent.name;
+            const absPath = path.join(absDir, dirent.name);
+            if (dirent.isSymbolicLink()) continue; // never follow, never read
+            if (dirent.isDirectory()) {
+                walkStack.push([relPath]);
+                continue;
+            }
+            if (!dirent.isFile()) continue;
             let st;
             try {
                 st = await fs.stat(absPath);
             } catch {
                 continue;
             }
-            if (st.isDirectory()) {
-                walkStack.push([relPath]);
-                continue;
-            }
-            if (!st.isFile()) continue;
             if (entries.length >= ZIP_LIMITS.maxEntries) {
                 return NextResponse.json(
                     {error: `Folder has more than ${ZIP_LIMITS.maxEntries} files — too many to zip.`},

@@ -53,6 +53,29 @@ detection, and the full registry is documented in [Keyboard Shortcuts](shortcuts
 (in the Help menu) drills the shortcuts with live feedback — a practice game for learning the keyboard surface instead
 of memorizing a card.
 
+### The dialog keyboard contract
+
+Every surface that renders `role="dialog"` follows one contract — including the custom (non-Radix) dialogs, which
+implement it by hand:
+
+| Guarantee                                 | Radix dialogs | The first-run tutorial, the shortcut trainer, the site's QR and mobile-menu dialogs |
+|-------------------------------------------|---------------|---------------------------------------------------------------------------------------|
+| Escape closes                             | built in      | window-level handler with the layered guard below                                    |
+| Focus moves into the dialog on open       | built in      | the primary action (Next / the filter input / the close button) is focused            |
+| Tab and Shift+Tab cycle inside the dialog | built in      | a focus trap walks the dialog's own focusable set                                    |
+| Focus returns to the opener on close      | built in      | the trigger is re-focused when the dialog closes                                     |
+
+**The layered-Escape rule**: when a popup or overlay sits under an open modal (the peek-references popup, the
+lightbulb fix menu, the clipboard panel, the trainer), the FIRST Escape always closes the TOPMOST dialog — the
+underlying surface closes on the next press. Every window-capture Escape handler checks for an open
+`[role="dialog"][data-state="open"]` before acting, so a hidden popup can never swallow the key the user aimed at the
+dialog in front of them.
+
+**Typing gates**: global shortcuts that switch context (Alt+1–9 tab switching, ⌘⇧K global find, the ⌘⇧H history) all
+check whether the caret is inside an input, textarea or contenteditable first — on macOS, Option+digit types a special
+character, and a shortcut that fires mid-typing would both swallow the character and yank the file out from under the
+user.
+
 ## What the suite targets — and its honest limits
 
 The suite targets WCAG-informed practices: contrast (high contrast mode, the color-blind palette), focus visibility

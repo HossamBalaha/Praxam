@@ -639,6 +639,23 @@ export function CollabSession({
         setActionFeed([]);
         setWaitingForHost(false);
         setUnreachableNotice(false);
+        // ROOM-LOCAL SURFACE STATE — the component is NOT remounted on an
+        // in-place room switch (only this effect re-runs), so everything
+        // the OLD room painted must be cleared here or it bleeds into the
+        // new session: the whiteboard snapshot-flush effect ships
+        // boardStrokes on room change (room A's strokes would appear in
+        // room B), ghost cursors linger until their TTL sweep, the stats
+        // bar keeps room A's fps/frames, the departed guests' quality
+        // asks keep steering the new room's stream targets, and inbound
+        // guest input maps through the old frame geometry until the first
+        // new frame lands. The voice mixer's players close with their
+        // streams' next tick (their owner ids no longer appear).
+        setBoardStrokes([]);
+        setWhiteboardOn(false);
+        setGuestCursors([]);
+        setStreamStats({fps: 0, lastBytes: 0, frames: 0, at: 0});
+        guestQualityRef.current.clear();
+        lastFrameDims.current = {w: 0, h: 0, ox: 0, oy: 0, sw: 0, sh: 0};
     }, [roomPassword, initialJoinPassword]);
 
     const notifyPeers = useStableEvent((list: CollabPeer[]) => {
@@ -678,6 +695,10 @@ export function CollabSession({
         const user = self;
         let es: EventSource | null = null;
         let attempts = 0;
+        // The waiting-for-the-host poll counter (see the exists === false
+        // branch below — its backoff grows separately from the bounded
+        // retry ladder).
+        let waitPolls = 0;
         let retryTimer: number | undefined;
         let intentionalClose = false;
         let disposed = false;
@@ -746,6 +767,14 @@ export function CollabSession({
                                     {id: ev.user.id, name: ev.user.name, color: ev.user.color},
                                 ]
                         );
+                        // The capacity line ("X of Y") follows the roster —
+                        // the old code froze it at the hello snapshot, so
+                        // the host never saw the room fill toward the cap.
+                        setCapacity((prev) =>
+                            prev && prev.participants < prev.max
+                                ? {...prev, participants: prev.participants + 1}
+                                : prev
+                        );
                         post("presence", {kind: "cryptocap", aead: supportsAesGcm()});
                         dispatchRosterEvent("praxam:collab-peer-join", ev.user);
                         // The newcomer never saw the session's stylesheet
@@ -767,6 +796,12 @@ export function CollabSession({
                 case "leave":
                     setPeers((prev) => prev.filter((p) => p.id !== ev.user.id));
                     setGuestCursors((prev) => prev.filter((c) => c.id !== ev.user.id));
+                    // The capacity line follows the roster down too.
+                    setCapacity((prev) =>
+                        prev && prev.participants > 1
+                            ? {...prev, participants: prev.participants - 1}
+                            : prev
+                    );
                     // Their spatial voice player dies with them.
                     voiceMixerRef.current?.drop(ev.user.id);
                     // Their stream-quality request leaves with them — the
@@ -818,7 +853,126 @@ export function CollabSession({
                         if (signal) void p2pRef.current?.handleSignal(signal);
                         break;
                     }
+                    // SIDE EFFECTS FIRST, OUTSIDE the roster updater —
+                    // React StrictMode double-invokes state updaters in
+                    // dev, and the old shape ran POSTs (ping→pong),
+                    // dispatchEvents (uiaction / cssmiss / scopereq),
+                    // setActionFeed, setGuestCursors and
+                    // recomputeStreamTargets INSIDE the setPeers updater:
+                    // two feed rows, two pong POSTs, two peer-action
+                    // events (double session-replay records) per incoming
+                    // presence in dev builds. Production single-fires, but
+                    // the codebase's own rule (nothing rides a state
+                    // updater) now holds here too.
+                    if (payload.kind === "uiaction") {
+                        setActionFeed((feedPrev) =>
+                            [
+                                {user: payload.user, label: payload.label, at: Date.now()},
+                                ...feedPrev,
+                            ].slice(0, ACTION_FEED_MAX)
+                        );
+                        try {
+                            window.dispatchEvent(
+                                new CustomEvent("praxam:collab-peer-action", {
+                                    detail: {
+                                        user: payload.user,
+                                        color: payload.user.color,
+                                        label: payload.label,
+                                    },
+                                })
+                            );
+                        } catch {
+                            /* feed is best-effort */
+                        }
+                    } else if (payload.kind === "ping") {
+                        // LIVE LINK TELEMETRY — the HOST echoes
+                        // the guest's own timestamp back as a pong so
+                        // the guest measures rtt + jitter in-app.
+                        if (isHost && typeof payload.t === "number") {
+                            post("presence", {kind: "pong", t: payload.t});
+                        }
+                    } else if (payload.kind === "scopereq") {
+                        // GUEST SCOPE REQUEST — a guest asks for
+                        // the OTHER mirror scope; the host applies it
+                        // when its settings allow guest scope requests
+                        // (the mirror scope used to be host-global with
+                        // no guest path to ask).
+                        if (isHost && (payload.scope === "content" || payload.scope === "app")) {
+                            const settingsNow = loadCollabSettings();
+                            if (settingsNow.allowGuestScopeRequests !== false) {
+                                try {
+                                    window.dispatchEvent(new CustomEvent("praxam:collab-scope", {detail: {scope: payload.scope}}));
+                                } catch {
+                                    /* detached — the next capture keeps the old scope */
+                                }
+                            }
+                        }
+                    } else if (payload.kind === "cssmiss") {
+                        // A guest missed the stylesheet a stub frame
+                        // referenced (a dropped frame — the relay skips
+                        // frames for a backed-up pipe). Flag a re-ship:
+                        // the next DOM capture carries the CSS again.
+                        // The HOST is the consumer; the event reaches
+                        // the capture loop even while the DOM engine is
+                        // idle (nothing mutates a quiet screen).
+                        cssReshipRef.current = true;
+                        try {
+                            window.dispatchEvent(new CustomEvent("praxam:collab-cssmiss"));
+                        } catch {
+                            /* detached — the heartbeat covers it */
+                        }
+                    } else if (payload.kind === "quality") {
+                        // A guest's Stream menu changed — validate,
+                        // remember the request, re-derive the engine
+                        // knobs (fps / resolution / tier) at once.
+                        const parsed = parseRemoteQuality(payload);
+                        if (parsed) {
+                            guestQualityRef.current.set(payload.user.id, parsed);
+                            recomputeStreamTargets();
+                        }
+                    } else if (payload.kind === "gpointer") {
+                        // MULTI-CURSOR PRESENCE — a guest's live pointer
+                        // (frame coordinates) reaches the HOST as a
+                        // presence op: paint the ghost cursor from it
+                        // (works in READ-ONLY rooms too — presence, not
+                        // input) with the same engine-aware mapping the
+                        // injector uses. This is the host-side twin of
+                        // the "pointer" stream the host itself emits.
+                        if (isHost && typeof payload.x === "number" && Number.isFinite(payload.x) && typeof payload.y === "number" && Number.isFinite(payload.y)) {
+                            // SPATIAL VOICE — the sender's panner follows
+                            // their live cursor (frame coordinates; the
+                            // mixer maps them onto the HRTF axes).
+                            if (voiceMixerRef.current) {
+                                const dimsV = lastFrameDims.current;
+                                voiceMixerRef.current.position(payload.user.id, payload.x, payload.y, dimsV.w, dimsV.h);
+                            }
+                            const dimsG = lastFrameDims.current;
+                            const scaledG = mapFrameToHost(
+                                payload.x, payload.y,
+                                dimsG.w || window.innerWidth,
+                                dimsG.h || window.innerHeight,
+                                window.innerWidth,
+                                window.innerHeight,
+                                engineRef.current,
+                                dimsG.ox,
+                                dimsG.oy,
+                                dimsG.sw,
+                                dimsG.sh
+                            );
+                            setGuestCursors((prev) => {
+                                if (payload.inside === false) return prev.filter((c) => c.id !== payload.user.id);
+                                const rest = prev.filter((c) => c.id !== payload.user.id);
+                                return [
+                                    ...rest,
+                                    {id: payload.user.id, name: payload.user.name, color: payload.user.color, x: scaledG.x, y: scaledG.y, at: Date.now()},
+                                ].slice(-16);
+                            });
+                        }
+                    }
                     setPeers((prev) => {
+                        // The PURE roster merge only — the display fields
+                        // the presence kinds carry (action / aead), no side
+                        // effects (see the block above).
                         const idx = prev.findIndex((p) => p.id === payload.user.id);
                         const base: PeerState =
                             idx >= 0
@@ -831,111 +985,8 @@ export function CollabSession({
                         };
                         if (payload.kind === "uiaction") {
                             next.action = {label: payload.label, at: Date.now()};
-                            setActionFeed((feedPrev) =>
-                                [
-                                    {user: payload.user, label: payload.label, at: Date.now()},
-                                    ...feedPrev,
-                                ].slice(0, ACTION_FEED_MAX)
-                            );
-                            try {
-                                window.dispatchEvent(
-                                    new CustomEvent("praxam:collab-peer-action", {
-                                        detail: {
-                                            user: payload.user,
-                                            color: payload.user.color,
-                                            label: payload.label,
-                                        },
-                                    })
-                                );
-                            } catch {
-                                /* feed is best-effort */
-                            }
                         } else if (payload.kind === "cryptocap") {
                             next.aead = payload.aead === true;
-                        } else if (payload.kind === "cssmiss") {
-                            // A guest missed the stylesheet a stub frame
-                            // referenced (a dropped frame — the relay skips
-                            // frames for a backed-up pipe). Flag a re-ship:
-                            // the next DOM capture carries the CSS again.
-                            // The HOST is the consumer; the event reaches
-                            // the capture loop even while the DOM engine is
-                            // idle (nothing mutates a quiet screen).
-                            cssReshipRef.current = true;
-                            try {
-                                window.dispatchEvent(new CustomEvent("praxam:collab-cssmiss"));
-                            } catch {
-                                /* detached — the heartbeat covers it */
-                            }
-                        } else if (payload.kind === "quality") {
-                            // A guest's Stream menu changed — validate,
-                            // remember the request, re-derive the engine
-                            // knobs (fps / resolution / tier) at once.
-                            const parsed = parseRemoteQuality(payload);
-                            if (parsed) {
-                                guestQualityRef.current.set(payload.user.id, parsed);
-                                recomputeStreamTargets();
-                            }
-                        } else if (payload.kind === "gpointer") {
-                            // MULTI-CURSOR PRESENCE — a guest's live pointer
-                            // (frame coordinates) reaches the HOST as a
-                            // presence op: paint the ghost cursor from it
-                            // (works in READ-ONLY rooms too — presence, not
-                            // input) with the same engine-aware mapping the
-                            // injector uses. This is the host-side twin of
-                            // the "pointer" stream the host itself emits.
-                            if (isHost && typeof payload.x === "number" && Number.isFinite(payload.x) && typeof payload.y === "number" && Number.isFinite(payload.y)) {
-                                // SPATIAL VOICE — the sender's panner follows
-                                // their live cursor (frame coordinates; the
-                                // mixer maps them onto the HRTF axes).
-                                if (voiceMixerRef.current) {
-                                    const dimsV = lastFrameDims.current;
-                                    voiceMixerRef.current.position(payload.user.id, payload.x, payload.y, dimsV.w, dimsV.h);
-                                }
-                                const dimsG = lastFrameDims.current;
-                                const scaledG = mapFrameToHost(
-                                    payload.x, payload.y,
-                                    dimsG.w || window.innerWidth,
-                                    dimsG.h || window.innerHeight,
-                                    window.innerWidth,
-                                    window.innerHeight,
-                                    engineRef.current,
-                                    dimsG.ox,
-                                    dimsG.oy,
-                                    dimsG.sw,
-                                    dimsG.sh
-                                );
-                                setGuestCursors((prev) => {
-                                    if (payload.inside === false) return prev.filter((c) => c.id !== payload.user.id);
-                                    const rest = prev.filter((c) => c.id !== payload.user.id);
-                                    return [
-                                        ...rest,
-                                        {id: payload.user.id, name: payload.user.name, color: payload.user.color, x: scaledG.x, y: scaledG.y, at: Date.now()},
-                                    ].slice(-16);
-                                });
-                            }
-                        } else if (payload.kind === "ping") {
-                            // LIVE LINK TELEMETRY — the HOST echoes
-                            // the guest's own timestamp back as a pong so
-                            // the guest measures rtt + jitter in-app.
-                            if (isHost && typeof payload.t === "number") {
-                                post("presence", {kind: "pong", t: payload.t});
-                            }
-                        } else if (payload.kind === "scopereq") {
-                            // GUEST SCOPE REQUEST — a guest asks for
-                            // the OTHER mirror scope; the host applies it
-                            // when its settings allow guest scope requests
-                            // (the mirror scope used to be host-global with
-                            // no guest path to ask).
-                            if (isHost && (payload.scope === "content" || payload.scope === "app")) {
-                                const settingsNow = loadCollabSettings();
-                                if (settingsNow.allowGuestScopeRequests !== false) {
-                                    try {
-                                        window.dispatchEvent(new CustomEvent("praxam:collab-scope", {detail: {scope: payload.scope}}));
-                                    } catch {
-                                        /* detached — the next capture keeps the old scope */
-                                    }
-                                }
-                            }
                         }
                         const copy = prev.slice();
                         if (idx >= 0) copy[idx] = next;
@@ -1181,6 +1232,13 @@ export function CollabSession({
                         } catch {
                             probeReachedServer = false;
                         }
+                        // DISPOSED GUARD — every other async path in this
+                        // effect re-checks after its awaits; the probe used
+                        // to paint stale verdicts ("session full" / "needs
+                        // password" / "offline" / waiting cards) from an
+                        // attempt the user already corrected — the new
+                        // connection's hello then had to overwrite them.
+                        if (disposed || intentionalClose) return;
                         if (probeReachedServer && probeJson?.full) {
                             setSessionFull({
                                 max: (probeJson as { maxUsers?: number }).maxUsers ?? 8,
@@ -1198,8 +1256,21 @@ export function CollabSession({
                                 retryTimer = window.setTimeout(connect, RETRY_DELAY_MS);
                                 return;
                             }
-                            setStatus("offline");
-                            setCardOpen(true);
+                            // WAITING FOR THE HOST — the card's contract says
+                            // "keeps polling and joins the moment the room
+                            // appears" (and the /join page's twin polls
+                            // forever). The old ladder gave up entirely
+                            // after ~10 s here while the card kept promising
+                            // the polling — a stuck-looking state. Now the
+                            // wait continues INDEFINITELY on a capped
+                            // backoff (2 s → 4 s → 8 s → 10 s ceiling), and
+                            // the moment the room exists the normal connect
+                            // path takes over. The other failure paths keep
+                            // their bounded retry ladder.
+                            setStatus("reconnecting");
+                            waitPolls += 1;
+                            const waitDelay = Math.min(RETRY_DELAY_MS * Math.pow(2, waitPolls - 1), 10_000);
+                            retryTimer = window.setTimeout(connect, waitDelay);
                             return;
                         }
                         if (!probeReachedServer) {
@@ -1251,6 +1322,22 @@ export function CollabSession({
     React.useEffect(() => {
         if (!open || !self || !isHost) return;
         const settings = loadCollabSettings();
+        // FRESH-RUN ENGINE RESET — this effect (re)mounts for every
+        // session/room change and its cleanup has stopped the capturer
+        // and both loops, so NOTHING is live at this point. engineRef
+        // can still hold the PREVIOUS run's "screen": the engine STATE
+        // survives an in-place room switch (the component is not
+        // remounted, only the effect re-runs), and on the very FIRST
+        // mount the state initializer + sync effect set the ref from the
+        // Settings default BEFORE the deferred initial start below
+        // fires. Both made the +50 ms switchEngine("screen") no-op
+        // against its own dedupe guard (engineRef.current === next) —
+        // the session card showed the "Screen video" chip while zero
+        // frames ever shipped and every guest waited forever. Resetting
+        // to "dom" here makes the deferred switch a REAL transition;
+        // the settings default still wins 50 ms later.
+        engineRef.current = "dom";
+        setEngine("dom");
         // The DOM engine's MIRROR SCOPE (Settings → Collaboration → DOM
         // mirror scope; default "content"):
         //   content — the WORKSPACE region (editor + output panels —
@@ -2306,10 +2393,16 @@ export function CollabSession({
     /* ── The shared TERMINAL (host) — start/stop the streamed shell ── */
     React.useEffect(() => {
         if (!open || !isHost || !self) return;
-        if (!termShareOn) {
-            // STOP SHARING — kill the session (it was created solely for
-            // sharing) and tell every guest the share ended (a sealed
-            // {"t":"end"} chunk).
+        // TEARDOWN — the full stop path (kill the shell, close the SSE,
+        // clear the flush interval, ship the sealed {"t":"end"} chunk).
+        // The OLD cleanup only set `disposed`, so ending the session (or
+        // switching rooms) with sharing ON leaked the EventSource, the
+        // 200 ms interval (it kept POSTing ops forever) and the
+        // server-side shell session — and a room switch ORPHANED the
+        // old run's ES + interval, double-subscribing and sealing the
+        // OLD room's terminal output into the NEW room. Both the
+        // stop-branch and the cleanup now run this one teardown.
+        const teardownTermShare = () => {
             const sessionId = termSessionIdRef.current;
             termSessionIdRef.current = null;
             termEsRef.current?.close();
@@ -2370,6 +2463,10 @@ export function CollabSession({
                     }
                 }
             })();
+        };
+        if (!termShareOn) {
+            // STOP SHARING — the shared teardown above.
+            teardownTermShare();
             return;
         }
         let disposed = false;
@@ -2444,6 +2541,9 @@ export function CollabSession({
         })();
         return () => {
             disposed = true;
+            // The UNMOUNT / room-switch path — the same teardown as the
+            // stop-branch (see teardownTermShare's comment).
+            teardownTermShare();
         };
     }, [open, isHost, self, termShareOn, room, passwordAttempt]);
 

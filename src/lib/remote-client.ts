@@ -653,7 +653,15 @@ export class RemoteDisplayClient {
         // last RENDERED seq is stale by now — drop it instead of
         // repainting (checked at the render decision point, after the
         // awaits, so the race itself is caught).
-        if (meta.seq < this.lastRenderedSeq) return;
+        // RESET RE-ANCHOR: a LARGE backward jump (>8) is the host's
+        // ENGINE RESTART (the engine effect re-mounts with seq back at
+        // 0 — a mid-session host refresh is the common case, and the
+        // relay keeps the room alive through it). The old plain guard
+        // froze the /join guest on the pre-restart frame forever after
+        // a host refresh: fresh frames 1,2,3… all arrived "below" the
+        // stale anchor. Decode-race reorders lag by 1-3 seqs only, so
+        // the narrow band still drops them.
+        if (meta.seq < this.lastRenderedSeq && this.lastRenderedSeq - meta.seq <= 8) return;
         this.lastRenderedSeq = meta.seq;
 
         // Build the displayable URL. Superseded URLs stay alive one

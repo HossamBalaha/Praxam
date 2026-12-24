@@ -270,6 +270,47 @@ function TutorialOverlay({
         return () => activeRef.current?.(false);
     }, []);
 
+    /* ── KEYBOARD + FOCUS MANAGEMENT (aria-modal=true earns it) ──
+     * The overlay used to render role="dialog" aria-modal="true" with
+     * NO focus move, NO Tab trap and NO Escape: keyboard users Tabbed
+     * straight through the dimmed, still-activatable page behind it
+     * (focus invisible under the spotlight) and Esc did nothing. Now:
+     *   • the Next button takes focus on open AND on each step change;
+     *   • Tab/Shift+Tab cycle INSIDE the card (the trap);
+     *   • Escape skips the tutorial (the dismiss affordance every
+     *     modal promises);
+     *   • the opener's focus is not stolen on entry (Next is focused
+     *     programmatically — the same element the user would click). */
+    const cardRef = React.useRef<HTMLDivElement | null>(null);
+    const nextButtonRef = React.useRef<HTMLButtonElement | null>(null);
+    // Ref-stash so the Escape listener below stays registered ONCE but
+    // always calls the LATEST skip handler (its closure captures onClose).
+    const handleSkipRef = React.useRef<() => void>(() => undefined);
+    React.useEffect(() => {
+        // A step change re-targets the spotlight — keep focus on the
+        // card's primary action so the keyboard ride-along continues.
+        nextButtonRef.current?.focus();
+    }, [step]);
+    const trapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== "Tab") return;
+        const card = cardRef.current;
+        if (!card) return;
+        const focusables = Array.from(
+            card.querySelectorAll<HTMLElement>("button, [href], input, select, textarea")
+        ).filter((el) => !el.hasAttribute("disabled"));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !card.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !card.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
+
     const handleNext = () => {
         if (isLast) {
             markTutorialDone();
@@ -283,6 +324,24 @@ function TutorialOverlay({
         markTutorialDone();
         onClose();
     };
+    handleSkipRef.current = handleSkip;
+
+    // Escape closes (the layered guard the popups carry) — registered
+    // once, calling through the ref-stash above.
+    React.useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            // LAYERED-MODAL GUARD (the same guard the popups carry): a
+            // Radix dialog opened ABOVE the spotlight (⌘, during the
+            // tour) takes the first Esc — the tour closes on the next.
+            if (e.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+            e.stopPropagation();
+            handleSkipRef.current();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, []);
 
     // Card position: based on the target rect + the step's preferred
     // placement. If the target wasn't found, center the card on screen.
@@ -367,6 +426,8 @@ the right-placement step so the user sees where to look). */}
 
             {/* The card itself. */}
             <div
+                ref={cardRef}
+                onKeyDown={trapFocus}
                 className="absolute w-[360px] max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover text-popover-foreground shadow-2xl"
                 style={cardStyle}
             >
@@ -426,6 +487,7 @@ the right-placement step so the user sees where to look). */}
                             </Button>
                         )}
                         <Button
+                            ref={nextButtonRef}
                             size="sm"
                             className="h-8 gap-1.5 text-xs bg-emerald-500 hover:bg-emerald-600 text-white"
                             onClick={handleNext}

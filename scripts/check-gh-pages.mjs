@@ -200,18 +200,19 @@ if (!existsSync(path.join(siteDir, ".nojekyll"))) {
 } else {
   // Add a note confirming the presence of the .nojekyll file.
   noteList.push(".nojekyll present");
+}
 
 // Check that the branded 404 page shipped — GitHub Pages serves 404.html
 // for every unknown path; a missing file means visitors get the host's
 // default unstyled error page instead of the app's own navigation back.
+// (SEQUENTIAL, not nested inside the .nojekyll else — the old nesting
+// skipped this gate exactly when the tree was already malformed.)
 if (!existsSync(path.join(siteDir, "404.html")) || statSync(path.join(siteDir, "404.html")).size === 0) {
   // Add a problem indicating the missing 404 page.
   problemList.push("404.html is missing or empty — the exported bundle ships no branded not-found page (add src/app/not-found.tsx).");
 } else {
   // Add a note confirming the presence of the 404 page.
   noteList.push("404.html present");
-}
-
 }
 
 // Check if the _next directory exists for Next.js assets.

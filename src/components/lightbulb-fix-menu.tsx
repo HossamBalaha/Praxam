@@ -230,12 +230,19 @@ export function LightbulbFixMenu(props: LightbulbFixMenuProps) {
     }
 
     // Escape closes (the keyboard path's dialog stays Alt+Enter).
+    // LAYERED-MODAL GUARD — this window-capture listener fires BEFORE
+    // a Radix modal's own document-capture Escape handler, so
+    // defaultPrevented cannot help here; the DOM query is the truth: an
+    // open dialog ABOVE the menu takes the first Esc (the old
+    // unconditional close+stopPropagation swallowed the key — the
+    // topmost dialog the user aimed at stayed open behind it).
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                e.stopPropagation();
-                onClose();
-            }
+            if (e.key !== "Escape") return;
+            if (e.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+            e.stopPropagation();
+            onClose();
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);

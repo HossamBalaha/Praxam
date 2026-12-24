@@ -3,7 +3,7 @@
 header:
   schema-url: https://raw.githubusercontent.com/ossf/security-insights-spec/main/spec.yaml
   schema-version: 1.0.0
-  # Refreshed at the 0.5.0 release (2027-12-23): the previous stamp
+  # Refreshed at the 0.5.0 release (2027-12-24): the previous stamp
   # (2027-06-30) already sat in the past relative to the release date,
   # which read as an unmaintained posture file. The posture is re-verified
   # per release; the expiry now carries six months of headroom.

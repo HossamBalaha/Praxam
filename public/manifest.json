@@ -1,7 +1,7 @@
 {
   "name": "Praxam",
   "short_name": "Praxam",
-  "description": "Browse, view, and run a library of Python scripts, in the browser.",
+  "description": "The browser & desktop polyglot IDE — Python first, plus 29+ languages.",
   "start_url": "./ide",
   "scope": "./",
   "display": "standalone",

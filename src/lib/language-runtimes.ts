@@ -852,10 +852,19 @@ export async function resolveLanguageRun(
     cwd: string,
     binaryDir?: string
 ): Promise<ResolvedRun> {
-    const entry = await resolveDef(
+    // UNKNOWN LANGUAGE GUARD — the callers take `language` verbatim from
+    // the request body; for any id outside the registry both find()s
+    // return undefined and the old non-null assertion let
+    // resolveDef(undefined) throw a raw TypeError (a 500 with a stack
+    // trace instead of the friendly "no runtime" SSE error the route
+    // already knows how to stream).
+    const found =
         RUNTIME_DEFS.find((d) => d.languages.includes(language)) ??
-        RUNTIME_DEFS.find((d) => d.id === language)!
-    );
+        RUNTIME_DEFS.find((d) => d.id === language);
+    if (!found) {
+        return {installHint: `No runtime found for language "${language}" — the supported ids are listed in the language registry (the editor's language picker shows them).`};
+    }
+    const entry = await resolveDef(found);
     const st = entry.status;
     if (!st.ok) return {installHint: st.installHint};
 

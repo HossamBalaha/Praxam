@@ -1727,7 +1727,7 @@ inside it. */}
                                      title={t("editItemFindInFilesTip")}>
                             <FileSearch className="size-3.5 text-emerald-500"/>
                             <span className="flex-1">{t("editItemFindInFiles")}</span>
-                            <kbd className="text-[9px] text-muted-foreground">⌘⇧H</kbd>
+                            <kbd className="text-[9px] text-muted-foreground">⇧⌥F</kbd>
                         </MenubarItem>
                         <MenubarSeparator/>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -2377,6 +2377,14 @@ same undoable buffer writes. ── */}
                         </Button>
                     </MenubarTrigger>
                     <MenubarContent align="start" className="w-64">
+                        {/* Session gating — the management items below need a
+              LIVE session (the terminal twin of Run & Go's "nothing
+              runnable selected" disable); new-session + focus stay on
+              because they are how a session comes to exist. */}
+                        {(() => {
+                            const noSessions = terminalSessionCount == null || terminalSessionCount < 1;
+                            return (
+                                <>
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground px-2">
                             {t("terminalSectionSessions")}
                         </MenubarLabel>
@@ -2395,26 +2403,32 @@ same undoable buffer writes. ── */}
                         <MenubarLabel className="text-[10px] uppercase tracking-wider text-muted-foreground px-2">
                             {t("terminalSectionManage")}
                         </MenubarLabel>
-                        <MenubarItem onClick={() => onTerminalCommand?.("clear")} disabled={!onTerminalCommand}
-                                     className="gap-2 cursor-pointer" title={t("terminalItemClearActiveTip")}>
+                        <MenubarItem onClick={() => onTerminalCommand?.("clear")}
+                                     disabled={!onTerminalCommand || noSessions}
+                                     className="gap-2 cursor-pointer"
+                                     title={noSessions ? t("terminalItemNoSessionTip") : t("terminalItemClearActiveTip")}>
                             <Eraser className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">{t("terminalItemClearActive")}</span>
                         </MenubarItem>
-                        <MenubarItem onClick={() => onTerminalCommand?.("kill-active")} disabled={!onTerminalCommand}
-                                     className="gap-2 cursor-pointer" title={t("terminalItemKillActiveTip")}>
+                        <MenubarItem onClick={() => onTerminalCommand?.("kill-active")}
+                                     disabled={!onTerminalCommand || noSessions}
+                                     className="gap-2 cursor-pointer"
+                                     title={noSessions ? t("terminalItemNoSessionTip") : t("terminalItemKillActiveTip")}>
                             <SquareX className="size-3.5 text-red-500"/>
                             <span className="flex-1">{t("terminalItemKillActive")}</span>
                         </MenubarItem>
-                        <MenubarItem onClick={() => onTerminalCommand?.("kill-all")} disabled={!onTerminalCommand}
+                        <MenubarItem onClick={() => onTerminalCommand?.("kill-all")}
+                                     disabled={!onTerminalCommand || noSessions}
                                      className="gap-2 cursor-pointer text-red-600 dark:text-red-400 cursor-pointer"
-                                     title={t("terminalItemKillAllTip")}>
+                                     title={noSessions ? t("terminalItemNoSessionTip") : t("terminalItemKillAllTip")}>
                             <SquareX className="size-3.5 text-red-500"/>
                             <span className="flex-1">{t("terminalItemKillAll")}</span>
                         </MenubarItem>
                         <MenubarSeparator/>
-                        <MenubarItem onClick={() => onTerminalCommand?.("send-selection")} disabled={!onTerminalCommand}
+                        <MenubarItem onClick={() => onTerminalCommand?.("send-selection")}
+                                     disabled={!onTerminalCommand || noSessions}
                                      className="gap-2 cursor-pointer"
-                                     title={t("terminalItemSendSelectionTip")}>
+                                     title={noSessions ? t("terminalItemNoSessionTip") : t("terminalItemSendSelectionTip")}>
                             <ArrowRightLeft className="size-3.5 text-muted-foreground"/>
                             <span className="flex-1">{t("terminalItemSendSelection")}</span>
                         </MenubarItem>
@@ -2438,6 +2452,9 @@ same undoable buffer writes. ── */}
                             <TerminalSquare className="size-3.5 text-teal-600"/>
                             <span className="flex-1">SSH Remote…</span>
                         </MenubarItem>
+                                </>
+                            );
+                        })()}
                     </MenubarContent>
                 </MenubarMenu>
 

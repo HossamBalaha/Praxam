@@ -3,6 +3,7 @@
 import * as React from "react";
 import {cn} from "@/lib/utils";
 import {useStableEvent} from "@/lib/use-stable-event";
+import {messageOfHttpError} from "@/lib/http-error";
 import {useSmartPaste} from "@/hooks/use-smart-paste";
 import {rafThrottle} from "@/lib/raf-batch";
 /* Extraction — ALL split-pane geometry and transitions live in
@@ -187,7 +188,7 @@ import {useTheme} from "next-themes";
 // Type-only import — the CodeViewer component itself is CODE-SPLIT below
 // (the editor is a 10.5k-line module; the type never ships JS).
 import type {CodeViewerHandle} from "@/components/code-viewer";
-import {FileViewer, EDITABLE_TEXT_KINDS} from "@/components/file-viewer";
+import {FileViewer, FileViewerHandle, EDITABLE_TEXT_KINDS} from "@/components/file-viewer";
 /* The split-view pane + the shared empty-state card moved to
  * their own files (the engine lives in src/layout/split-pane-engine.ts). */
 import {EmptyState} from "@/components/empty-state";
@@ -862,6 +863,21 @@ export default function Home() {
     const [treeVersion, setTreeVersion] = React.useState(0);
     const [foldersLoading, setFoldersLoading] = React.useState(true);
     const [foldersError, setFoldersError] = React.useState<string | null>(null);
+    /* TERMINAL SESSION COUNT — the terminal panel owns the sessions and
+     * publishes the live count through praxam:terminal-sessions; the
+     * Terminal ▸ menu uses it to disable session-management items until
+     * a session exists (parity with the Run & Go menu's load gating). */
+    const [terminalSessionCount, setTerminalSessionCount] = React.useState<number | null>(null);
+    React.useEffect(() => {
+        const onSessions = (e: Event) => {
+            const count = (e as CustomEvent<{ count?: number }>).detail?.count;
+            if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+                setTerminalSessionCount(count);
+            }
+        };
+        window.addEventListener("praxam:terminal-sessions", onSessions);
+        return () => window.removeEventListener("praxam:terminal-sessions", onSessions);
+    }, []);
     /* BOOT LOADER — the app loads its configuration at startup
    * (localStorage settings + layout + selection hydration, then the
    * project's .praxam/settings.json overrides). Until that finishes the
@@ -2002,6 +2018,11 @@ Rapid clicking coalesces into one tree update too. */
     // save / find / format / undo / redo / cut / copy / paste / replace
     // without lifting all editor state out of the component.
     const codeViewerRef = React.useRef<CodeViewerHandle>(null);
+    /* The NON-Python editor's session handle — the dirty-buffer
+     * capture + F5 restore ask BOTH viewers now (a markdown/.sql/.json
+     * file with unsaved edits used to lose them on a hard close while
+     * identical Python edits survived). */
+    const fileViewerRef = React.useRef<FileViewerHandle>(null);
     // Sidebar visibility — on mobile this controls the drawer overlay;
     // on desktop it controls whether the sidebar is shown at all (toggled
     // by View → Toggle sidebar / ⌘B). When false on desktop, the sidebar
@@ -2308,11 +2329,26 @@ Rapid clicking coalesces into one tree update too. */
             terminalSplitRatio: live?.terminalSplitRatio ?? null,
         };
     };
-    const captureDirtyBuffer = React.useCallback(() => {
+    /* The FILE NAME the FileViewer last reported content for — the
+     * non-Python dirty-buffer restore below AND the capture's
+     * still-loading guard gate on it (a stored buffer may only be
+     * compared + fed back once the viewer has actually loaded the disk
+     * text; the capture may only DELETE an entry once the open file's
+     * state is actually known). Written by handleViewerContentKnown. */
+    const [viewerContentLoadedFor, setViewerContentLoadedFor] = React.useState<string>("");
+    const captureDirtyBuffer = React.useCallback((debounceMs = 400) => {
         const snap = wsRef.current;
         if (!snap || !selectedFolderSlug || !selectedFileSlug) return;
         const key = `${selectedFolderSlug}/${selectedFileSlug}`;
-        const state = codeViewerRef.current?.getEditState?.();
+        // Ask BOTH editors: the CodeViewer (Python) and the FileViewer
+        // (every other kind) now expose the same getEditState contract —
+        // the capture used to ask only Python, so a .md/.sql/.json file
+        // with unsaved edits lost them on a hard close (the "non-Python
+        // editors silently drop work" report). Whichever viewer owns
+        // the open file answers; the other returns a clean null.
+        const state = codeViewerRef.current?.getEditState?.()
+            ?? fileViewerRef.current?.getEditState?.()
+            ?? null;
         const next = {...snap.dirtyBuffers};
         if (state && state.content !== null) {
             // scrollTop now round-trips too (it used to be captured by the
@@ -2325,19 +2361,43 @@ Rapid clicking coalesces into one tree update too. */
                 savedAt: Date.now(),
             };
         } else {
-            delete next[key];
+            // STILL-LOADING GUARD — a null getEditState means "clean"
+            // OR "the open file's content has not loaded yet" (the
+            // viewer reports null both ways). Deleting on the latter
+            // ate a just-restored tab's stored buffer DURING its
+            // content fetch — the 4 s tick landed inside the open→load
+            // window and the restore effect then found nothing left to
+            // feed back (the flaky "no textarea after reload"). Only
+            // delete once the open file's state is actually known:
+            // the code fetch for Python (code set) or the FileViewer's
+            // onContentKnown for every other kind.
+            const openFileMeta = foldersRef.current
+                .find((c) => c.slug === selectedFolderSlug)
+                ?.files.find((f) => f.slug === selectedFileSlug);
+            const contentKnown = openFileMeta
+                ? openFileMeta.kind === "python"
+                    ? code !== null
+                    : viewerContentLoadedFor === openFileMeta.name
+                : true;
+            if (contentKnown) delete next[key];
+            // else: keep the stored entry — the load's outcome decides.
         }
         wsRef.current = mergeVolatileSessionFields({...snap, dirtyBuffers: next});
-        saveWorkspaceSession(wsRef.current, 400);
+        saveWorkspaceSession(wsRef.current, debounceMs);
     }, [selectedFolderSlug, selectedFileSlug]);
     React.useEffect(() => {
-        const t = setInterval(captureDirtyBuffer, 4000);
+        const t = setInterval(() => captureDirtyBuffer(), 4000);
         return () => clearInterval(t);
     }, [captureDirtyBuffer]);
     React.useEffect(() => {
         // beforeunload: the workspace-session lib flushes its own pending
-        // write; refresh the dirty buffer first so it lands in time.
-        const onLeave = () => captureDirtyBuffer();
+        // write (its listener registers at MODULE IMPORT — before this
+        // page mounts — so it runs FIRST). Capturing here must therefore
+        // flush SYNCHRONOUSLY (debounce 0): the old 400 ms debounce armed
+        // a timer that can never fire during unload, so the last ≤4 s of
+        // unsaved edits were lost on a hard close even though the capture
+        // itself ran.
+        const onLeave = () => captureDirtyBuffer(0);
         window.addEventListener("beforeunload", onLeave);
         return () => window.removeEventListener("beforeunload", onLeave);
     }, [captureDirtyBuffer]);
@@ -2349,28 +2409,26 @@ Rapid clicking coalesces into one tree update too. */
         ? wsRef.current?.dirtyBuffers[fileKey] ?? null
         : null;
     React.useEffect(() => {
-        if (!pendingRestore || !code) return;
-        if (fileKey) restoredBuffersRef.current.add(fileKey);
-        // Only for Python files (CodeViewer owns these buffers).
+        if (!pendingRestore) return;
         const kind = foldersRef.current
             .find((c) => c.slug === selectedFolderSlug)
             ?.files.find((f) => f.slug === selectedFileSlug)?.kind;
-        if (kind !== "python") return;
-        if (pendingRestore.content === code.content) return;
-        const t = setTimeout(() => {
-            // remaining-issues fix — the stored buffer may only
-            // feed an editor the user has NOT touched since the file
-            // opened. The workspace-session capture (the 4 s interval /
-            // beforeunload) can materialize `pendingRestore` on a LATER
-            // render — after the user has already entered edit mode,
-            // typed, and pressed Ctrl+Z. Restoring on top of that live
-            // session resurrected just-removed content ("XXX appears
-            // again"), pushed a ghost group onto the sequenced undo
-            // stack, and made the NEXT Ctrl+Z "return things from old
-            // history". The LIVE session always wins: if the editor is
-            // in edit mode (or carries a live unsaved buffer of its
-            // own), the restore stands down — the key is already marked
-            // consumed so it never retries later either.
+        if (kind === "python") {
+            // Only for Python files (CodeViewer owns these buffers) —
+            // wait for the code fetch BEFORE consuming the key (the
+            // early return must not mark it, or the restore would
+            // never re-run once the content lands).
+            if (!code) return;
+            if (fileKey) restoredBuffersRef.current.add(fileKey);
+            if (pendingRestore.content === code.content) return;
+            // SYNCHRONOUS restore — the deferred setTimeout(120) version
+            // was a cancellable window: marking the key consumed nulls
+            // pendingRestore on the NEXT render, whose cleanup cleared the
+            // timer before it fired — any re-render inside 120 ms (a
+            // store write, a footer chip) silently cancelled the restore
+            // ("no editor after reload", flaky). The effect body runs
+            // post-commit; the refs are ready; restoreEditState places
+            // the caret on the next frame itself.
             const live = codeViewerRef.current?.getEditState?.();
             if (codeViewerRef.current?.isEditMode?.()) return;
             if (live && live.content !== null) return;
@@ -2379,9 +2437,44 @@ Rapid clicking coalesces into one tree update too. */
                 caret: pendingRestore.caret,
                 scrollTop: pendingRestore.scrollTop,
             });
-        }, 120);
-        return () => clearTimeout(t);
-    }, [pendingRestore, code, fileKey, selectedFolderSlug, selectedFileSlug]);
+            // RESTORE NOTICE — the file opened with unsaved edits and
+            // they came back: say so (the user otherwise cannot tell
+            // the recovered buffer from the disk copy, and may re-type
+            // work that was never lost).
+            toast({
+                title: "Unsaved edits restored",
+                description: `“${code?.file ?? ""}” reopened with the buffer from your last session — save it to keep it on disk.`
+            });
+            return;
+        }
+        // NON-PYTHON — the FileViewer owns the buffer: wait until it
+        // has LOADED the disk text (onContentKnown reports the file)
+        // so the restore compares against the real content, not the
+        // empty seed. The same one-shot + LIVE-session-wins contract
+        // as the Python path, and the same SYNCHRONOUS feed (see the
+        // Python branch for why the 120 ms timer was a cancellable
+        // race the consumed-key re-run kept winning).
+        const openFileName = foldersRef.current
+            .find((c) => c.slug === selectedFolderSlug)
+            ?.files.find((f) => f.slug === selectedFileSlug)?.name;
+        if (!openFileName || viewerContentLoadedFor !== openFileName) return;
+        if (fileKey) restoredBuffersRef.current.add(fileKey);
+        if (pendingRestore.content === viewerContentRef.current?.content) return;
+        if (fileViewerRef.current?.isEditMode?.()) return;
+        const live = fileViewerRef.current?.getEditState?.();
+        if (live && live.content !== null) return;
+        fileViewerRef.current?.restoreEditState?.({
+            content: pendingRestore.content,
+            caret: pendingRestore.caret,
+            scrollTop: pendingRestore.scrollTop,
+        });
+        // RESTORE NOTICE — the non-Python twin of the Python path's
+        // toast (same wording, same reason).
+        toast({
+            title: "Unsaved edits restored",
+            description: `“${openFileName}” reopened with the buffer from your last session — save it to keep it on disk.`
+        });
+    }, [pendingRestore, code, fileKey, selectedFolderSlug, selectedFileSlug, viewerContentLoadedFor, toast]);
     // Persist the split-pane layout into the workspace snapshot — plus
     // the bottom-panel state (open/tab/height) and the split-width ratios
     // (the same ratio drives a horizontal and a vertical split; both are
@@ -4860,7 +4953,9 @@ Rapid clicking coalesces into one tree update too. */
      * `code` (set alongside every setCode in the fetch effect below).
      * Lets the pre-paint skeleton flip skip files whose content is
      * already on screen. */
-    const codeForSelectionRef = React.useRef("");
+    // `null` marks a FAILED load (the identity check in the save guard
+    // then fails loud instead of writing stale content cross-file).
+    const codeForSelectionRef = React.useRef<string | null>("");
 
     const cancelPendingCodeReveal = React.useCallback(() => {
         if (codeSkeletonTimerRef.current !== null) {
@@ -5371,6 +5466,17 @@ Rapid clicking coalesces into one tree update too. */
                 })
                 .catch((err) => {
                     if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
+                    // STALE-BUFFER HAZARD — the load failed, but `code`
+                    // still holds the PREVIOUS file's content and
+                    // codeForSelectionRef still names the PREVIOUS file;
+                    // the finally below would reveal that stale buffer
+                    // under the NEW file's tab identity, and a ⌘S would
+                    // write file A's content over file B (the 404-after-
+                    // external-delete case). Clear BOTH: the editor
+                    // renders the empty state for the failed file, and
+                    // the save guard's identity check fails loud.
+                    setCode(null);
+                    codeForSelectionRef.current = null;
                     toast({
                         title: "Failed to load code",
                         description: (err as Error).message,
@@ -5562,8 +5668,10 @@ Rapid clicking coalesces into one tree update too. */
 *. Nothing can EVER run for
 * image / video / audio / pdf kinds, so the bottom panel would only
 * waste editor space — it collapses itself the moment such a file
-* opens (unless the TERMINAL is frontmost — an in-use terminal
-* stays), and restores itself when the user switches back to an
+* opens, TERMINAL TAB INCLUDED (the artifact deserves the full
+* viewer height; the terminal SESSION itself keeps running — hiding
+* the panel only retracts the view, it never kills the PTY), and
+* restores itself when the user switches back to an
 * executable file. The restore only fires for panels THIS auto-hide
 * collapsed (the autoHiddenOutputRef guard) — a panel the user
 * closed by hand stays closed, and a panel the user re-opens by
@@ -5574,7 +5682,7 @@ Rapid clicking coalesces into one tree update too. */
         const kind = selectedFile?.kind ?? "python";
         const previewOnly = kind === "image" || kind === "video" || kind === "audio" || kind === "pdf";
         if (previewOnly) {
-            if (bottomPanelOpenRef.current && bottomTabRef.current !== "terminal") {
+            if (bottomPanelOpenRef.current) {
                 setBottomPanelOpen(false);
                 autoHiddenOutputRef.current = true;
             }
@@ -6003,7 +6111,10 @@ Rapid clicking coalesces into one tree update too. */
 
             if (!res.ok || !res.body) {
                 const text = await res.text().catch(() => "");
-                throw new Error(`HTTP ${res.status}: ${text}`);
+                // Readable extraction (JSON .error first, plain HTTP
+                // {status} fallback) — the raw body used to land in the
+                // output panel as {"error":...} or an HTML fragment.
+                throw new Error(messageOfHttpError(res.status, text));
             }
 
             const reader = res.body.getReader();
@@ -6575,10 +6686,6 @@ Rapid clicking coalesces into one tree update too. */
                 // abortable cell-run fetch (same as doRun).
                 const controller = new AbortController();
                 runAbortControllersRef.current.set(sinkKey, controller);
-            // Clear the one-shot capture overrides once the body is
-            // serialized — doRun does the same; without this, a cell run
-            // kept reusing a stale "Run with…" capture toggle forever.
-            setCaptureOverride({});
 
             const res = await fetch("/api/run", {
                 method: "POST",
@@ -6603,7 +6710,10 @@ Rapid clicking coalesces into one tree update too. */
                 setCaptureOverride({});
                 if (!res.ok || !res.body) {
                     const text = await res.text().catch(() => "");
-                    throw new Error(`HTTP ${res.status}: ${text}`);
+                    // Readable extraction (JSON .error first, plain HTTP
+                    // {status} fallback) — the raw body used to land in the
+                    // output panel as {"error":...} or an HTML fragment.
+                    throw new Error(messageOfHttpError(res.status, text));
                 }
                 const reader = res.body.getReader();
                 const decoder = new TextDecoder();
@@ -8760,11 +8870,22 @@ Rapid clicking coalesces into one tree update too. */
                 e.preventDefault();
                 toggleDistractionFreeLive();
             }
-            // Ctrl/Cmd+Shift+H — open the project-wide Find-in-Files dialog.
-            // (Plain Cmd/Ctrl+H is bound to the run-history drawer via
-            // useKeyboardShortcuts, so we only react when Shift is held.)
             const mod = e.metaKey || e.ctrlKey;
-            if (mod && e.shiftKey && !e.altKey && (e.key === "h" || e.key === "H")) {
+            // NOT while typing — these three overlays yank focus out of the
+            // field the user is typing in (every comparable branch below —
+            // ⌘T, ⌘P, ⌘⇧O, ⌘` — carries the same gate).
+            const t0 = e.target as HTMLElement | null;
+            const typingNow = !!t0 && (t0.tagName === "INPUT" || t0.tagName === "TEXTAREA" || t0.isContentEditable);
+            // Ctrl/Cmd+Shift+Alt+F — open the project-wide Find-in-Files
+            // dialog. ⌘⇧H used to sit here and DOUBLE-OPENED with the run
+            // history drawer: the shortcut registry owns ⌘⇧H for
+            // view.toggleHistory (rebindable, advertised on the nav chip),
+            // and the page-level twin fired in the same keydown — one
+            // keystroke stacked the Find-in-Files dialog AND the history
+            // drawer. Find-in-Files moved to ⇧⌥F (⌘F finds in THIS file;
+            // Shift+Alt extends the find across the project; ⌘⇧F stays
+            // Format's).
+            if (mod && e.shiftKey && e.altKey && (e.key === "f" || e.key === "F") && !typingNow) {
                 e.preventDefault();
                 setProjectSearchOpen(true);
             }
@@ -8774,13 +8895,18 @@ Rapid clicking coalesces into one tree update too. */
             // panel round: the shortcut now TOGGLES — the panel is a
             // draggable non-modal window, so a second press dismisses it
             // exactly like Win+V does.
+            // NOT GATED on isTyping — this is an EDITOR feature: the whole
+            // point is opening the history with the caret in a buffer (the
+            // e2e pins exactly that: type in HelloPraxam.py, press ⌘⇧V).
+            // The typing-gate sweep over-applied here and made the panel
+            // unreachable from the editor.
             if (mod && e.shiftKey && !e.altKey && (e.key === "v" || e.key === "V")) {
                 e.preventDefault();
                 setClipboardHistoryOpen((prev) => !prev);
             }
             // Ctrl/Cmd+Shift+J — the Jump list overlay
             // (pinned tabs / favorites / recents / last runs).
-            if (mod && e.shiftKey && !e.altKey && (e.key === "j" || e.key === "J")) {
+            if (mod && e.shiftKey && !e.altKey && (e.key === "j" || e.key === "J") && !typingNow) {
                 e.preventDefault();
                 setJumpListOpen(true);
             }
@@ -13062,7 +13188,14 @@ Rapid clicking coalesces into one tree update too. */
                 });
             }
         }
-        if (pending.length === 0) return;
+        if (pending.length === 0) {
+            // Retire the banner on the NOTHING-TO-IMPORT path too — the
+            // early return used to skip the try/finally below, so a drop
+            // that imported nothing (a folder of unreadable/empty entries)
+            // left the "Importing N/N" spinner on screen forever.
+            window.setTimeout(() => setImportProgress(null), 900);
+            return;
+        }
         // Dry-run import (overwrite:false) so we can detect conflicts and
         // show a toast. For simplicity in the page-level drop (no modal),
         // we skip on conflict and report it.
@@ -14581,13 +14714,27 @@ Rapid clicking coalesces into one tree update too. */
     const menuOpenFromUrl = useStableEvent(() => setOpenFromUrlOpen(true));
 
     // File ▸ Open from GitHub URL — after the import lands, refresh the
-    // folder listing and select the new folder.
+    // folder listing, SELECT the new folder (so the tree visibly flips to
+    // the imported project instead of silently sitting on the old
+    // selection) and toast the landing spot.
     const handleGithubImported = useStableEvent((folderSlug: string, _fileCount?: number) => {
-        void refreshFolders();
-        toast({
-            title: "GitHub import complete",
-            description: `Imported into "${folderSlug}" — refresh the tree if it does not show yet.`
-        });
+        void (async () => {
+            const fetched = await refreshFolders();
+            const landed = fetched?.find((c) => c.slug === folderSlug) ?? null;
+            if (landed) {
+                setSelectedFolderSlug(folderSlug);
+                setEditorBlank(false);
+                toast({
+                    title: "GitHub import complete",
+                    description: `Imported into "${landed.name}" (${landed.files.length} file${landed.files.length === 1 ? "" : "s"}) — selected in the explorer.`
+                });
+            } else {
+                toast({
+                    title: "GitHub import complete",
+                    description: `Imported into "${folderSlug}" — refresh the tree if it does not show yet.`
+                });
+            }
+        })();
     });
 
     // File ▸ Publish Snapshot — the ACTIVE folder's files encoded into
@@ -14709,11 +14856,16 @@ Rapid clicking coalesces into one tree update too. */
             try {
                 const res = await fetch("/api/git-status");
                 const status = await res.json() as {
+                    ok?: boolean;
                     isRepo?: boolean;
-                    files?: Array<{ path: string; status: string }>
+                    // The route returns `entries` ({path, indexStatus,
+                    // wtStatus}) — the old `files` field NEVER existed,
+                    // so `changed` was always [] and the menu row was
+                    // dead ("No changes to review" on a dirty tree).
+                    entries?: Array<{ path: string; indexStatus?: string; wtStatus?: string }>
                 };
-                const changed = (status.files ?? []).slice(0, 12);
-                if (!status.isRepo || changed.length === 0) {
+                const changed = (status.entries ?? []).slice(0, 12);
+                if (!res.ok || !status.isRepo || changed.length === 0) {
                     toast({
                         title: "No changes to review",
                         description: "The working tree is clean — make an edit first."
@@ -16240,6 +16392,7 @@ Rapid clicking coalesces into one tree update too. */
     const handleViewerContentKnown = useStableEvent(
         (info: { content: string; fileName: string }) => {
             viewerContentRef.current = info;
+            setViewerContentLoadedFor(info.fileName);
         }
     );
     const [screenshotStudioOpen, setScreenshotStudioOpen] = React.useState(false);
@@ -16569,6 +16722,7 @@ Rapid clicking coalesces into one tree update too. */
                 splitPaneOpen={splitPaneOpen}
                 onToggleSplitPane={menuToggleSplitPane}
                 onTerminalCommand={menuTerminalCommand}
+                terminalSessionCount={terminalSessionCount}
                 bookmarkEntries={bookmarkEntries}
                 onAddLineBookmark={addLineBookmark}
                 onNavbarRun={navbarRun}
@@ -16607,6 +16761,7 @@ Rapid clicking coalesces into one tree update too. */
             menuOpenNotebookRefinery,
             menuOpenSessionReplay,
             splitPaneOpen,
+            terminalSessionCount,
             bookmarkEntries,
             runBadge,
             extensionsInstalledCount,
@@ -18032,6 +18187,7 @@ overflow-auto) + footer (shrink-0). */}
                                                        report while a txt/c file was open). */
                                                         insertSnippet={insertSnippet}
                                                         onSnippetConsumed={treeSnippetConsumed}
+                                                        ref={fileViewerRef}
                                                         runStatus={
                                                             viewerRunLanguage && viewerRunLanguage !== "python"
                                                                 ? runtimeStatuses?.find((rt) =>
@@ -18224,7 +18380,15 @@ overflow-auto) + footer (shrink-0). */}
                                                         window.removeEventListener("pointerup", onUp);
                                                         document.body.style.cursor = "";
                                                         document.body.style.userSelect = "";
+                                                        // INTERRUPTED-DRAG fallback (same as the sidebar
+                                                        // handle): Alt+Tab / the context menu can swallow the
+                                                        // pointerup — without these, the page stays in
+                                                        // col-resize + no-select until the NEXT drag ends.
+                                                        document.removeEventListener("visibilitychange", onUp);
+                                                        window.removeEventListener("blur", onUp);
                                                     };
+                                                    document.addEventListener("visibilitychange", onUp);
+                                                    window.addEventListener("blur", onUp);
                                                     window.addEventListener("pointermove", onMove);
                                                     window.addEventListener("pointerup", onUp);
                                                     document.body.style.cursor = splitOrientation === "right" ? "col-resize" : "row-resize";
@@ -18327,7 +18491,15 @@ overflow-auto) + footer (shrink-0). */}
                                                                         window.removeEventListener("pointerup", onUp);
                                                                         document.body.style.cursor = "";
                                                                         document.body.style.userSelect = "";
+                                                                        // INTERRUPTED-DRAG fallback (same as the sidebar
+                                                                        // handle): Alt+Tab / the context menu can swallow
+                                                                        // the pointerup — without these, the page stays
+                                                                        // in col-resize + no-select until the NEXT drag.
+                                                                        document.removeEventListener("visibilitychange", onUp);
+                                                                        window.removeEventListener("blur", onUp);
                                                                     };
+                                                                    document.addEventListener("visibilitychange", onUp);
+                                                                    window.addEventListener("blur", onUp);
                                                                     window.addEventListener("pointermove", onMove);
                                                                     window.addEventListener("pointerup", onUp);
                                                                     document.body.style.cursor = splitOrientation === "right" ? "col-resize" : "row-resize";
@@ -19075,10 +19247,19 @@ sending would just 409, so the row stays hidden. */
                                                         variant="outline"
                                                         size="sm"
                                                         className="h-7 gap-1.5 text-xs"
-                                                        onClick={() => {
-                                                            backgroundRuns
+                                                        onClick={async () => {
+                                                            // STOP ALL — snapshot the ids, then stop them
+                                                            // SEQUENTIALLY. The old forEach fired every
+                                                            // handleStop in one tick, and handleStop's
+                                                            // stoppingRef in-flight guard (set synchronously
+                                                            // before the first await) ate the 2nd..Nth calls
+                                                            // — "Stop All" killed exactly one run.
+                                                            const ids = backgroundRuns
                                                                 .filter((b) => b.result?.isStreaming && b.runId)
-                                                                .forEach((b) => handleStop(b.runId as string));
+                                                                .map((b) => b.runId as string);
+                                                            for (const id of ids) {
+                                                                await handleStop(id);
+                                                            }
                                                         }}
                                                         disabled={!backgroundRuns.some((b) => b.result?.isStreaming && b.runId)}
                                                         title="Stop every still-streaming background run"

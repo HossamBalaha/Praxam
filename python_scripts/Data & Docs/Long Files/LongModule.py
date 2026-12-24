@@ -1,5 +1,5 @@
 # tags: long-file
-"""LongModule — a ~950-line module of self-similar, valid Python.
+"""LongModule — a ~790-line module of self-similar, valid Python.
 
 Every function/class below is syntactically real (and runnable),
 so the code viewer, the symbol outline, the go-to-symbol dropdown

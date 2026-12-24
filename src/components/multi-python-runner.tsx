@@ -152,6 +152,15 @@ export function MultiPythonRunner({
                 const raw = window.localStorage.getItem(CUSTOM_KEY);
                 if (raw) setCustom(JSON.parse(raw) as string[]);
             } catch { /* corrupted — start empty */
+            } finally {
+                // Hydration is complete only NOW — the persist effect
+                // below is gated on this flag so a MOUNT (custom still
+                // the initial []) can never clobber the stored list
+                // before the load path above has read it. The old
+                // un-gated effect wiped every user-added interpreter on
+                // each page load (the dialog only loads on open, so the
+                // wipe always won the race).
+                hydratedRef.current = true;
             }
         })();
         return () => {
@@ -159,7 +168,12 @@ export function MultiPythonRunner({
         };
     }, [open, toast]);
 
+    // The persist gate — set by the load effect once storage has been
+    // read; until then writes are suppressed (see the comment above).
+    const hydratedRef = React.useRef(false);
+
     React.useEffect(() => {
+        if (!hydratedRef.current) return;
         try {
             window.localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom));
         } catch { /* storage */

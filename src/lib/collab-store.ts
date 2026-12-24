@@ -631,7 +631,13 @@ export function collabCodeFromUrl(): string | null {
     if (typeof window === "undefined") return null;
     try {
         const value = new URLSearchParams(window.location.search).get("collab");
-        return value && ROOM_ID_RE.test(value) ? value : null;
+        if (!value) return null;
+        // LOWERCASE-NORMALIZED — room ids are lowercase by contract, and
+        // the paste box lowercases input; the raw test used to reject a
+        // hand-mangled mixed-case invite URL ("Swift-Falcon-42") as "no
+        // invite" while the SAME string pasted into the box worked.
+        const normalized = value.toLowerCase();
+        return ROOM_ID_RE.test(normalized) ? normalized : null;
     } catch {
         return null;
     }

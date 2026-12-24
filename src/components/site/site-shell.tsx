@@ -55,6 +55,42 @@ function SupportQrModal({open, onClose}: {open: boolean; onClose: () => void}) {
             document.body.style.overflow = prev;
         };
     }, [open]);
+    /* FOCUS MANAGEMENT (aria-modal=true earns it): focus MOVES into the
+     * dialog on open (the close button — the guaranteed-present control),
+     * Tab/Shift+Tab cycle INSIDE the dialog, and focus RETURNS to the
+     * element that opened it on close. The old dialog left focus on the
+     * page behind the backdrop: keyboard users toured invisible content
+     * under the dim, and after close focus fell back to <body>. */
+    const dialogRef = React.useRef<HTMLDivElement | null>(null);
+    const closeBtnRef = React.useRef<HTMLButtonElement | null>(null);
+    const returnFocusRef = React.useRef<HTMLElement | null>(null);
+    React.useEffect(() => {
+        if (!open) return;
+        returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        closeBtnRef.current?.focus();
+        return () => {
+            returnFocusRef.current?.focus();
+        };
+    }, [open]);
+    const trapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== "Tab") return;
+        const dlg = dialogRef.current;
+        if (!dlg) return;
+        const focusables = Array.from(
+            dlg.querySelectorAll<HTMLElement>("button, [href], input, select, textarea")
+        ).filter((el) => !el.hasAttribute("disabled"));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !dlg.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !dlg.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
     if (!open) return null;
     return (
         <div
@@ -63,6 +99,8 @@ function SupportQrModal({open, onClose}: {open: boolean; onClose: () => void}) {
             onClick={onClose}
         >
             <div
+                ref={dialogRef}
+                onKeyDown={trapFocus}
                 role="dialog"
                 aria-modal="true"
                 aria-label="Support the project — the coffee QR, enlarged"
@@ -70,6 +108,7 @@ function SupportQrModal({open, onClose}: {open: boolean; onClose: () => void}) {
                 onClick={(e) => e.stopPropagation()}
             >
                 <button
+                    ref={closeBtnRef}
                     type="button"
                     onClick={onClose}
                     aria-label="Close the support QR dialog"
@@ -162,6 +201,53 @@ export function SiteShell({
         // The listener is removed on close/unmount by the cleanup below.
         return () => window.removeEventListener("keydown", onKey);
     }, [menuOpen]);
+
+    /* Mobile-menu FOCUS MANAGEMENT (aria-modal=true earns it): focus
+     * moves to the FIRST menu link when the overlay opens and returns
+     * to the hamburger when it closes; Tab cycles INSIDE the panel.
+     * The old overlay left focus on the hamburger — Tab then toured the
+     * dimmed page behind the fixed backdrop on every marketing page at
+     * mobile widths. */
+    const mobileMenuRef = React.useRef<HTMLDivElement | null>(null);
+    const hamburgerRef = React.useRef<HTMLButtonElement | null>(null);
+    // Track "was open" so the MOUNT run (menuOpen=false, never opened)
+    // does not steal focus to the hamburger on every page load.
+    const mobileMenuWasOpenRef = React.useRef(false);
+    React.useEffect(() => {
+        if (!menuOpen) {
+            if (mobileMenuWasOpenRef.current) {
+                // Close: the hamburger regains focus (it is still in the
+                // DOM — the header never unmounts) so the keyboard user
+                // is not dropped onto <body>.
+                hamburgerRef.current?.focus();
+                mobileMenuWasOpenRef.current = false;
+            }
+            return;
+        }
+        mobileMenuWasOpenRef.current = true;
+        const panel = mobileMenuRef.current;
+        const firstLink = panel?.querySelector<HTMLElement>("a[href], button");
+        firstLink?.focus();
+    }, [menuOpen]);
+    const trapMobileMenuFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== "Tab") return;
+        const panel = mobileMenuRef.current;
+        if (!panel) return;
+        const focusables = Array.from(
+            panel.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea")
+        ).filter((el) => !el.hasAttribute("disabled"));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !panel.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
 
     // Focus a Resources link by index, wrapping around the ends — the
     // arrow-key roving helper (stable identity for the effects below).
@@ -365,6 +451,7 @@ export function SiteShell({
                             {ideLink.label}
                         </Link>
                         <button
+                            ref={hamburgerRef}
                             type="button"
                             onClick={() => setMenuOpen((v) => !v)}
                             className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:hidden"
@@ -389,6 +476,8 @@ export function SiteShell({
                     onClick={() => setMenuOpen(false)}
                 >
                     <div
+                        ref={mobileMenuRef}
+                        onKeyDown={trapMobileMenuFocus}
                         className="max-h-full w-72 overflow-y-auto border-r border-border/70 bg-background p-3"
                         onClick={(e) => e.stopPropagation()}
                     >

@@ -26,11 +26,13 @@ export function IdeDeepLinkForwarder() {
         try {
             const params = new URLSearchParams(window.location.search);
             // The parameters that only make sense inside the IDE.
+            // (`draft` is deliberately absent — nothing in the IDE reads a
+            // draft param, and forwarding it yanked visitors off the
+            // marketing page for a parameter that meant nothing.)
             const isIdeDeepLink =
                 params.has("collab") ||
                 params.has("project") ||
                 params.has("template") ||
-                params.has("draft") ||
                 window.location.hash.startsWith("#praxam=");
             if (isIdeDeepLink) {
                 // The replace target goes through SiteAssetUrl:

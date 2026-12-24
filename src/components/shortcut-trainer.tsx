@@ -103,6 +103,58 @@ export function ShortcutTrainer({
         );
     }, [query]);
 
+    /* ── MODAL KEYBOARD BEHAVIOR (aria-modal=true earns it) ──
+     * The dialog used to have NO Escape-to-close, NO initial focus and
+     * NO Tab trap: keyboard users toured the dimmed page behind the
+     * overlay and could only leave by hunting the Close button. Now
+     * Escape closes (except in practice mode — where the practice
+     * listener above consumes it to exit practice first), the filter
+     * input takes focus on open, and Tab cycles INSIDE the dialog. */
+    const dialogRef = React.useRef<HTMLDivElement | null>(null);
+    const filterInputRef = React.useRef<HTMLInputElement | null>(null);
+    React.useEffect(() => {
+        if (open && !practice) filterInputRef.current?.focus();
+    }, [open, practice]);
+    React.useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            // Practice mode's own listener (registered first, capture)
+            // already handled this Escape — it exits practice, the
+            // dialog stays.
+            if (practice) return;
+            // LAYERED-MODAL GUARD — this window-capture listener fires
+            // BEFORE a Radix modal's own document-capture Escape
+            // handler; an open dialog ABOVE the trainer takes the first
+            // Esc (the trainer closes on the next one).
+            if (e.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+            e.stopPropagation();
+            onOpenChange(false);
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [open, practice, onOpenChange]);
+    const trapFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== "Tab") return;
+        const dlg = dialogRef.current;
+        if (!dlg) return;
+        const focusables = Array.from(
+            dlg.querySelectorAll<HTMLElement>("button, [href], input, select, textarea")
+        ).filter((el) => !el.hasAttribute("disabled"));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !dlg.contains(active))) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (active === last || !dlg.contains(active))) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
+
     if (!open) return null;
 
     return (
@@ -116,6 +168,8 @@ export function ShortcutTrainer({
             }}
         >
             <div
+                ref={dialogRef}
+                onKeyDown={trapFocus}
                 className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-lg border border-border bg-background shadow-xl">
                 <div className="flex items-center gap-2 border-b border-border px-4 py-3">
                     <h2 className="text-sm font-semibold flex-1">
@@ -172,6 +226,7 @@ export function ShortcutTrainer({
                     <>
                         <div className="px-4 pt-3">
                             <input
+                                ref={filterInputRef}
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                                 placeholder="Filter by action, keys, or group…"

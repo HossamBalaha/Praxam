@@ -54,10 +54,25 @@ const APP_VERSION = "0.5.0";
 const CACHE = `praxam-shell-v${APP_VERSION}`;
 /* The app shell: the IDE (the offline PWA experience) + the landing
  * page + the manifest and the logo. Since v0.3.0 the IDE lives at
- * /ide/ and the marketing landing page owns / — BOTH are cached so
+ * /ide/ and the marketing landing page owns /; BOTH are cached so
  * an offline launch lands on the IDE while an offline "/" visit
- * still shows something meaningful. */
-const APP_SHELL = ["/ide", "/", "/manifest.json", "/logo.svg"];
+ * still shows something meaningful.
+ *
+ * BASE-PATH SAFE: the GitHub Pages deployment serves the whole site
+ * under a project path (/Praxam/). The old root-absolute URLs
+ * ("/ide", "/manifest.json" …) 404'd one level above the deployed
+ * root there, cache.addAll() REJECTED, and the worker never
+ * activated — the PWA/offline layer was silently dead on Pages. The
+ * shell is now resolved RELATIVE to self.registration.scope (the
+ * deployment's true base), so the same file works at /, /Praxam/ or
+ * any sub-path. The scope's own document ("/") is the landing page
+ * in both deployments. */
+const SHELL_RELATIVE = ["ide", "", "site.webmanifest", "logo.svg"];
+const APP_SHELL = (() => {
+  const scopePath = new URL(self.registration.scope).pathname;
+  const base = scopePath.endsWith("/") ? scopePath : scopePath + "/";
+  return SHELL_RELATIVE.map((rel) => new URL(rel, base).pathname);
+})();
 
 /* ── worker freshness ────────────────────────────────────────────────
  * The highlight worker is the ONE same-origin static asset whose NAME

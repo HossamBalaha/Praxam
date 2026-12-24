@@ -347,6 +347,14 @@ export function matchesKeyCombo(e: KeyboardEvent, combo: string): boolean {
         "⌫": ["Backspace"],
         "⌦": ["Delete"],
         "Escape": ["Escape"],
+        // The common "Esc" spelling maps to the real e.key ("Escape") —
+        // the old direct compare made the edit.dismiss DEFAULT binding
+        // unmatchable by any real event.
+        "Esc": ["Escape"],
+        // macOS Option+\ emits the special character "«" — the same
+        // class of quirk nav.tabByIndex documents; match BOTH shapes so
+        // ai.triggerCompletion's ⌥\\ default fires on every platform.
+        "\\": ["\\", "«"],
     };
     if (keyMap[expectedKey]) {
         return keyMap[expectedKey].includes(e.key);

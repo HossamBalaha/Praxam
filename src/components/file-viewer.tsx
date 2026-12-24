@@ -577,6 +577,20 @@ interface FileViewerProps {
     onSnippetConsumed?: () => void;
 }
 
+/** The imperative surface the page holds via the `ref` prop — mirrors
+ *  the CodeViewerHandle session hooks (content null = clean buffer). */
+export interface FileViewerHandle {
+    /** The unsaved edit buffer (null when clean or in view mode) +
+     *  caret + scroll — the capture snapshot the workspace session
+     * persists. */
+    getEditState: () => {content: string | null; caret: number; scrollTop: number};
+    /** Feed a stored buffer back in (one shot per open) — enters edit
+     *  mode with the content and re-places caret + scroll. */
+    restoreEditState: (state: {content: string; caret?: number; scrollTop?: number}) => void;
+    /** True while the viewer is in edit mode. */
+    isEditMode: () => boolean;
+}
+
 /* ================================================================== */
 /* spell-check helpers (module level) */
 
@@ -1358,37 +1372,47 @@ function AnalyzeLogMenuItem({fileName, content}: {fileName: string; content: str
     );
 }
 
-const FileViewerInner = ({
-                             fileName,
-                             fileKind,
-                             folderSlug,
-                             fileSlug,
-                             initialContent = "",
-                             onSaveEdit,
-                             autoSaveDelayMs = 0,
-                             formatSwitchDelayMs = 10,
-                             loading = false,
-                             lineHeight = 1.6,
-                             letterSpacing = 0,
-                             siblingImages,
-                             onOpenChart,
-                             onOpenTransform,
-                             onOpenWorkbench,
-                             onDirtyChange,
-                             onContentKnown,
-                             contentVersion = 0,
-                             onRun,
-                             onRunSelection,
-                             onAiPrompt,
-                             runStatus,
-                             codeSyntaxTheme,
-                             rulerColumn = 0,
-                             rulerLineWidth = 1,
-                             mdPreviewWidth = "medium",
-                             onOpenFolder,
-                             insertSnippet,
-                             onSnippetConsumed,
-                         }: FileViewerProps): React.ReactElement => {
+const FileViewerInner = (
+    {
+        fileName,
+        fileKind,
+        folderSlug,
+        fileSlug,
+        initialContent = "",
+        onSaveEdit,
+        autoSaveDelayMs = 0,
+        formatSwitchDelayMs = 10,
+        loading = false,
+        lineHeight = 1.6,
+        letterSpacing = 0,
+        siblingImages,
+        onOpenChart,
+        onOpenTransform,
+        onOpenWorkbench,
+        onDirtyChange,
+        onContentKnown,
+        contentVersion = 0,
+        onRun,
+        onRunSelection,
+        onAiPrompt,
+        runStatus,
+        codeSyntaxTheme,
+        rulerColumn = 0,
+        rulerLineWidth = 1,
+        mdPreviewWidth = "medium",
+        onOpenFolder,
+        insertSnippet,
+        onSnippetConsumed,
+    }: FileViewerProps,
+    // The session-restore handle — the SAME getEditState/restoreEditState
+    // contract the Python CodeViewer exposes, threaded through an
+    // EXPLICIT forwardRef (memo + ref-as-prop proved unreliable in the
+    // e2e diagnostic: the ref never attached, so the page's dirty-buffer
+    // capture silently saw null and unsaved non-Python edits were lost
+    // on a hard close). forwardRef guarantees the wiring under both
+    // React 18 and 19 semantics.
+    ref: React.Ref<FileViewerHandle>
+): React.ReactElement => {
     // KaTeX loads lazily after mount (own async chunk).
     const {resolvedTheme} = useTheme();
     const isDark = resolvedTheme === "dark";
@@ -1443,6 +1467,13 @@ const FileViewerInner = ({
     const contentForUrlRef = React.useRef("");
     const [contentTruncated, setContentTruncated] = React.useState(false);
     const [editMode, setEditMode] = React.useState(false);
+    /* SESSION-CAPTURE mirrors (render-time sync, the same pattern as
+     * editContentRef below) — the imperative getEditState/restoreEditState
+     * handle reads these so it never sees a stale commit. */
+    const editModeRef = React.useRef(false);
+    editModeRef.current = editMode;
+    const viewContentRef = React.useRef(initialContent);
+    viewContentRef.current = content;
     // ─── the view-mode-switch UNSAVED-CHANGES GUARD (
     // remaining-issues round) ───────────────────────────────
     // The Python editor has asked since the edit-guard round ("leaving
@@ -1825,6 +1856,11 @@ const FileViewerInner = ({
     const [dbRefreshNonce, setDbRefreshNonce] = React.useState(0);
     const [findQuery, setFindQuery] = React.useState("");
     const [findIndex, setFindIndex] = React.useState(0);
+    // Whether an Enter ever LANDED on a match for the current query —
+    // the first Enter selects match #0 instead of skipping to #1 (the
+    // off-by-one: nothing highlighted match 0 while typing, so the first
+    // Enter's findIndex+1 jumped to the SECOND occurrence).
+    const findTouchedRef = React.useRef(false);
     const findInputRef = React.useRef<HTMLInputElement | null>(null);
     // The modifier toggles. Defaults keep the ORIGINAL
     // behavior: case-insensitive, substring, literal.
@@ -1961,7 +1997,16 @@ const FileViewerInner = ({
         } else if (e.key === "Enter") {
             e.preventDefault();
             findMatchesRef.current = computeFindMatches();
-            gotoFindMatch(e.shiftKey ? findIndex - 1 : findIndex + 1);
+            if (findMatchesRef.current.length === 0) return;
+            // FIRST Enter on a fresh query lands on match #0 — every
+            // desktop editor's behavior; the old +1 skipped the first
+            // occurrence entirely (reachable again only by wrap-around).
+            if (!findTouchedRef.current) {
+                findTouchedRef.current = true;
+                gotoFindMatch(findIndex);
+            } else {
+                gotoFindMatch(e.shiftKey ? findIndex - 1 : findIndex + 1);
+            }
         }
     }, [computeFindMatches, gotoFindMatch, findIndex]);
 
@@ -2711,7 +2756,19 @@ const FileViewerInner = ({
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({content: source, format}),
             });
-            const json = await res.json();
+            const json = await res.json() as {issues?: Array<{message: string; line: number | null}>; error?: string};
+            // A non-OK body carries {error} (Python missing, >1 MB
+            // content, validator crash) — NO `issues` field. Treating
+            // it as `issues ?? []` rendered the emerald "Valid — no
+            // issues found" banner for a FAILED validation; surface
+            // the failure as its own issue row instead.
+            if (!res.ok) {
+                setValidation({
+                    busy: false,
+                    issues: [{message: json.error ?? `Validation failed (HTTP ${res.status}).`, line: null}],
+                });
+                return;
+            }
             setValidation({busy: false, issues: json.issues ?? []});
         } catch (err) {
             setValidation({busy: false, issues: [{message: (err as Error).message, line: null}]});
@@ -2869,6 +2926,12 @@ const FileViewerInner = ({
             }, autoSaveDelayMs);
         }
     }, [autoSaveDelayMs, onSaveEdit, content, folderSlug, fileSlug, autoFormatForSave, fileName, toast]);
+    /* Ref-stash so the imperative session handle (whose deps are [])
+     * always calls the LATEST handleEditChange (its deps include
+     * `content`, so a stale capture would write an old buffer). The
+     * same pattern the Python editor uses for its handle. */
+    const handleEditChangeRef = React.useRef(handleEditChange);
+    handleEditChangeRef.current = handleEditChange;
     /* clipboard history: the ClipboardHistoryDialog pastes a past
      * entry through this event (detail.text) — the insert splices the text
      * at the caret through handleEditChange (recorded as ONE undo group,
@@ -3325,6 +3388,19 @@ const FileViewerInner = ({
     React.useEffect(() => {
         setExtraCarets([]);
         setCompletion(null);
+    }, [folderSlug, fileSlug]);
+    // MARKDOWN OUTLINE state never survives a file switch either — the
+    // active-heading index is POSITIONAL: carrying file A's "#4" into
+    // file B's outline rail highlighted the wrong heading until the first
+    // scroll re-ran the scroll-spy. The pending scroll-spy rAF (scheduled
+    // against the OLD file's measured offsets) is cancelled with it.
+    React.useEffect(() => {
+        setMdActiveHeading(-1);
+        mdHeadingTopsRef.current = [];
+        if (mdScrollRafRef.current != null) {
+            window.cancelAnimationFrame(mdScrollRafRef.current);
+            mdScrollRafRef.current = null;
+        }
     }, [folderSlug, fileSlug]);
     /** Set during an applyToAllCarets mutation so the effect below can
      *  tell ITS buffer change from every other one (format, find-replace,
@@ -5731,6 +5807,23 @@ alerts, task lists) with the live spell marks. */}
                                         } as React.CSSProperties}
                                         spellCheck={false}
                                         autoFocus
+                                        // COMBOBOX WIRING for the completion listbox (the
+                                        // ARIA combobox pattern, like the console panel's
+                                        // input): DOM focus STAYS in this textarea (the
+                                        // click handler below deliberately keeps it), so
+                                        // aria-activedescendant must sit HERE — on the
+                                        // focused element — for screen readers to announce
+                                        // the active completion. It used to sit on the
+                                        // unfocused listbox, where it is ignored.
+                                        role="combobox"
+                                        aria-controls={`${completionDomId}-listbox`}
+                                        aria-autocomplete="list"
+                                        aria-expanded={completion !== null}
+                                        aria-activedescendant={
+                                            completion !== null
+                                                ? `${completionDomId}-opt-${completion.active}`
+                                                : undefined
+                                        }
                                     />
                                     {spellCheckable && (
                                         <SpellTextOverlay
@@ -5832,7 +5925,6 @@ alerts, task lists) with the live spell marks. */}
                                                 role="listbox"
                                                 aria-label="Completions"
                                                 id={`${completionDomId}-listbox`}
-                                                aria-activedescendant={`${completionDomId}-opt-${completion.active}`}
                                                 className="absolute z-20 pointer-events-auto max-h-[40vh] overflow-y-auto w-64 rounded-md border bg-popover text-popover-foreground shadow-lg text-xs py-1"
                                                 style={{top: `${top}px`, left: `${left}px`}}
                                             >
@@ -7312,6 +7404,49 @@ plain highlighted view. */
      *  the final return) so no layout transition artifacts survive a
      *  switch. */
     const mdBodyScrollRef = React.useRef<HTMLDivElement | null>(null);
+    /* ─── SESSION-CAPTURE imperative handle (the CodeViewer's twin) ───
+     * The page's dirty-buffer capture (the 4 s interval + beforeunload)
+     * and the F5 restore used to cover ONLY the Python CodeViewer —
+     * a non-Python file with unsaved edits (markdown studio, .sql,
+     * .json, plain text) lost them on a hard close while identical
+     * Python edits survived. Same contract as the CodeViewerHandle:
+     * getEditState returns the buffer only when it is DIRTY (edit mode
+     * and different from the loaded content), restoreEditState feeds a
+     * stored buffer back in (guarded like the Python editor: only into
+     * a viewer the user has not started editing). */
+    React.useImperativeHandle(ref, () => ({
+        getEditState: () => {
+            const ta = editTextareaRef.current;
+            const dirty = editModeRef.current && editContentRef.current !== viewContentRef.current;
+            return {
+                content: dirty ? editContentRef.current : null,
+                caret: ta && editModeRef.current ? ta.selectionStart : 0,
+                scrollTop: mdBodyScrollRef.current?.scrollTop ?? 0,
+            };
+        },
+        restoreEditState: (state) => {
+            const viewContent = viewContentRef.current ?? "";
+            if (!state.content || state.content === viewContent) return;
+            // Enter edit mode + apply the buffer through the SAME path
+            // a programmatic edit uses (the snippet insert's proven
+            // sequence): handleEditChange records the undo boundary —
+            // the disk text is the snapshot, so the first Ctrl+Z steps
+            // back to it, exactly like a restored Python buffer.
+            setEditMode(true);
+            handleEditChangeRef.current?.(state.content);
+            requestAnimationFrame(() => {
+                const ta = editTextareaRef.current;
+                if (ta && state.caret !== undefined) {
+                    const at = Math.min(state.caret, ta.value.length);
+                    ta.setSelectionRange(at, at);
+                }
+                if (state.scrollTop && mdBodyScrollRef.current) {
+                    mdBodyScrollRef.current.scrollTop = state.scrollTop;
+                }
+            });
+        },
+        isEditMode: () => editModeRef.current,
+    }), []);
     const mdModeButton = (mode: "preview" | "source", icon: React.ReactNode, label: string, title: string) => (
         <button
             type="button"
@@ -7986,6 +8121,7 @@ Enter/Shift+Enter step matches, Escape closes. */}
                             onChange={(e) => {
                                 setFindQuery(e.target.value);
                                 setFindIndex(0);
+                                findTouchedRef.current = false;
                                 findMatchesRef.current = [];
                                 setConfirmReplaceAllCount(null);
                             }}
@@ -9356,4 +9492,4 @@ scrollable (the component itself decides + hides). */}
 
 /* The edit-surface minimap now lives in components/minimap-column.tsx
  * (shared with the Python editor's view mode — code-viewer.tsx). */
-export const FileViewer = React.memo(FileViewerInner);
+export const FileViewer = React.memo(React.forwardRef(FileViewerInner));

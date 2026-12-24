@@ -1,5 +1,5 @@
 # tags: testing, diagnostics
-"""Failing Suite — 3 failures, 1 error, 1 pass.
+"""Failing Suite — 2 failures, 1 error, 3 passes.
 
 On purpose: watch the failing tests render in the Diagnostics panel
 and the traceback land in the Output panel with the non-zero exit code
