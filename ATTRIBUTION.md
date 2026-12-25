@@ -1,7 +1,7 @@
 # Attribution
 
 Praxam stands on a set of open-source components; this file credits each one and states where it lives in the tree. The
-project's own code, documentation and assets are © 2026-2027 Hossam Magdy Balaha under [CC BY-NC 4.0](./LICENSE) with the
+project's own code, documentation and assets are © 2026 Hossam Magdy Balaha under [CC BY-NC 4.0](./LICENSE) with the
 idea-protection terms of [IP_NOTICE.md](./IP_NOTICE.md); every component listed below keeps its original license and is
 credited here by name, version family and role.
 

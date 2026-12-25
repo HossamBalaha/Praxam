@@ -9,6 +9,7 @@
  * dialog instead.
  */
 import {test, expect, type Page} from "@playwright/test";
+import {seedRunAllSleeper} from "./run-all-sleeper";
 
 /** Accept the app-styled Run All confirmation when it is showing (the
  *  re-entry path reopens the batch dialog directly instead). */
@@ -31,6 +32,24 @@ test("Run All In Folder shows live progress and reopens when re-triggered", asyn
     await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
+        await page.waitForTimeout(600);
+    }
+
+    // ORDER INDEPENDENCE: seed a guaranteed-slow probe into Getting
+    // Started so the batch provably outlives the mid-batch assertions
+    // below (progressbar, dismiss-mid-batch, re-open while running).
+    // Without it the batch is only the seven quick shipped scripts —
+    // it finished INSIDE the assertion polling window on the first
+    // sharded CI run and the progressbar was never seen. The reload
+    // makes the tree (and the runnable count read from it) list the
+    // probe. See e2e/run-all-sleeper.ts for the full rationale.
+    await seedRunAllSleeper(page);
+    await page.reload();
+    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    const tutorialSkip2 = page.getByRole("button", {name: "Skip tutorial"}).first();
+    await tutorialSkip2.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
+    if (await tutorialSkip2.isVisible()) {
+        await tutorialSkip2.click();
         await page.waitForTimeout(600);
     }
 

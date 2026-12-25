@@ -414,7 +414,7 @@ prelude signal, and the PR checklist. Community standards: [CODE_OF_CONDUCT.md](
 
 ## License & citation
 
-**License:** [CC-BY-NC 4.0](./LICENSE) — Creative Commons Attribution-NonCommercial 4.0 International, © 2026-2027 Hossam
+**License:** [CC-BY-NC 4.0](./LICENSE) — Creative Commons Attribution-NonCommercial 4.0 International, © 2026 Hossam
 Magdy Balaha. Commercial use requires separate permission.
 
 **Intellectual property:** [IP_NOTICE.md](./IP_NOTICE.md) states the boundaries in plain language — what the

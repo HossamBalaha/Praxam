@@ -16,7 +16,7 @@ flowchart LR
     A["Your contributions"] --> B{"Contribution accepted<br/>into the repository?"}
     B -- yes --> C["Licensed under the same<br/>CC BY-NC 4.0 terms"]
     B -- no --> D["Stay yours"]
-    E["The author's code,<br/>docs and assets"] --> F["© 2026-2027 —<br/>CC BY-NC 4.0"]
+    E["The author's code,<br/>docs and assets"] --> F["© 2026 —<br/>CC BY-NC 4.0"]
     F --> G["Trademark reserved;<br/>no patent license granted"]
 ```
 

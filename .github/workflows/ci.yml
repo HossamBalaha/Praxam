@@ -136,6 +136,19 @@ jobs:
           APP_E2E_SERVER: prod
           LANE: ${{ matrix.lane }}
 
+      # The lane label ("0/3") cannot ride the artifact NAME verbatim —
+      # upload-artifact forbids "/" (the lane 2/3 upload died with "The
+      # artifact name is not valid: e2e-traces-lane-2/3", so its trace
+      # bundles stayed on the ephemeral runner and were lost). Every lane
+      # exports a slash-free twin ("2-of-3") through GITHUB_ENV for the
+      # name below; runs even when the test step failed, because the
+      # upload step only fires on failure.
+      - name: Derive the artifact-safe lane label
+        if: always()
+        run: echo "LANE_ARTIFACT=${LANE//\//-of-}" >> "$GITHUB_ENV"
+        env:
+          LANE: ${{ matrix.lane }}
+
       # Trace retention is "retain-on-failure" (see playwright.config.ts),
       # so a red lane's trace.zips exist exactly when they are needed —
       # this step ships them off the ephemeral runner. One artifact per
@@ -144,7 +157,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-traces-lane-${{ matrix.lane }}
+          name: e2e-traces-lane-${{ env.LANE_ARTIFACT }}
           path: test-results/
           if-no-files-found: ignore
 

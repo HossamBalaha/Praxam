@@ -15,7 +15,7 @@ text — the only binding one — is the file `LICENSE`.
 
 ## 2. Copyright
 
-Copyright (c) 2026-2027 Hossam Magdy Balaha. Copyright protects the
+Copyright (c) 2026 Hossam Magdy Balaha. Copyright protects the
 expression in this repository: the code, the text, the artwork and their
 arrangement. It does not protect ideas, methods, techniques, workflows or
 architectures as such — copyright law itself draws that line, and this

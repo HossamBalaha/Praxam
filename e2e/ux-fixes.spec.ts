@@ -14,6 +14,7 @@
  *     horizontally AND vertically — even after a drag + close + reopen.
  */
 import {test, expect, type Page} from "@playwright/test";
+import {seedRunAllSleeper} from "./run-all-sleeper";
 
 /** Dismiss the first-launch tutorial overlay when it appears.
  * The overlay can mount LATE in dev mode (the boot splash + first compile
@@ -40,6 +41,16 @@ async function skipTutorial(page: Page) {
 test("Run All chip in the status bar tracks and reopens the dismissed batch", async ({page}) => {
     test.setTimeout(180_000);
     await page.goto("/ide/?project=default"); // start-unloaded: load the default project explicitly
+    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    await skipTutorial(page);
+
+    // ORDER INDEPENDENCE: the chip assertions below need the batch still
+    // RUNNING at the dismiss — the seven shipped scripts alone finish
+    // inside the polling window on a fast CI runner (the first sharded
+    // CI run failed exactly there). Seed a guaranteed-slow probe and
+    // reload so the tree lists it; see e2e/run-all-sleeper.ts.
+    await seedRunAllSleeper(page);
+    await page.reload();
     await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
     await skipTutorial(page);
 

@@ -5,6 +5,7 @@
  *   APP_E2E_SERVER=prod bunx playwright test e2e/ui-fixes-batch-pill.spec.ts
  */
 import {test, expect} from "@playwright/test";
+import {seedRunAllSleeper} from "./run-all-sleeper";
 
 test("batch pill tracks a dismissed Run All and reopens its dialog; the open file's output auto-fills", async ({page}) => {
     test.setTimeout(180_000);
@@ -15,6 +16,21 @@ test("batch pill tracks a dismissed Run All and reopens its dialog; the open fil
     await tutorialSkip.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
     if (await tutorialSkip.isVisible()) {
         await tutorialSkip.click();
+        await page.waitForTimeout(600);
+    }
+
+    // ORDER INDEPENDENCE: the batch below must still be RUNNING when the
+    // dialog is dismissed to the pill — but the seven shipped scripts
+    // finish inside the polling window on a fast CI runner (the first
+    // sharded CI run failed exactly there). Seed a guaranteed-slow
+    // probe and reload so the tree lists it; see e2e/run-all-sleeper.ts.
+    await seedRunAllSleeper(page);
+    await page.reload();
+    await expect(page.getByText("No file open")).toBeVisible({timeout: 20_000});
+    const tutorialSkip2 = page.getByRole("button", {name: "Skip tutorial"}).first();
+    await tutorialSkip2.waitFor({state: "visible", timeout: 30_000}).catch(() => null);
+    if (await tutorialSkip2.isVisible()) {
+        await tutorialSkip2.click();
         await page.waitForTimeout(600);
     }
     // Expand the Getting Started folder and keep a file open (the open-file

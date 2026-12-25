@@ -56,6 +56,30 @@ four stateful specs together on one machine; `0/3`, `1/3` and `2/3` split the st
 Playwright's `--shard`), each lane on its own checkout with its own server and `workers: 1`. Tuning the grid is the
 `lane:` list in `.github/workflows/ci.yml`; the lane semantics live in `playwright.config.ts`.
 
+```mermaid
+flowchart LR
+    A["130-test serial suite<br/>(one worker, shared server state)"] --> S["lane serial<br/>the four stateful specs"]
+    A --> L0["lane 0/3 → --shard=1/3"]
+    A --> L1["lane 1/3 → --shard=2/3"]
+    A --> L2["lane 2/3 → --shard=3/3<br/>(the Run-All specs live here)"]
+    S --> T["per-lane failure traces<br/>e2e-traces-lane-&lt;N&gt;-of-3"]
+    L0 --> T
+    L1 --> T
+    L2 --> T
+```
+
+Two lane-born rules learned from the first sharded run:
+
+- **A lane must not depend on specs it does not carry.** The Run-All batch specs (`scripts-verify`, `ui-fixes-batch-pill`,
+  `ux-fixes`) passed serially only because `run-elapsed-counter.spec.ts` — which sorts earlier — left its 25-second
+  `SleepProbe.py` in "Getting Started", keeping every later batch alive through their mid-run assertions. The lane that
+  carries them carries no such predecessor, and the seven quick shipped scripts finished inside the assertion polling
+  window. Every spec that needs a slow batch now seeds its own probe (`e2e/run-all-sleeper.ts`, swept by the residue
+  teardown) — order-independent in every lane.
+- **Lane artifacts get slash-free names.** `upload-artifact` rejects `/` in names, and the lane label `2/3` carries one —
+  the red lane's trace bundles died at upload and were lost with the ephemeral runner. Each lane derives a safe twin
+  (`2-of-3`) into `GITHUB_ENV` before the upload step.
+
 ## Conventions
 
 - Unit tests target the **pure functions** — the codebase deliberately keeps logic in `src/lib/*` so components stay
@@ -66,6 +90,9 @@ Playwright's `--shard`), each lane on its own checkout with its own server and `
 - The lint budget ratchets: the file records the current warning count and CI fails if a change *increases* it.
 - The e2e suite is serial by design (shared server-side state); CI cuts wall time by sharding across runners, never by
   raising `workers` — see the grid note above and the sharding block in `playwright.config.ts`.
+- A stateless spec must be self-sufficient: the shard grid may run it WITHOUT the earlier-sorting specs whose residue it
+  silently relied on. Need a slow batch or a fixture file? Seed it through the real workspace APIs and register the name
+  with the residue teardown (`e2e/run-all-sleeper.ts` is the worked example).
 
 ## Running a single spec
 

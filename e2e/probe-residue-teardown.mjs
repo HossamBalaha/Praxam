@@ -56,6 +56,7 @@ const PROBE_FILES = new Set([
     "RemainingUndo.css",
     "RemainingUndo.py",
     "RemainingUndoLong.py",
+    "RunAllSleeper.py",
     "SleepProbe.py",
     "StyleColorProbe.html",
     "StyleColorProbeEdit.html",
