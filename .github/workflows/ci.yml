@@ -55,10 +55,34 @@ jobs:
         run: bun run build
 
   e2e:
-    name: E2E (Playwright)
+    # The wall-time fix: the suite is 130 tests × ~12 s ≈ 26 min on ONE
+    # serial worker — serial BY DESIGN (specs share server-side state:
+    # the run registry, term sessions, the collab relay and the trusted
+    # workspace tree, so raising `workers` re-creates the 0.4.0
+    # two-worker flake class; see playwright.config.ts). The grid splits
+    # WALL time across runners instead: the "serial" lane keeps the four
+    # stateful specs together on one machine, and the N/M lanes take
+    # the remainder (APP_E2E_SHARD drops the stateful specs; --shard
+    # splits what is left). Every lane still runs its own server on its
+    # own checkout with `workers: 1`, so the serial contract holds —
+    # no two lanes share anything but the source revision.
+    name: E2E (Playwright) — lane ${{ matrix.lane }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Per-lane budget: setup (install + ~4 min build) + the slowest lane
+    # (~10 min) with headroom — the old single-lane job needed 45.
+    timeout-minutes: 30
     needs: verify
+    strategy:
+      # A red lane must not cancel the healthy ones: fail-fast would
+      # discard the remaining lanes' signal on the first failure, which
+      # is exactly what a grid exists to preserve.
+      fail-fast: false
+      matrix:
+        # Tuning the grid is THIS list: add "3/4" and widen every
+        # denominator to run four remainder lanes (the lane labels are
+        # 0-indexed; the run step converts to Playwright's 1-indexed
+        # --shard flag).
+        lane: [serial, 0/3, 1/3, 2/3]
 
     steps:
       - name: Checkout repository
@@ -68,6 +92,20 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.3.14"
+
+      # The browser download (~170 MB) is the slowest cacheable setup
+      # step on every lane. The key rides the lockfile, which pins the
+      # exact @playwright/test version (no ^ range — see package.json),
+      # so a bump downloads the new revision under a fresh key while the
+      # prefix fallback still restores the previous install (Playwright
+      # then fetches only the missing revision).
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -83,9 +121,32 @@ jobs:
         run: bun run build
 
       - name: Run the Playwright suite
-        run: bun run test:e2e
+        run: |
+          if [ "$LANE" = "serial" ]; then
+            # The stateful specs stay together on this one machine.
+            APP_E2E_SHARD=serial bun run test:e2e
+          else
+            # APP_E2E_SHARD selects the lane's SPEC SET (the config's
+            # testIgnore drops the stateful specs from these lanes);
+            # --shard then splits the remainder. The env lane label is
+            # 0-indexed, Playwright's --shard is 1-indexed — the +1.
+            APP_E2E_SHARD="$LANE" bun run test:e2e --shard="$(( ${LANE%%/*} + 1 ))/${LANE##*/}"
+          fi
         env:
           APP_E2E_SERVER: prod
+          LANE: ${{ matrix.lane }}
+
+      # Trace retention is "retain-on-failure" (see playwright.config.ts),
+      # so a red lane's trace.zips exist exactly when they are needed —
+      # this step ships them off the ephemeral runner. One artifact per
+      # lane (the lane suffix keeps parallel uploads from colliding).
+      - name: Upload failure traces (lane ${{ matrix.lane }})
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-traces-lane-${{ matrix.lane }}
+          path: test-results/
+          if-no-files-found: ignore
 
   # the LSP spec's semantic check (tsserver references for a .ts
   # file) is gated on typescript-language-server being on PATH: the

@@ -118,7 +118,7 @@ Cite Praxam via the machine-readable [`CITATION.cff`](https://github.com/HossamB
 @software{Balaha_Praxam,
   author = {Balaha, Hossam Magdy},
   title = {Praxam — Browser and desktop polyglot IDE for Python and 29 more languages},
-  year = {2027},
+  year = {2026},
   url = {https://github.com/HossamBalaha/Praxam}
 }
 ```

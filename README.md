@@ -379,7 +379,7 @@ The unit suite is written runner-compatibly: `src/lib/__tests__/helpers/runner-c
 primitives (`stubGlobal` / `unstubAllGlobals` / `advanceTimersByTimeAsync`) on the surface both runners share,
 env-pinning suites restore their `process.env` overrides in `afterAll` (Bun runs every file in one process), and the
 root `bunfig.toml` keeps `bun test` off the Playwright e2e specs. **Vitest is the canonical gate** (`bun run check`);
-`bun test` loads the same 260 files, with a small set of suites that still hit `bun:test` runtime gaps (path resolution,
+`bun test` loads the same 261 files, with a small set of suites that still hit `bun:test` runtime gaps (path resolution,
 fs and crypto-subtle timing) — the gate result is the vitest one.
 
 The UI-behavior specs cover the app end-to-end: the Run All In Folder live-progress dialog (progress bar, per-file log,

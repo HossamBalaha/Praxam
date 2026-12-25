@@ -13,6 +13,12 @@ The JSON is consumed two ways:
 
 Stdlib only, no third-party imports. Each counter names the exact source
 files it walks so a reviewer can re-derive any number.
+
+Every emitted path is POSIX-style (forward slashes) on EVERY OS: the drift
+gate (scripts/check-docs-counts.mjs) compares this JSON byte-for-byte
+against the committed docs/_static/counts.json, and str(relative_to(...))
+used to emit the OS-native separator — backslashes on Windows — so the
+same tree recounted differently per platform and false-failed the gate.
 """
 
 import json
@@ -24,13 +30,19 @@ from collections import OrderedDict
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # the repository root
 
 
+def rel(p: pathlib.Path, base: pathlib.Path = ROOT) -> str:
+    """Path relative to base, always with forward slashes (see the module
+docstring: the JSON must be byte-identical on Windows and POSIX)."""
+    return p.relative_to(base).as_posix()
+
+
 def count_api_routes() -> "OrderedDict[str, int]":
     """API route counts under src/app/api: every ``route.ts`` file and the
     unique folders that hold one (nested folders included — a folder with
     two routes still counts once)."""
     api = ROOT / "src" / "app" / "api"
     files = sorted(p for p in api.rglob("route.ts") if p.is_file())
-    dirs = sorted({str(p.parent.relative_to(api)) for p in files})
+    dirs = sorted({rel(p.parent, api) for p in files})
     return OrderedDict([("api_route_files", len(files)), ("api_route_dirs", len(dirs))])
 
 
@@ -71,7 +83,7 @@ def count_tests() -> "OrderedDict[str, int]":
             continue
         n = len([p for p in d.iterdir() if p.is_file() and re.search(r"\.test\.tsx?$", p.name)])
         if n:
-            unit[str(d.relative_to(ROOT))] = n
+            unit[rel(d)] = n
             total += n
     e2e = len(list((ROOT / "e2e").glob("*.spec.ts")))
     return OrderedDict([
@@ -92,7 +104,7 @@ def count_menus() -> "OrderedDict[str, int]":
         except OSError:
             continue
         for m in re.finditer(r'<MenubarMenu\s+value="([a-z0-9-]+)"', text):
-            values.setdefault(m.group(1), str(p.relative_to(ROOT)))
+            values.setdefault(m.group(1), rel(p))
     return OrderedDict([
         ("menus", len(values)),
         ("menus_by_value", OrderedDict(sorted(values.items()))),

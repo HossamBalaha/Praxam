@@ -62,15 +62,18 @@ else serverEnv.APP_DEV_PORT = String(e2ePort);
 
 /* PARALLEL-SAFE SHARDING — the suite is SERIAL by default (one
  * worker: specs share server-side state — run registry, term sessions,
- * the collab relay). CI can still split WALL TIME by sharding the
- * STATELESS specs across processes: APP_E2E_SHARD="0/2" and "1/2"
- * each get half the files (Playwright's built-in --shard semantics,
- * each shard on its OWN server+port via APP_E2E_PORT). The stateful
- * specs (smoke, collab-remote-display, db-editing-and-workspace,
- * terminal-sanitization) stay in the SERIAL lane: APP_E2E_SHARD=serial
- * runs exactly them, so a sharded CI grid is
- *   shard serial + shard 0/2 + shard 1/2
- * with no shared state between the halves.
+ * the collab relay). CI still splits WALL TIME by sharding the
+ * STATELESS specs across RUNNERS (.github/workflows/ci.yml runs a
+ * lane matrix): the "serial" lane keeps the stateful specs (smoke,
+ * collab-remote-display, db-editing-and-workspace,
+ * terminal-sanitization) together on one machine, and the remainder
+ * lanes set APP_E2E_SHARD="i/N" (this filter DROPS the stateful
+ * specs from the lane) plus Playwright's --shard flag to split what
+ * remains. The env lane label is 0-indexed, Playwright's --shard is
+ * 1-indexed — CI computes flag = label + 1. The wired grid is
+ *   lane serial + lane 0/3 + lane 1/3 + lane 2/3
+ * with each lane on its OWN checkout+server (ports only matter when
+ * two lanes share a machine, e.g. a local grid via APP_E2E_PORT).
  * BROWSER PINNING: the Playwright browsers are installed by
  * `bunx playwright install` from the PINNED @playwright/test version
  * (no ^ range — see package.json), and PLAYWRIGHT_BROWSERS_PATH is

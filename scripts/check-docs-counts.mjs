@@ -39,11 +39,24 @@ if (!fs.existsSync(committedPath)) {
   process.exit(1);
 }
 const committed = JSON.parse(fs.readFileSync(committedPath, "utf8"));
+// counts.json must be byte-identical on every OS. The counter now pins its
+// emitted paths to forward slashes (see docs/CountDocsStats.py), but a JSON
+// regenerated on Windows by an older counter would carry native backslashes
+// — normalize both sides before comparing so this gate flags COUNT drift,
+// never separator cosmetics.
+const normalizeSeparators = (value) => {
+  if (typeof value === "string") return value.replaceAll("\\", "/");
+  if (Array.isArray(value)) return value.map(normalizeSeparators);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, normalizeSeparators(v)]));
+  }
+  return value;
+};
 const keys = new Set([...Object.keys(committed), ...Object.keys(recounted)]);
 const drift = [];
 for (const key of [...keys].sort()) {
-  const a = JSON.stringify(committed[key]);
-  const b = JSON.stringify(recounted[key]);
+  const a = JSON.stringify(normalizeSeparators(committed[key]));
+  const b = JSON.stringify(normalizeSeparators(recounted[key]));
   if (a !== b) {
     drift.push(`  ${key}: committed=${a} recounted=${b}`);
   }
@@ -51,7 +64,7 @@ for (const key of [...keys].sort()) {
 if (drift.length > 0) {
   console.error("COUNTS DRIFT — the documentation's counts.json no longer matches the tree:");
   for (const line of drift) console.error(line);
-  console.error("Fix: run `python3 docs/CountDocsStats.py > docs/_static/counts.json`, then update the pages that quote the changed numbers, and re-run docs/DrawDocsFigures.py when a figure carries them.");
+  console.error(`Fix: run \`${py} docs/CountDocsStats.py > docs/_static/counts.json\`, then update the pages that quote the changed numbers, and re-run docs/DrawDocsFigures.py when a figure carries them.`);
   process.exit(1);
 }
 console.log(`[check-docs-counts] in sync (${keys.size} counters).`);
